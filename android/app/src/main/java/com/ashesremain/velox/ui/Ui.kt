@@ -547,7 +547,6 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
                         for (r in listOf("all", "router", "hotspot", "direct")) {
                             val why = when {
-                                r == "hotspot" && !pc -> "not between two phones (Wi-Fi Direct does the job)"
                                 r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10 or newer"
                                 else -> ""
                             }
@@ -558,6 +557,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                                         Text(routeName(r), fontWeight = FontWeight.SemiBold)
                                         if (why.isNotEmpty()) Text(why, fontSize = 11.sp, color = TextLo)
                                         else if (r == "direct") Text(if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi", fontSize = 11.sp, color = TextLo)
+                                        else if (r == "hotspot" && !pc) Text("One phone opens a private Velox hotspot", fontSize = 11.sp, color = TextLo)
                                     }
                                 },
                                 onClick = { route = r; pick = false }
@@ -831,7 +831,6 @@ fun RoutePicker(p: Peer) {
             val pc = p.plat == "windows"
             for (r in listOf("auto", "router", "hotspot", "direct")) {
                 val why = when {
-                    r == "hotspot" && !pc -> "not between two phones"
                     r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10+"
                     else -> ""
                 }
@@ -845,7 +844,7 @@ fun RoutePicker(p: Peer) {
                                     when (r) {
                                         "auto" -> "Picks the fastest route from your tests"
                                         "router" -> "Always the shared Wi-Fi"
-                                        "hotspot" -> "The PC hotspot; the PC keeps its internet"
+                                        "hotspot" -> if (pc) "The PC hotspot; the PC keeps its internet" else "A private Velox hotspot on one phone; the other may drop its Wi-Fi while on it"
                                         else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
                                     }
                                 }, fontSize = 11.sp, color = TextLo

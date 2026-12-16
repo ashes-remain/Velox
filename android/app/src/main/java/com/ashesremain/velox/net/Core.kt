@@ -482,7 +482,17 @@ object Core {
             "resume_offer" -> Resume.onOffer(p, j)
             "resume_info" -> Resume.onInfo(p, j)
             "resume_answer" -> Resume.onAnswer(p, j)
-            "p2p_end" -> thread(isDaemon = true) { if (Routes.joinedP2p) PhoneSwitch.deactivate(p, say = false) else Routes.removeP2p(); p.routeIp = null; if (p.activeRoute == "direct") p.activeRoute = null }
+            "p2p_end" -> thread(isDaemon = true) {
+                if (Routes.joinedP2p) PhoneSwitch.deactivate(p, say = false) else Routes.removeP2p()
+                if (Proto.routeOf(p.routeIp) == "direct") p.routeIp = null
+                if (p.activeRoute == "direct") p.activeRoute = null
+            }
+            // Phone hotspot between two phones
+            "lohs_create" -> thread(isDaemon = true) { PhoneHotspot.host { Core.send(p, it) } }
+            "lohs_ready", "lohs_failed" -> pending["lohs:" + p.id]?.complete(j)
+            "lohs_join" -> thread(isDaemon = true) { PhoneHotspot.onJoinRequest(p, j) }
+            "lohs_joined" -> PhoneHotspot.onJoined(p, j)
+            "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> SpeedState.line(j.optString("text"))
             "race_result" -> SpeedState.onRaceResult(p, j)

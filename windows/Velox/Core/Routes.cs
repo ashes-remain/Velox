@@ -376,7 +376,15 @@ public static class Race
     public static (double up, double down, int streams) Measure(Peer p, string route, string ip, bool deep)
     {
         double bestScore = -1, bu = 0, bd = 0; int bs = 4;
-        var counts = deep ? new[] { 1, 2, 4, 8 } : new[] { 2, 4, 8 };
+        // Quick (the race): with a known best stream count, one 2 s run each way is enough.
+        int saved = Settings.GetInt("best_streams_" + route, 0);
+        if (!deep && saved > 0)
+        {
+            double su = Speed.Upload(ip, 2, saved), sd = Speed.Download(ip, 2, saved);
+            Progress(p, $"{Label(route)} · {saved} streams: up {Fmt.N(su)} / down {Fmt.N(sd)} Mbps");
+            if (su > 0 || sd > 0) return (su, sd, saved);
+        }
+        var counts = deep ? new[] { 1, 2, 4, 8 } : new[] { 4, 8 };
         int secs = deep ? 3 : 1;
         foreach (var n in counts)
         {
@@ -563,13 +571,13 @@ public static class Race
         JsonObject? r = null;
         for (int attempt = 0; attempt < 2 && (r == null || Proto.S(r, "t") != "p2p_ready"); attempt++)
         {
-            if (attempt > 0) { Progress(p, "No group yet; asking the phone once more…"); Thread.Sleep(3000); }
+            if (attempt > 0) { Progress(p, "No group yet; asking the phone once more…"); Thread.Sleep(2000); }
             if (!Node.AwaitControl(p, 20_000)) return Entry("direct", false, note: "phone not connected");
             var t = Node.Expect("p2p:" + p.Id);
             if (!Node.Send(p, Proto.Obj(("t", "p2p_create")))) continue;
-            r = Node.Await("p2p:" + p.Id, t, 45_000);
+            r = Node.Await("p2p:" + p.Id, t, 20_000);
         }
-        if (r == null) return Entry("direct", false, note: "the phone did not create a Wi-Fi Direct group (no answer in 45 s, tried twice)");
+        if (r == null) return Entry("direct", false, note: "the phone did not create a Wi-Fi Direct group (no answer in 20 s, tried twice)");
         if (Proto.S(r, "t") == "p2p_failed") return Entry("direct", false, note: Proto.S(r, "reason"));
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         int freq = Proto.I(r, "freq");
@@ -590,7 +598,7 @@ public static class Race
         {
             Node.OneShot(gip, Proto.Obj(("t", "p2p_end")));
             Wlan.Leave(ssid, restore);
-            Thread.Sleep(3000);
+            Thread.Sleep(1500);
             if (p.Control == null) Node.Send(p, Proto.Obj(("t", "p2p_end")));
         }
     }
@@ -609,7 +617,7 @@ public static class Race
         if (err != null) { Hotspot.StopAsync().GetAwaiter().GetResult(); return Entry("hotspot", false, note: err); }
         try
         {
-            Thread.Sleep(3000);
+            Thread.Sleep(1000);
             if (!Node.AwaitControl(p, 15_000)) return Entry("hotspot", false, note: "phone not connected");
             var t = Node.Expect("hot:" + p.Id);
             Node.Send(p, Proto.Obj(("t", "hotspot_join"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"), ("deep", deep)));

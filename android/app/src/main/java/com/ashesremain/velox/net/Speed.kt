@@ -42,6 +42,39 @@ object Speed {
         } catch (_: Exception) {} finally { c.close() }
     }
 
+    /**
+     * Measures one route. Quick (the race): with a known best stream count for the route, one 2 s run each way;
+     * otherwise 4 and 8 streams for 1 s, then 2 s with the better. Deep (one route picked): 1, 2, 4, 8 streams, 3 s.
+     */
+    fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault()): Triple<Double, Double, Int> {
+        var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 4
+        val saved = Core.ctx.prefs().getInt("best_streams_$route", 0)
+        if (!deep && saved > 0) {
+            val u = upload(ip, 2, saved, factory); val d = download(ip, 2, saved, factory)
+            SpeedState.line("$label · $saved streams: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
+            if (u > 0 || d > 0) return Triple(u, d, saved)
+        }
+        val secs = if (deep) 3 else 1
+        for (n in if (deep) listOf(1, 2, 4, 8) else listOf(4, 8)) {
+            val u = upload(ip, secs, n, factory); val d = download(ip, secs, n, factory)
+            SpeedState.line("$label · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
+            if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
+        }
+        if (!deep && best > 0) {
+            val u = upload(ip, 2, bestN, factory); val d = download(ip, 2, bestN, factory)
+            if (minOf(u, d) > 0) { up = maxOf(up, u); down = maxOf(down, d) }
+        }
+        return Triple(up, down, bestN)
+    }
+
+    /** The other device's Wi-Fi link (band, link speed), or null. */
+    fun peerLink(p: Peer): JSONObject? {
+        val lf = java.util.concurrent.CompletableFuture<JSONObject>()
+        Core.pending["linkinfo:" + p.id] = lf
+        Core.send(p, Proto.obj("t" to "linkinfo_req"))
+        return try { lf.get(3, TimeUnit.SECONDS).optJSONObject("wifi") } catch (_: Exception) { null } finally { Core.pending.remove("linkinfo:" + p.id) }
+    }
+
     // ---------- client side (results in Mbit/s) ----------
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
@@ -180,8 +213,7 @@ object SpeedState {
         if (route == "router" && p.plat == "windows") { runFull(p); return }
         race.value = null; result.value = null; lines.value = emptyList()
         if (p.plat != "windows") {
-            // Two phones: this phone runs the test itself (Router and Wi-Fi Direct).
-            if (route == "hotspot") { line("Hotspot between two phones isn't available; use Wi-Fi Direct."); return }
+            // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot).
             running.value = true
             thread(isDaemon = true) {
                 try { PhoneSwitch.runTest(p, route) }

@@ -36,6 +36,7 @@ object Routes {
     /** Creates a Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
     fun hostP2p(out: (JSONObject) -> Unit) {
         if (joinedP2p) leaveP2p()
+        if (PhoneHotspot.hosting) PhoneHotspot.stopHost()
         p2pBusy = true
         Thread { Thread.sleep(20_000); p2pBusy = false }.start()
         val ctx = Core.ctx
@@ -232,21 +233,21 @@ object Routes {
         SpeedState.line("Wi-Fi Direct group removed")
     }
 
-    class Joined(val factory: SocketFactory, val leave: () -> Unit)
+    class Joined(val factory: SocketFactory, val network: Network? = null, val leave: () -> Unit)
 
     /** Joins a Wi-Fi network (the PC's hotspot) without touching saved networks where possible. */
     /** Set while the phone needs the user to join a network by hand (Android's join screen failed). */
     val manualJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 
-    private fun onHotspot(ssid: String) = hasIp("192.168.137.") || Beacon.wifiSsid() == ssid
+    private fun onHotspot(ssid: String, pc: Boolean) = (pc && hasIp("192.168.137.")) || Beacon.wifiSsid() == ssid
 
     /** Waits (up to 2 minutes) for the user to join [ssid] in Wi-Fi settings. */
-    private fun waitManualJoin(ssid: String, pass: String): Joined {
+    private fun waitManualJoin(ssid: String, pass: String, pc: Boolean): Joined {
         manualJoin.value = ssid to pass
         try {
             val end = now() + 120_000
             while (now() < end) {
-                if (onHotspot(ssid)) { Thread.sleep(1500); return Joined(SocketFactory.getDefault()) {} }
+                if (onHotspot(ssid, pc)) { Thread.sleep(1500); return Joined(SocketFactory.getDefault()) {} }
                 if (manualJoin.value == null) break // dismissed
                 Thread.sleep(1000)
             }
@@ -254,18 +255,19 @@ object Routes {
         } finally { manualJoin.value = null }
     }
 
-    fun joinWifi(ssid: String, pass: String): Joined {
+    /** Joins a hotspot: the PC's ([pc]) or another phone's. */
+    fun joinWifi(ssid: String, pass: String, pc: Boolean = true): Joined {
         val ctx = Core.ctx
         // Already on it (joined by hand, or earlier)? Use the connection as it is.
-        if (onHotspot(ssid)) return Joined(SocketFactory.getDefault()) {}
+        if (onHotspot(ssid, pc)) return Joined(SocketFactory.getDefault()) {}
         val prefs = ctx.prefs()
-        if (prefs.getBoolean("join_screen_broken", false)) return waitManualJoin(ssid, pass)
+        if (prefs.getBoolean("join_screen_broken", false)) return waitManualJoin(ssid, pass, pc)
         try { return joinWifiSpecifier(ssid, pass) }
         catch (e: Exception) {
             // Some phones (Huawei on Android 10, for one) can't find the network on Android's join screen.
             if (Build.VERSION.SDK_INT >= 29) {
                 prefs.edit().putBoolean("join_screen_broken", true).apply()
-                return waitManualJoin(ssid, pass)
+                return waitManualJoin(ssid, pass, pc)
             }
             throw e
         }
@@ -285,13 +287,13 @@ object Routes {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { f.complete(network) }
                 override fun onUnavailable() { f.completeExceptionally(IllegalStateException("Could not join $ssid")) }
-                override fun onLost(network: Network) { RouteSwitch.lost() }
+                override fun onLost(network: Network) { RouteSwitch.lost(); PhoneHotspot.lost() }
             }
             cm.requestNetwork(req, cb, 60_000)
             val leave: () -> Unit = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
             val net = try { f.get(65, TimeUnit.SECONDS) } catch (e: Exception) { leave(); throw IllegalStateException(e.cause?.message ?: "Could not join $ssid") }
             Thread.sleep(1500)
-            return Joined(net.socketFactory, leave)
+            return Joined(net.socketFactory, net, leave)
         } else {
             val prev = wm.connectionInfo?.networkId ?: -1
             val conf = WifiConfiguration().apply { SSID = "\"$ssid\""; preSharedKey = "\"$pass\"" }
@@ -307,7 +309,7 @@ object Routes {
                 Thread.sleep(500)
             }
             Thread.sleep(1500)
-            return Joined(SocketFactory.getDefault(), leave)
+            return Joined(SocketFactory.getDefault(), null, leave)
         }
     }
 
@@ -326,19 +328,7 @@ object Routes {
             val factory = joined.factory
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
-            val deep = j.optBoolean("deep")
-            var up = 0.0; var down = 0.0; var best = -1.0; var bestN = 4
-            val secs = if (deep) 3 else 1
-            for (n in if (deep) listOf(1, 2, 4, 8) else listOf(2, 4, 8)) {
-                val u = Speed.upload(ip, secs, n, factory); val d = Speed.download(ip, secs, n, factory)
-                SpeedState.line("Hotspot · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
-                if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
-            }
-            if (!deep && best > 0) {
-                // Slightly longer check with the best count: 1 s tests read low on fast links.
-                val u = Speed.upload(ip, 2, bestN, factory); val d = Speed.download(ip, 2, bestN, factory)
-                if (minOf(u, d) > 0) { up = maxOf(up, u); down = maxOf(down, d) }
-            }
+            val (up, down, bestN) = Speed.measure(ip, "hotspot", j.optBoolean("deep"), "Hotspot", factory)
             val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
