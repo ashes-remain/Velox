@@ -331,6 +331,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
         }
         HorizontalDivider(color = Line)
+        ManualJoinBanner()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(events) { e -> EventView(e, tick, p) }
         }
@@ -376,57 +377,84 @@ fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
             Column(
-                Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) Red else Surface1)
+                Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) (if (e.pending) Color(0xFF6B2A27) else Red) else Surface1)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(e.text, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
-                Text(timeFmt.format(Date(e.time)), color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
+                    if (e.pending) {
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(18.dp).clickable { Core.remove(p, e) })
+                    }
+                }
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(4.dp))
+        is ResumeEvent -> {
+            Core.tick.collectAsState().value
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
+                    .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallAction("Continue", Icons.Filled.PlayArrow) { Thread { Resume.answer(p, e, true) }.start() }
+                    SmallAction("Discard", Icons.Filled.Close) { Thread { Resume.answer(p, e, false) }.start() }
+                }
+            }
+        }
         is TransferEvent -> TransferCard(e, p)
     }
 }
 
 /** Reads the global tick itself, so the card redraws live while a transfer runs. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransferCard(e: TransferEvent, p: Peer) {
     val t = Core.tick.collectAsState().value
     val ctx = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
     // Check the saved files now and then: a record stays, even if the files were moved.
     val gone = remember(e.finished, t / 5000) {
         e.finished && e.ok && e.paths.isNotEmpty() && Platform.exists(e.paths[0]).not() && !java.io.File(e.folder).exists()
     }
-    fun say(m: String?) { if (m != null) Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show() }
+    fun say(m: String?) { e.note = m ?: ""; if (m != null) Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show() }
     val target = if (e.files == 1 || e.folder.isEmpty()) e.paths.firstOrNull() else null
     val shown = e.shown()
     val pct = if (e.total > 0) (shown.toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
     val secs = e.activeMs() / 1000.0
     val speed = e.mbps()
+    val waiting = !e.finished && e.startMs == 0L && (e.status.startsWith("Waiting for") || e.status.startsWith("Connecting"))
+
+    fun x() {
+        when {
+            !e.finished && e.startMs > 0 -> confirm = true                 // running: ask first
+            !e.finished -> { Thread { Sender.userCancel(p, e) }.start(); Core.remove(p, e) }  // waiting or queued
+            else -> { if (!e.ok) Resume.discard(e.xfer); Core.remove(p, e) } // finished: only the card goes
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        containerColor = Surface1,
+        title = { Text(if (e.mine) "Stop sending?" else "Stop receiving?", color = TextHi) },
+        text = { Text("${e.title}\n${Platform.size(shown)} of ${Platform.size(e.total)} done. The half-received file is deleted.", color = TextLo) },
+        confirmButton = { TextButton(onClick = { confirm = false; Thread { Sender.userCancel(p, e) }.start(); Core.remove(p, e) }) { Text("Stop", color = Red) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep going", color = Yellow) } }
+    )
+
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
         Column(
-            Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
+            Modifier.width(300.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (e.mine) Color(0xFF1F1416) else Surface1)
-                .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp))
-                .combinedClickable(
-                    onClick = {
-                        if (!e.finished || e.paths.isEmpty()) return@combinedClickable
-                        if (target != null) say(Platform.open(ctx, target)) else menu = true
-                    },
-                    onLongClick = { if (e.paths.isNotEmpty()) menu = true }
-                ).padding(12.dp)
+                .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp)).padding(12.dp)
         ) {
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                if (target != null) DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; say(Platform.open(ctx, target)) })
-                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; say(Platform.share(ctx, e.paths)) })
-                if (!e.paths.first().startsWith("content://") || e.folder.isNotEmpty())
-                    DropdownMenuItem(text = { Text("Show in folder") }, onClick = {
-                        menu = false; say(Platform.showFolder(ctx, e.folder.ifEmpty { e.paths.first() }))
-                    })
+            Row(verticalAlignment = Alignment.Top) {
+                Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Box(Modifier.size(28.dp).clip(CircleShape).clickable { x() }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Close, "Remove", tint = TextLo, modifier = Modifier.size(18.dp))
+                }
             }
-            Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -451,13 +479,18 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
             if (e.route.isNotEmpty()) Text("via ${Proto.routeLabel(e.route)}", color = TextLo, fontSize = 12.sp)
             if (gone) Text("Moved or deleted", color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            else if (e.finished && e.ok && e.paths.isNotEmpty())
-                Text(if (target != null) "Tap to open · hold for more" else "Tap for options", color = TextLo, fontSize = 11.sp)
-            if (!e.finished) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (e.startMs > 0) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
+            else if (e.note.isNotEmpty()) Text(e.note, color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (e.finished && e.ok && e.paths.isNotEmpty() && !gone) {
+                    if (target != null) SmallAction("Open", Icons.Filled.PlayArrow) { say(Platform.open(ctx, target)) }
+                    if (!e.paths.first().startsWith("content://") || e.folder.isNotEmpty())
+                        SmallAction("Folder", Icons.Filled.Folder) { say(Platform.showFolder(ctx, e.folder.ifEmpty { e.paths.first() })) }
+                    SmallAction("Share", Icons.AutoMirrored.Filled.Send) { say(Platform.share(ctx, e.paths)) }
+                }
+                if (!e.finished && e.startMs > 0) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
                     val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
                 }
-                SmallAction("Cancel", Icons.Filled.Close) { Thread { Sender.userCancel(p, e) }.start() }
+                if (waiting && e.mine) SmallAction("Retry", Icons.Filled.Bluetooth) { e.wantRetry = true }
             }
         }
     }
@@ -843,4 +876,31 @@ fun MyQrDialog(onClose: () -> Unit) {
             }
         }
     )
+}
+
+// ---------------------------------------------------------------- joining a network by hand
+/** Shown when Android's join screen can't find the PC hotspot (some phones): the user joins it in Wi-Fi settings. */
+@Composable
+fun ManualJoinBanner() {
+    val mj by Routes.manualJoin.collectAsState()
+    val v = mj ?: return
+    val ctx = LocalContext.current
+    Column(
+        Modifier.padding(12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Yellow).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text("Join ${v.first} in Wi-Fi settings", color = Color(0xFF17140A), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Password: ${v.second}\nVelox carries on by itself as soon as you're connected.", color = Color(0xFF17140A), fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17140A), contentColor = Yellow)) { Text("Open Wi-Fi settings") }
+            Button(onClick = {
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("password", v.second))
+                Toast.makeText(ctx, "Password copied", Toast.LENGTH_SHORT).show()
+            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17140A), contentColor = Yellow)) { Text("Copy password") }
+        }
+        Text("Cancel", color = Color(0xFF17140A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { Routes.manualJoin.value = null })
+    }
 }

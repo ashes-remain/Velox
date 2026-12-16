@@ -67,14 +67,29 @@ object Platform {
     /** Opens with the system "Open with" chooser. Returns an error message, or null. */
     fun open(ctx: Context, path: String): String? {
         if (!exists(path)) return "This file was moved or deleted"
+        val type = mime(path)
+        // An app installer only opens for apps allowed to "install unknown apps".
+        if (type == "application/vnd.android.package-archive" && Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+            try {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {}
+            return "Allow Velox to install apps, then tap Open again"
+        }
         return try {
+            val uri = uriFor(path)
             val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
-                .setDataAndType(uriFor(path), mime(path))
+                .setDataAndType(uri, type)
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            ctx.startActivity(android.content.Intent.createChooser(i, "Open with")
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            // The permission to read must travel with the chooser too (needed for files you sent from the picker).
+            i.clipData = android.content.ClipData.newRawUri("", uri)
+            val chooser = android.content.Intent.createChooser(i, "Open with")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            chooser.clipData = i.clipData
+            ctx.startActivity(chooser)
             null
-        } catch (e: Exception) { "No app can open this file" }
+        } catch (e: SecurityException) { "Android didn't give Velox permission to open this file again; use Show in folder" }
+        catch (e: Exception) { "No app can open this type of file" }
     }
 
     fun share(ctx: Context, paths: List<String>): String? {

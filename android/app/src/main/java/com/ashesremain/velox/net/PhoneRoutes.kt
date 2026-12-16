@@ -43,9 +43,17 @@ object PhoneSwitch {
 
     /** Every finished transfer is also a measurement of the route it used. */
     fun record(p: Peer, route: String, bytes: Long, ms: Long) {
-        if (p.plat != "android" || bytes < (50L shl 20) || ms <= 0) return
+        // Only big transfers count (short ones never reach full speed), averaged with what's saved.
+        if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         val mbps = bytes * 8.0 / ms / 1000.0
-        if (route == "direct") saveDirect(p, true, mbps) else if (route == "router" || route.isEmpty()) saveRouter(p, mbps)
+        if (route == "direct") {
+            val old = load("rs_${p.id}").optJSONObject("direct")
+            val v = if (old != null && old.optBoolean("ok") && old.optDouble("score") > 0) (old.optDouble("score") + mbps) / 2 else mbps
+            saveDirect(p, true, v)
+        } else if (route == "router" || route.isEmpty()) {
+            val old = load(routerKey(p))
+            saveRouter(p, if (old.has("score") && now() - old.optLong("at") < ROUTER_FRESH) (old.optDouble("score") + mbps) / 2 else mbps)
+        }
     }
 
     /** Saved figures for the speed screen: route to (Mbit/s, ok, when). */
@@ -65,7 +73,8 @@ object PhoneSwitch {
     fun activate(p: Peer): Boolean {
         busy()
         try {
-            if (p.activeRoute == "direct") return true
+            // One group per pair: if we're already linked by Wi-Fi Direct (either way) and it answers, use it.
+            if (p.activeRoute == "direct") { if (Core.reachable(p)) return true; p.routeIp = null; p.activeRoute = null }
             noRouterHold = !viaRouter(p)
             var creds: JSONObject? = null
             if (viaRouter(p)) {
@@ -81,11 +90,16 @@ object PhoneSwitch {
                 p.add(InfoEvent("Asking ${p.name} over Bluetooth to create a Wi-Fi Direct group…"))
                 creds = Beacon.askPhoneGroup(p)
             } else throw IllegalStateException("not reachable (no shared Wi-Fi, not seen over Bluetooth)")
+            if ((creds == null || creds.optString("t") != "p2p_ready") && viaRouter(p) && swapRoles(p)) return true
             if (creds == null) throw IllegalStateException("${p.name} did not create a group (no answer in 45 s, tried twice)")
             if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
             p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
             val gip = Routes.joinP2p(creds.getString("ssid"), creds.getString("pass"))
             p.routeIp = gip; p.activeRoute = "direct"
+            // Tell the host our Wi-Fi Direct address, so it sends to us that way too.
+            Routes.p2pIp()?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+            val band = creds.optInt("freq").let { if (it >= 4900) "5 GHz" else if (it > 0) "2.4 GHz" else "" }
+            if (band.isNotEmpty()) p.add(InfoEvent("Wi-Fi Direct group on $band (${creds.optInt("freq")} MHz)"))
             if (p.control == null) {
                 // No router link: the control connection goes over Wi-Fi Direct too.
                 val real = if (creds.optString("id").isNotEmpty()) Core.peerFor(creds.optString("id")) else p
@@ -106,6 +120,34 @@ object PhoneSwitch {
         }
     }
 
+    /** The other phone couldn't host: we host, and ask it to join (over the router link). */
+    private fun swapRoles(p: Peer): Boolean {
+        p.add(InfoEvent("${p.name} couldn't host Wi-Fi Direct; trying the other way round (this phone hosts)…"))
+        val f = CompletableFuture<JSONObject>()
+        Routes.hostP2p { f.complete(it) }
+        val mine = try { f.get(45, TimeUnit.SECONDS) } catch (_: Exception) { null }
+        if (mine?.optString("t") != "p2p_ready") { p.add(InfoEvent("This phone couldn't host either (${mine?.optString("reason") ?: "no group"})")); return false }
+        val r = CompletableFuture<JSONObject>()
+        Core.pending["p2pjoin:" + p.id] = r
+        Core.send(p, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass")))
+        val ans = try { r.get(60, TimeUnit.SECONDS) } catch (_: Exception) { null } finally { Core.pending.remove("p2pjoin:" + p.id) }
+        val ip = ans?.optString("ip") ?: ""
+        if (ip.isEmpty()) { p.add(InfoEvent("${p.name} couldn't join our group (${ans?.optString("reason") ?: "no answer"})")); Routes.removeP2p(); return false }
+        p.routeIp = ip; p.activeRoute = "direct"; noRouterHold = false
+        p.add(InfoEvent("Now on Wi-Fi Direct (this phone hosts)"))
+        Core.publish(); watch(p)
+        return true
+    }
+
+    /** The other phone asks us to join its group (role swap). Replies with our Wi-Fi Direct address. */
+    fun onJoinRequest(p: Peer, j: JSONObject) {
+        try {
+            val gip = Routes.joinP2p(j.getString("ssid"), j.getString("pass"))
+            p.routeIp = gip; p.activeRoute = "direct"
+            Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to (Routes.p2pIp() ?: ""), "swap" to true))
+        } catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to "", "swap" to true, "reason" to (e.message ?: "join failed"))) }
+    }
+
     /** A link made from a QR code (we already joined): use it and hold it like any other. */
     fun adopt(p: Peer, gip: String) {
         noRouterHold = !viaRouter(p)
@@ -115,7 +157,7 @@ object PhoneSwitch {
     fun deactivate(p: Peer, say: Boolean = true) {
         if (p.activeRoute != "direct") return
         val sent = Core.send(p, Proto.obj("t" to "p2p_end"))
-        Routes.leaveP2p()
+        if (Routes.joinedP2p) Routes.leaveP2p() else if (Routes.hosting) Routes.removeP2p()
         if (!sent && p.btNearby) thread(isDaemon = true) { Beacon.endPhoneGroup(p) }
         p.routeIp = null; p.activeRoute = null
         p.control?.let { if (Proto.routeOf(it.remoteIp) == "direct") it.close() }

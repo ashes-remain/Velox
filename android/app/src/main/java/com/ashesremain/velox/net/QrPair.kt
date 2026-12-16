@@ -41,9 +41,12 @@ object QrPair {
         open.value = p.id
         thread(isDaemon = true) {
             p.add(InfoEvent("Paired by QR code; connecting…"))
-            // 1. Same Wi-Fi?
+            // A scan starts clean: forget any leftover route that may no longer exist.
+            if (p.activeRoute == "direct" && !Core.reachable(p)) { p.routeIp = null; p.activeRoute = null }
+            val wantDirect = p.manualRoute == "direct" && !u.getQueryParameter("ds").isNullOrEmpty()
+            // 1. Same Wi-Fi? (unless Wi-Fi Direct was picked by hand: then join the code's group)
             val ips = (u.getQueryParameter("ips") ?: "").split(',').filter { it.isNotBlank() && Proto.routeOf(it) == "router" }
-            for (ip in ips) if (reachable(ip)) {
+            if (!wantDirect) for (ip in ips) if (reachable(ip)) {
                 p.addrs["router"] = ip; p.seen["router"] = now(); p.lastSeen = now(); p.lostAt = 0
                 if (Core.awaitControl(p, 10_000)) { p.add(InfoEvent("Connected over the shared Wi-Fi")); Core.publish(); return@thread }
             }
@@ -60,7 +63,8 @@ object QrPair {
                     val gip = Routes.joinP2p(ds, dp)
                     PhoneSwitch.adopt(p, gip)
                     p.lostAt = 0
-                    Core.dial(p, gip)
+                    if (p.control == null) Core.dial(p, gip)
+                    else Routes.p2pIp()?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
                     p.add(InfoEvent(if (Core.awaitControl(p, 10_000)) "Connected over Wi-Fi Direct" else "Joined the group, but the phone didn't answer"))
                 } catch (e: Exception) { p.add(InfoEvent("Could not join Wi-Fi Direct: ${e.message}")) }
                 Core.publish(); return@thread

@@ -1,0 +1,157 @@
+package com.ashesremain.velox.net
+
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Resuming interrupted transfers.
+ * The receiver keeps its half-received files (.velox-part) and a record of which pieces arrived; the sender keeps a
+ * record of what it was sending. When the two devices meet again, both show "Continue …?" and the first answer wins.
+ * The sender then sends only the missing pieces (each piece is checked, as always). Records older than 3 days are
+ * removed with their files. A cancelled transfer keeps nothing.
+ */
+object Resume {
+    private const val MAX_AGE = 3L * 86_400_000L
+    private fun dir() = File(Core.ctx.filesDir, "resume").apply { mkdirs() }
+    private fun outFile(x: String) = File(dir(), "out_$x.json")
+    private fun inFile(x: String) = File(dir(), "in_$x.json")
+    private val offered = ConcurrentHashMap.newKeySet<String>()
+
+    private fun write(f: File, j: JSONObject) {
+        try { val t = File(f.path + ".tmp"); t.writeText(j.toString()); if (!t.renameTo(f)) { f.delete(); t.renameTo(f) } } catch (_: Exception) {}
+    }
+    private fun read(f: File): JSONObject? = try { if (f.exists()) JSONObject(f.readText()) else null } catch (_: Exception) { null }
+
+    /** Startup: drop records (and half-files) older than 3 days. */
+    fun load() {
+        try {
+            for (f in dir().listFiles() ?: emptyArray()) {
+                val j = read(f) ?: continue
+                if (now() - j.optLong("at") > MAX_AGE) {
+                    if (f.name.startsWith("in_")) deleteParts(j)
+                    f.delete()
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    // ---------------- sender side ----------------
+    fun saveOut(p: Peer, job: OutgoingJob, chunk: Int) {
+        val items = JSONArray()
+        for (s in job.items) items.put(JSONObject().put("path", s.path).put("size", s.size).put("mtime", s.mtime).put("dir", s.dir)
+            .put("src", s.file?.absolutePath ?: s.uri?.toString() ?: ""))
+        write(outFile(job.ev.xfer), JSONObject().put("xfer", job.ev.xfer).put("peer", p.id).put("title", job.title)
+            .put("total", job.ev.total).put("files", job.ev.files).put("chunk", chunk).put("at", now()).put("items", items))
+    }
+    fun deleteOut(xfer: String) { outFile(xfer).delete() }
+    fun hasOut(xfer: String) = outFile(xfer).exists()
+
+    // ---------------- receiver side ----------------
+    fun saveIn(inc: Incoming) {
+        val files = JSONArray()
+        for (f in inc.files.values) files.put(JSONObject().put("i", f.index).put("final", f.final.absolutePath).put("size", f.size)
+            .put("mtime", f.mtime).put("complete", f.complete).put("done", JSONArray(f.doneChunks.toList())))
+        val dirs = JSONArray()
+        for ((d, t) in inc.dirs) dirs.put(JSONObject().put("path", d.absolutePath).put("mtime", t))
+        write(inFile(inc.xfer), JSONObject().put("xfer", inc.xfer).put("peer", inc.peer.id).put("title", inc.ev.title)
+            .put("total", inc.ev.total).put("count", inc.ev.files).put("chunk", inc.chunk).put("at", now())
+            .put("files", files).put("dirs", dirs).put("folder", inc.ev.folder))
+    }
+    fun inRecord(xfer: String): JSONObject? = read(inFile(xfer))
+    fun deleteIn(xfer: String, parts: Boolean) {
+        if (parts) read(inFile(xfer))?.let { deleteParts(it) }
+        inFile(xfer).delete()
+    }
+    private fun deleteParts(j: JSONObject) {
+        val a = j.optJSONArray("files") ?: return
+        for (k in 0 until a.length()) { val o = a.getJSONObject(k); if (!o.optBoolean("complete")) File(o.optString("final") + ".velox-part").delete() }
+    }
+    fun haveBytes(j: JSONObject): Long {
+        val chunk = j.optInt("chunk", 8 shl 20).toLong()
+        var have = 0L
+        val a = j.optJSONArray("files") ?: return 0
+        for (k in 0 until a.length()) {
+            val o = a.getJSONObject(k); val size = o.optLong("size")
+            if (o.optBoolean("complete")) { have += size; continue }
+            val d = o.optJSONArray("done") ?: continue
+            for (x in 0 until d.length()) have += minOf(chunk, size - d.getInt(x) * chunk).coerceAtLeast(0)
+        }
+        return have
+    }
+
+    /** Discard from this device (the X on an interrupted card). */
+    fun discard(xfer: String) { deleteOut(xfer); deleteIn(xfer, parts = true) }
+
+    // ---------------- the "Continue?" prompt ----------------
+    /** Connected to [p]: offer every transfer this device was sending to it. */
+    fun offerAll(p: Peer) {
+        for (f in dir().listFiles() ?: emptyArray()) {
+            if (!f.name.startsWith("out_") || f.name.endsWith(".tmp")) continue
+            val j = read(f) ?: continue
+            if (j.optString("peer") != p.id) continue
+            val x = j.optString("xfer")
+            if (!offered.add(x) || Sender.isBusy(x)) continue
+            val ev = ResumeEvent(x, j.optString("title")).apply { text = "Continue sending ${j.optString("title")} to ${p.name}?" }
+            p.add(ev)
+            Core.send(p, Proto.obj("t" to "resume_offer", "xfer" to x, "title" to j.optString("title"), "total" to j.optLong("total")))
+        }
+    }
+
+    fun onOffer(p: Peer, j: JSONObject) {
+        val x = j.optString("xfer")
+        if (p.events.value.any { it is ResumeEvent && it.xfer == x }) return
+        val rec = inRecord(x)
+        val have = rec?.let { haveBytes(it) } ?: 0L
+        val total = j.optLong("total")
+        val ev = ResumeEvent(x, j.optString("title")).apply {
+            text = "Continue receiving ${j.optString("title")} from ${p.name}? " +
+                if (rec != null) "(${Platform.size(have)} of ${Platform.size(total)} already here)" else "(starts over: nothing was kept)"
+        }
+        p.add(ev)
+        Core.send(p, Proto.obj("t" to "resume_info", "xfer" to x, "have" to have, "total" to total))
+    }
+
+    fun onInfo(p: Peer, j: JSONObject) {
+        val ev = p.events.value.firstOrNull { it is ResumeEvent && it.xfer == j.optString("xfer") } as? ResumeEvent ?: return
+        ev.text = "Continue sending ${ev.title} to ${p.name}? (${Platform.size(j.optLong("have"))} of ${Platform.size(j.optLong("total"))} already there)"
+        Core.tick.value = now()
+    }
+
+    /** This device's user answered. */
+    fun answer(p: Peer, ev: ResumeEvent, ok: Boolean) {
+        if (ev.answered) return
+        ev.answered = true
+        Core.send(p, Proto.obj("t" to "resume_answer", "xfer" to ev.xfer, "ok" to ok))
+        apply(p, ev, ok)
+    }
+
+    /** The other device answered first. */
+    fun onAnswer(p: Peer, j: JSONObject) {
+        val ev = p.events.value.firstOrNull { it is ResumeEvent && it.xfer == j.optString("xfer") } as? ResumeEvent
+        if (ev != null) { if (ev.answered) return; ev.answered = true }
+        apply(p, ev ?: ResumeEvent(j.optString("xfer"), ""), j.optBoolean("ok"))
+    }
+
+    private fun apply(p: Peer, ev: ResumeEvent, ok: Boolean) {
+        Core.remove(p, ev)
+        val out = read(outFile(ev.xfer))
+        if (!ok) {
+            discard(ev.xfer)
+            p.add(InfoEvent("Not continuing ${ev.title.ifEmpty { "the transfer" }}; the half-received file was removed"))
+            return
+        }
+        if (out == null) return // we're the receiver: the sender sends a resume offer now
+        val items = ArrayList<Src>()
+        val a = out.optJSONArray("items") ?: JSONArray()
+        for (k in 0 until a.length()) {
+            val o = a.getJSONObject(k)
+            val src = o.optString("src")
+            items += if (src.startsWith("content://")) Src(o.optString("path"), o.optLong("size"), o.optLong("mtime"), o.optBoolean("dir"), Uri.parse(src))
+            else Src(o.optString("path"), o.optLong("size"), o.optLong("mtime"), o.optBoolean("dir"), null, if (src.isNotEmpty()) File(src) else null)
+        }
+        Sender.enqueueResume(p, ev.xfer, out.optString("title"), items, out.optInt("chunk", 8 shl 20))
+    }
+}

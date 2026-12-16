@@ -27,7 +27,14 @@ import kotlin.concurrent.thread
 fun now() = System.currentTimeMillis()
 
 sealed class Event { abstract val time: Long }
-class TextEvent(val mine: Boolean, val text: String, override val time: Long = now()) : Event()
+class TextEvent(val mine: Boolean, val text: String, override val time: Long = now()) : Event() {
+    /** Not sent yet: waits for the device to connect. */
+    @Volatile var pending = false
+}
+class ResumeEvent(val xfer: String, val title: String, override val time: Long = now()) : Event() {
+    @Volatile var text = ""
+    @Volatile var answered = false
+}
 class InfoEvent(val text: String, override val time: Long = now()) : Event()
 class TransferEvent(
     val xfer: String, val mine: Boolean, val title: String, val total: Long, val files: Int,
@@ -52,6 +59,10 @@ class TransferEvent(
     @Volatile var paths: List<String> = emptyList()
     /** Top folder of a received folder transfer, if any. */
     @Volatile var folder: String = ""
+    /** Set by Retry on a waiting card: try connecting again. */
+    @Volatile var wantRetry = false
+    /** A short problem shown on the card (e.g. "No app can open this file"). */
+    @Volatile var note = ""
     /** Bytes that were already on the other side (skipped): shown in progress, not in speed. */
     @Volatile var skipped = 0L
 
@@ -178,7 +189,19 @@ object Core {
             mcLock = wm.createMulticastLock("velox").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
         History.load()
+        Resume.load()
         publish()
+        // Wi-Fi Direct connects and drops are announced by Android: notice a group that ended.
+        try {
+            val f = android.content.IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
+            androidx.core.content.ContextCompat.registerReceiver(ctx, object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, i: android.content.Intent) {
+                    @Suppress("DEPRECATION")
+                    val info = i.getParcelableExtra<android.net.wifi.p2p.WifiP2pInfo>(android.net.wifi.p2p.WifiP2pManager.EXTRA_WIFI_P2P_INFO)
+                    if (info != null && !info.groupFormed) thread(isDaemon = true) { Routes.onP2pDown() }
+                }
+            }, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        } catch (_: Exception) {}
         thread(name = "velox-server", isDaemon = true) { serverLoop() }
         thread(name = "velox-disc-rx", isDaemon = true) { discoveryRx() }
         thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
@@ -426,6 +449,8 @@ object Core {
                 p.lastSeen = now()
                 publish()
                 History.changed(p)
+                // Now connected: send waiting messages and offer to continue interrupted transfers.
+                thread(isDaemon = true) { Thread.sleep(500); flushTexts(p); Resume.offerAll(p) }
             }
             return
         }
@@ -450,7 +475,14 @@ object Core {
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> Routes.hostP2p(p)
             "p2p_ready", "p2p_failed" -> pending["p2p:" + p.id]?.complete(j)
-            "p2p_end" -> Routes.removeP2p()
+            // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
+            "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
+                else if (j.optString("ip").isNotEmpty()) { p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
+            "p2p_join" -> thread(isDaemon = true) { PhoneSwitch.onJoinRequest(p, j) }
+            "resume_offer" -> Resume.onOffer(p, j)
+            "resume_info" -> Resume.onInfo(p, j)
+            "resume_answer" -> Resume.onAnswer(p, j)
+            "p2p_end" -> thread(isDaemon = true) { if (Routes.joinedP2p) PhoneSwitch.deactivate(p, say = false) else Routes.removeP2p(); p.routeIp = null; if (p.activeRoute == "direct") p.activeRoute = null }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> SpeedState.line(j.optString("text"))
             "race_result" -> SpeedState.onRaceResult(p, j)
@@ -464,8 +496,32 @@ object Core {
         }
     }
 
+    /** Sends a message, or keeps it (with a clock) until the device is connected. Never lost. */
     fun sendText(p: Peer, text: String) {
-        val ok = send(p, Proto.obj("t" to "msg", "id" to UUID.randomUUID().toString(), "text" to text))
-        p.add(if (ok) TextEvent(true, text) else InfoEvent("Not delivered: ${p.name} is not connected"))
+        val e = TextEvent(true, text)
+        if (!send(p, Proto.obj("t" to "msg", "id" to UUID.randomUUID().toString(), "text" to text))) {
+            e.pending = true
+            if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { Sender.autoConnect(p) }
+        }
+        p.add(e)
+    }
+
+    fun flushTexts(p: Peer) {
+        for (e in p.events.value) if (e is TextEvent && e.mine && e.pending) {
+            if (send(p, Proto.obj("t" to "msg", "id" to UUID.randomUUID().toString(), "text" to e.text))) e.pending = false else break
+        }
+        History.changed(p); tick.value = now()
+    }
+
+    /** Takes an item out of the chat (the files it points at are not touched). */
+    fun remove(p: Peer, e: Event) {
+        synchronized(p) { p.events.value = p.events.value.filter { it !== e } }
+        History.changed(p)
+    }
+
+    /** A 2 s check that the other side answers on its current address. */
+    fun reachable(p: Peer): Boolean {
+        val ip = p.ip ?: return false
+        return try { p.factory().createSocket().use { it.connect(InetSocketAddress(ip, Proto.PORT), 2000); true } } catch (_: Exception) { false }
     }
 }

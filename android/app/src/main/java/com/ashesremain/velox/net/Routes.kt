@@ -36,6 +36,8 @@ object Routes {
     /** Creates a Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
     fun hostP2p(out: (JSONObject) -> Unit) {
         if (joinedP2p) leaveP2p()
+        p2pBusy = true
+        Thread { Thread.sleep(20_000); p2pBusy = false }.start()
         val ctx = Core.ctx
         try {
             val m = ctx.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
@@ -101,6 +103,41 @@ object Routes {
     }
 
     @Volatile var joinedP2p = false
+    /** True while a group is being made, joined or removed: connection-change broadcasts are expected then. */
+    @Volatile var p2pBusy = false
+
+    /** Removes the current group and waits until Android confirms (so the next step doesn't collide). */
+    private fun removeGroupAndWait(m: WifiP2pManager, c: WifiP2pManager.Channel) {
+        val f = CompletableFuture<Boolean>()
+        try {
+            m.removeGroup(c, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() { f.complete(true) }
+                override fun onFailure(reason: Int) { f.complete(false) }
+            })
+            f.get(5, TimeUnit.SECONDS)
+        } catch (_: Exception) {}
+        Thread.sleep(1500)
+    }
+
+    /** This phone's own Wi-Fi Direct address, if it has one. */
+    fun p2pIp(): String? = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp }.flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }.firstOrNull { it.startsWith("192.168.49.") }
+    } catch (_: Exception) { null }
+
+    /** A Wi-Fi Direct group this phone was in (as host or client) is gone: forget routes that used it. */
+    fun onP2pDown() {
+        if (p2pBusy) return
+        joinedP2p = false; hosting = false
+        for (p in Core.peers.value) if (p.activeRoute == "direct" || Proto.routeOf(p.routeIp) == "direct") {
+            val manual = p.manualRoute == "direct"
+            p.routeIp = null; p.activeRoute = null
+            p.control?.let { if (Proto.routeOf(it.remoteIp) == "direct") it.close() }
+            p.add(InfoEvent(if (manual) "Wi-Fi Direct ended; setting it up again…" else "Wi-Fi Direct ended"))
+            if (manual && p.plat == "android") kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(3000); PhoneSwitch.activate(p) }
+        }
+        Core.publish()
+    }
 
     /**
      * Joins another phone's Wi-Fi Direct group as a client (Android 10+: no prompt). This phone stays on its
@@ -109,25 +146,43 @@ object Routes {
     fun joinP2p(ssid: String, pass: String): String {
         if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("joining Wi-Fi Direct needs Android 10 or newer on this phone")
         val (m, c) = ensure()
-        if (hosting) removeP2p()
-        val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(pass).enablePersistentMode(false).build()
-        val f = CompletableFuture<Boolean>()
-        m.connect(c, cfg, object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { f.complete(true) }
-            override fun onFailure(reason: Int) { f.completeExceptionally(IllegalStateException("Wi-Fi Direct connect failed (code $reason)")) }
-        })
-        f.get(15, TimeUnit.SECONDS)
-        joinedP2p = true
-        val end = now() + 30_000
-        while (now() < end) {
-            val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
-            m.requestConnectionInfo(c) { inf.complete(it) }
-            val i = try { inf.get(3, TimeUnit.SECONDS) } catch (_: Exception) { null }
-            if (i != null && i.groupFormed && !i.isGroupOwner && i.groupOwnerAddress != null && hasIp("192.168.49.")) return i.groupOwnerAddress.hostAddress ?: "192.168.49.1"
-            Thread.sleep(500)
-        }
-        leaveP2p()
-        throw IllegalStateException("joined the group but got no address")
+        p2pBusy = true
+        try {
+            // A phone can't host one group and join another: close ours first and let Android settle.
+            if (hosting || joinedP2p) { hosting = false; joinedP2p = false; removeGroupAndWait(m, c) }
+            val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(pass).enablePersistentMode(false).build()
+            var last: Exception? = null
+            for (attempt in 0..1) {
+                try {
+                    val f = CompletableFuture<Boolean>()
+                    m.connect(c, cfg, object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() { f.complete(true) }
+                        override fun onFailure(reason: Int) {
+                            val why = when (reason) { 0 -> "internal error"; 1 -> "not supported"; 2 -> "Wi-Fi Direct is busy"; else -> "code $reason" }
+                            f.completeExceptionally(IllegalStateException("Wi-Fi Direct connect failed ($why)"))
+                        }
+                    })
+                    f.get(15, TimeUnit.SECONDS)
+                    joinedP2p = true
+                    val end = now() + 30_000
+                    while (now() < end) {
+                        val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
+                        m.requestConnectionInfo(c) { inf.complete(it) }
+                        val i = try { inf.get(3, TimeUnit.SECONDS) } catch (_: Exception) { null }
+                        if (i != null && i.groupFormed && !i.isGroupOwner && i.groupOwnerAddress != null && hasIp("192.168.49."))
+                            return i.groupOwnerAddress.hostAddress ?: "192.168.49.1"
+                        Thread.sleep(500)
+                    }
+                    throw IllegalStateException("joined the group but got no address")
+                } catch (e: Exception) {
+                    last = (e.cause as? Exception) ?: e
+                    joinedP2p = false
+                    try { m.cancelConnect(c, null) } catch (_: Exception) {}
+                    removeGroupAndWait(m, c)
+                }
+            }
+            throw last ?: IllegalStateException("could not join")
+        } finally { p2pBusy = false }
     }
 
     private fun hasIp(prefix: String): Boolean = try {
@@ -140,23 +195,59 @@ object Routes {
         if (!joinedP2p) return
         joinedP2p = false
         val (m, c) = ensure()
-        try { m.removeGroup(c, null) } catch (_: Exception) {}
-        try { m.cancelConnect(c, null) } catch (_: Exception) {}
+        p2pBusy = true
+        try { try { m.cancelConnect(c, null) } catch (_: Exception) {}; removeGroupAndWait(m, c) } finally { p2pBusy = false }
     }
 
+    /** Closes the group this phone hosts, and forgets the routes that used it. */
     fun removeP2p() {
         hosting = false
         val m = mgr; val c = ch
-        if (m != null && c != null) try {
-            m.removeGroup(c, null)
-        } catch (_: Exception) {}
+        if (m != null && c != null) { p2pBusy = true; try { removeGroupAndWait(m, c) } finally { p2pBusy = false } }
+        for (p in Core.peers.value) if (Proto.routeOf(p.routeIp) == "direct" && !joinedP2p) { p.routeIp = null; if (p.activeRoute == "direct") p.activeRoute = null }
         SpeedState.line("Wi-Fi Direct group removed")
     }
 
     class Joined(val factory: SocketFactory, val leave: () -> Unit)
 
     /** Joins a Wi-Fi network (the PC's hotspot) without touching saved networks where possible. */
+    /** Set while the phone needs the user to join a network by hand (Android's join screen failed). */
+    val manualJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
+
+    private fun onHotspot(ssid: String) = hasIp("192.168.137.") || Beacon.wifiSsid() == ssid
+
+    /** Waits (up to 2 minutes) for the user to join [ssid] in Wi-Fi settings. */
+    private fun waitManualJoin(ssid: String, pass: String): Joined {
+        manualJoin.value = ssid to pass
+        try {
+            val end = now() + 120_000
+            while (now() < end) {
+                if (onHotspot(ssid)) { Thread.sleep(1500); return Joined(SocketFactory.getDefault()) {} }
+                if (manualJoin.value == null) break // dismissed
+                Thread.sleep(1000)
+            }
+            throw IllegalStateException("$ssid wasn't joined")
+        } finally { manualJoin.value = null }
+    }
+
     fun joinWifi(ssid: String, pass: String): Joined {
+        val ctx = Core.ctx
+        // Already on it (joined by hand, or earlier)? Use the connection as it is.
+        if (onHotspot(ssid)) return Joined(SocketFactory.getDefault()) {}
+        val prefs = ctx.prefs()
+        if (prefs.getBoolean("join_screen_broken", false)) return waitManualJoin(ssid, pass)
+        try { return joinWifiSpecifier(ssid, pass) }
+        catch (e: Exception) {
+            // Some phones (Huawei on Android 10, for one) can't find the network on Android's join screen.
+            if (Build.VERSION.SDK_INT >= 29) {
+                prefs.edit().putBoolean("join_screen_broken", true).apply()
+                return waitManualJoin(ssid, pass)
+            }
+            throw e
+        }
+    }
+
+    private fun joinWifiSpecifier(ssid: String, pass: String): Joined {
         val ctx = Core.ctx
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -227,7 +318,7 @@ object Routes {
             val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
-                "streams" to bestN, "keptWifi" to kept)
+                "streams" to bestN, "keptWifi" to kept, "freq" to Platform.linkInfo().optInt("freq"))
             SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {

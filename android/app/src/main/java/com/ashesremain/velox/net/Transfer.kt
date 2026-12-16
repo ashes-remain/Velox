@@ -26,7 +26,12 @@ import kotlin.math.abs
 /** One item to send. [path] is relative, with '/' separators. */
 class Src(val path: String, val size: Long, val mtime: Long, val dir: Boolean, val uri: Uri?, val file: File? = null)
 
-class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent)
+class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent) {
+    /** Continuing an interrupted transfer: same id and chunk size, only the missing pieces. */
+    var resumeChunk = 0
+    /** Retried once over the router after a switched route failed. */
+    var retried = false
+}
 
 object Tuning {
     fun pick(items: List<Src>, route: String = "router"): Pair<Int, Int> {
@@ -102,6 +107,7 @@ object Sender {
     }
 
     private fun markCancelled(ev: TransferEvent, msg: String) {
+        Resume.deleteOut(ev.xfer)
         if (ev.finished) return
         ev.applyPause(false)
         ev.status = msg; ev.finished = true; ev.ok = false; ev.endMs = now()
@@ -117,13 +123,25 @@ object Sender {
         active[j.optString("xfer")]?.confirmed?.set(j.optLong("done"))
     }
 
-    fun enqueue(p: Peer, title: String, items: List<Src>) {
+    fun isBusy(xfer: String) = active.containsKey(xfer) || jobs.containsKey(xfer)
+
+    fun enqueue(p: Peer, title: String, items: List<Src>) = enqueueWith(p, title, items, UUID.randomUUID().toString(), 0)
+
+    fun enqueueResume(p: Peer, xfer: String, title: String, items: List<Src>, chunk: Int) = enqueueWith(p, title, items, xfer, chunk)
+
+    /** Connects on its own when the device is only nearby over Bluetooth (PC: hotspot first; phone: Wi-Fi Direct). */
+    fun autoConnect(p: Peer) {
+        if (p.control != null || !p.btNearby) return
+        if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p)
+    }
+
+    private fun enqueueWith(p: Peer, title: String, items: List<Src>, xfer: String, chunk: Int) {
         val files = items.filter { !it.dir }
-        val ev = TransferEvent(UUID.randomUUID().toString(), true, title, files.sumOf { it.size }, files.size)
-        ev.status = "Queued"
+        val ev = TransferEvent(xfer, true, title, files.sumOf { it.size }, files.size)
+        ev.status = if (chunk > 0) "Continuing…" else "Queued"
         ev.paths = files.take(500).map { it.file?.absolutePath ?: it.uri.toString() }
         p.add(ev)
-        val job = OutgoingJob(title, items, ev)
+        val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
         jobs[ev.xfer] = p to job
         p.queue.add(job)
         synchronized(p) {
@@ -147,7 +165,8 @@ object Sender {
     private fun run(p: Peer, job: OutgoingJob) {
         val ev = job.ev
         val xfer = ev.xfer
-        val (streams, chunk) = Tuning.pick(job.items, p.route)
+        val (streams, picked) = Tuning.pick(job.items, p.route)
+        val chunk = if (job.resumeChunk > 0) job.resumeChunk else picked
         ev.streams = streams
         val arr = JSONArray()
         job.items.forEachIndexed { i, s ->
@@ -155,12 +174,23 @@ object Sender {
             if (s.dir) o.put("dir", true) else o.put("size", s.size)
             arr.put(o)
         }
-        val offer = Proto.obj("t" to "offer", "xfer" to xfer, "files" to arr, "streams" to streams, "chunk" to chunk)
+        val offer = Proto.obj("t" to "offer", "xfer" to xfer, "files" to arr, "streams" to streams, "chunk" to chunk, "resume" to (job.resumeChunk > 0))
 
         // Offer / wait loop
         var reply: JSONObject
         while (true) {
-            if (!Core.awaitControl(p, 30_000)) { fail(ev, "${p.name} is not connected"); return }
+            // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
+            var tried = false
+            while (!Core.awaitControl(p, 5_000)) {
+                if (ev.finished) return
+                if (ev.wantRetry) { ev.wantRetry = false; tried = false }
+                if (!tried && p.btNearby) {
+                    tried = true
+                    ev.status = "Connecting over Bluetooth…"
+                    thread(isDaemon = true) { autoConnect(p) }
+                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = "Waiting for ${p.name}"
+            }
+            if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()
             Core.pending[xfer] = f
             p.offerOutstanding = true
@@ -172,6 +202,7 @@ object Sender {
                 "accept" -> break
                 "already" -> {
                     p.offerOutstanding = false
+                    Resume.deleteOut(xfer)
                     ev.skipped = ev.total; ev.done.set(ev.total); ev.confirmed.set(ev.total)
                     ev.ok = true; ev.finished = true; ev.endMs = now()
                     ev.status = "Already on ${p.name}"
@@ -186,6 +217,9 @@ object Sender {
 
         val skip = HashSet<Int>()
         reply.optJSONArray("skip")?.let { for (k in 0 until it.length()) skip.add(it.getInt(k)) }
+        // Continuing: pieces the receiver already has, per file.
+        val have = HashMap<Int, HashSet<Long>>()
+        reply.optJSONObject("have")?.let { h -> for (k in h.keys()) { val a = h.getJSONArray(k); have[k.toInt()] = (0 until a.length()).map { a.getLong(it) }.toHashSet() } }
         val chunks = ConcurrentLinkedQueue<LongArray>() // [index, offset, len]
         val remainingChunks = ConcurrentHashMap<Int, AtomicInteger>()
         var skippedBytes = 0L
@@ -194,19 +228,30 @@ object Sender {
             if (i in skip) { skippedBytes += s.size; return@forEachIndexed }
             var off = 0L
             var n = 0
+            val got = have[i]
             while (off < s.size) {
                 val len = minOf(chunk.toLong(), s.size - off)
-                chunks.add(longArrayOf(i.toLong(), off, len)); off += len; n++
+                if (got != null && (off / chunk) in got) skippedBytes += len
+                else { chunks.add(longArrayOf(i.toLong(), off, len)); n++ }
+                off += len
             }
             if (n > 0) remainingChunks[i] = AtomicInteger(n)
         }
         ev.done.set(skippedBytes)
         ev.skipped = skippedBytes
         if (skip.isNotEmpty()) ev.detail = "${skip.size} already there, skipped"
+        if (have.isNotEmpty()) ev.detail = "continued: ${Platform.size(skippedBytes)} was already there"
+        Resume.saveOut(p, job, chunk)
         // Now that duplicates are known: a big job to a PC may switch to a faster route first.
         val left = ev.total - skippedBytes
         if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left)
         if (ev.finished) return
+        // On a switched route, check the other side really answers there; if not, use the router.
+        if (p.route != "router" && !Core.reachable(p)) {
+            ev.detail = "the ${Proto.routeLabel(p.route)} link was gone; using the router"
+            if (p.plat == "android") PhoneSwitch.deactivate(p, say = false) else { p.routeIp = null; p.activeRoute = null }
+            Core.awaitControl(p, 15_000)
+        }
         val doneF = CompletableFuture<JSONObject>()
         Core.pending["done:$xfer"] = doneF
         active[xfer] = ev
@@ -230,15 +275,29 @@ object Sender {
                 }
             }
             threads.forEach { it.join() }
-            if (ev.cancelled) return
+            if (ev.cancelled) { Resume.deleteOut(xfer); return }
             if (error.get()) {
-                Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
-                fail(ev, errMsg); return
+                if (ev.route != "router" && !job.retried) {
+                    // A switched route died: go back to the router and try once more, by ourselves.
+                    job.retried = true
+                    Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
+                    if (p.plat == "android") PhoneSwitch.deactivate(p, say = false) else { p.routeIp = null; p.activeRoute = null }
+                    ev.done.set(0); ev.confirmed.set(-1); ev.startMs = 0; ev.status = "Retrying over the router…"
+                    ev.detail = "${Proto.routeLabel(ev.route)} failed ($errMsg)"
+                    Thread.sleep(2000)
+                    thread(isDaemon = true) { try { run(p, job) } catch (e: Exception) { fail(ev, e.message ?: e.toString()) } }
+                    return
+                }
+                // Keep the record: the receiver keeps its half-file, and both get "Continue?" next time.
+                ev.status = "Interrupted: $errMsg"; ev.finished = true; ev.ok = false; ev.endMs = now()
+                ev.detail = "you'll be asked to continue when ${p.name} is back"
+                return
             }
             ev.status = "Finishing…"
             val r = try { doneF.get(180, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("ok" to false, "error" to "No final report") }
             if (ev.finished) return
             ev.endMs = now(); ev.ok = r.optBoolean("ok")
+            if (ev.ok) Resume.deleteOut(xfer)
             if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
             PhoneSwitch.busy()
             ev.finished = true
@@ -317,6 +376,9 @@ class InFile(val index: Int, val final: File, val size: Long, val mtime: Long) {
     val part = File(final.path + ".velox-part")
     var raf: RandomAccessFile? = null
     val remaining = AtomicLong(size)
+    /** Pieces received (index = offset / chunk), for resuming. */
+    val doneChunks: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    @Volatile var complete = false
 }
 
 class Incoming(
@@ -352,7 +414,32 @@ object Receiver {
             var need = 0L
             var total = 0L
             var count = 0
-            for (k in 0 until arr.length()) {
+            // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
+            val rec = if (j.optBoolean("resume")) Resume.inRecord(xfer) else null
+            val haveJ = JSONObject()
+            if (rec != null) {
+                val chunk = rec.optInt("chunk", 8 shl 20).toLong()
+                val ra = rec.getJSONArray("files")
+                for (k in 0 until ra.length()) {
+                    val o = ra.getJSONObject(k)
+                    val i = o.getInt("i"); val size = o.getLong("size")
+                    total += size; count++
+                    if (o.optBoolean("complete")) { skip.put(i); continue }
+                    val f = InFile(i, File(o.getString("final")), size, o.optLong("mtime"))
+                    val d = o.optJSONArray("done")
+                    if (f.part.exists() && d != null) for (x in 0 until d.length()) f.doneChunks.add(d.getLong(x))
+                    var got = 0L
+                    for (c in f.doneChunks) got += minOf(chunk, size - c * chunk).coerceAtLeast(0)
+                    f.remaining.set(size - got)
+                    need += size - got
+                    if (f.doneChunks.isNotEmpty()) haveJ.put(i.toString(), JSONArray(f.doneChunks.toList()))
+                    files[i] = f
+                }
+                rec.optJSONArray("dirs")?.let { da -> for (k in 0 until da.length()) { val o = da.getJSONObject(k); dirs += File(o.getString("path")) to o.optLong("mtime") } }
+                // Files the record didn't know about (it's always the same list, but be safe).
+                for (k in 0 until arr.length()) { val o = arr.getJSONObject(k); if (o.optBoolean("dir")) continue }
+            }
+            if (rec == null) for (k in 0 until arr.length()) {
                 val o = arr.getJSONObject(k)
                 val i = o.getInt("i")
                 val rel = Platform.safeRel(o.getString("path"))
@@ -388,15 +475,17 @@ object Receiver {
             ev.done.set(total - need)
             ev.skipped = total - need
             if (skip.length() > 0) ev.detail = "${skip.length()} already there, skipped"
+            if (rec != null) ev.detail = "continued: ${Platform.size(total - need)} was already here"
             for (f in files.values) {
                 f.final.parentFile?.mkdirs()
                 if (f.size == 0L) continue
                 val raf = RandomAccessFile(f.part, "rw")
-                raf.setLength(f.size)
+                if (raf.length() != f.size) raf.setLength(f.size)
                 f.raf = raf
             }
-            val inc = Incoming(p, xfer, j.optInt("streams", 1), files, dirs, ev, 0, j.optInt("chunk", 8 shl 20))
-            for (f in files.values) if (f.size == 0L) finishFile(inc, f)
+            val inc = Incoming(p, xfer, j.optInt("streams", 1), files, dirs, ev, 0, rec?.optInt("chunk") ?: j.optInt("chunk", 8 shl 20))
+            inc.pendingFiles.set(files.values.count { it.size > 0 })
+            for (f in files.values) if (f.size == 0L || f.remaining.get() <= 0L) finishFile(inc, f)
             incoming[xfer] = inc
             Core.activeBulk.incrementAndGet()
             ev.status = "Receiving"; ev.startMs = now(); ev.streams = inc.streams
@@ -406,12 +495,17 @@ object Receiver {
                 val top = arr.getJSONObject(0).getString("path").substringBefore('/', "")
                 if (top.isNotEmpty()) ev.folder = File(root, Platform.safeRel(top)).absolutePath
             }
+            if (rec != null) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer && it !== ev }.forEach { Core.remove(p, it) }
             p.add(ev)
-            cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip))
+            Resume.saveIn(inc)
+            cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip, "have" to haveJ))
             thread(isDaemon = true, name = "velox-progress") {
+                var n = 0
                 while (!inc.finished.get()) {
                     Thread.sleep(400)
-                    if (!inc.finished.get()) Core.send(p, Proto.obj("t" to "progress", "xfer" to xfer, "done" to ev.done.get()))
+                    if (inc.finished.get()) break
+                    Core.send(p, Proto.obj("t" to "progress", "xfer" to xfer, "done" to ev.done.get()))
+                    if (++n % 5 == 0) Resume.saveIn(inc)  // keep the resume record current (every 2 s)
                 }
             }
         } catch (e: Exception) {
@@ -442,6 +536,7 @@ object Receiver {
                 var pos = off
                 while (bb.hasRemaining()) pos += ch.write(bb, pos)
                 inc.ev.done.addAndGet(len.toLong())
+                f.doneChunks.add(off / inc.chunk)
                 if (f.remaining.addAndGet(-len.toLong()) == 0L) finishFile(inc, f)
             }
             c.close()
@@ -457,6 +552,7 @@ object Receiver {
             if (f.size > 0) {
                 f.raf?.close(); f.raf = null
                 if (!f.part.renameTo(f.final)) throw IllegalStateException("rename failed for ${f.final.name}")
+                f.complete = true
                 inc.pendingFiles.decrementAndGet()
             } else {
                 f.final.createNewFile()
@@ -474,6 +570,7 @@ object Receiver {
         Core.activeBulk.decrementAndGet()
         val ok = inc.pendingFiles.get() == 0
         if (!ok) cleanup(inc)
+        Resume.deleteIn(inc.xfer, parts = false)
         // Empty folders and folder dates, deepest first (best effort)
         for ((d, _) in inc.dirs) d.mkdirs()
         for ((d, t) in inc.dirs.sortedByDescending { it.first.path.count { c -> c == '/' } }) if (t > 0) d.setLastModified(t)
@@ -500,9 +597,16 @@ object Receiver {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
-        cleanup(inc)
+        val cancelled = msg.startsWith("Cancelled")
+        if (cancelled) { cleanup(inc); Resume.deleteIn(inc.xfer, parts = true) }
+        else {
+            // Interrupted, not cancelled: keep the half-files and the record, to continue later.
+            for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
+            Resume.saveIn(inc)
+        }
         inc.ev.applyPause(false)
-        inc.ev.status = if (msg.startsWith("Cancelled")) msg else "Failed: $msg"
+        inc.ev.status = if (cancelled) msg else "Interrupted: $msg"
+        if (!cancelled) inc.ev.detail = "kept ${Platform.size(inc.ev.done.get())}; you'll be asked to continue"
         inc.ev.finished = true; inc.ev.ok = false; inc.ev.endMs = now()
         History.touch()
         if (notifyPeer) Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to false, "error" to msg))

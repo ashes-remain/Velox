@@ -55,7 +55,7 @@ object History {
     private fun save(p: Peer) {
         try {
             val arr = JSONArray()
-            for (e in p.events.value.takeLast(MAX)) arr.put(toJson(e))
+            for (e in p.events.value.takeLast(MAX)) toJson(e)?.let { arr.put(it) }
             val j = JSONObject().put("id", p.id).put("name", p.name).put("plat", p.plat).put("events", arr)
             val f = File(dir(), "${p.id}.json")
             val tmp = File(dir(), "${p.id}.json.tmp")
@@ -69,8 +69,9 @@ object History {
         File(dir(), "${p.id}.json").delete()
     }
 
-    private fun toJson(e: Event): JSONObject = when (e) {
-        is TextEvent -> JSONObject().put("k", "text").put("mine", e.mine).put("text", e.text).put("time", e.time)
+    private fun toJson(e: Event): JSONObject? = when (e) {
+        is ResumeEvent -> null
+        is TextEvent -> JSONObject().put("k", "text").put("mine", e.mine).put("text", e.text).put("time", e.time).put("pending", e.pending)
         is InfoEvent -> JSONObject().put("k", "info").put("text", e.text).put("time", e.time)
         is TransferEvent -> JSONObject().put("k", "xfer").put("xfer", e.xfer).put("mine", e.mine).put("title", e.title)
             .put("total", e.total).put("files", e.files).put("time", e.time).put("done", e.shown())
@@ -81,7 +82,7 @@ object History {
     }
 
     private fun fromJson(j: JSONObject): Event? = when (j.optString("k")) {
-        "text" -> TextEvent(j.optBoolean("mine"), j.optString("text"), j.optLong("time"))
+        "text" -> TextEvent(j.optBoolean("mine"), j.optString("text"), j.optLong("time")).apply { pending = j.optBoolean("pending") }
         "info" -> InfoEvent(j.optString("text"), j.optLong("time"))
         "xfer" -> TransferEvent(j.optString("xfer"), j.optBoolean("mine"), j.optString("title"),
             j.optLong("total"), j.optInt("files"), j.optLong("time")).apply {
