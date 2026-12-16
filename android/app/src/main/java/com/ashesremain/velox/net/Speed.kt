@@ -46,23 +46,24 @@ object Speed {
      * Measures one route. Quick (the race): with a known best stream count for the route, one 2 s run each way;
      * otherwise 4 and 8 streams for 1 s, then 2 s with the better. Deep (one route picked): 1, 2, 4, 8 streams, 3 s.
      */
-    fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault()): Triple<Double, Double, Int> {
+    fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
         var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 4
-        val saved = Core.ctx.prefs().getInt("best_streams_$route", 0)
-        if (!deep && saved > 0) {
-            val u = upload(ip, 2, saved, factory); val d = download(ip, 2, saved, factory)
-            SpeedState.line("$label · $saved streams: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
-            if (u > 0 || d > 0) return Triple(u, d, saved)
-        }
-        val secs = if (deep) 3 else 1
-        for (n in if (deep) listOf(1, 2, 4, 8) else listOf(4, 8)) {
+        val saved = Core.ctx.prefs().getInt("bs_${peerId}_$route", 0)
+        // A quick look first: a link that gives nothing is dead, and isn't measured any further.
+        val first = if (!deep && saved > 0) saved else 4
+        val secs0 = if (deep) 2 else 2
+        val u0 = upload(ip, secs0, first, factory)
+        if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
+        val d0 = download(ip, secs0, first, factory)
+        SpeedState.line("$label · $first streams: up ${SpeedState.fmt(u0)} / down ${SpeedState.fmt(d0)} Mbps")
+        if (!deep && saved > 0) return Triple(u0, d0, saved)
+        best = minOf(u0, d0); up = u0; down = d0; bestN = first
+        for (n in if (deep) listOf(1, 2, 8) else listOf(8)) {
+            if (Budget.left() < 5000) break
+            val secs = if (deep) 3 else 2
             val u = upload(ip, secs, n, factory); val d = download(ip, secs, n, factory)
             SpeedState.line("$label · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
             if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
-        }
-        if (!deep && best > 0) {
-            val u = upload(ip, 2, bestN, factory); val d = download(ip, 2, bestN, factory)
-            if (minOf(u, d) > 0) { up = maxOf(up, u); down = maxOf(down, d) }
         }
         return Triple(up, down, bestN)
     }
@@ -76,17 +77,30 @@ object Speed {
     }
 
     // ---------- client side (results in Mbit/s) ----------
+    /**
+     * Closes every socket of a measurement a few seconds after it should have ended. A write to a link that died
+     * can otherwise block for minutes (this is what made tests hang).
+     */
+    private fun watchdog(socks: MutableList<java.net.Socket>, ms: Long) = thread(isDaemon = true) {
+        val until = now() + ms
+        try { while (now() < until && !Budget.stopped) Thread.sleep(100) } catch (_: InterruptedException) { return@thread }
+        synchronized(socks) { socks.forEach { try { it.close() } catch (_: Exception) {} } }
+    }
+
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val socks = mutableListOf<java.net.Socket>()
+        val dog = watchdog(socks, secs * 1000L + 4000)
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory)
+                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory, 3000)
+                    synchronized(socks) { socks += c.socket }
                     val end = System.nanoTime() + secs * 1_000_000_000L
                     while (System.nanoTime() < end) c.out.write(payload)
                     c.out.flush()
                     c.socket.shutdownOutput()
-                    c.socket.soTimeout = 15_000
+                    c.socket.soTimeout = 4_000
                     val b = c.inp.readLong(); val us = c.inp.readLong()
                     bytes.addAndGet(b)
                     synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
@@ -95,6 +109,7 @@ object Speed {
             }
         }
         ts.forEach { it.join() }
+        dog.interrupt()
         return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
     }
 
@@ -103,11 +118,14 @@ object Speed {
         sampler: ((Double) -> Unit)? = null
     ): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val socks = mutableListOf<java.net.Socket>()
+        val dog = watchdog(socks, secs * 1000L + 4000)
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory)
-                    c.socket.soTimeout = 15_000
+                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory, 3000)
+                    synchronized(socks) { socks += c.socket }
+                    c.socket.soTimeout = 4_000
                     val buf = ByteArray(1 shl 20)
                     var first = 0L
                     while (true) {
@@ -132,6 +150,7 @@ object Speed {
             }
         }
         ts.forEach { it.join() }
+        dog.interrupt()
         return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
     }
 
@@ -139,7 +158,7 @@ object Speed {
         val samples = (0 until 3).mapNotNull {
             try {
                 val t0 = System.nanoTime()
-                val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to 1), factory)
+                val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to 1), factory, 2000)
                 val t1 = System.nanoTime(); c.close(); (t1 - t0) / 1e6
             } catch (_: Exception) { null }
         }
@@ -176,7 +195,7 @@ object SpeedState {
     val race = MutableStateFlow<JSONObject?>(null)
     val endurance = MutableStateFlow<List<Double>>(emptyList())
 
-    fun line(s: String) { lines.value = (lines.value + s).takeLast(40) }
+    fun line(s: String) { lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s) }
 
     private fun historyFile() = File(Core.ctx.filesDir, "speed_history.jsonl")
 
@@ -191,7 +210,7 @@ object SpeedState {
         // Remember the best stream counts the PC measured per route (used by automatic tuning).
         j.optJSONObject("streams")?.let { st ->
             val e = Core.ctx.prefs().edit()
-            for (k in st.keys()) e.putInt("best_streams_$k", st.optInt(k))
+            for (k in st.keys()) e.putInt("bs_${p.id}_$k", st.optInt(k))
             e.apply()
         }
         val w = j.optString("winner")
@@ -208,17 +227,36 @@ object SpeedState {
      * The speed test. [route]: "all" (quick race over every route), or one of "router", "hotspot", "direct"
      * (a deeper test of just that route). Races are run by the Windows app.
      */
+    /** Every test ends within this (agreed: more than 90 s makes the test impractical). */
+    const val LIMIT_MS = 90_000L
+    @Volatile var startedAt = 0L
+    @Volatile var limitSecs = 0
+
+    /** The Stop button: ends the test now and undoes what it set up. */
+    fun stop(p: Peer) {
+        if (!running.value) return
+        line("Stopping…")
+        Budget.stop()
+        if (p.plat == "windows") Core.send(p, Proto.obj("t" to "race_stop"))
+        else PhoneSwitch.abortAll(p)
+        running.value = false
+        line("Stopped.")
+    }
+
     fun startTest(p: Peer, route: String) {
         if (running.value) return
+        startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
         if (route == "router" && p.plat == "windows") { runFull(p); return }
         race.value = null; result.value = null; lines.value = emptyList()
         if (p.plat != "windows") {
-            // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot).
+            // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot), within 90 s.
             running.value = true
             thread(isDaemon = true) {
+                Budget.start(LIMIT_MS)
                 try { PhoneSwitch.runTest(p, route) }
+                catch (e: OutOfTime) { line(if (e.message == "stopped") "Stopped." else "Time limit reached (90 s)") }
                 catch (e: Exception) { line("Test failed: ${e.message}") }
-                finally { running.value = false }
+                finally { Budget.finish(); running.value = false }
             }
             return
         }
@@ -234,7 +272,10 @@ object SpeedState {
             line(if (route == "all") "Asking ${p.name} to test every route…" else "Asking ${p.name} to test ${label(route)}…")
             if (!Core.send(p, Proto.obj("t" to "race_start", "routes" to if (route == "all") JSONArray(listOf("router", "hotspot", "direct")) else JSONArray(listOf(route)),
                     "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }
-            Thread.sleep(240_000); if (race.value == null) running.value = false
+            // The PC keeps its race within 90 s; give its result a few seconds more to arrive.
+            val until = now() + LIMIT_MS + 15_000
+            while (now() < until && running.value && race.value == null) Thread.sleep(250)
+            if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
         }
     }
 

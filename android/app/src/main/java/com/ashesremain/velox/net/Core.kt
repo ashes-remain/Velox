@@ -116,8 +116,12 @@ class Peer(val id: String) {
     val ip: String?
         get() = routeIp ?: control?.remoteIp ?: addrs["router"] ?: addrs["hotspot"] ?: addrs["direct"]
 
+    /**
+     * Sockets to a switched route go through that network when we joined it as ordinary Wi-Fi (a hotspot, or a
+     * group joined that way): otherwise Android sends them out over its main network (often mobile data).
+     */
     fun factory(): SocketFactory =
-        if (Proto.routeOf(ip) == "hotspot" && routeFactory != null) routeFactory!! else SocketFactory.getDefault()
+        if (routeFactory != null && routeIp != null) routeFactory!! else SocketFactory.getDefault()
 
     val route: String get() = Proto.routeOf(ip)
 
@@ -132,6 +136,11 @@ class Peer(val id: String) {
         }
 
     fun add(e: Event) {
+        if (e is InfoEvent) {
+            Dbg.log(name, e.text)
+            // During a speed test, setup steps also show in the test's log.
+            if (SpeedState.running.value) SpeedState.lines.value = (SpeedState.lines.value + e.text).takeLast(60)
+        }
         synchronized(this) { events.value = events.value + e }
         History.changed(this)
     }
@@ -381,7 +390,7 @@ object Core {
         p.dialing = true
         thread(isDaemon = true) {
             try {
-                val f = if (Proto.routeOf(ip) == "hotspot") p.factory() else SocketFactory.getDefault()
+                val f = if (ip == p.routeIp) p.factory() else SocketFactory.getDefault()
                 val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
                 val cc = ControlConn(c, outgoing = true)
                 cc.send(hello())
@@ -473,7 +482,11 @@ object Core {
             }
             "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
-            "p2p_create" -> Routes.hostP2p(p)
+            "p2p_create" -> thread(isDaemon = true) {
+                if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "p2p_failed", "reason" to "busy with another setup"))
+                else Routes.hostP2p(p)
+            }
+            "race_share" -> PhoneSwitch.onRaceShare(p, j)
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
@@ -488,7 +501,10 @@ object Core {
                 if (p.activeRoute == "direct") p.activeRoute = null
             }
             // Phone hotspot between two phones
-            "lohs_create" -> thread(isDaemon = true) { PhoneHotspot.host { Core.send(p, it) } }
+            "lohs_create" -> thread(isDaemon = true) {
+                if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "lohs_failed", "reason" to "busy with another setup"))
+                else PhoneHotspot.host(j.optString("kind", "lohs")) { Core.send(p, it) }
+            }
             "lohs_ready", "lohs_failed" -> pending["lohs:" + p.id]?.complete(j)
             "lohs_join" -> thread(isDaemon = true) { PhoneHotspot.onJoinRequest(p, j) }
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)

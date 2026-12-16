@@ -34,7 +34,7 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
 }
 
 object Tuning {
-    fun pick(items: List<Src>, route: String = "router"): Pair<Int, Int> {
+    fun pick(items: List<Src>, route: String = "router", peerId: String = ""): Pair<Int, Int> {
         val prefs = Core.ctx.getSharedPreferences("velox", Context.MODE_PRIVATE)
         val files = items.filter { !it.dir }
         val total = files.sumOf { it.size }
@@ -45,9 +45,9 @@ object Tuning {
             else -> 4
         }
         var chunk = if (avg < 4L shl 20) 4 shl 20 else 8 shl 20
-        // Best stream count learned by the route race for this route (Windows shares it).
-        val learned = prefs.getInt("best_streams_$route", 0)
-        if (learned > 0 && total >= 64L shl 20) streams = learned
+        // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
+        val learned = prefs.getInt("bs_${peerId}_$route", 0)
+        if (total >= 64L shl 20) streams = if (learned > 0) learned else maxOf(streams, 4)
         val ps = prefs.getInt("lab_streams", 0)
         val pc = prefs.getInt("lab_chunk_mb", 0)
         if (ps > 0) streams = ps
@@ -199,7 +199,7 @@ object Sender {
     private fun run(p: Peer, job: OutgoingJob) {
         val ev = job.ev
         val xfer = ev.xfer
-        val (streams, picked) = Tuning.pick(job.items, p.route)
+        val (streams, picked) = Tuning.pick(job.items, p.route, p.id)
         val chunk = if (job.resumeChunk > 0) job.resumeChunk else picked
         ev.streams = streams
         val arr = JSONArray()

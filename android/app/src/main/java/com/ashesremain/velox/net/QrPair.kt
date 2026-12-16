@@ -60,13 +60,26 @@ object QrPair {
             if (!ds.isNullOrEmpty() && !dp.isNullOrEmpty()) {
                 try {
                     p.add(InfoEvent("Joining $ds (both phones keep their Wi-Fi)…"))
-                    val gip = Routes.joinP2p(ds, dp)
-                    PhoneSwitch.adopt(p, gip)
-                    p.lostAt = 0
-                    if (p.control == null) Core.dial(p, gip)
-                    else Routes.p2pIp()?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
-                    p.add(InfoEvent(if (Core.awaitControl(p, 10_000)) "Connected over Wi-Fi Direct" else "Joined the group, but the phone didn't answer"))
-                } catch (e: Exception) { p.add(InfoEvent("Could not join Wi-Fi Direct: ${e.message}")) }
+                    val gip = try { Routes.joinP2p(ds, dp) } catch (e: Exception) {
+                        // Feem's way: join the group as ordinary Wi-Fi instead.
+                        p.add(InfoEvent("Wi-Fi Direct connect failed (${e.message}); joining $ds as Wi-Fi…"))
+                        null
+                    }
+                    if (gip != null) {
+                        PhoneSwitch.adopt(p, gip)
+                        p.lostAt = 0
+                        if (p.control == null) Core.dial(p, gip)
+                        else Routes.ipNear(gip)?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+                    } else {
+                        val jn = Routes.joinWifi(ds, dp, pc = false)
+                        val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
+                        PhoneHotspot.adopt(p, jn, host)
+                        p.lostAt = 0
+                        if (p.control == null) Core.dial(p, host)
+                        else Core.send(p, Proto.obj("t" to "lohs_joined", "ip" to (jn.myIp ?: "")))
+                    }
+                    p.add(InfoEvent(if (Core.awaitControl(p, 10_000)) "Connected directly" else "Joined, but the phone didn't answer"))
+                } catch (e: Exception) { p.add(InfoEvent("Could not connect directly: ${e.message}")) }
                 Core.publish(); return@thread
             }
             p.add(InfoEvent("Not on the same Wi-Fi, and the code has no hotspot or Wi-Fi Direct details"))
@@ -87,7 +100,7 @@ object QrPair {
         myStatus.value = "Creating a Wi-Fi Direct group…"
         val base = "velox://pair?v=1&id=" + Uri.encode(Core.myId) + "&n=" + Uri.encode(Core.myName) + "&pl=android&ips=" + Uri.encode(routerIps())
         if (android.os.Build.VERSION.SDK_INT < 29) { myCode.value = base; myStatus.value = "Works on the same Wi-Fi (Wi-Fi Direct pairing needs Android 10+)"; return }
-        Routes.hostP2p { j: JSONObject ->
+        kotlin.concurrent.thread(isDaemon = true) { Routes.hostP2p { j: JSONObject ->
             if (j.optString("t") == "p2p_ready") {
                 myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=" + j.optString("ip", "192.168.49.1")
                 myStatus.value = "Scan with Velox on the other phone (Home ▸ Scan)"
@@ -95,12 +108,13 @@ object QrPair {
                 myCode.value = base
                 myStatus.value = "Wi-Fi Direct unavailable (${j.optString("reason")}); the code works on the same Wi-Fi"
             }
-        }
+        } }
     }
 
     /** Closing the code: drop the group if nobody joined it. */
     fun closeMine() {
         myCode.value = null
-        if (Core.peers.value.none { it.control != null && Proto.routeOf(it.control?.remoteIp) == "direct" }) Routes.removeP2p()
+        if (Core.peers.value.none { it.activeRoute != null || (it.control != null && Proto.routeOf(it.control?.remoteIp) == "direct") })
+            kotlin.concurrent.thread(isDaemon = true) { Routes.removeP2p() }
     }
 }

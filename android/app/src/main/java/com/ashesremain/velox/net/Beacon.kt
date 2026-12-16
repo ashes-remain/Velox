@@ -226,12 +226,14 @@ object Beacon {
             }
             OP_DIRECT -> {
                 responses[key] = """{"wait":true}""".toByteArray()
-                Routes.hostP2p { j ->
-                    if (j.optString("t") == "p2p_ready") { j.put("id", Core.myId); j.put("name", Core.myName) }
-                    responses[key] = j.toString().toByteArray()
+                thread(isDaemon = true) {
+                    Routes.hostP2p { j ->
+                        if (j.optString("t") == "p2p_ready") { j.put("id", Core.myId); j.put("name", Core.myName) }
+                        responses[key] = j.toString().toByteArray()
+                    }
                 }
             }
-            OP_END -> Routes.removeP2p()
+            OP_END -> thread(isDaemon = true) { Routes.removeP2p() }
         }
     }
 
@@ -352,7 +354,8 @@ object Beacon {
             real.plat = "windows"; if (real !== p && p.bt != null) real.bt = p.bt
             if (real !== p) redirect.value = p.id to real.id
             real.add(InfoEvent("Joining the PC hotspot $ssid… (approve the prompt if Android asks)"))
-            val jn = try { Routes.joinWifi(ssid, pass) } catch (e: Exception) { Thread.sleep(2000); Routes.joinWifi(ssid, pass) }
+            val jn = Routes.joinWifi(ssid, pass)
+            val ip = jn.gateway?.takeIf { it.startsWith("192.168.137.") } ?: ip
             RouteSwitch.adopt(real, jn, ip)
             val c = Proto.connect(ip, Proto.KIND_CONTROL, null, jn.factory)
             val cc = ControlConn(c, outgoing = true)

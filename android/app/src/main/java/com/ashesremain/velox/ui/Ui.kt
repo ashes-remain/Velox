@@ -565,21 +565,32 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                         }
                     }
                 }
-                BigButton("Test", Yellow, Modifier.weight(1f), dark = true, enabled = !running) {
-                    SpeedState.startTest(p, route)
-                }
+                if (running) BigButton("Stop", Red, Modifier.weight(1f)) { Thread { SpeedState.stop(p) }.start() }
+                else BigButton("Test", Yellow, Modifier.weight(1f), dark = true) { SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
                     DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                         DropdownMenuItem(text = { Text("60 s endurance") }, enabled = !running, onClick = { more = false; SpeedState.runEndurance(p) })
+                        DropdownMenuItem(text = { Text("Copy debug log") }, onClick = {
+                            more = false
+                            val cm = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox log", Dbg.text()))
+                            android.widget.Toast.makeText(act, "Debug log copied: paste it to Claude", android.widget.Toast.LENGTH_SHORT).show()
+                        })
                         DropdownMenuItem(text = { Text("Export history") }, onClick = {
                             more = false; val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
                         })
                     }
                 }
             }
-            if (running) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
-            if (lines.isNotEmpty()) VCard { lines.takeLast(8).forEach { Text(it, color = TextLo, fontSize = 13.sp) } }
+            if (running) {
+                val tk = Core.tick.collectAsState().value
+                val secs = ((tk - SpeedState.startedAt) / 1000).coerceIn(0, 999)
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
+                Text(if (SpeedState.limitSecs > 0) "$secs s of at most ${SpeedState.limitSecs} s" else "$secs s", color = TextLo, fontSize = 12.sp)
+            }
+            ManualJoinBanner()
+            if (lines.isNotEmpty()) VCard { lines.takeLast(12).forEach { Text(it, color = TextLo, fontSize = 13.sp) } }
             race?.let { RaceCard(it) }
             result?.let { ResultCard(it) }
             if (endurance.isNotEmpty()) VCard {
