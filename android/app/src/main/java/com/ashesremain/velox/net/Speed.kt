@@ -182,8 +182,13 @@ object SpeedState {
         if (p.plat != "windows") { line("Hotspot and Wi-Fi Direct tests between two phones come in v0.2. Router test works now."); return }
         running.value = true
         thread(isDaemon = true) {
+            if (p.control == null && !p.online && p.btNearby) {
+                line("${p.name} is only nearby over Bluetooth. Tap Connect first (or press Test on the PC): the test then runs over Bluetooth-made links.")
+                running.value = false; return@thread
+            }
             if (p.control == null) line("Connecting to ${p.name}…")
             if (!Core.awaitControl(p, 20_000)) { line("Could not reach ${p.name}. Is Velox open on it?"); running.value = false; return@thread }
+            if (p.route != "router") line("No shared router: the PC will test each route by setting it up over Bluetooth. The connection drops between tests and comes back.")
             line(if (route == "all") "Asking ${p.name} to test every route…" else "Asking ${p.name} to test ${label(route)}…")
             if (!Core.send(p, Proto.obj("t" to "race_start", "routes" to if (route == "all") JSONArray(listOf("router", "hotspot", "direct")) else JSONArray(listOf(route)),
                     "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }

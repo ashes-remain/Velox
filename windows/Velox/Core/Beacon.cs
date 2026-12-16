@@ -22,7 +22,7 @@ public static class Beacon
     const ushort Company = 0xFFFF, CompanyWifi = 0xFFFE;
     static readonly Guid Service = Guid.Parse("7e1a0001-5643-4f58-9a1e-56454c4f5801");
     static readonly Guid Ctrl = Guid.Parse("7e1a0002-5643-4f58-9a1e-56454c4f5801");
-    const byte OpHotspot = 1, OpDirect = 2;
+    const byte OpHotspot = 1, OpDirect = 2, OpJoinMe = 3, OpSmart = 5;
 
     static BluetoothLEAdvertisementPublisher? _pub;
     static BluetoothLEAdvertisementWatcher? _watch;
@@ -163,6 +163,19 @@ public static class Beacon
                 if (req.Option == GattWriteOption.WriteWithResponse) req.Respond();
                 var who = a.Session.DeviceId.Id;
                 if (v != null && v.Length > 0 && v[0] == OpHotspot) StartHotspotFor(who);
+                else if (v != null && v.Length >= 5 && v[0] == OpSmart)
+                {
+                    // The phone asks us to pick the link: hotspot (reply with its name/password) or Wi-Fi Direct (we set it up).
+                    var prefix = Convert.ToHexString(v, 1, 4).ToLowerInvariant();
+                    var p = Node.AllPeers().FirstOrDefault(x => x.Id.Replace("-", "").StartsWith(prefix) && !x.Id.StartsWith("bt-"))
+                            ?? Node.AllPeers().FirstOrDefault(x => x.Id == "bt-" + prefix);
+                    if (p != null && RouteSwitch.ChooseBt(p) == "direct")
+                    {
+                        Responses[who] = Encoding.UTF8.GetBytes("{\"do\":\"direct\"}");
+                        Node.Bg(() => { Thread.Sleep(2500); ConnectToPhone(p); }, "bt-direct");
+                    }
+                    else StartHotspotFor(who);
+                }
             }
             catch { }
             finally { def.Complete(); }
@@ -207,24 +220,76 @@ public static class Beacon
         }, "bt-hotspot");
     }
 
-    // ---------------- GATT client: this PC asks a phone for a Wi-Fi Direct group ----------------
-    public static void ConnectToPhone(Peer p)
+    // ---------------- GATT client: this PC asks a phone ----------------
+    sealed class PhoneLink : IDisposable
+    {
+        public BluetoothLEDevice Dev = null!; public GattDeviceService Svc = null!; public GattCharacteristic Ch = null!;
+        public void Dispose() { try { Svc?.Dispose(); } catch { } try { Dev?.Dispose(); } catch { } }
+    }
+
+    static PhoneLink OpenPhone(Peer p, byte[] request)
+    {
+        var b = p.Bt ?? throw new IOException($"{p.Name} isn't seen over Bluetooth right now");
+        var dev = BluetoothLEDevice.FromBluetoothAddressAsync(b.Address, BluetoothAddressType.Random).AsTask().GetAwaiter().GetResult()
+                  ?? BluetoothLEDevice.FromBluetoothAddressAsync(b.Address).AsTask().GetAwaiter().GetResult()
+                  ?? throw new IOException("could not reach the phone over Bluetooth");
+        var l = new PhoneLink { Dev = dev };
+        try
+        {
+            var sr = dev.GetGattServicesForUuidAsync(Service, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+            l.Svc = sr.Services.FirstOrDefault() ?? throw new IOException("Velox service not found on the phone (is Velox open?)");
+            var cr = l.Svc.GetCharacteristicsForUuidAsync(Ctrl, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+            l.Ch = cr.Characteristics.FirstOrDefault() ?? throw new IOException("Velox control not found on the phone");
+            var ws = l.Ch.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(request), GattWriteOption.WriteWithResponse).AsTask().GetAwaiter().GetResult();
+            if (ws != GattCommunicationStatus.Success) throw new IOException($"the phone refused the request ({ws})");
+            return l;
+        }
+        catch { l.Dispose(); throw; }
+    }
+
+    /// <summary>Connects with the phone the best way (hotspot first; Wi-Fi Direct if it's clearly faster or the hotspot fails).</summary>
+    public static bool ConnectSmart(Peer p)
+    {
+        if (RouteSwitch.ChooseBt(p) == "direct") return ConnectToPhone(p) || LinkHotspot(p);
+        return LinkHotspot(p) || ConnectToPhone(p);
+    }
+
+    /// <summary>Starts this PC's hotspot and tells the phone (over Bluetooth) to join it. Waits until it's connected.</summary>
+    public static bool LinkHotspot(Peer p, int ms = 90_000)
+    {
+        p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to join this PC's hotspot (the PC keeps its internet)…"));
+        try
+        {
+            HotspotForBt = true;
+            using (OpenPhone(p, new[] { OpJoinMe }.Concat(IdBytes()).ToArray())) { }
+            var end = Proto.NowMs() + ms;
+            while (Proto.NowMs() < end)
+            {
+                var real = Node.AllPeers().FirstOrDefault(x => x.ActiveRoute == "hotspot" && x.Control != null &&
+                    (x.Id == p.Id || (p.Bt != null && x.Id.Replace("-", "").StartsWith(p.Bt.Prefix))));
+                if (real != null)
+                {
+                    if (!ReferenceEquals(real, p)) Ui.Run(() => Redirect?.Invoke(p.Id, real.Id));
+                    return true;
+                }
+                Thread.Sleep(500);
+            }
+            p.Add(new InfoItem("The phone didn't join the hotspot in time"));
+            return false;
+        }
+        catch (Exception e) { p.Add(new InfoItem("Bluetooth connect (hotspot) failed: " + e.Message)); return false; }
+    }
+
+    /// <summary>Asks the phone (over Bluetooth) for a Wi-Fi Direct group and joins it.</summary>
+    public static bool ConnectToPhone(Peer p)
     {
         var b = p.Bt;
-        if (b == null) return;
+        if (b == null) return false;
         p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
         try
         {
-            var dev = BluetoothLEDevice.FromBluetoothAddressAsync(b.Address, BluetoothAddressType.Random).AsTask().GetAwaiter().GetResult()
-                      ?? BluetoothLEDevice.FromBluetoothAddressAsync(b.Address).AsTask().GetAwaiter().GetResult()
-                      ?? throw new IOException("could not reach the phone over Bluetooth");
-            using var _d = dev;
-            var sr = dev.GetGattServicesForUuidAsync(Service, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
-            var svc = sr.Services.FirstOrDefault() ?? throw new IOException("Velox service not found on the phone (is Velox open?)");
-            var cr = svc.GetCharacteristicsForUuidAsync(Ctrl, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
-            var ch = cr.Characteristics.FirstOrDefault() ?? throw new IOException("Velox control not found on the phone");
-            var ws = ch.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(new[] { OpDirect }), GattWriteOption.WriteWithResponse).AsTask().GetAwaiter().GetResult();
-            if (ws != GattCommunicationStatus.Success) throw new IOException($"the phone refused the request ({ws})");
+            using var link = OpenPhone(p, new[] { OpDirect });
+            var ch = link.Ch;
             JsonObject j = new();
             var end = Proto.NowMs() + 45_000;
             while (Proto.NowMs() < end)
@@ -238,7 +303,6 @@ public static class Beacon
                 }
                 Thread.Sleep(1000);
             }
-            svc.Dispose();
             if (Proto.S(j, "t") == "p2p_failed") throw new IOException(Proto.S(j, "reason"));
             if (Proto.S(j, "t") != "p2p_ready") throw new IOException("the phone did not create a group in time");
             var real = Proto.S(j, "id").Length > 0 ? Node.PeerFor(Proto.S(j, "id")) : p;
@@ -251,9 +315,11 @@ public static class Beacon
             Thread.Sleep(1000);
             RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
             Node.Dial(real, gip);
-            if (Node.AwaitControl(real, 10_000)) real.Add(new InfoItem("Connected over Wi-Fi Direct (no router needed)"));
+            bool ok = Node.AwaitControl(real, 10_000);
+            if (ok) real.Add(new InfoItem("Connected over Wi-Fi Direct (set up over Bluetooth)"));
             Node.Publish();
+            return ok;
         }
-        catch (Exception e) { p.Add(new InfoItem("Bluetooth connect failed: " + e.Message)); }
+        catch (Exception e) { p.Add(new InfoItem("Bluetooth connect (Wi-Fi Direct) failed: " + e.Message)); return false; }
     }
 }

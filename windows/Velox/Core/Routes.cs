@@ -62,13 +62,51 @@ public static class Wlan
         }
     }
 
-    /// <summary>Link speed Windows reports for the connected Wi-Fi adapter (used when the WLAN API gives 0).</summary>
+    static long _netshAt; static int _netshMbps; static int _netshBusy;
+
+    /// <summary>
+    /// Link rate from "netsh wlan show interfaces" (the receive/transmit rate lines, in any language: the lines
+    /// that end in a number and mention Mbps). Refreshed in the background every 15 s; returns the last value.
+    /// </summary>
+    public static int NetshMbps()
+    {
+        if (Proto.NowMs() - _netshAt > 15_000 && Interlocked.Exchange(ref _netshBusy, 1) == 0)
+        {
+            Node.Bg(() =>
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo("netsh", "wlan show interfaces") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
+                    using var pr = Process.Start(psi)!;
+                    var text = pr.StandardOutput.ReadToEnd();
+                    pr.WaitForExit(5000);
+                    int best = 0;
+                    foreach (var line in text.Split('\n'))
+                    {
+                        if (!line.Contains("Mbps", StringComparison.OrdinalIgnoreCase)) continue;
+                        var m = System.Text.RegularExpressions.Regex.Match(line, @":\s*([0-9]+(?:[.,][0-9]+)?)\s*$");
+                        if (m.Success && double.TryParse(m.Groups[1].Value.Replace(',', '.'), System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out var v)) best = Math.Max(best, (int)v);
+                    }
+                    _netshMbps = best;
+                }
+                catch { }
+                finally { _netshAt = Proto.NowMs(); Interlocked.Exchange(ref _netshBusy, 0); }
+            }, "netsh");
+        }
+        return _netshMbps;
+    }
+
+    /// <summary>Link speed Windows reports for the connected Wi-Fi adapter (last resort).</summary>
     public static int AdapterMbps()
     {
         try
         {
             var n = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(x => x.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && x.OperationalStatus == OperationalStatus.Up)
+                .Where(x => x.OperationalStatus == OperationalStatus.Up && (x.NetworkInterfaceType == NetworkInterfaceType.Wireless80211
+                    || x.Description.Contains("Wi-Fi", StringComparison.OrdinalIgnoreCase) || x.Description.Contains("Wireless", StringComparison.OrdinalIgnoreCase)
+                    || x.Description.Contains("WLAN", StringComparison.OrdinalIgnoreCase)))
+                .Where(x => !x.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(x => x.Speed).FirstOrDefault();
             return n == null || n.Speed <= 0 ? 0 : (int)(n.Speed / 1_000_000);
         }
@@ -87,6 +125,7 @@ public static class Wlan
         var i = Current();
         if (i == null) return o;
         int link = Math.Max(i.RxMbps, i.TxMbps);
+        if (link <= 0) link = NetshMbps();
         if (link <= 0) link = AdapterMbps();
         o["linkMbps"] = link;
         o["rxMbps"] = i.RxMbps; o["txMbps"] = i.TxMbps;
@@ -256,7 +295,48 @@ public static class Hotspot
 public static class Race
 {
     static int _running;
+    static bool _btMode;
     public static event Action<JsonObject>? Finished;
+
+    /// <summary>The test without a shared router: Bluetooth sets up each link in turn; then we reconnect on the best.</summary>
+    static void BtRace(Peer p, HashSet<string> want, bool deep, JsonArray routes)
+    {
+        Node.Say("No shared router: testing over links set up by Bluetooth. The connection drops between tests and comes back.");
+        if (p.ActiveRoute != null) { RouteSwitch.Deactivate(p); Thread.Sleep(3000); }
+        if (want.Contains("router")) routes.Add(Entry("router", false, note: "not on the same Wi-Fi network"));
+        if (want.Contains("hotspot"))
+        {
+            Node.Say("PC hotspot (set up over Bluetooth)…");
+            routes.Add(BtLeg(p, "hotspot", deep, () => Beacon.LinkHotspot(p)));
+        }
+        if (want.Contains("direct"))
+        {
+            Node.Say("Wi-Fi Direct (set up over Bluetooth)…");
+            routes.Add(Wlan.HasWifi() ? BtLeg(p, "direct", deep, () => Beacon.ConnectToPhone(p))
+                                      : Entry("direct", false, note: "this PC has no Wi-Fi adapter"));
+        }
+    }
+
+    static JsonObject BtLeg(Peer p, string route, bool deep, Func<bool> link)
+    {
+        try
+        {
+            if (!link()) return Entry(route, false, note: "could not set it up over Bluetooth");
+            var real = Node.AllPeers().FirstOrDefault(x => x.ActiveRoute == route && x.Control != null) ?? p;
+            var ip = real.Ip;
+            if (ip == null) return Entry(route, false, note: "no address on the link");
+            double rtt = Speed.TcpRttMs(ip);
+            var (up, down, n) = Measure(real, route, ip, deep);
+            Node.Say($"{Label(route)}: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+            return Entry(route, up > 0 || down > 0, up, down, rtt, "set up over Bluetooth", n);
+        }
+        finally
+        {
+            var real = Node.AllPeers().FirstOrDefault(x => x.ActiveRoute == route) ?? p;
+            RouteSwitch.Deactivate(real);
+            Thread.Sleep(3000);
+        }
+    }
     public static readonly string[] All = { "router", "hotspot", "direct" };
 
     static void Progress(Peer p, string s)
@@ -301,7 +381,16 @@ public static class Race
         try
         {
             if (p.Plat != "android") { Progress(p, "Hotspot and Wi-Fi Direct tests are between this PC and an Android phone."); return; }
-            if (p.ActiveRoute != null) { Progress(p, "A faster route is in use for a transfer; test again when it ends."); return; }
+            bool viaRouter = p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router" && p.ActiveRoute == null;
+            if (!viaRouter && (p.ActiveRoute == null || RouteSwitch.BtHold))
+            {
+                // No shared router: set each route up over Bluetooth, one after the other.
+                if (!p.BtNearby) { Progress(p, "No shared Wi-Fi network, and the phone isn't seen over Bluetooth. Turn Bluetooth on for both."); return; }
+                _btMode = true;
+                BtRace(p, want, deep, routes);
+                return;
+            }
+            if (p.ActiveRoute != null) { Progress(p, "A transfer is using a faster route right now; test again when it ends."); return; }
             if (Node.ActiveBulk > 0) { Progress(p, "Waiting for the current transfer to finish…"); while (Node.ActiveBulk > 0) Thread.Sleep(1000); }
             int total = want.Count, k = 0;
 
@@ -354,6 +443,17 @@ public static class Race
             }
             var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", winner), ("streams", streams),
                 ("secs", (Proto.NowMs() - started) / 1000));
+            if (_btMode && routes.Count > 0)
+            {
+                // Reconnect on the best link (your rule: hotspot if within 15%), then report.
+                _btMode = false;
+                var bt = Node.AllPeers().FirstOrDefault(x => x.Bt != null && p.Bt != null && x.Bt.Prefix == p.Bt.Prefix && !x.Id.StartsWith("bt-")) ?? p;
+                foreach (var r in routes) RouteSwitch.SaveRace(bt, r!.AsObject());
+                Node.Say("Reconnecting on the best link…");
+                Beacon.ConnectSmart(bt);
+                p = Node.AllPeers().FirstOrDefault(x => x.Control != null && x.Bt?.Prefix == bt.Bt?.Prefix) ?? bt;
+            }
+            _btMode = false;
             if (routes.Count > 0)
             {
                 var verdict = Verdict(p, winner, best);
@@ -484,6 +584,20 @@ public static class RouteSwitch
 
     public static bool Enabled => Settings.GetBool("auto_route", true);
     public static string Policy => Settings.Get("route_policy", "keep");
+    public static bool BtHold => _btHold;
+
+    /// <summary>For a Bluetooth connect (no shared router): hotspot unless Wi-Fi Direct is clearly faster (beyond the 15% rule).</summary>
+    public static string ChooseBt(Peer p)
+    {
+        if (!Wlan.HasWifi()) return "hotspot";
+        var all = Load("rs_" + p.Id);
+        double Score(string r) => all[r] is JsonObject o && Proto.B(o, "ok") ? Proto.D(o, "score") : all[r] is JsonObject o2 ? Proto.D(o2, "lastOk") : 0;
+        double hot = Score("hotspot"), dir = Score("direct");
+        if (dir <= 0) return "hotspot";
+        if (hot <= 0) return all["hotspot"] is JsonObject ? "direct" : "hotspot";
+        if (Policy == "keep") return hot >= dir * 0.85 ? "hotspot" : "direct";
+        return dir > hot ? "direct" : "hotspot";
+    }
 
     static void Say(Peer p, string s) { p.Add(new InfoItem(s)); Node.Say(s); }
 

@@ -213,10 +213,7 @@ public partial class MainWindow : Window
     }
 
     // ---------------- speed test ----------------
-    void OnToggleSpeed(object sender, RoutedEventArgs e) =>
-        SpeedCol.Width = SpeedCol.Width.Value > 0 ? new GridLength(0) : new GridLength(380);
-
-    void OpenSpeed() { if (SpeedCol.Width.Value == 0) SpeedCol.Width = new GridLength(380); }
+    void OpenSpeed() { }
 
     void SetTesting(bool on)
     {
@@ -257,7 +254,7 @@ public partial class MainWindow : Window
     {
         var p = _peer; if (p == null) return;
         ConnectBtn.IsEnabled = false;
-        Task.Run(() => { try { Beacon.ConnectToPhone(p); } finally { Ui.Run(() => ConnectBtn.IsEnabled = true); } });
+        Task.Run(() => { try { Beacon.ConnectSmart(p); } finally { Ui.Run(() => ConnectBtn.IsEnabled = true); } });
     }
 
     void ShowRace(JsonObject r)

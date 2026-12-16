@@ -304,7 +304,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             if (p.control == null && p.btNearby && p.bt?.plat == "windows") {
                 Text("Connect", color = Color(0xFF17140A), fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(12.dp)).background(Yellow)
-                        .clickable { Thread { Beacon.connectToPc(p) }.start() }.padding(horizontal = 12.dp, vertical = 8.dp))
+                        .clickable { Thread { Beacon.connectToPc(p, smart = true) }.start() }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
         }

@@ -49,6 +49,8 @@ object Beacon {
     val CTRL: UUID = UUID.fromString("7e1a0002-5643-4f58-9a1e-56454c4f5801")
     const val OP_HOTSPOT: Byte = 1   // "PC, start your hotspot for me"
     const val OP_DIRECT: Byte = 2    // "Phone, create a Wi-Fi Direct group for me"
+    const val OP_JOIN_ME: Byte = 3   // PC → phone: "join my hotspot" (+ PC id[4]); the phone then does OP_HOTSPOT
+    const val OP_SMART: Byte = 5     // phone → PC: "connect us the best way" (+ phone id[4]); reply says how
 
     class Seen(val at: Long, val address: String, val plat: String, val routes: Int, val prefix: String, val name: String, val ssid: String)
 
@@ -201,6 +203,13 @@ object Beacon {
                 if (responseNeeded) try { gattServer?.sendResponse(device, requestId, 0, offset, value) } catch (_: Exception) {}
                 if (value == null || value.isEmpty()) return
                 val key = device.address
+                if (value[0] == OP_JOIN_ME && value.size >= 5) {
+                    val prefix = hex(value.copyOfRange(1, 5))
+                    val pc = Core.peers.value.firstOrNull { it.id.replace("-", "").startsWith(prefix) && !it.id.startsWith("bt-") }
+                        ?: Core.peerFor("bt-$prefix")
+                    if (pc != null) thread(isDaemon = true) { connectToPc(pc, smart = false) }
+                    return
+                }
                 if (value[0] == OP_DIRECT) {
                     responses[key] = """{"wait":true}""".toByteArray()
                     Routes.hostP2p { j ->
@@ -271,16 +280,19 @@ object Beacon {
         fun close() { try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {} }
     }
 
-    /** Phone → PC with no shared router: ask the PC (over Bluetooth) to start its hotspot, then join it. */
-    fun connectToPc(p: Peer) {
-        val b = p.bt ?: return
+    /**
+     * Phone → PC with no shared router. [smart]: let the PC pick the best link (it may start its hotspot,
+     * or set up Wi-Fi Direct itself); otherwise ask straight for the hotspot.
+     */
+    fun connectToPc(p: Peer, smart: Boolean = true) {
+        val b = p.bt ?: run { p.add(InfoEvent("${p.name} isn't seen over Bluetooth right now")); return }
         val a = adapter ?: run { p.add(InfoEvent("Bluetooth is off")); return }
-        p.add(InfoEvent("Asking ${p.name} over Bluetooth to start its hotspot…"))
+        p.add(InfoEvent(if (smart) "Asking ${p.name} over Bluetooth to connect…" else "Joining ${p.name}'s hotspot (set up over Bluetooth)…"))
         val cl = Client(a.getRemoteDevice(b.address))
         try {
             cl.gatt = cl.dev.connectGatt(ctx, false, cl, BluetoothDevice.TRANSPORT_LE)
             cl.ready.get(20, TimeUnit.SECONDS)
-            cl.write(byteArrayOf(OP_HOTSPOT))
+            cl.write(if (smart) byteArrayOf(OP_SMART) + idBytes() else byteArrayOf(OP_HOTSPOT))
             var j = JSONObject()
             val end = now() + 45_000
             while (now() < end) {
@@ -289,6 +301,10 @@ object Beacon {
                 Thread.sleep(1000)
             }
             cl.close()
+            if (j.optString("do") == "direct") {
+                p.add(InfoEvent("${p.name} chose Wi-Fi Direct: it's setting it up now…"))
+                return
+            }
             if (j.optBoolean("wait")) throw IllegalStateException("the PC did not start its hotspot in time")
             if (j.has("error")) throw IllegalStateException(j.optString("error"))
             val real = if (j.optString("id").isNotEmpty()) Core.peerFor(j.optString("id")) else p
@@ -303,7 +319,7 @@ object Beacon {
             val cc = ControlConn(c, outgoing = true)
             cc.send(Core.hello())
             thread(isDaemon = true) { cc.loop() }
-            if (Core.awaitControl(real, 10_000)) real.add(InfoEvent("Connected over the PC hotspot (no router needed)"))
+            if (Core.awaitControl(real, 10_000)) real.add(InfoEvent("Connected over the PC hotspot (set up over Bluetooth)"))
             Core.publish()
         } catch (e: Exception) {
             cl.close()
