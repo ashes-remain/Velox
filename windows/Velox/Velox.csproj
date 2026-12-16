@@ -10,7 +10,7 @@
     <RootNamespace>Velox</RootNamespace>
     <ApplicationIcon>velox.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Product>Velox</Product>
     <Company>ashes-remain</Company>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -22,5 +22,6 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="logo.png" />
+    <Resource Include="velox.ico" />
   </ItemGroup>
 </Project>
