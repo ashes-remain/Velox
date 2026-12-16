@@ -85,6 +85,7 @@
                         <StackPanel>
                             <TextBlock x:Name="ReadyText" Text="Ready to receive" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
                             <TextBlock x:Name="LinkText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="BtText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
                     <Border x:Name="PortBanner" Visibility="Collapsed" Background="{StaticResource Yellow}" CornerRadius="12" Padding="12" Margin="0,0,0,10">
@@ -143,17 +144,19 @@
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                     <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding LastLine}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
-                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Online, Converter={StaticResource Vis}}">
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Visible, Converter={StaticResource Vis}}">
                                         <Path Visibility="{Binding HasRouter, Converter={StaticResource Vis}}" Stroke="{StaticResource TextHi}" StrokeThickness="1.4"
                                               Data="M1,8 H15 V13 H1 Z M4,8 L3,2 M12,8 L13,2 M4,10.5 H5 M7,10.5 H8" Width="16" Height="14" Stretch="None" Margin="0,0,8,0" ToolTip="Router"/>
                                         <StackPanel Orientation="Horizontal" Visibility="{Binding HasDirect, Converter={StaticResource Vis}}" Margin="0,0,8,0" ToolTip="Wi-Fi Direct">
                                             <TextBlock Text="&#xE701;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Yellow}"/>
                                             <TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Yellow}" Margin="2,1,0,0"/>
                                         </StackPanel>
-                                        <Grid Width="14" Height="14" Visibility="{Binding HasHotspot, Converter={StaticResource Vis}}" ToolTip="Hotspot">
+                                        <Grid Width="14" Height="14" Visibility="{Binding HasHotspot, Converter={StaticResource Vis}}" ToolTip="Hotspot" Margin="0,0,8,0">
                                             <Ellipse Stroke="{StaticResource Orange}" StrokeThickness="2"/>
                                             <Ellipse Width="5" Height="5" Fill="{StaticResource Orange}"/>
                                         </Grid>
+                                        <TextBlock Text="&#xE702;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#5AA9FF" ToolTip="Nearby over Bluetooth"
+                                                   Visibility="{Binding HasBluetooth, Converter={StaticResource Vis}}"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
@@ -177,8 +180,9 @@
                 <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,14">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button Style="{StaticResource Btn}" Content="Speed test" Click="OnToggleSpeed"/>
-                            <Button Style="{StaticResource YellowBtn}" Content="Route race" Click="OnRace" Margin="0"/>
+                            <Button x:Name="ConnectBtn" Style="{StaticResource YellowBtn}" Content="Connect over Bluetooth" Click="OnBtConnect" Visibility="Collapsed"
+                                    ToolTip="Sets up Wi-Fi Direct with the phone (no router needed). The PC leaves its Wi-Fi while connected."/>
+                            <Button Style="{StaticResource Btn}" Content="Speed test" Click="OnToggleSpeed" Margin="0"/>
                         </StackPanel>
                         <StackPanel>
                             <TextBlock x:Name="PeerName" FontSize="20" FontWeight="Bold"/>
@@ -215,12 +219,25 @@
                 <DockPanel Margin="16">
                     <StackPanel DockPanel.Dock="Top">
                         <TextBlock Text="Speed test" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
-                        <WrapPanel Margin="0,0,0,8">
-                            <Button x:Name="FullBtn" Style="{StaticResource RedBtn}" Content="Full test" Click="OnFullTest" Margin="0,0,8,8"/>
-                            <Button x:Name="RaceBtn" Style="{StaticResource YellowBtn}" Content="Route race" Click="OnRace" Margin="0,0,8,8"/>
-                            <Button x:Name="EnduranceBtn" Style="{StaticResource Btn}" Content="60 s endurance" Click="OnEndurance" Margin="0,0,8,8"/>
-                            <Button Style="{StaticResource Btn}" Content="Export history" Click="OnExport" Margin="0,0,8,8"/>
-                        </WrapPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="More ▾" Click="OnMore" Margin="8,0,0,0">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem x:Name="EnduranceItem" Header="60 s endurance" Click="OnEndurance"/>
+                                        <MenuItem Header="Export history" Click="OnExport"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button x:Name="TestBtn" DockPanel.Dock="Right" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="8,0,0,0" MinWidth="80"/>
+                            <ComboBox x:Name="RoutePick" SelectedIndex="0" FontSize="13" VerticalContentAlignment="Center" Padding="8,6" SelectionChanged="OnRoutePicked">
+                                <ComboBoxItem Content="All routes" Tag="all"/>
+                                <ComboBoxItem Content="Router" Tag="router"/>
+                                <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
+                                <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock x:Name="RouteNote" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                   Text="Quick race over every route (about 30–60 s). The winner is saved for automatic switching."/>
                     </StackPanel>
                     <ScrollViewer VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="SpeedLines">

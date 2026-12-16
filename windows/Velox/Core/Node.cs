@@ -11,13 +11,16 @@ namespace Velox.Core;
 public sealed class ControlConn
 {
     public readonly Conn C;
+    public readonly bool Outgoing;
     public Peer? Peer;
     private int _closed;
-    public ControlConn(Conn c) { C = c; }
+    public long LastRx = Proto.NowMs(), LastTx = Proto.NowMs();
+    public bool IsClosed => Volatile.Read(ref _closed) == 1;
+    public ControlConn(Conn c, bool outgoing) { C = c; Outgoing = outgoing; }
 
     public bool Send(JsonObject j)
     {
-        try { lock (C.Out) Proto.WriteFrame(C.Out, j); return true; }
+        try { lock (C.Out) Proto.WriteFrame(C.Out, j); Interlocked.Exchange(ref LastTx, Proto.NowMs()); return true; }
         catch { Close(); return false; }
     }
 
@@ -26,12 +29,12 @@ public sealed class ControlConn
         if (Interlocked.Exchange(ref _closed, 1) == 1) return;
         C.Dispose();
         var p = Peer;
-        if (p != null && ReferenceEquals(p.Control, this)) { p.Control = null; Node.Publish(); }
+        if (p != null && ReferenceEquals(p.Control, this)) { p.Control = null; Interlocked.Exchange(ref p.LostAt, Proto.NowMs()); Node.Publish(); }
     }
 
     public void Loop()
     {
-        try { while (true) Node.OnControl(this, Proto.ReadFrame(C.In)); }
+        try { while (true) { var j = Proto.ReadFrame(C.In); Interlocked.Exchange(ref LastRx, Proto.NowMs()); Node.OnControl(this, j); } }
         catch { }
         finally { Close(); }
     }
@@ -86,7 +89,30 @@ public static class Node
         Bg(ServerLoop, "server");
         Bg(DiscoveryRx, "disc-rx");
         Bg(DiscoveryTx, "disc-tx");
+        Bg(KeepAlive, "keepalive");
+        Beacon.Start();
     }
+
+    /// <summary>Pings every live link; a link silent for 15 s is dead and gets dropped.</summary>
+    static void KeepAlive()
+    {
+        while (true)
+        {
+            Thread.Sleep(2000);
+            foreach (var p in PeerMap.Values)
+            {
+                var c = p.Control;
+                if (c == null) continue;
+                long now = Proto.NowMs();
+                if (now - Interlocked.Read(ref c.LastRx) > 15_000) { c.Close(); continue; }
+                if (now - Interlocked.Read(ref c.LastTx) > 4000) c.Send(Proto.Obj(("t", "ka")));
+            }
+        }
+    }
+
+    /// <summary>Normally the lower id dials; after 5 s stuck, either side does.</summary>
+    public static bool ShouldDial(Peer p) => p.Control == null && !p.Dialing &&
+        (string.CompareOrdinal(MyId, p.Id) < 0 || Proto.NowMs() - Interlocked.Read(ref p.LostAt) > 5000);
 
     public static void SetName(string n) { MyName = n; Settings.Set("name", n); }
 
@@ -102,7 +128,12 @@ public static class Node
 
     public static void Publish() => Ui.Run(() =>
     {
-        var sorted = PeerMap.Values.OrderBy(p => p.Online ? 0 : 1).ThenBy(p => p.Name).ToList();
+        // Bluetooth placeholders ("bt-<prefix>") disappear once the real device is known.
+        var real = PeerMap.Values.Where(p => !p.Id.StartsWith("bt-")).ToList();
+        var sorted = PeerMap.Values
+            .Where(p => !p.Id.StartsWith("bt-") || !real.Any(r => r.Id.Replace("-", "").StartsWith(p.Id[3..])))
+            .OrderBy(p => p.Online ? 0 : p.BtNearby ? 1 : 2).ThenBy(p => p.Name).ToList();
+        foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
         {
             int at = Peers.IndexOf(sorted[i]);
@@ -158,7 +189,7 @@ public static class Node
             switch (kind)
             {
                 case Proto.KindControl:
-                    var cc = new ControlConn(c);
+                    var cc = new ControlConn(c, false);
                     cc.Send(Hello());
                     cc.Loop();
                     break;
@@ -281,7 +312,7 @@ public static class Node
         p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
         if (!wasOnline || !Peers.Contains(p)) Publish();
-        if (p.Control == null && !p.Dialing && string.CompareOrdinal(MyId, id) < 0 && p.Ip != null) Dial(p, p.Ip);
+        if (ShouldDial(p) && p.Ip != null) Dial(p, p.Ip);
     }
 
     public static void Dial(Peer p, string ip)
@@ -292,7 +323,7 @@ public static class Node
             try
             {
                 var c = Proto.Connect(ip, Proto.KindControl);
-                var cc = new ControlConn(c);
+                var cc = new ControlConn(c, true);
                 cc.Send(Hello());
                 p.Dialing = false;
                 cc.Loop();
@@ -323,7 +354,7 @@ public static class Node
         while (Proto.NowMs() < end)
         {
             if (p.Control != null) return true;
-            if (p.Ip != null && !p.Dialing && string.CompareOrdinal(MyId, p.Id) < 0) Dial(p, p.Ip);
+            if (p.Ip != null && (ShouldDial(p) || (p.Control == null && !p.Dialing && Proto.NowMs() - Interlocked.Read(ref p.LostAt) > 2000))) Dial(p, p.Ip);
             Thread.Sleep(500);
         }
         return p.Control != null;
@@ -369,11 +400,22 @@ public static class Node
             if (!Proto.B(j, "once"))
             {
                 var old = p0.Control;
+                // Both sides may dial at once: keep the link dialed by the lower id, unless the new one is a
+                // switched route (hotspot / Wi-Fi Direct), which always wins.
+                bool lowerIsMe = string.CompareOrdinal(MyId, p0.Id) < 0;
+                bool newByLower = cc.Outgoing == lowerIsMe;
+                bool oldByLower = old != null && old.Outgoing == lowerIsMe;
+                bool newSwitched = Proto.RouteOf(cc.C.RemoteIp) != "router";
+                if (old != null && !ReferenceEquals(old, cc) && !old.IsClosed && oldByLower && !newByLower && !newSwitched
+                    && Proto.RouteOf(old.C.RemoteIp) == Proto.RouteOf(cc.C.RemoteIp))
+                { cc.Close(); return; }
                 p0.Control = cc;
                 if (old != null && !ReferenceEquals(old, cc)) old.Close();
                 var rip = cc.C.RemoteIp;
                 if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
                 if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
+                else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
+                { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
                 History.Changed(p0);
                 Interlocked.Exchange(ref p0.LastSeen, Proto.NowMs());
                 Publish();
@@ -386,6 +428,7 @@ public static class Node
         void Complete(string key) { if (Pending.TryGetValue(key, out var tcs)) tcs.TrySetResult(j); }
         switch (t)
         {
+            case "ka": break;
             case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;
             case "pong":
                 if (Pings.TryGetValue(Proto.I(j, "n"), out var pt))
@@ -396,7 +439,7 @@ public static class Node
                 break;
             case "msg": p.Add(new TextItem(false, Proto.S(j, "text"))); break;
             case "offer": Receiver.OnOffer(p, cc, j); break;
-            case "accept": case "wait": case "reject": Complete(Proto.S(j, "xfer")); break;
+            case "accept": case "wait": case "reject": case "already": Complete(Proto.S(j, "xfer")); break;
             case "done": Complete("done:" + Proto.S(j, "xfer")); break;
             case "progress": Sender.OnProgress(Proto.S(j, "xfer"), Proto.L(j, "done")); break;
             case "cancel":
@@ -413,7 +456,10 @@ public static class Node
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
             case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;
             case "hotspot_result": Complete("hot:" + p.Id); break;
-            case "race_start": Bg(() => Race.Run(p), "race"); break;
+            case "race_start":
+                var routes = j["routes"] is JsonArray ra ? ra.Select(x => x?.GetValue<string>() ?? "").ToList() : null;
+                Bg(() => Race.Run(p, routes, Proto.B(j, "deep")), "race");
+                break;
             case "race_progress": Say(Proto.S(j, "text")); break;
         }
     }

@@ -160,13 +160,23 @@ object Routes {
             val factory = joined.factory
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
+            val deep = j.optBoolean("deep")
             var up = 0.0; var down = 0.0; var best = -1.0; var bestN = 4
-            for (n in listOf(2, 4, 8)) {
-                val u = Speed.upload(ip, 2, n, factory); val d = Speed.download(ip, 2, n, factory)
-                SpeedState.line("Hotspot · $n streams: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
+            val secs = if (deep) 3 else 1
+            for (n in if (deep) listOf(1, 2, 4, 8) else listOf(2, 4, 8)) {
+                val u = Speed.upload(ip, secs, n, factory); val d = Speed.download(ip, secs, n, factory)
+                SpeedState.line("Hotspot · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
                 if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
             }
-            result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt, "streams" to bestN)
+            if (!deep && best > 0) {
+                // Slightly longer check with the best count: 1 s tests read low on fast links.
+                val u = Speed.upload(ip, 2, bestN, factory); val d = Speed.download(ip, 2, bestN, factory)
+                if (minOf(u, d) > 0) { up = maxOf(up, u); down = maxOf(down, d) }
+            }
+            val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
+            result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
+                "streams" to bestN, "keptWifi" to kept)
             SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {

@@ -63,6 +63,8 @@ public sealed class TransferItem : EventItem
     public long StartMs, EndMs;
     public volatile string Detail = "";
     public int Streams;
+    /// <summary>Bytes already on the other side (skipped): counted in progress, not in speed.</summary>
+    public long Skipped;
     public volatile string Route = "";
     public volatile bool Paused, Cancelled;
     public long PausedMs, PauseStart;
@@ -120,15 +122,15 @@ public sealed class TransferItem : EventItem
     {
         get
         {
-            long ms = ActiveMs;
-            return ms <= 0 ? 0 : Shown * 8.0 / ms / 1000.0;
+            long ms = ActiveMs, sent = Math.Max(0, Shown - Interlocked.Read(ref Skipped));
+            return ms < 300 || sent <= 0 ? 0 : sent * 8.0 / ms / 1000.0;
         }
     }
     public string SpeedText
     {
         get
         {
-            if (StartMs == 0) return "";
+            if (StartMs == 0) return Finished && Ok && Skipped >= Total ? "100%" : "";
             var s = $"{(int)Percent}% · {Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
             if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
@@ -165,6 +167,10 @@ public sealed class Peer : Notify
     public volatile string? RouteIp;
     public volatile string? ActiveRoute;
     public long LastSeen;
+    /// <summary>When the control connection was last lost (or the peer first seen).</summary>
+    public long LostAt = Proto.NowMs();
+    public volatile BeaconSeen? Bt;
+    public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
     public volatile ControlConn? Control;
 
     /// <summary>The address to use now: switched route, live control connection, then discovery.</summary>
@@ -178,7 +184,8 @@ public sealed class Peer : Notify
             long t = Proto.NowMs();
             var s = Seen.Where(kv => t - kv.Value < 8000).Select(kv => kv.Key).ToHashSet();
             if (Control != null) s.Add(Route);
-            return new[] { "router", "direct", "hotspot" }.Where(s.Contains).ToArray();
+            if (BtNearby) s.Add("bluetooth");
+            return new[] { "router", "direct", "hotspot", "bluetooth" }.Where(s.Contains).ToArray();
         }
     }
     public volatile bool OfferOutstanding;
@@ -187,13 +194,17 @@ public sealed class Peer : Notify
     public readonly System.Collections.Concurrent.BlockingCollection<OutgoingJob> Queue = new();
     public Thread? Worker;
 
+    public bool Visible => Online || BtNearby;
     public bool Online => Control != null || Proto.NowMs() - Interlocked.Read(ref LastSeen) < 8000;
     public string DisplayName => Name;
     public string Glyph => Plat == "windows" ? "" : "";
     public bool HasRouter => Paths.Contains("router");
     public bool HasDirect => Paths.Contains("direct");
     public bool HasHotspot => Paths.Contains("hotspot");
-    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)} · {Ip}" : Online ? "Connecting…" : "Offline";
+    public bool HasBluetooth => Paths.Contains("bluetooth");
+    public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
+    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)} · {Ip}" : Online ? "Connecting…"
+        : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastLine
     {
         get
@@ -204,7 +215,7 @@ public sealed class Peer : Notify
                 TextItem t => (t.Mine ? "You: " : "") + t.Text,
                 TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
                 InfoItem i => i.Text,
-                _ => Online ? (Ip ?? "") : "Offline"
+                _ => Online ? (Ip ?? "") : BtNearby ? "Nearby · " + Beacon.Describe(this) : "Offline"
             };
         }
     }
@@ -234,3 +245,5 @@ public static class Fmt
         _ => $"{b} B"
     };
 }
+
+public sealed record BeaconSeen(long At, ulong Address, string Plat, int Routes, string Prefix, string Name, string Ssid);

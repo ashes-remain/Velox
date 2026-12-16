@@ -23,6 +23,12 @@ public partial class MainWindow : Window
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
         Race.Finished += r => Ui.Run(() => ShowRace(r));
+        Beacon.Redirect += (from, to) =>
+        {
+            if (_peer?.Id != from) return;
+            var real = Node.Peers.FirstOrDefault(x => x.Id == to);
+            if (real != null) PeerList.SelectedItem = real;
+        };
         if (Settings.Get("fw_done") == "1") FirewallBtn.Visibility = Visibility.Collapsed;
         // First start: ask once for the firewall rule (one Windows admin prompt), so phones can connect.
         Loaded += (_, _) =>
@@ -43,7 +49,9 @@ public partial class MainWindow : Window
             {
                 foreach (var e in _peer.Events) if (e is TransferItem t && (!t.Finished || n % 10 == 0)) t.Refresh();
                 PeerStatus.Text = _peer.StatusText;
+                ConnectBtn.Visibility = _peer.CanBtConnect ? Visibility.Visible : Visibility.Collapsed;
             }
+            BtText.Text = Beacon.Status;
             PortBanner.Visibility = Node.PortBusy ? Visibility.Visible : Visibility.Collapsed;
             if (n % 10 == 0)
             {
@@ -213,15 +221,43 @@ public partial class MainWindow : Window
     void SetTesting(bool on)
     {
         _testing = on;
-        FullBtn.IsEnabled = RaceBtn.IsEnabled = EnduranceBtn.IsEnabled = !on;
+        TestBtn.IsEnabled = EnduranceItem.IsEnabled = !on;
     }
 
-    void OnRace(object sender, RoutedEventArgs e)
+    string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
+
+    void OnRoutePicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (RouteNote == null) return;
+        RouteNote.Text = PickedRoute switch
+        {
+            "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
+            "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
+            "direct" => Wlan.HasWifi() ? "Deep test of Wi-Fi Direct. The PC goes offline during this test." : "Not available: this PC has no Wi-Fi adapter.",
+            _ => "Quick race over every route (about 30–60 s). The winner is saved for automatic switching."
+        };
+    }
+
+    void OnMore(object sender, RoutedEventArgs e) { MoreBtn.ContextMenu.PlacementTarget = MoreBtn; MoreBtn.ContextMenu.IsOpen = true; }
+
+    void OnTest(object sender, RoutedEventArgs e)
     {
         var p = _peer; if (p == null || _testing) return;
+        var route = PickedRoute;
+        if (route == "router" || p.Plat != "android") { OnFullTest(sender, e); return; }
+        if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
         OpenSpeed(); _speed.Clear(); SetTesting(true);
-        AddSpeedLine($"Route race with {p.Name}. The PC may briefly switch Wi-Fi networks; it reconnects by itself.");
-        Task.Run(() => { try { Race.Run(p); } finally { Ui.Run(() => SetTesting(false)); } });
+        AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}. The PC may briefly switch Wi-Fi networks; it reconnects by itself."
+                                    : $"Testing {Race.Label(route)} with {p.Name}…");
+        var only = route == "all" ? null : new List<string> { route };
+        Task.Run(() => { try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); } });
+    }
+
+    void OnBtConnect(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null) return;
+        ConnectBtn.IsEnabled = false;
+        Task.Run(() => { try { Beacon.ConnectToPhone(p); } finally { Ui.Run(() => ConnectBtn.IsEnabled = true); } });
     }
 
     void ShowRace(JsonObject r)
@@ -240,6 +276,8 @@ public partial class MainWindow : Window
                     : $"{name}: not available ({Proto.S(o, "note")})");
             }
         AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
+        if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
+        if (Proto.L(r, "secs") > 0) AddSpeedLine($"Took {Proto.L(r, "secs")} s");
     }
 
     void OnFullTest(object sender, RoutedEventArgs e)
@@ -250,6 +288,7 @@ public partial class MainWindow : Window
         Task.Run(() =>
         {
             void L(string s) => Ui.Run(() => AddSpeedLine(s));
+            Node.AwaitControl(p, 20_000);
             try
             {
                 var r = Proto.Obj(("kind", "full"), ("peer", p.Name), ("at", Proto.NowMs()), ("route", p.Route));
@@ -278,6 +317,8 @@ public partial class MainWindow : Window
                     L($"{s} stream{(s > 1 ? "s" : "")}: upload {Fmt.N(u)} · download {Fmt.N(d)} Mbps");
                 }
                 r["up"] = up; r["down"] = down;
+                RouteSwitch.SaveRace(p, Proto.Obj(("route", p.Route), ("ok", best > 0),
+                    ("up", up.Select(x => (double)x.Value!).DefaultIfEmpty(0).Max()), ("down", down.Select(x => (double)x.Value!).DefaultIfEmpty(0).Max())));
                 var (w, rd) = Speed.Disk(Files.ReceiveRoot);
                 r["diskWrite"] = w; r["diskRead"] = rd;
                 L($"This PC's disk: write {w:0} MB/s · read {rd:0} MB/s");

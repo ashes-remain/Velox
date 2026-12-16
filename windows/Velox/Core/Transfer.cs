@@ -232,9 +232,6 @@ public static class Sender
     {
         var ev = job.Ev;
         var xfer = ev.Xfer;
-        // Big job: switch to a faster route first, if the race found one.
-        RouteSwitch.Prepare(p, ev.Total);
-        if (ev.Finished) return;
         var (streams, chunk) = Tuning.Pick(job.Items, p.Route);
         ev.Streams = streams;
         var arr = new JsonArray();
@@ -258,6 +255,16 @@ public static class Sender
             if (ev.Finished) { p.OfferOutstanding = false; return; }
             var t = Proto.S(reply, "t");
             if (t == "accept") break;
+            if (t == "already")
+            {
+                p.OfferOutstanding = false;
+                Interlocked.Exchange(ref ev.Skipped, ev.Total); Interlocked.Exchange(ref ev.Done, ev.Total); Interlocked.Exchange(ref ev.Confirmed, ev.Total);
+                ev.Ok = true; ev.Finished = true; ev.EndMs = Proto.NowMs();
+                ev.Status = $"Already on {p.Name}";
+                ev.Detail = $"nothing to send ({ev.Files} file{(ev.Files == 1 ? "" : "s")} already there)";
+                History.Touch();
+                return;
+            }
             if (t == "wait" || t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
             p.OfferOutstanding = false;
             Fail(ev, Proto.S(reply, "reason", "Declined"));
@@ -284,7 +291,11 @@ public static class Sender
             if (n > 0) remaining[i] = n;
         }
         Interlocked.Exchange(ref ev.Done, skipped);
+        Interlocked.Exchange(ref ev.Skipped, skipped);
         if (skip.Count > 0) ev.Detail = $"{skip.Count} already there, skipped";
+        // Now that duplicates are known: switch to a faster route if it saves time.
+        RouteSwitch.Prepare(p, ev.Total - skipped, sending: true);
+        if (ev.Finished) return;
         var doneT = Node.Expect("done:" + xfer);
         ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
@@ -323,6 +334,7 @@ public static class Sender
             if (ev.Ok) Interlocked.Exchange(ref ev.Confirmed, ev.Total);
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
+            if (ev.Ok) RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
             if (ev.Ok)
             {
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
@@ -452,8 +464,20 @@ public static class Receiver
                 return;
             }
             var title = count == 1 ? firstName! : $"{count} files";
+            if (count > 0 && inc.Files.Count == 0 && inc.Dirs.Count == 0)
+            {
+                // Everything is already here: nothing to receive.
+                var ae = new TransferItem(xfer, false, title, total, count) { };
+                Interlocked.Exchange(ref ae.Skipped, total); Interlocked.Exchange(ref ae.Done, total);
+                ae.Ok = true; ae.Finished = true; ae.Status = "Already here";
+                ae.Detail = $"nothing to receive ({count} file{(count == 1 ? "" : "s")} already saved)";
+                p.Add(ae);
+                cc.Send(Proto.Obj(("t", "already"), ("xfer", xfer)));
+                return;
+            }
             inc.Ev = new TransferItem(xfer, false, title, total, count);
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
+            Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
             if (skip.Count > 0) inc.Ev.Detail = $"{skip.Count} already there, skipped";
             foreach (var f in inc.Files.Values)
             {
@@ -498,6 +522,8 @@ public static class Receiver
         if (!Active.TryGetValue(Proto.S(pre, "xfer"), out var inc)) { c.Dispose(); return; }
         var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
         var hdr = new byte[20];
+        // The route actually used (a switch can happen after the offer).
+        if (c.RemoteIp.Length > 0) inc.Ev.Route = Proto.RouteOf(c.RemoteIp);
         try
         {
             while (true)
@@ -564,6 +590,7 @@ public static class Receiver
         var ev = inc.Ev;
         ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
+        if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
         History.Touch();
         RouteSwitch.Idle(inc.Peer);
         ev.Status = ok ? "Received" : "Failed: incomplete";

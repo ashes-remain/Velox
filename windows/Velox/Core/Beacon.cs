@@ -1,0 +1,259 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json.Nodes;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.Advertisement;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
+using Windows.Security.Cryptography;
+using Windows.Storage.Streams;
+
+namespace Velox.Core;
+
+/// <summary>
+/// Bluetooth beacon. Advertises a small packet (name, routes) and scans for other Velox devices, so they show up
+/// even on different Wi-Fi networks or none. A GATT service lets a phone ask this PC to start its hotspot;
+/// this PC can ask a phone to create a Wi-Fi Direct group. Same format as the Android app:
+///   manufacturer data 0xFFFF: 'V' 'X' ver plat routes id[4] name(≤14 bytes UTF-8)
+///   scan response 0xFFFE (phones only): 'V' 'W' ssid
+///   routes bits: 1 on a router network · 2 can host Wi-Fi Direct · 4 can host a hotspot · 8 hotspot on
+/// </summary>
+public static class Beacon
+{
+    const ushort Company = 0xFFFF, CompanyWifi = 0xFFFE;
+    static readonly Guid Service = Guid.Parse("7e1a0001-5643-4f58-9a1e-56454c4f5801");
+    static readonly Guid Ctrl = Guid.Parse("7e1a0002-5643-4f58-9a1e-56454c4f5801");
+    const byte OpHotspot = 1, OpDirect = 2;
+
+    static BluetoothLEAdvertisementPublisher? _pub;
+    static BluetoothLEAdvertisementWatcher? _watch;
+    static GattServiceProvider? _gatt;
+    static string _payloadKey = "";
+    static readonly ConcurrentDictionary<ulong, string> SsidByAddr = new();
+    static readonly ConcurrentDictionary<string, byte[]> Responses = new();
+    public static volatile string Status = "Bluetooth beacon: starting…";
+    /// <summary>Set while a hotspot started over Bluetooth waits for the phone to connect.</summary>
+    public static volatile bool HotspotForBt;
+    public static event Action<string, string>? Redirect;
+
+    public static void Start() => Node.Bg(() =>
+    {
+        while (true)
+        {
+            try { Tick().GetAwaiter().GetResult(); }
+            catch (Exception e) { Status = "Bluetooth beacon: " + e.Message; }
+            Thread.Sleep(10_000);
+        }
+    }, "beacon");
+
+    static async Task Tick()
+    {
+        var ad = await BluetoothAdapter.GetDefaultAsync();
+        if (ad == null) { Status = "Bluetooth beacon: no Bluetooth adapter"; return; }
+        if (!ad.IsLowEnergySupported) { Status = "Bluetooth beacon: this adapter has no Bluetooth LE"; return; }
+        if (_watch == null)
+        {
+            _watch = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
+            _watch.Received += (_, a) => { try { OnReceived(a); } catch { } };
+            _watch.Stopped += (_, _) => { _watch = null; };
+            _watch.Start();
+        }
+        if (_gatt == null && ad.IsPeripheralRoleSupported) await StartGatt();
+        Advertise();
+    }
+
+    static byte[] IdBytes()
+    {
+        var hex = Node.MyId.Replace("-", "")[..8];
+        return Enumerable.Range(0, 4).Select(i => Convert.ToByte(hex.Substring(i * 2, 2), 16)).ToArray();
+    }
+
+    static byte[] Utf8(string s, int max)
+    {
+        var b = Encoding.UTF8.GetBytes(s);
+        while (b.Length > max && s.Length > 0) { s = s[..^1]; b = Encoding.UTF8.GetBytes(s); }
+        return b;
+    }
+
+    static int MyRoutes()
+    {
+        int r = 0;
+        if (Node.MyPaths().Any(x => x?.GetValue<string>() == "router")) r |= 1;
+        if (Wlan.HasWifi()) r |= 4;
+        return r;
+    }
+
+    static void Advertise()
+    {
+        int routes = MyRoutes();
+        var key = $"{Node.MyName}|{routes}";
+        if (_pub != null && key == _payloadKey && _pub.Status == BluetoothLEAdvertisementPublisherStatus.Started) return;
+        try { _pub?.Stop(); } catch { }
+        var data = new byte[] { 0x56, 0x58, 1, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
+        var adv = new BluetoothLEAdvertisement();
+        adv.ManufacturerData.Add(new BluetoothLEManufacturerData(Company, CryptographicBuffer.CreateFromByteArray(data)));
+        _pub = new BluetoothLEAdvertisementPublisher(adv);
+        _pub.StatusChanged += (_, a) =>
+        {
+            if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started) Status = "Bluetooth beacon: on";
+            else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
+        };
+        _pub.Start();
+        _payloadKey = key;
+    }
+
+    static void OnReceived(BluetoothLEAdvertisementReceivedEventArgs a)
+    {
+        foreach (var w in a.Advertisement.GetManufacturerDataByCompanyId(CompanyWifi))
+        {
+            CryptographicBuffer.CopyToByteArray(w.Data, out var wb);
+            if (wb.Length >= 2 && wb[0] == 0x56 && wb[1] == 0x57) SsidByAddr[a.BluetoothAddress] = Encoding.UTF8.GetString(wb, 2, wb.Length - 2);
+        }
+        foreach (var m in a.Advertisement.GetManufacturerDataByCompanyId(Company))
+        {
+            CryptographicBuffer.CopyToByteArray(m.Data, out var b);
+            if (b.Length < 9 || b[0] != 0x56 || b[1] != 0x58) continue;
+            var prefix = Convert.ToHexString(b, 5, 4).ToLowerInvariant();
+            if (Node.MyId.Replace("-", "").StartsWith(prefix)) return;
+            var plat = b[3] == 2 ? "windows" : "android";
+            var name = Encoding.UTF8.GetString(b, 9, b.Length - 9);
+            var seen = new BeaconSeen(Proto.NowMs(), a.BluetoothAddress, plat, b[4], prefix, name,
+                SsidByAddr.TryGetValue(a.BluetoothAddress, out var s) ? s : "");
+            var p = Node.AllPeers().FirstOrDefault(x => !x.Id.StartsWith("bt-") && x.Id.Replace("-", "").StartsWith(prefix))
+                    ?? Node.PeerFor("bt-" + prefix);
+            bool was = p.BtNearby;
+            p.Bt = seen;
+            if (p.Id.StartsWith("bt-")) { p.Name = name; p.Plat = plat; }
+            if (!was) Node.Publish();
+        }
+    }
+
+    public static string Describe(Peer p)
+    {
+        var b = p.Bt;
+        if (b == null) return "";
+        var parts = new List<string>
+        {
+            b.Ssid.Length > 0 ? $"on Wi-Fi {b.Ssid}" : (b.Routes & 1) != 0 ? "on a Wi-Fi network" : "no Wi-Fi network"
+        };
+        if ((b.Routes & 8) != 0) parts.Add("hotspot on");
+        return string.Join(" · ", parts);
+    }
+
+    // ---------------- GATT server: a phone asks this PC to start its hotspot ----------------
+    static async Task StartGatt()
+    {
+        var r = await GattServiceProvider.CreateAsync(Service);
+        if (r.Error != BluetoothError.Success) { Status = $"Bluetooth beacon: GATT unavailable ({r.Error})"; return; }
+        var prov = r.ServiceProvider;
+        var cr = await prov.Service.CreateCharacteristicAsync(Ctrl, new GattLocalCharacteristicParameters
+        {
+            CharacteristicProperties = GattCharacteristicProperties.Read | GattCharacteristicProperties.Write,
+            ReadProtectionLevel = GattProtectionLevel.Plain,
+            WriteProtectionLevel = GattProtectionLevel.Plain,
+        });
+        if (cr.Error != BluetoothError.Success) return;
+        var ch = cr.Characteristic;
+        ch.WriteRequested += async (_, a) =>
+        {
+            var def = a.GetDeferral();
+            try
+            {
+                var req = await a.GetRequestAsync();
+                CryptographicBuffer.CopyToByteArray(req.Value, out var v);
+                if (req.Option == GattWriteOption.WriteWithResponse) req.Respond();
+                var who = a.Session.DeviceId.Id;
+                if (v != null && v.Length > 0 && v[0] == OpHotspot) StartHotspotFor(who);
+            }
+            catch { }
+            finally { def.Complete(); }
+        };
+        ch.ReadRequested += async (_, a) =>
+        {
+            var def = a.GetDeferral();
+            try
+            {
+                var req = await a.GetRequestAsync();
+                var all = Responses.TryGetValue(a.Session.DeviceId.Id, out var x) ? x
+                    : Encoding.UTF8.GetBytes(Proto.Obj(("id", Node.MyId), ("name", Node.MyName)).ToJsonString());
+                int off = (int)Math.Min(req.Offset, (uint)all.Length);
+                req.RespondWithValue(CryptographicBuffer.CreateFromByteArray(all[off..]));
+            }
+            catch { }
+            finally { def.Complete(); }
+        };
+        prov.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true });
+        _gatt = prov;
+    }
+
+    static void StartHotspotFor(string who)
+    {
+        Responses[who] = Encoding.UTF8.GetBytes("{\"wait\":true}");
+        Node.Say("A phone asked over Bluetooth for the PC hotspot…");
+        Node.Bg(() =>
+        {
+            var (ssid, pass) = Hotspot.Credentials();
+            var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
+            var j = hr.Error != null
+                ? Proto.Obj(("error", hr.Error))
+                : Proto.Obj(("ssid", hr.Ssid), ("pass", hr.Pass), ("ip", "192.168.137.1"), ("id", Node.MyId), ("name", Node.MyName));
+            Responses[who] = Encoding.UTF8.GetBytes(j.ToJsonString());
+            if (hr.Error == null)
+            {
+                HotspotForBt = true;
+                // If the phone never connects, turn it off again after 2 minutes.
+                Thread.Sleep(120_000);
+                if (HotspotForBt) { HotspotForBt = false; if (!Node.AllPeers().Any(p => p.ActiveRoute == "hotspot")) Hotspot.StopAsync().GetAwaiter().GetResult(); }
+            }
+        }, "bt-hotspot");
+    }
+
+    // ---------------- GATT client: this PC asks a phone for a Wi-Fi Direct group ----------------
+    public static void ConnectToPhone(Peer p)
+    {
+        var b = p.Bt;
+        if (b == null) return;
+        p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
+        try
+        {
+            var dev = BluetoothLEDevice.FromBluetoothAddressAsync(b.Address, BluetoothAddressType.Random).AsTask().GetAwaiter().GetResult()
+                      ?? BluetoothLEDevice.FromBluetoothAddressAsync(b.Address).AsTask().GetAwaiter().GetResult()
+                      ?? throw new IOException("could not reach the phone over Bluetooth");
+            using var _d = dev;
+            var sr = dev.GetGattServicesForUuidAsync(Service, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+            var svc = sr.Services.FirstOrDefault() ?? throw new IOException("Velox service not found on the phone (is Velox open?)");
+            var cr = svc.GetCharacteristicsForUuidAsync(Ctrl, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+            var ch = cr.Characteristics.FirstOrDefault() ?? throw new IOException("Velox control not found on the phone");
+            var ws = ch.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(new[] { OpDirect }), GattWriteOption.WriteWithResponse).AsTask().GetAwaiter().GetResult();
+            if (ws != GattCommunicationStatus.Success) throw new IOException($"the phone refused the request ({ws})");
+            JsonObject j = new();
+            var end = Proto.NowMs() + 45_000;
+            while (Proto.NowMs() < end)
+            {
+                var rr = ch.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+                if (rr.Status == GattCommunicationStatus.Success)
+                {
+                    CryptographicBuffer.CopyToByteArray(rr.Value, out var v);
+                    try { j = JsonNode.Parse(v)!.AsObject(); } catch { j = Proto.Obj(("wait", true)); }
+                    if (!Proto.B(j, "wait")) break;
+                }
+                Thread.Sleep(1000);
+            }
+            svc.Dispose();
+            if (Proto.S(j, "t") == "p2p_failed") throw new IOException(Proto.S(j, "reason"));
+            if (Proto.S(j, "t") != "p2p_ready") throw new IOException("the phone did not create a group in time");
+            var real = Proto.S(j, "id").Length > 0 ? Node.PeerFor(Proto.S(j, "id")) : p;
+            real.Name = Proto.S(j, "name", p.Name); real.Plat = "android"; real.Bt = p.Bt;
+            if (!ReferenceEquals(real, p)) Ui.Run(() => Redirect?.Invoke(p.Id, real.Id));
+            string ssid = Proto.S(j, "ssid"), pass = Proto.S(j, "pass"), gip = Proto.S(j, "ip", "192.168.49.1");
+            var restore = Wlan.Current()?.Profile;
+            real.Add(new InfoItem($"Joining {ssid} (the PC leaves its Wi-Fi while connected)…"));
+            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp("192.168.49.", 30_000)) { Wlan.Leave(ssid, restore); throw new IOException("this PC could not join the group"); }
+            Thread.Sleep(1000);
+            RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
+            Node.Dial(real, gip);
+            if (Node.AwaitControl(real, 10_000)) real.Add(new InfoItem("Connected over Wi-Fi Direct (no router needed)"));
+            Node.Publish();
+        }
+        catch (Exception e) { p.Add(new InfoItem("Bluetooth connect failed: " + e.Message)); }
+    }
+}
