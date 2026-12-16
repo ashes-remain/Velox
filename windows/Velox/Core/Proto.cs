@@ -1,0 +1,128 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Velox.Core;
+
+/// <summary>Constants and framing helpers. See docs/PROTOCOL.md.</summary>
+public static class Proto
+{
+    public const int DiscoveryPort = 47700;
+    public const int Port = 47701;
+    public const string Version = "0.1.0";
+    public static readonly byte[] Magic = "VLX1"u8.ToArray();
+    public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
+    public const uint EndIndex = 0xFFFFFFFF;
+    public const int SockBuf = 4 << 20;
+    public const int MaxFrame = 16 << 20;
+
+    public static void WriteFrame(Stream s, JsonObject j)
+    {
+        var b = Encoding.UTF8.GetBytes(j.ToJsonString());
+        Span<byte> h = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(h, b.Length);
+        s.Write(h);
+        s.Write(b);
+        s.Flush();
+    }
+
+    public static JsonObject ReadFrame(Stream s)
+    {
+        int n = ReadInt32(s);
+        if (n < 0 || n > MaxFrame) throw new IOException($"bad frame size {n}");
+        var b = new byte[n];
+        s.ReadExactly(b);
+        return JsonNode.Parse(b)!.AsObject();
+    }
+
+    public static int ReadInt32(Stream s) { Span<byte> b = stackalloc byte[4]; s.ReadExactly(b); return BinaryPrimitives.ReadInt32BigEndian(b); }
+    public static long ReadInt64(Stream s) { Span<byte> b = stackalloc byte[8]; s.ReadExactly(b); return BinaryPrimitives.ReadInt64BigEndian(b); }
+    public static void WriteInt64(Stream s, long v) { Span<byte> b = stackalloc byte[8]; BinaryPrimitives.WriteInt64BigEndian(b, v); s.Write(b); }
+
+    public static void Tune(Socket s)
+    {
+        s.NoDelay = true;
+        try { s.SendBufferSize = SockBuf; s.ReceiveBufferSize = SockBuf; } catch { }
+    }
+
+    public static Conn Connect(string ip, byte kind, JsonObject? p = null, int timeoutMs = 5000)
+    {
+        var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        Tune(s);
+        var ar = s.BeginConnect(IPAddress.Parse(ip), Port, null, null);
+        if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) { s.Close(); throw new IOException($"Timed out connecting to {ip}"); }
+        s.EndConnect(ar);
+        var c = new Conn(s);
+        c.Out.Write(Magic);
+        c.Out.WriteByte(kind);
+        if (p != null) WriteFrame(c.Out, p); else c.Out.Flush();
+        return c;
+    }
+
+    // ---- JSON helpers (tolerant of numbers written by either platform) ----
+    public static JsonObject Obj(params (string k, object? v)[] kv)
+    {
+        var o = new JsonObject();
+        foreach (var (k, v) in kv)
+        {
+            o[k] = v switch
+            {
+                null => null,
+                JsonNode n => n,
+                string s => JsonValue.Create(s),
+                bool b => JsonValue.Create(b),
+                int i => JsonValue.Create(i),
+                long l => JsonValue.Create(l),
+                double d => JsonValue.Create(double.IsFinite(d) ? d : 0),
+                _ => JsonValue.Create(v.ToString())
+            };
+        }
+        return o;
+    }
+
+    public static string S(JsonObject j, string k, string def = "") =>
+        j[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : def;
+    public static long L(JsonObject j, string k, long def = 0)
+    {
+        if (j[k] is not JsonValue v) return def;
+        if (v.TryGetValue<long>(out var l)) return l;
+        if (v.TryGetValue<double>(out var d)) return (long)d;
+        return def;
+    }
+    public static int I(JsonObject j, string k, int def = 0) => (int)L(j, k, def);
+    public static double D(JsonObject j, string k, double def = 0)
+    {
+        if (j[k] is not JsonValue v) return def;
+        if (v.TryGetValue<double>(out var d)) return d;
+        if (v.TryGetValue<long>(out var l)) return l;
+        return def;
+    }
+    public static bool B(JsonObject j, string k) => j[k] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+    public static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+
+public sealed class Conn : IDisposable
+{
+    public readonly Socket Sock;
+    public readonly NetworkStream Net;
+    public readonly BufferedStream In;
+    public readonly BufferedStream Out;
+
+    public Conn(Socket s)
+    {
+        Sock = s;
+        Net = new NetworkStream(s, ownsSocket: true);
+        In = new BufferedStream(Net, 1 << 20);
+        Out = new BufferedStream(Net, 1 << 20);
+    }
+
+    public string RemoteIp => (Sock.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+
+    public void Dispose()
+    {
+        try { Sock.Close(); } catch { }
+    }
+}

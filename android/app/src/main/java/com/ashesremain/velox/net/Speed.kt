@@ -1,0 +1,256 @@
+package com.ashesremain.velox.net
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
+import kotlin.concurrent.thread
+import kotlin.random.Random
+
+object Speed {
+    private val payload = ByteArray(1 shl 20).also { Random.nextBytes(it) }
+
+    // ---------- server side ----------
+    fun serveSink(c: Proto.Conn, params: JSONObject) {
+        try {
+            val buf = ByteArray(1 shl 20)
+            var total = 0L
+            var first = 0L
+            while (true) {
+                val n = c.inp.read(buf)
+                if (n < 0) break
+                if (first == 0L) first = System.nanoTime()
+                total += n
+            }
+            val micros = if (first == 0L) 0 else (System.nanoTime() - first) / 1000
+            c.out.writeLong(total); c.out.writeLong(micros); c.out.flush()
+        } catch (_: Exception) {} finally { c.close() }
+    }
+
+    fun serveSource(c: Proto.Conn, params: JSONObject) {
+        try {
+            val secs = params.optInt("secs", 3).coerceIn(1, 120)
+            val end = System.nanoTime() + secs * 1_000_000_000L
+            while (System.nanoTime() < end) c.out.write(payload)
+            c.out.flush()
+        } catch (_: Exception) {} finally { c.close() }
+    }
+
+    // ---------- client side (results in Mbit/s) ----------
+    fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
+        val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val ts = (0 until streams).map {
+            thread(isDaemon = true) {
+                try {
+                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory)
+                    val end = System.nanoTime() + secs * 1_000_000_000L
+                    while (System.nanoTime() < end) c.out.write(payload)
+                    c.out.flush()
+                    c.socket.shutdownOutput()
+                    c.socket.soTimeout = 15_000
+                    val b = c.inp.readLong(); val us = c.inp.readLong()
+                    bytes.addAndGet(b)
+                    synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
+                    c.close()
+                } catch (_: Exception) {}
+            }
+        }
+        ts.forEach { it.join() }
+        return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
+    }
+
+    fun download(
+        ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(),
+        sampler: ((Double) -> Unit)? = null
+    ): Double {
+        val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val ts = (0 until streams).map {
+            thread(isDaemon = true) {
+                try {
+                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory)
+                    c.socket.soTimeout = 15_000
+                    val buf = ByteArray(1 shl 20)
+                    var first = 0L
+                    while (true) {
+                        val n = c.inp.read(buf)
+                        if (n < 0) break
+                        if (first == 0L) first = System.nanoTime()
+                        bytes.addAndGet(n.toLong())
+                    }
+                    val us = if (first == 0L) 0 else (System.nanoTime() - first) / 1000
+                    synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
+                    c.close()
+                } catch (_: Exception) {}
+            }
+        }
+        if (sampler != null) {
+            thread(isDaemon = true) {
+                var last = 0L
+                while (ts.any { it.isAlive }) {
+                    Thread.sleep(1000)
+                    val b = bytes.get(); sampler((b - last) * 8.0 / 1_000_000); last = b
+                }
+            }
+        }
+        ts.forEach { it.join() }
+        return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
+    }
+
+    fun tcpRttMs(ip: String, factory: SocketFactory = SocketFactory.getDefault()): Double {
+        val samples = (0 until 3).mapNotNull {
+            try {
+                val t0 = System.nanoTime()
+                val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to 1), factory)
+                val t1 = System.nanoTime(); c.close(); (t1 - t0) / 1e6
+            } catch (_: Exception) { null }
+        }
+        return if (samples.isEmpty()) -1.0 else samples.sorted()[samples.size / 2]
+    }
+
+    /** Local disk write/read in MB/s using a 256 MB file in the receive folder. */
+    fun disk(dir: File): Pair<Double, Double> {
+        dir.mkdirs()
+        val f = File(dir, ".velox-disktest")
+        val size = 256L shl 20
+        val buf = ByteArray(4 shl 20).also { Random.nextBytes(it) }
+        return try {
+            val t0 = System.nanoTime()
+            FileOutputStream(f).use { out ->
+                var w = 0L
+                while (w < size) { out.write(buf); w += buf.size }
+                out.fd.sync()
+            }
+            val wr = size / 1e6 / ((System.nanoTime() - t0) / 1e9)
+            val t1 = System.nanoTime()
+            RandomAccessFile(f, "r").use { r -> while (r.read(buf) > 0) {} }
+            val rd = size / 1e6 / ((System.nanoTime() - t1) / 1e9)
+            wr to rd
+        } catch (e: Exception) { 0.0 to 0.0 } finally { f.delete() }
+    }
+}
+
+/** UI-facing state of the speed test screen. */
+object SpeedState {
+    val running = MutableStateFlow(false)
+    val lines = MutableStateFlow<List<String>>(emptyList())
+    val result = MutableStateFlow<JSONObject?>(null)
+    val race = MutableStateFlow<JSONObject?>(null)
+    val endurance = MutableStateFlow<List<Double>>(emptyList())
+
+    fun line(s: String) { lines.value = (lines.value + s).takeLast(40) }
+
+    private fun historyFile() = File(Core.ctx.filesDir, "speed_history.jsonl")
+
+    fun save(j: JSONObject) { try { historyFile().appendText(j.toString() + "\n") } catch (_: Exception) {} }
+
+    fun historyText(): String = try { historyFile().readText() } catch (_: Exception) { "" }
+
+    fun onRaceResult(p: Peer, j: JSONObject) {
+        j.put("kind", "race"); j.put("peer", p.name); j.put("at", now())
+        race.value = j
+        save(j)
+        val w = j.optString("winner")
+        line(if (w.isNotEmpty()) "Fastest route: ${label(w)}" else "Race finished: no working route")
+        p.add(InfoEvent(if (w.isNotEmpty()) "Route race: ${label(w)} was fastest" else "Route race finished"))
+        running.value = false
+    }
+
+    fun label(route: String) = when (route) {
+        "router" -> "Router"; "direct" -> "Wi-Fi Direct"; "hotspot" -> "Hotspot"; else -> route
+    }
+
+    fun startRace(p: Peer) {
+        if (running.value) return
+        race.value = null; lines.value = emptyList()
+        if (p.plat != "windows") { line("The route race needs the Windows app on the other side (v0.1)."); return }
+        running.value = true
+        line("Asking ${p.name} to start the route race…")
+        if (!Core.send(p, Proto.obj("t" to "race_start"))) { line("Not connected."); running.value = false }
+        thread(isDaemon = true) { Thread.sleep(180_000); if (race.value == null) running.value = false }
+    }
+
+    fun runFull(p: Peer) {
+        if (running.value) return
+        running.value = true; result.value = null; lines.value = emptyList()
+        thread(isDaemon = true) {
+            try {
+                val ip = p.ip ?: throw IllegalStateException("No address")
+                val r = JSONObject()
+                r.put("kind", "full"); r.put("peer", p.name); r.put("at", now()); r.put("route", "router")
+                line("Measuring latency…")
+                val pings = (0 until 10).mapNotNull { Core.ping(p) }.sorted()
+                r.put("rttMs", if (pings.isEmpty()) -1.0 else pings[pings.size / 2] / 1000.0)
+                r.put("myLink", Platform.linkInfo())
+                val lf = java.util.concurrent.CompletableFuture<JSONObject>()
+                Core.pending["linkinfo:" + p.id] = lf
+                Core.send(p, Proto.obj("t" to "linkinfo_req"))
+                r.put("peerLink", try { lf.get(3, TimeUnit.SECONDS).optJSONObject("wifi") } catch (_: Exception) { null })
+                Core.pending.remove("linkinfo:" + p.id)
+                val up = JSONObject(); val down = JSONObject()
+                for (s in listOf(1, 2, 4, 8)) {
+                    line("Upload with $s stream${if (s > 1) "s" else ""}…")
+                    up.put(s.toString(), Speed.upload(ip, 3, s))
+                    result.value = JSONObject(r.toString()).put("up", up).put("down", down)
+                    line("Download with $s stream${if (s > 1) "s" else ""}…")
+                    down.put(s.toString(), Speed.download(ip, 3, s))
+                    result.value = JSONObject(r.toString()).put("up", up).put("down", down)
+                }
+                r.put("up", up); r.put("down", down)
+                line("Testing this phone's storage…")
+                val (w, rd) = Speed.disk(Platform.receiveRoot())
+                r.put("diskWrite", w); r.put("diskRead", rd)
+                r.put("verdict", verdict(r))
+                result.value = r
+                save(r)
+                line("Done.")
+                p.add(InfoEvent("Speed test: best ${fmt(best(r))} Mbps"))
+            } catch (e: Exception) {
+                line("Speed test failed: ${e.message}")
+            } finally { running.value = false }
+        }
+    }
+
+    fun runEndurance(p: Peer) {
+        if (running.value) return
+        running.value = true; endurance.value = emptyList(); lines.value = emptyList()
+        thread(isDaemon = true) {
+            try {
+                val ip = p.ip ?: throw IllegalStateException("No address")
+                line("60-second download with 4 streams…")
+                val avg = Speed.download(ip, 60, 4) { s -> endurance.value = endurance.value + s }
+                val e = endurance.value
+                line("Average ${fmt(avg)} Mbps · min ${fmt(e.minOrNull() ?: 0.0)} · max ${fmt(e.maxOrNull() ?: 0.0)}")
+                save(Proto.obj("kind" to "endurance", "peer" to p.name, "at" to now(), "avg" to avg, "samples" to JSONArray(e)))
+            } catch (ex: Exception) { line("Failed: ${ex.message}") } finally { running.value = false }
+        }
+    }
+
+    fun best(r: JSONObject): Double {
+        var b = 0.0
+        for (k in listOf("up", "down")) r.optJSONObject(k)?.let { o -> o.keys().forEach { b = maxOf(b, o.optDouble(it)) } }
+        return b
+    }
+
+    private fun verdict(r: JSONObject): String {
+        val net = best(r)
+        val disk = r.optDouble("diskWrite") * 8
+        val links = listOfNotNull(r.optJSONObject("myLink")?.optInt("linkMbps"), r.optJSONObject("peerLink")?.optInt("linkMbps")).filter { it > 0 }
+        val link = links.minOrNull() ?: 0
+        return when {
+            disk in 1.0..net -> "Bottleneck: this phone's storage"
+            link > 0 && net < link * 0.35 -> "Bottleneck: network path (interference, router hop, or CPU)"
+            link > 0 -> "Bottleneck: Wi-Fi link (reported ${link} Mbps)"
+            else -> "Network: ${fmt(net)} Mbps"
+        }
+    }
+
+    fun fmt(d: Double) = if (d >= 100) "%.0f".format(d) else "%.1f".format(d)
+}
+
+fun Context.prefs() = getSharedPreferences("velox", Context.MODE_PRIVATE)

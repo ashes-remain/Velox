@@ -1,0 +1,141 @@
+# Velox wire protocol, version 1
+
+Both apps (Android, Windows) implement exactly this. All integers are **big-endian**. Text is **UTF-8**. JSON keys are short on purpose.
+
+## Ports
+
+| Port | Use |
+|---|---|
+| UDP 47700 | Discovery broadcasts |
+| TCP 47701 | Everything else (control, data, speed test) |
+
+## 1. Discovery (UDP 47700)
+
+Every 2 s each device broadcasts to `255.255.255.255` and to each interface's directed broadcast address:
+
+```json
+{"app":"velox","v":1,"id":"<uuid>","name":"Redmagic 11 Pro","plat":"android","port":47701,"paths":["router"]}
+```
+
+- `id` is a random UUID created on first launch and kept forever.
+- The peer's address is the packet's source IP.
+- Ignore packets with our own `id`. A peer is offline after 8 s without a packet and without a live control connection.
+- `paths` lists what the device currently offers: `router`, `direct`, `hotspot`.
+
+## 2. TCP preface
+
+Every TCP connection to 47701 starts with 5 bytes from the client:
+
+```
+"VLX1" (4 ASCII bytes) + kind (1 byte)
+```
+
+| kind | Meaning |
+|---|---|
+| 1 | Control |
+| 2 | Transfer data |
+| 3 | Speed test sink (client uploads) |
+| 4 | Speed test source (client downloads) |
+
+For kinds 2–4 the client then sends one **JSON frame** with parameters.
+
+**JSON frame** = `u32 length` + `length` bytes of UTF-8 JSON. Max 16 MiB.
+
+## 3. Control (kind 1)
+
+Both sides exchange JSON frames. The first frame from **each** side is:
+
+```json
+{"t":"hello","id":"<uuid>","name":"...","plat":"android|windows","ver":"0.1.0"}
+```
+
+Connection rule: when a device sees a discovered peer with no live control connection, the device whose `id` sorts **lower** dials. A control connection may also be opened briefly to deliver one message (a "one-shot"): `hello`, the message, close.
+
+### Messages
+
+| `t` | Direction | Fields | Notes |
+|---|---|---|---|
+| `ping` / `pong` | any | `n`, `ts` | Latency. `pong` echoes `n`, `ts`. |
+| `msg` | any | `id`, `text` | Chat text. Express lane: never queued. |
+| `offer` | sender → receiver | `xfer`, `files[]`, `streams`, `chunk` | See §4. |
+| `accept` | receiver → sender | `xfer`, `skip[]` | `skip` = file indexes already present (same size + date). |
+| `wait` | receiver → sender | `xfer` | Link busy; sender retries in 2 s. |
+| `reject` | receiver → sender | `xfer`, `reason` | e.g. not enough space. |
+| `done` | receiver → sender | `xfer`, `ok`, `files`, `bytes`, `ms`, `datesOk`, `datesFailed`, `renamed`, `error?` | Final report. |
+| `cancel` | any | `xfer` | Abort transfer. |
+| `linkinfo_req` / `linkinfo` | any | `wifi{}` | Radio details for the speed test. |
+| `race_start` | any → Windows | | Ask the Windows side to run the route race. |
+| `race_progress` | Windows → phone | `text` | Status line. |
+| `p2p_create` | Windows → phone | | Phone creates a Wi-Fi Direct group (5 GHz when possible). |
+| `p2p_ready` | phone → Windows | `ssid`, `pass`, `ip`, `freq` | `ip` is the group owner address (normally `192.168.49.1`). |
+| `p2p_failed` | phone → Windows | `reason` | |
+| `p2p_end` | Windows → phone | | Remove the group. May arrive over any path. |
+| `hotspot_join` | Windows → phone | `ssid`, `pass`, `ip` | Phone joins the PC hotspot and runs the test itself. |
+| `hotspot_result` | phone → Windows | `ok`, `up`, `down`, `rtt`, `reason?` | Sent as a one-shot over whichever path works. |
+| `race_result` | Windows → phone | `routes[]`, `winner` | `routes[]`: `{route, ok, up, down, rtt, note}`; speeds in Mbit/s. |
+
+## 4. Transfers
+
+### Offer
+
+```json
+{"t":"offer","xfer":"<uuid>","streams":4,"chunk":8388608,
+ "files":[{"i":0,"path":"Trip/IMG_0001.jpg","size":4194304,"mtime":1734300000123,"ctime":1734300000000},
+          {"i":1,"path":"Trip/Empty","dir":true,"mtime":1734300000000}]}
+```
+
+- `path` uses `/` separators and is relative to the batch root. Folder structure is recreated under the receiver's Velox folder.
+- `mtime` / `ctime` are milliseconds since the Unix epoch (UTC). `ctime` is optional.
+- Directory entries (`dir: true`) carry empty folders and folder dates.
+
+### Data connections (kind 2)
+
+The sender opens `streams` connections. Preface JSON: `{"xfer":"<uuid>","from":"<sender id>"}`. Then repeated **chunk frames**:
+
+```
+u32 fileIndex | u64 offset | u32 length | u32 crc32 | length bytes
+```
+
+- `crc32` is standard CRC-32 (zlib / IEEE 802.3) of the payload.
+- An **end frame** has `fileIndex = 0xFFFFFFFF` and zeros for the rest. The sender then closes the connection.
+- Chunks are taken from one shared queue in natural file order, so small files flow back-to-back with no per-file round trip, and big files spread across all streams.
+
+### Receiver rules
+
+1. On `offer`: check free space (minus skipped files). Not enough → `reject`.
+2. Files already present with the same size and a modified date within 2 s → listed in `skip`.
+3. A different file with the same name → keep both: `name (2).ext`.
+4. Write each file to `<final>.velox-part`, preallocated to its full size, using positional writes.
+5. When a file's last byte arrives: close → rename to final name → **set modified date** (and created date on Windows) → verify → (Android) media scan.
+6. After all data connections end: create empty folders, then set folder dates deepest-first (best effort), then send `done`.
+7. A CRC mismatch fails the transfer (`done` with `ok:false`). Per-chunk resend comes with resume in v0.2.
+
+Windows-illegal characters `: * ? " < > |` are replaced with look-alikes (`꞉ ∗ ？ ″ ‹ › ∣`) and counted in `renamed`.
+
+### Link sharing (queue)
+
+Only one bulk job uses the link at a time, whichever direction:
+
+- A device that is sending or receiving data answers a new `offer` with `wait`.
+- If both devices have an outstanding offer, the device with the **lower** `id` answers `wait`, the higher one accepts.
+- Chat messages (`msg`) are never queued.
+
+## 5. Speed test
+
+### Sink (kind 3): measures client → server
+Preface JSON `{"secs":3}`. The client streams bytes until done, then half-closes (shutdown output). The server replies `u64 bytesReceived` + `u64 elapsedMicros` and closes.
+
+### Source (kind 4): measures server → client
+Preface JSON `{"secs":3}`. The server streams bytes for `secs` seconds and closes. The client counts.
+
+A full test runs latency (10 pings), then upload and download with 1, 2, 4 and 8 parallel connections, plus a local disk write/read test, and exchanges `linkinfo`.
+
+## 6. Route race
+
+Run by the Windows app (either side can request it with `race_start`). Each route gets 4-stream upload and download tests of 3 s each.
+
+1. **Router:** test over the current shared network.
+2. **Wi-Fi Direct (phone hosts):** `p2p_create` → phone replies `p2p_ready` → Windows joins the group as a normal Wi-Fi client, tests against `ip`, sends `p2p_end`, then reconnects to its previous Wi-Fi network.
+3. **Hotspot (PC hosts):** Windows starts its Mobile Hotspot with a temporary name and password → `hotspot_join` → phone joins, tests against `ip`, sends `hotspot_result` → Windows stops the hotspot and restores its previous hotspot settings.
+
+The fastest working route (by the lower of up/down) is the `winner`.

@@ -1,0 +1,376 @@
+using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace Velox.Core;
+
+public sealed class ControlConn
+{
+    public readonly Conn C;
+    public Peer? Peer;
+    private int _closed;
+    public ControlConn(Conn c) { C = c; }
+
+    public bool Send(JsonObject j)
+    {
+        try { lock (C.Out) Proto.WriteFrame(C.Out, j); return true; }
+        catch { Close(); return false; }
+    }
+
+    public void Close()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) == 1) return;
+        C.Dispose();
+        var p = Peer;
+        if (p != null && ReferenceEquals(p.Control, this)) { p.Control = null; Node.Publish(); }
+    }
+
+    public void Loop()
+    {
+        try { while (true) Node.OnControl(this, Proto.ReadFrame(C.In)); }
+        catch { }
+        finally { Close(); }
+    }
+}
+
+public static class Settings
+{
+    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox");
+    static readonly string FilePath = Path.Combine(Dir, "settings.json");
+    static JsonObject _j = new();
+
+    public static void Load()
+    {
+        try { if (File.Exists(FilePath)) _j = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject(); } catch { _j = new(); }
+    }
+    static void Save() { try { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, _j.ToJsonString()); } catch { } }
+    public static string Get(string k, string def = "") => Proto.S(_j, k, def);
+    public static int GetInt(string k, int def = 0) => Proto.I(_j, k, def);
+    public static void Set(string k, string v) { _j[k] = v; Save(); }
+    public static void SetInt(string k, int v) { _j[k] = v; Save(); }
+    public static string DataDir => Dir;
+}
+
+public static class Node
+{
+    public static string MyId = "";
+    public static string MyName = Environment.MachineName;
+    static readonly ConcurrentDictionary<string, Peer> PeerMap = new();
+    public static readonly ObservableCollection<Peer> Peers = new();
+    public static int ActiveBulk;
+    public static readonly ConcurrentDictionary<string, TaskCompletionSource<JsonObject>> Pending = new();
+    static readonly ConcurrentDictionary<int, TaskCompletionSource<long>> Pings = new();
+    static int _pingSeq;
+    static bool _started;
+    public static event Action<string>? Log;
+
+    public static void Start()
+    {
+        if (_started) return;
+        _started = true;
+        Settings.Load();
+        MyId = Settings.Get("id");
+        if (string.IsNullOrEmpty(MyId)) { MyId = Guid.NewGuid().ToString(); Settings.Set("id", MyId); }
+        var n = Settings.Get("name");
+        MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
+        Bg(ServerLoop, "server");
+        Bg(DiscoveryRx, "disc-rx");
+        Bg(DiscoveryTx, "disc-tx");
+    }
+
+    public static void SetName(string n) { MyName = n; Settings.Set("name", n); }
+
+    public static void Bg(Action a, string name = "velox")
+    {
+        new Thread(() => { try { a(); } catch { } }) { IsBackground = true, Name = name }.Start();
+    }
+
+    public static void Say(string s) => Log?.Invoke(s);
+
+    public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
+
+    public static void Publish() => Ui.Run(() =>
+    {
+        var sorted = PeerMap.Values.OrderBy(p => p.Online ? 0 : 1).ThenBy(p => p.Name).ToList();
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            int at = Peers.IndexOf(sorted[i]);
+            if (at < 0) Peers.Insert(i, sorted[i]);
+            else if (at != i) Peers.Move(at, i);
+        }
+        foreach (var p in Peers) p.RaiseAll();
+    });
+
+    public static JsonObject Hello(bool once = false) => Proto.Obj(
+        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once));
+
+    // ---------------- server ----------------
+    static void ServerLoop()
+    {
+        while (true)
+        {
+            try
+            {
+                var l = new TcpListener(IPAddress.Any, Proto.Port);
+                l.Server.ReceiveBufferSize = Proto.SockBuf;
+                l.Start(64);
+                while (true)
+                {
+                    var s = l.AcceptSocket();
+                    Bg(() => HandleIncoming(s), "conn");
+                }
+            }
+            catch (Exception e) { Say($"Server: {e.Message}"); Thread.Sleep(2000); }
+        }
+    }
+
+    static void HandleIncoming(Socket s)
+    {
+        try
+        {
+            Proto.Tune(s);
+            var c = new Conn(s);
+            var magic = new byte[4];
+            c.In.ReadExactly(magic);
+            if (!magic.AsSpan().SequenceEqual(Proto.Magic)) { c.Dispose(); return; }
+            int kind = c.In.ReadByte();
+            switch (kind)
+            {
+                case Proto.KindControl:
+                    var cc = new ControlConn(c);
+                    cc.Send(Hello());
+                    cc.Loop();
+                    break;
+                case Proto.KindData: Receiver.HandleData(c, Proto.ReadFrame(c.In)); break;
+                case Proto.KindSink: Speed.ServeSink(c, Proto.ReadFrame(c.In)); break;
+                case Proto.KindSource: Speed.ServeSource(c, Proto.ReadFrame(c.In)); break;
+                default: c.Dispose(); break;
+            }
+        }
+        catch { try { s.Close(); } catch { } }
+    }
+
+    // ---------------- discovery ----------------
+    static void DiscoveryRx()
+    {
+        while (true)
+        {
+            try
+            {
+                using var u = new UdpClient();
+                u.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                u.EnableBroadcast = true;
+                u.Client.Bind(new IPEndPoint(IPAddress.Any, Proto.DiscoveryPort));
+                while (true)
+                {
+                    var ep = new IPEndPoint(IPAddress.Any, 0);
+                    var data = u.Receive(ref ep);
+                    try
+                    {
+                        var j = JsonNode.Parse(data)!.AsObject();
+                        if (Proto.S(j, "app") != "velox") continue;
+                        var id = Proto.S(j, "id");
+                        if (id == MyId || id == "") continue;
+                        OnDiscovered(id, j, ep.Address.ToString());
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception e) { Say($"Discovery: {e.Message}"); Thread.Sleep(2000); }
+        }
+    }
+
+    static void DiscoveryTx()
+    {
+        while (true)
+        {
+            try
+            {
+                using var u = new UdpClient();
+                u.EnableBroadcast = true;
+                while (true)
+                {
+                    var j = Proto.Obj(("app", "velox"), ("v", 1), ("id", MyId), ("name", MyName), ("plat", "windows"),
+                        ("port", Proto.Port), ("paths", new JsonArray("router")));
+                    var b = Encoding.UTF8.GetBytes(j.ToJsonString());
+                    foreach (var a in BroadcastAddrs())
+                        try { u.Send(b, b.Length, new IPEndPoint(a, Proto.DiscoveryPort)); } catch { }
+                    Thread.Sleep(2000);
+                }
+            }
+            catch { Thread.Sleep(2000); }
+        }
+    }
+
+    static List<IPAddress> BroadcastAddrs()
+    {
+        var list = new List<IPAddress> { IPAddress.Broadcast };
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork || ua.IPv4Mask == null) continue;
+                    var ip = ua.Address.GetAddressBytes(); var m = ua.IPv4Mask.GetAddressBytes();
+                    var bc = new byte[4];
+                    for (int i = 0; i < 4; i++) bc[i] = (byte)(ip[i] | ~m[i]);
+                    list.Add(new IPAddress(bc));
+                }
+            }
+        }
+        catch { }
+        return list.Distinct().ToList();
+    }
+
+    static void OnDiscovered(string id, JsonObject j, string ip)
+    {
+        var p = PeerFor(id);
+        bool wasOnline = p.Online;
+        p.Name = Proto.S(j, "name", p.Name);
+        p.Plat = Proto.S(j, "plat", p.Plat);
+        // Keep the router address: ignore packets arriving over temporary race links.
+        if (!ip.StartsWith("192.168.49.") && !ip.StartsWith("192.168.137.")) p.Ip = ip;
+        Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
+        if (j["paths"] is JsonArray arr) p.Paths = arr.Select(x => x?.GetValue<string>() ?? "").ToArray();
+        if (!wasOnline || !Peers.Contains(p)) Publish();
+        if (p.Control == null && !p.Dialing && string.CompareOrdinal(MyId, id) < 0 && p.Ip != null) Dial(p, p.Ip);
+    }
+
+    public static void Dial(Peer p, string ip)
+    {
+        p.Dialing = true;
+        Bg(() =>
+        {
+            try
+            {
+                var c = Proto.Connect(ip, Proto.KindControl);
+                var cc = new ControlConn(c);
+                cc.Send(Hello());
+                p.Dialing = false;
+                cc.Loop();
+            }
+            catch { p.Dialing = false; }
+        }, "dial");
+    }
+
+    public static bool OneShot(string ip, JsonObject j)
+    {
+        try
+        {
+            using var c = Proto.Connect(ip, Proto.KindControl, null, 4000);
+            Proto.WriteFrame(c.Out, Hello(true));
+            Proto.WriteFrame(c.Out, j);
+            c.Sock.ReceiveTimeout = 3000;
+            try { Proto.ReadFrame(c.In); } catch { }
+            return true;
+        }
+        catch { return false; }
+    }
+
+    public static bool Send(Peer p, JsonObject j) => p.Control?.Send(j) ?? false;
+
+    public static bool AwaitControl(Peer p, int ms)
+    {
+        var end = Proto.NowMs() + ms;
+        while (Proto.NowMs() < end)
+        {
+            if (p.Control != null) return true;
+            if (p.Ip != null && !p.Dialing && string.CompareOrdinal(MyId, p.Id) < 0) Dial(p, p.Ip);
+            Thread.Sleep(500);
+        }
+        return p.Control != null;
+    }
+
+    /// <summary>Round trip in microseconds, or -1.</summary>
+    public static long Ping(Peer p)
+    {
+        int n = Interlocked.Increment(ref _pingSeq);
+        var tcs = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pings[n] = tcs;
+        try
+        {
+            if (!Send(p, Proto.Obj(("t", "ping"), ("n", n), ("ts", System.Diagnostics.Stopwatch.GetTimestamp())))) return -1;
+            return tcs.Task.Wait(3000) ? tcs.Task.Result : -1;
+        }
+        finally { Pings.TryRemove(n, out _); }
+    }
+
+    public static TaskCompletionSource<JsonObject> Expect(string key)
+    {
+        var t = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Pending[key] = t;
+        return t;
+    }
+
+    public static JsonObject? Await(string key, TaskCompletionSource<JsonObject> t, int ms)
+    {
+        try { return t.Task.Wait(ms) ? t.Task.Result : null; }
+        finally { Pending.TryRemove(key, out _); }
+    }
+
+    // ---------------- control dispatch ----------------
+    public static void OnControl(ControlConn cc, JsonObject j)
+    {
+        var t = Proto.S(j, "t");
+        if (t == "hello")
+        {
+            var p0 = PeerFor(Proto.S(j, "id"));
+            p0.Name = Proto.S(j, "name", p0.Name);
+            p0.Plat = Proto.S(j, "plat", p0.Plat);
+            cc.Peer = p0;
+            if (!Proto.B(j, "once"))
+            {
+                var old = p0.Control;
+                p0.Control = cc;
+                if (old != null && !ReferenceEquals(old, cc)) old.Close();
+                var rip = cc.C.RemoteIp;
+                if (p0.Ip == null && !rip.StartsWith("192.168.49.") && !rip.StartsWith("192.168.137.")) p0.Ip = rip;
+                Interlocked.Exchange(ref p0.LastSeen, Proto.NowMs());
+                Publish();
+            }
+            return;
+        }
+        var p = cc.Peer;
+        if (p == null) return;
+        Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
+        void Complete(string key) { if (Pending.TryGetValue(key, out var tcs)) tcs.TrySetResult(j); }
+        switch (t)
+        {
+            case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;
+            case "pong":
+                if (Pings.TryGetValue(Proto.I(j, "n"), out var pt))
+                {
+                    long ticks = System.Diagnostics.Stopwatch.GetTimestamp() - Proto.L(j, "ts");
+                    pt.TrySetResult(ticks * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
+                }
+                break;
+            case "msg": p.Add(new TextItem(false, Proto.S(j, "text"))); break;
+            case "offer": Receiver.OnOffer(p, cc, j); break;
+            case "accept": case "wait": case "reject": Complete(Proto.S(j, "xfer")); break;
+            case "done": Complete("done:" + Proto.S(j, "xfer")); break;
+            case "cancel":
+                Receiver.Cancel(Proto.S(j, "xfer"));
+                if (Pending.TryGetValue("done:" + Proto.S(j, "xfer"), out var dt))
+                    dt.TrySetResult(Proto.Obj(("ok", false), ("error", $"Cancelled by {p.Name}")));
+                break;
+            case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
+            case "linkinfo": Complete("linkinfo:" + p.Id); break;
+            case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;
+            case "hotspot_result": Complete("hot:" + p.Id); break;
+            case "race_start": Bg(() => Race.Run(p), "race"); break;
+            case "race_progress": Say(Proto.S(j, "text")); break;
+        }
+    }
+
+    public static void SendText(Peer p, string text)
+    {
+        bool ok = Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", text)));
+        p.Add(ok ? new TextItem(true, text) : new InfoItem($"Not delivered: {p.Name} is not connected"));
+    }
+}

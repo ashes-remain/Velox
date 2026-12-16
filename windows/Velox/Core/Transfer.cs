@@ -1,0 +1,482 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.IO.Hashing;
+using System.Text.Json.Nodes;
+using Microsoft.Win32.SafeHandles;
+
+namespace Velox.Core;
+
+public static class Tuning
+{
+    public static (int streams, int chunk) Pick(List<Src> items)
+    {
+        var files = items.Where(i => !i.Dir).ToList();
+        long total = files.Sum(f => f.Size);
+        long avg = files.Count == 0 ? 0 : total / files.Count;
+        int streams = total < (8L << 20) ? 1 : avg < (4L << 20) ? 2 : 4;
+        int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
+        int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
+        if (ps > 0) streams = ps;
+        if (pc > 0) chunk = pc << 20;
+        return (streams, chunk);
+    }
+}
+
+public static class Files
+{
+    public static string ReceiveRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Velox");
+
+    static readonly char[] Bad = { ':', '*', '?', '"', '<', '>', '|' };
+    static readonly char[] Good = { '꞉', '∗', '？', '″', '‹', '›', '∣' };
+    static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
+    { "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+      "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9" };
+
+    /// <summary>Makes a network path safe for Windows. Returns true in 'changed' if a name had to be altered.</summary>
+    public static string SafeRel(string path, out bool changed)
+    {
+        changed = false;
+        var parts = new List<string>();
+        foreach (var raw in path.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (raw == "." || raw == "..") continue;
+            var chars = raw.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+            {
+                int k = Array.IndexOf(Bad, chars[i]);
+                if (k >= 0) { chars[i] = Good[k]; changed = true; }
+                else if (chars[i] < 32) { chars[i] = '_'; changed = true; }
+            }
+            var s = new string(chars);
+            var trimmed = s.TrimEnd('.', ' ');
+            if (trimmed != s) { s = trimmed.Length == 0 ? "_" : trimmed; changed = true; }
+            if (Reserved.Contains(Path.GetFileNameWithoutExtension(s))) { s = "_" + s; changed = true; }
+            parts.Add(s);
+        }
+        return parts.Count == 0 ? "file" : string.Join(Path.DirectorySeparatorChar, parts);
+    }
+
+    public static string Unique(string path)
+    {
+        var dir = Path.GetDirectoryName(path)!;
+        var b = Path.GetFileNameWithoutExtension(path);
+        var e = Path.GetExtension(path);
+        for (int n = 2; ; n++)
+        {
+            var c = Path.Combine(dir, $"{b} ({n}){e}");
+            if (!File.Exists(c) && !Directory.Exists(c)) return c;
+        }
+    }
+
+    public static DateTime FromMs(long ms) => DateTime.UnixEpoch.AddMilliseconds(ms);
+    public static long ToMs(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
+
+    public static bool SetDates(string path, long mtime, long ctime)
+    {
+        if (mtime <= 0) return false;
+        try
+        {
+            File.SetLastWriteTimeUtc(path, FromMs(mtime));
+            File.SetCreationTimeUtc(path, FromMs(ctime > 0 ? ctime : mtime));
+            return Math.Abs(ToMs(File.GetLastWriteTimeUtc(path)) - mtime) <= 2000;
+        }
+        catch { return false; }
+    }
+
+    // ---------- gathering files to send ----------
+    public static List<Src> Gather(IEnumerable<string> paths)
+    {
+        var list = new List<Src>();
+        foreach (var p in paths)
+        {
+            if (Directory.Exists(p))
+            {
+                var di = new DirectoryInfo(p);
+                AddDir(list, di, di.Name);
+            }
+            else if (File.Exists(p))
+            {
+                var fi = new FileInfo(p);
+                list.Add(new Src(fi.Name, fi.Length, ToMs(fi.LastWriteTimeUtc), ToMs(fi.CreationTimeUtc), false, fi.FullName));
+            }
+        }
+        return list;
+    }
+
+    static void AddDir(List<Src> list, DirectoryInfo di, string rel)
+    {
+        list.Add(new Src(rel, 0, ToMs(di.LastWriteTimeUtc), ToMs(di.CreationTimeUtc), true, di.FullName));
+        IEnumerable<FileSystemInfo> kids;
+        try { kids = di.EnumerateFileSystemInfos().OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase).ToList(); }
+        catch { return; }
+        foreach (var k in kids)
+        {
+            var r = rel + "/" + k.Name;
+            if (k is DirectoryInfo d) AddDir(list, d, r);
+            else if (k is FileInfo f) list.Add(new Src(r, f.Length, ToMs(f.LastWriteTimeUtc), ToMs(f.CreationTimeUtc), false, f.FullName));
+        }
+    }
+}
+
+// ============================== SENDING ==============================
+public static class Sender
+{
+    public static void Enqueue(Peer p, string title, List<Src> items)
+    {
+        var files = items.Where(i => !i.Dir).ToList();
+        var ev = new TransferItem(Guid.NewGuid().ToString(), true, title, files.Sum(f => f.Size), files.Count);
+        p.Add(ev);
+        p.Queue.Add(new OutgoingJob(title, items, ev));
+        lock (p)
+        {
+            if (p.Worker is { IsAlive: true }) return;
+            p.Worker = new Thread(() =>
+            {
+                while (p.Queue.TryTake(out var job, TimeSpan.FromSeconds(60)))
+                {
+                    try { Run(p, job); }
+                    catch (Exception e) { Fail(job.Ev, e.Message); }
+                }
+            }) { IsBackground = true, Name = "send" };
+            p.Worker.Start();
+        }
+    }
+
+    static void Fail(TransferItem ev, string msg)
+    {
+        ev.Status = "Failed: " + msg; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
+    }
+
+    sealed class Chunk { public int Index; public long Offset; public int Len; }
+
+    static void Run(Peer p, OutgoingJob job)
+    {
+        var ev = job.Ev;
+        var xfer = ev.Xfer;
+        var (streams, chunk) = Tuning.Pick(job.Items);
+        ev.Streams = streams;
+        var arr = new JsonArray();
+        for (int i = 0; i < job.Items.Count; i++)
+        {
+            var s = job.Items[i];
+            var o = Proto.Obj(("i", i), ("path", s.Path), ("mtime", s.Mtime), ("ctime", s.Ctime));
+            if (s.Dir) o["dir"] = true; else o["size"] = s.Size;
+            arr.Add(o);
+        }
+        var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk));
+
+        JsonObject reply;
+        while (true)
+        {
+            if (!Node.AwaitControl(p, 30_000)) { Fail(ev, $"{p.Name} is not connected"); return; }
+            var tcs = Node.Expect(xfer);
+            p.OfferOutstanding = true;
+            Node.Send(p, (JsonObject)offer.DeepClone());
+            reply = Node.Await(xfer, tcs, 30_000) ?? Proto.Obj(("t", "timeout"));
+            var t = Proto.S(reply, "t");
+            if (t == "accept") break;
+            if (t == "wait" || t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
+            p.OfferOutstanding = false;
+            Fail(ev, Proto.S(reply, "reason", "Declined"));
+            return;
+        }
+        p.OfferOutstanding = false;
+
+        var skip = new HashSet<int>();
+        if (reply["skip"] is JsonArray sk) foreach (var x in sk) skip.Add(x!.GetValue<int>());
+        var chunks = new ConcurrentQueue<Chunk>();
+        var remaining = new ConcurrentDictionary<int, int>();
+        long skipped = 0;
+        for (int i = 0; i < job.Items.Count; i++)
+        {
+            var s = job.Items[i];
+            if (s.Dir) continue;
+            if (skip.Contains(i)) { skipped += s.Size; continue; }
+            int n = 0;
+            for (long off = 0; off < s.Size; off += chunk)
+            {
+                chunks.Enqueue(new Chunk { Index = i, Offset = off, Len = (int)Math.Min(chunk, s.Size - off) });
+                n++;
+            }
+            if (n > 0) remaining[i] = n;
+        }
+        Interlocked.Exchange(ref ev.Done, skipped);
+        if (skip.Count > 0) ev.Detail = $"{skip.Count} already there, skipped";
+        var doneT = Node.Expect("done:" + xfer);
+        Interlocked.Increment(ref Node.ActiveBulk);
+        ev.Status = "Sending";
+        ev.StartMs = Proto.NowMs();
+        var handles = new ConcurrentDictionary<int, SafeFileHandle>();
+        string? err = null;
+        try
+        {
+            var ip = p.Ip ?? throw new IOException($"No address for {p.Name}");
+            var threads = Enumerable.Range(0, streams).Select(_ =>
+            {
+                var th = new Thread(() =>
+                {
+                    try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null); }
+                    catch (Exception e) { Interlocked.CompareExchange(ref err, e.Message, null); }
+                }) { IsBackground = true, Name = "stream" };
+                th.Start();
+                return th;
+            }).ToList();
+            foreach (var th in threads) th.Join();
+            if (err != null)
+            {
+                Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+                Pending.Remove("done:" + xfer);
+                Fail(ev, err);
+                return;
+            }
+            ev.Status = "Finishing…";
+            var r = Node.Await("done:" + xfer, doneT, 180_000) ?? Proto.Obj(("ok", false), ("error", "No final report"));
+            ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok"); ev.Finished = true;
+            ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
+            if (ev.Ok)
+            {
+                var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
+                if (Proto.I(r, "renamed") > 0) parts.Add($"{Proto.I(r, "renamed")} renamed");
+                if (ev.Detail.Length > 0) parts.Add(ev.Detail);
+                ev.Detail = string.Join(" · ", parts);
+            }
+        }
+        finally
+        {
+            foreach (var h in handles.Values) try { h.Dispose(); } catch { }
+            Interlocked.Decrement(ref Node.ActiveBulk);
+        }
+    }
+
+    static class Pending { public static void Remove(string k) => Node.Pending.TryRemove(k, out _); }
+
+    static void Stream(string ip, string xfer, List<Src> items, ConcurrentQueue<Chunk> chunks,
+        ConcurrentDictionary<int, int> remaining, ConcurrentDictionary<int, SafeFileHandle> handles,
+        int chunkSize, TransferItem ev, Func<bool> stop)
+    {
+        using var c = Proto.Connect(ip, Proto.KindData, Proto.Obj(("xfer", xfer), ("from", Node.MyId)));
+        var buf = new byte[chunkSize];
+        var hdr = new byte[20];
+        while (!stop() && chunks.TryDequeue(out var ck))
+        {
+            var h = handles.GetOrAdd(ck.Index, i => File.OpenHandle(items[i].Full!, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
+            int got = 0;
+            while (got < ck.Len)
+            {
+                int n = RandomAccess.Read(h, buf.AsSpan(got, ck.Len - got), ck.Offset + got);
+                if (n <= 0) throw new IOException($"{items[ck.Index].Path} got shorter while sending");
+                got += n;
+            }
+            uint crc = Crc32.HashToUInt32(buf.AsSpan(0, ck.Len));
+            BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(0), ck.Index);
+            BinaryPrimitives.WriteInt64BigEndian(hdr.AsSpan(4), ck.Offset);
+            BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(12), ck.Len);
+            BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(16), crc);
+            c.Out.Write(hdr);
+            c.Out.Write(buf, 0, ck.Len);
+            Interlocked.Add(ref ev.Done, ck.Len);
+            if (remaining.AddOrUpdate(ck.Index, 0, (_, v) => v - 1) == 0 && handles.TryRemove(ck.Index, out var done)) done.Dispose();
+        }
+        Array.Clear(hdr);
+        BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(0), Proto.EndIndex);
+        c.Out.Write(hdr);
+        c.Out.Flush();
+        c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+        c.Sock.ReceiveTimeout = 30_000;
+        try { while (c.In.ReadByte() >= 0) { } } catch { }
+    }
+}
+
+// ============================== RECEIVING ==============================
+public sealed class InFile
+{
+    public int Index; public string Final = ""; public long Size; public long Mtime; public long Ctime;
+    public string Part => Final + ".velox-part";
+    public SafeFileHandle? Handle;
+    public long Remaining;
+}
+
+public sealed class Incoming
+{
+    public Peer Peer = null!; public string Xfer = ""; public int Streams; public int Chunk;
+    public Dictionary<int, InFile> Files = new();
+    public List<(string path, long mtime, long ctime)> Dirs = new();
+    public TransferItem Ev = null!;
+    public int Renamed, Ended, Finished, DatesOk, DatesFailed, PendingFiles;
+}
+
+public static class Receiver
+{
+    static readonly ConcurrentDictionary<string, Incoming> Active = new();
+
+    public static void OnOffer(Peer p, ControlConn cc, JsonObject j)
+    {
+        var xfer = Proto.S(j, "xfer");
+        if (Active.ContainsKey(xfer)) return;
+        if (Node.ActiveBulk > 0 || (p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
+        {
+            cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer))); return;
+        }
+        try
+        {
+            var root = Files.ReceiveRoot;
+            Directory.CreateDirectory(root);
+            var inc = new Incoming { Peer = p, Xfer = xfer, Streams = Math.Max(1, Proto.I(j, "streams", 1)), Chunk = Proto.I(j, "chunk", 8 << 20) };
+            var skip = new JsonArray();
+            long need = 0, total = 0; int count = 0;
+            string? firstName = null;
+            foreach (var node in (JsonArray)j["files"]!)
+            {
+                var o = node!.AsObject();
+                int i = Proto.I(o, "i");
+                var rel = Files.SafeRel(Proto.S(o, "path"), out bool changed);
+                if (changed) inc.Renamed++;
+                long mtime = Proto.L(o, "mtime"), ctime = Proto.L(o, "ctime");
+                var full = Path.Combine(root, rel);
+                if (Proto.B(o, "dir")) { inc.Dirs.Add((full, mtime, ctime)); continue; }
+                long size = Proto.L(o, "size");
+                total += size; count++;
+                firstName ??= Path.GetFileName(full);
+                if (File.Exists(full))
+                {
+                    var fi = new FileInfo(full);
+                    if (fi.Length == size && Math.Abs(Files.ToMs(fi.LastWriteTimeUtc) - mtime) <= 2000) { skip.Add(i); continue; }
+                    full = Files.Unique(full);
+                }
+                need += size;
+                inc.Files[i] = new InFile { Index = i, Final = full, Size = size, Mtime = mtime, Ctime = ctime, Remaining = size };
+            }
+            long free = new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace;
+            if (free < need + (50L << 20))
+            {
+                cc.Send(Proto.Obj(("t", "reject"), ("xfer", xfer),
+                    ("reason", $"Not enough space on {Node.MyName}: needs {Fmt.Size(need)}, {Fmt.Size(free)} free")));
+                return;
+            }
+            var title = count == 1 ? firstName! : $"{count} files";
+            inc.Ev = new TransferItem(xfer, false, title, total, count);
+            Interlocked.Exchange(ref inc.Ev.Done, total - need);
+            if (skip.Count > 0) inc.Ev.Detail = $"{skip.Count} already there, skipped";
+            foreach (var f in inc.Files.Values)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(f.Final)!);
+                if (f.Size == 0) continue;
+                f.Handle = File.OpenHandle(f.Part, FileMode.Create, FileAccess.ReadWrite, FileShare.None, FileOptions.None, f.Size);
+                inc.PendingFiles++;
+            }
+            foreach (var f in inc.Files.Values) if (f.Size == 0) FinishFile(inc, f);
+            Active[xfer] = inc;
+            Interlocked.Increment(ref Node.ActiveBulk);
+            inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
+            p.Add(inc.Ev);
+            cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip)));
+        }
+        catch (Exception e)
+        {
+            cc.Send(Proto.Obj(("t", "reject"), ("xfer", xfer), ("reason", "Receiver error: " + e.Message)));
+        }
+    }
+
+    public static void HandleData(Conn c, JsonObject pre)
+    {
+        if (!Active.TryGetValue(Proto.S(pre, "xfer"), out var inc)) { c.Dispose(); return; }
+        var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
+        var hdr = new byte[20];
+        try
+        {
+            while (true)
+            {
+                c.In.ReadExactly(hdr);
+                uint idx = BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(0));
+                long off = BinaryPrimitives.ReadInt64BigEndian(hdr.AsSpan(4));
+                int len = BinaryPrimitives.ReadInt32BigEndian(hdr.AsSpan(12));
+                uint sum = BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(16));
+                if (idx == Proto.EndIndex) break;
+                if (len < 0 || len > buf.Length) throw new IOException($"bad chunk length {len}");
+                c.In.ReadExactly(buf, 0, len);
+                if (Crc32.HashToUInt32(buf.AsSpan(0, len)) != sum) throw new IOException("checksum mismatch");
+                if (!inc.Files.TryGetValue((int)idx, out var f)) throw new IOException($"unknown file {idx}");
+                RandomAccess.Write(f.Handle!, buf.AsSpan(0, len), off);
+                Interlocked.Add(ref inc.Ev.Done, len);
+                if (Interlocked.Add(ref f.Remaining, -len) == 0) FinishFile(inc, f);
+            }
+            c.Dispose();
+            if (Interlocked.Increment(ref inc.Ended) >= inc.Streams) Complete(inc);
+        }
+        catch (Exception e)
+        {
+            c.Dispose();
+            Fail(inc, e.Message);
+        }
+    }
+
+    static void FinishFile(Incoming inc, InFile f)
+    {
+        try
+        {
+            if (f.Size > 0)
+            {
+                f.Handle?.Dispose(); f.Handle = null;
+                File.Move(f.Part, f.Final, overwrite: false);
+                Interlocked.Decrement(ref inc.PendingFiles);
+            }
+            else File.WriteAllBytes(f.Final, Array.Empty<byte>());
+            if (Files.SetDates(f.Final, f.Mtime, f.Ctime)) Interlocked.Increment(ref inc.DatesOk);
+            else Interlocked.Increment(ref inc.DatesFailed);
+        }
+        catch (Exception e) { Fail(inc, e.Message); }
+    }
+
+    static void Complete(Incoming inc)
+    {
+        if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
+        Active.TryRemove(inc.Xfer, out _);
+        Interlocked.Decrement(ref Node.ActiveBulk);
+        bool ok = Volatile.Read(ref inc.PendingFiles) == 0;
+        if (!ok) Cleanup(inc);
+        foreach (var d in inc.Dirs) try { Directory.CreateDirectory(d.path); } catch { }
+        foreach (var d in inc.Dirs.OrderByDescending(d => d.path.Count(ch => ch == Path.DirectorySeparatorChar)))
+        {
+            if (d.mtime <= 0) continue;
+            try
+            {
+                Directory.SetLastWriteTimeUtc(d.path, Files.FromMs(d.mtime));
+                Directory.SetCreationTimeUtc(d.path, Files.FromMs(d.ctime > 0 ? d.ctime : d.mtime));
+            }
+            catch { }
+        }
+        var ev = inc.Ev;
+        ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
+        ev.Status = ok ? "Received" : "Failed: incomplete";
+        var parts = new List<string> { $"dates {inc.DatesOk}/{inc.DatesOk + inc.DatesFailed} kept" };
+        if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
+        if (ev.Detail.Length > 0) parts.Add(ev.Detail);
+        ev.Detail = string.Join(" · ", parts);
+        Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", ok), ("files", inc.Files.Count),
+            ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("datesOk", inc.DatesOk),
+            ("datesFailed", inc.DatesFailed), ("renamed", inc.Renamed), ("error", ok ? null : "incomplete")));
+    }
+
+    static void Fail(Incoming inc, string msg)
+    {
+        if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
+        Active.TryRemove(inc.Xfer, out _);
+        Interlocked.Decrement(ref Node.ActiveBulk);
+        Cleanup(inc);
+        inc.Ev.Status = "Failed: " + msg; inc.Ev.Finished = true; inc.Ev.Ok = false; inc.Ev.EndMs = Proto.NowMs();
+        Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", false), ("error", msg)));
+    }
+
+    static void Cleanup(Incoming inc)
+    {
+        foreach (var f in inc.Files.Values)
+        {
+            try { f.Handle?.Dispose(); } catch { }
+            try { if (File.Exists(f.Part)) File.Delete(f.Part); } catch { }
+        }
+    }
+
+    public static void Cancel(string xfer) { if (Active.TryGetValue(xfer, out var inc)) Fail(inc, "Cancelled"); }
+}

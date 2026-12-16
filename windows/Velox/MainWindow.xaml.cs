@@ -1,0 +1,327 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Velox.Core;
+
+namespace Velox;
+
+public partial class MainWindow : Window
+{
+    Peer? _peer;
+    readonly ObservableCollection<string> _speed = new();
+    bool _testing;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        PeerList.ItemsSource = Node.Peers;
+        SpeedLines.ItemsSource = _speed;
+        Node.Log += s => Ui.Run(() => AddSpeedLine(s));
+        Race.Finished += r => Ui.Run(() => ShowRace(r));
+        if (Settings.Get("fw_done") == "1") FirewallBtn.Visibility = Visibility.Collapsed;
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        int n = 0;
+        timer.Tick += (_, _) =>
+        {
+            n++;
+            if (_peer != null)
+            {
+                foreach (var e in _peer.Events) if (e is TransferItem t && (!t.Finished || n % 10 == 0)) t.Refresh();
+                PeerStatus.Text = _peer.StatusText;
+            }
+            if (n % 10 == 0)
+            {
+                foreach (var p in Node.Peers) p.RaiseAll();
+                ReadyText.Text = $"Ready to receive as {Node.MyName}";
+                var li = Wlan.LinkInfo();
+                LinkText.Text = li.Count > 0
+                    ? $"{Proto.S(li, "standard")} · {Proto.S(li, "band")} · {Proto.I(li, "linkMbps")} Mbps link"
+                    : "Wired or no Wi-Fi link";
+            }
+        };
+        timer.Start();
+    }
+
+    void AddSpeedLine(string s)
+    {
+        _speed.Add(s);
+        while (_speed.Count > 200) _speed.RemoveAt(0);
+    }
+
+    // ---------------- peers & chat ----------------
+    void OnPeerSelected(object sender, SelectionChangedEventArgs e)
+    {
+        _peer = PeerList.SelectedItem as Peer;
+        if (_peer == null) { ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; return; }
+        ChatPanel.Visibility = Visibility.Visible; EmptyText.Visibility = Visibility.Collapsed;
+        PeerName.Text = _peer.Name;
+        PeerStatus.Text = _peer.StatusText;
+        EventList.ItemsSource = _peer.Events;
+        ScrollToEnd();
+        _peer.Events.CollectionChanged -= OnEventsChanged;
+        _peer.Events.CollectionChanged += OnEventsChanged;
+    }
+
+    void OnEventsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => ScrollToEnd();
+
+    void ScrollToEnd()
+    {
+        if (EventList.Items.Count > 0) EventList.ScrollIntoView(EventList.Items[EventList.Items.Count - 1]);
+    }
+
+    void SendPaths(IEnumerable<string> paths)
+    {
+        var p = _peer;
+        if (p == null) { MessageBox.Show(this, "Pick a device on the left first.", "Velox"); return; }
+        var list = paths.ToList();
+        Task.Run(() =>
+        {
+            var items = Files.Gather(list);
+            int files = items.Count(i => !i.Dir);
+            if (items.Count == 0) return;
+            string title = files == 1 && items.Count == 1 ? items[0].Path : list.Count == 1 && items[0].Dir ? $"{items[0].Path} ({files} files)" : $"{files} files";
+            Sender.Enqueue(p, title, items);
+        });
+    }
+
+    void OnPickFiles(object sender, RoutedEventArgs e)
+    {
+        var d = new OpenFileDialog { Multiselect = true, Title = "Send files" };
+        if (d.ShowDialog(this) == true) SendPaths(d.FileNames);
+    }
+
+    void OnPickFolder(object sender, RoutedEventArgs e)
+    {
+        var d = new OpenFolderDialog { Multiselect = true, Title = "Send folders" };
+        if (d.ShowDialog(this) == true) SendPaths(d.FolderNames);
+    }
+
+    void OnDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    void OnDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) SendPaths(paths);
+    }
+
+    void OnSendText(object sender, RoutedEventArgs e) => SendMessage();
+    void OnMessageKey(object sender, KeyEventArgs e) { if (e.Key == Key.Enter) { SendMessage(); e.Handled = true; } }
+
+    void SendMessage()
+    {
+        var p = _peer; var t = MsgBox.Text.Trim();
+        if (p == null || t.Length == 0) return;
+        MsgBox.Text = "";
+        Task.Run(() => Node.SendText(p, t));
+    }
+
+    void OnOpenFolder(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Files.ReceiveRoot);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Files.ReceiveRoot}\"") { UseShellExecute = true });
+    }
+
+    void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow { Owner = this }.ShowDialog();
+
+    void OnFirewall(object sender, RoutedEventArgs e)
+    {
+        var exe = Environment.ProcessPath ?? "";
+        var args = $"/c netsh advfirewall firewall delete rule name=\"Velox\" & " +
+                   $"netsh advfirewall firewall add rule name=\"Velox\" dir=in action=allow program=\"{exe}\" enable=yes profile=any & " +
+                   $"netsh advfirewall firewall add rule name=\"Velox\" dir=out action=allow program=\"{exe}\" enable=yes profile=any";
+        try
+        {
+            var pr = Process.Start(new ProcessStartInfo("cmd.exe", args) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
+            pr?.WaitForExit(20000);
+            Settings.Set("fw_done", "1");
+            FirewallBtn.Visibility = Visibility.Collapsed;
+            AddSpeedLine("Firewall rule added: Velox is allowed on all networks.");
+        }
+        catch { AddSpeedLine("Firewall setup was cancelled."); }
+    }
+
+    // ---------------- speed test ----------------
+    void OnToggleSpeed(object sender, RoutedEventArgs e) =>
+        SpeedCol.Width = SpeedCol.Width.Value > 0 ? new GridLength(0) : new GridLength(380);
+
+    void OpenSpeed() { if (SpeedCol.Width.Value == 0) SpeedCol.Width = new GridLength(380); }
+
+    void SetTesting(bool on)
+    {
+        _testing = on;
+        FullBtn.IsEnabled = RaceBtn.IsEnabled = EnduranceBtn.IsEnabled = !on;
+    }
+
+    void OnRace(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null || _testing) return;
+        OpenSpeed(); _speed.Clear(); SetTesting(true);
+        AddSpeedLine($"Route race with {p.Name}. The PC may briefly switch Wi-Fi networks; it reconnects by itself.");
+        Task.Run(() => { try { Race.Run(p); } finally { Ui.Run(() => SetTesting(false)); } });
+    }
+
+    void ShowRace(JsonObject r)
+    {
+        AddSpeedLine("");
+        AddSpeedLine("ROUTE RACE RESULTS");
+        var winner = Proto.S(r, "winner");
+        if (r["routes"] is JsonArray arr)
+            foreach (var n in arr)
+            {
+                var o = n!.AsObject();
+                var route = Proto.S(o, "route");
+                var name = Race.Label(route) + (route == winner ? "  ·  FASTEST" : "");
+                AddSpeedLine(Proto.B(o, "ok")
+                    ? $"{name}: up {Fmt.N(Proto.D(o, "up"))} · down {Fmt.N(Proto.D(o, "down"))} Mbps{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    : $"{name}: not available ({Proto.S(o, "note")})");
+            }
+        AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
+    }
+
+    void OnFullTest(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null || _testing || p.Ip == null) return;
+        OpenSpeed(); _speed.Clear(); SetTesting(true);
+        var ip = p.Ip;
+        Task.Run(() =>
+        {
+            void L(string s) => Ui.Run(() => AddSpeedLine(s));
+            try
+            {
+                var r = Proto.Obj(("kind", "full"), ("peer", p.Name), ("at", Proto.NowMs()), ("route", "router"));
+                var pings = Enumerable.Range(0, 10).Select(_ => Node.Ping(p)).Where(x => x >= 0).OrderBy(x => x).ToList();
+                double rtt = pings.Count > 0 ? pings[pings.Count / 2] / 1000.0 : -1;
+                r["rttMs"] = rtt;
+                L($"Latency: {(rtt >= 0 ? $"{rtt:0.0} ms" : "n/a")}");
+                var my = Wlan.LinkInfo(); r["myLink"] = my;
+                L(my.Count > 0 ? $"This PC: {Proto.S(my, "standard")} · {Proto.S(my, "band")} · link {Proto.I(my, "linkMbps")} Mbps" : "This PC: wired or no Wi-Fi link");
+                var t = Node.Expect("linkinfo:" + p.Id);
+                Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
+                var pl = Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] as JsonObject;
+                if (pl != null)
+                {
+                    r["peerLink"] = pl.DeepClone();
+                    L($"{p.Name}: {Proto.S(pl, "standard", "Wi-Fi")} · {Proto.S(pl, "band")} · link {Proto.I(pl, "linkMbps")} Mbps");
+                }
+                var up = new JsonObject(); var down = new JsonObject();
+                double best = 0;
+                foreach (var s in new[] { 1, 2, 4, 8 })
+                {
+                    double u = Speed.Upload(ip, 3, s); up[s.ToString()] = u;
+                    double d = Speed.Download(ip, 3, s); down[s.ToString()] = d;
+                    best = Math.Max(best, Math.Max(u, d));
+                    L($"{s} stream{(s > 1 ? "s" : "")}: upload {Fmt.N(u)} · download {Fmt.N(d)} Mbps");
+                }
+                r["up"] = up; r["down"] = down;
+                var (w, rd) = Speed.Disk(Files.ReceiveRoot);
+                r["diskWrite"] = w; r["diskRead"] = rd;
+                L($"This PC's disk: write {w:0} MB/s · read {rd:0} MB/s");
+                int link = new[] { Proto.I(my, "linkMbps"), pl != null ? Proto.I(pl, "linkMbps") : 0 }.Where(x => x > 0).DefaultIfEmpty(0).Min();
+                string verdict = w > 0 && w * 8 < best ? "Bottleneck: this PC's disk"
+                    : link > 0 && best < link * 0.35 ? "Bottleneck: network path (interference, router hop, or CPU)"
+                    : link > 0 ? $"Bottleneck: Wi-Fi link ({link} Mbps reported)"
+                    : $"Best: {Fmt.N(best)} Mbps";
+                r["verdict"] = verdict;
+                L(verdict);
+                Speed.Save(r);
+                p.Add(new InfoItem($"Speed test: best {Fmt.N(best)} Mbps"));
+            }
+            catch (Exception ex) { L("Speed test failed: " + ex.Message); }
+            finally { Ui.Run(() => SetTesting(false)); }
+        });
+    }
+
+    void OnEndurance(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null || _testing || p.Ip == null) return;
+        OpenSpeed(); _speed.Clear(); SetTesting(true);
+        var ip = p.Ip;
+        Task.Run(() =>
+        {
+            var samples = new List<double>();
+            Ui.Run(() => AddSpeedLine("60-second download with 4 streams…"));
+            double avg = Speed.Download(ip, 60, 4, s => { lock (samples) samples.Add(s); Ui.Run(() => AddSpeedLine($"{s:0} Mbps")); });
+            Ui.Run(() =>
+            {
+                AddSpeedLine($"Average {Fmt.N(avg)} Mbps · min {Fmt.N(samples.DefaultIfEmpty(0).Min())} · max {Fmt.N(samples.DefaultIfEmpty(0).Max())}");
+                SetTesting(false);
+            });
+            var arr = new JsonArray(); foreach (var s in samples) arr.Add(s);
+            Speed.Save(Proto.Obj(("kind", "endurance"), ("peer", p.Name), ("at", Proto.NowMs()), ("avg", avg), ("samples", arr)));
+        });
+    }
+
+    void OnExport(object sender, RoutedEventArgs e)
+    {
+        var d = new SaveFileDialog { FileName = "velox-speed-history.jsonl", Filter = "JSON lines|*.jsonl|All files|*.*" };
+        if (d.ShowDialog(this) == true) File.WriteAllText(d.FileName, Speed.History());
+    }
+}
+
+/// <summary>Settings window, built in code.</summary>
+public class SettingsWindow : Window
+{
+    public SettingsWindow()
+    {
+        Title = "Velox settings";
+        Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        Background = (System.Windows.Media.Brush)Application.Current.Resources["Bg"];
+        Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextHi"];
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        TextBlock Label(string s) => new() { Text = s, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 6) };
+
+        sp.Children.Add(Label("Device name"));
+        var name = new TextBox { Text = Node.MyName };
+        name.LostFocus += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) Node.SetName(name.Text.Trim()); };
+        sp.Children.Add(name);
+
+        sp.Children.Add(Label("Receive folder"));
+        sp.Children.Add(new TextBlock { Text = Files.ReceiveRoot, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
+
+        sp.Children.Add(Label("Lab: streams"));
+        sp.Children.Add(Choice(new[] { 0, 1, 2, 4, 8 }, "lab_streams", v => v == 0 ? "Auto" : v.ToString()));
+        sp.Children.Add(Label("Lab: chunk size"));
+        sp.Children.Add(Choice(new[] { 0, 1, 4, 8, 16 }, "lab_chunk_mb", v => v == 0 ? "Auto" : $"{v} MB"));
+
+        sp.Children.Add(new TextBlock
+        {
+            Text = $"Velox {Proto.Version} beta · protocol v1",
+            Margin = new Thickness(0, 16, 0, 0),
+            Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
+        });
+        var close = new Button { Content = "Close", Style = (Style)Application.Current.Resources["RedBtn"], Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        close.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) Node.SetName(name.Text.Trim()); Close(); };
+        sp.Children.Add(close);
+        Content = sp;
+    }
+
+    static WrapPanel Choice(int[] values, string key, Func<int, string> label)
+    {
+        var wp = new WrapPanel();
+        int cur = Settings.GetInt(key);
+        var buttons = new List<Button>();
+        foreach (var v in values)
+        {
+            var b = new Button { Content = label(v), Tag = v, Margin = new Thickness(0, 0, 6, 6) };
+            b.Style = (Style)Application.Current.Resources[v == cur ? "YellowBtn" : "Btn"];
+            b.Click += (_, _) =>
+            {
+                Settings.SetInt(key, v);
+                foreach (var o in buttons) o.Style = (Style)Application.Current.Resources[(int)o.Tag == v ? "YellowBtn" : "Btn"];
+            };
+            buttons.Add(b);
+            wp.Children.Add(b);
+        }
+        return wp;
+    }
+}

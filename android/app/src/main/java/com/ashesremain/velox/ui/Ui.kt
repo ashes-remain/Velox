@@ -1,0 +1,534 @@
+package com.ashesremain.velox.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Laptop
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ashesremain.velox.MainActivity
+import com.ashesremain.velox.net.*
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+val Bg = Color(0xFF0E0E10)
+val Surface1 = Color(0xFF17171B)
+val Surface2 = Color(0xFF1E1E23)
+val Line = Color(0xFF2C2C33)
+val TextHi = Color(0xFFF4F2EC)
+val TextLo = Color(0xFFA3A2AA)
+val Red = Color(0xFFE5322B)
+val Yellow = Color(0xFFFFD21A)
+val Orange = Color(0xFFFF8A1F)
+val Green = Color(0xFF34D27B)
+
+sealed class Screen {
+    data object Home : Screen()
+    data class Chat(val peerId: String) : Screen()
+    data class Test(val peerId: String) : Screen()
+    data object Prefs : Screen()
+}
+
+@Composable
+fun VeloxUi(act: MainActivity) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
+        var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+        Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
+            when (val s = screen) {
+                Screen.Home -> Home(onOpen = { screen = Screen.Chat(it) }, onPrefs = { screen = Screen.Prefs })
+                is Screen.Chat -> Chat(s.peerId, onBack = { screen = Screen.Home }, onTest = { screen = Screen.Test(s.peerId) })
+                is Screen.Test -> SpeedScreen(act, s.peerId, onBack = { screen = Screen.Chat(s.peerId) })
+                Screen.Prefs -> Prefs(act, onBack = { screen = Screen.Home })
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- icons
+@Composable
+fun HotspotIcon(size: Dp = 16.dp) {
+    Canvas(Modifier.size(size)) {
+        val r = this.size.minDimension / 2
+        drawCircle(Orange, radius = r * 0.82f, style = Stroke(width = r * 0.28f))
+        drawCircle(Orange, radius = r * 0.28f, center = Offset(this.size.width / 2, this.size.height / 2))
+    }
+}
+
+@Composable
+fun DirectIcon(tint: Color = Yellow) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Wifi, "Wi-Fi Direct", tint = tint, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.SwapHoriz, null, tint = tint, modifier = Modifier.size(14.dp))
+    }
+}
+
+@Composable
+fun PathIcons(paths: List<String>) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if ("router" in paths) Icon(Icons.Filled.Router, "Router", tint = TextHi, modifier = Modifier.size(16.dp))
+        if ("direct" in paths) DirectIcon()
+        if ("hotspot" in paths) HotspotIcon()
+    }
+}
+
+@Composable
+fun DeviceGlyph(plat: String, online: Boolean) {
+    Box {
+        Box(
+            Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Surface2).border(1.dp, Line, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(if (plat == "windows") Icons.Filled.Laptop else Icons.Filled.PhoneAndroid, null, tint = TextHi)
+        }
+        if (online) Box(
+            Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).clip(CircleShape).background(Bg).padding(3.dp)
+                .clip(CircleShape).background(Green)
+        )
+    }
+}
+
+@Composable
+fun RoundButton(icon: ImageVector, desc: String, tint: Color = TextHi, bg: Color = Surface1, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp).clip(CircleShape).background(bg)) {
+        Icon(icon, desc, tint = tint)
+    }
+}
+
+// ---------------------------------------------------------------- home
+@Composable
+fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
+    val peers by Core.peers.collectAsState()
+    val tick by Core.tick.collectAsState()
+    val link = remember(tick / 5000) { Platform.linkInfo() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Bolt, null, tint = Yellow, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Velox", color = TextHi, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("beta", color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
+            RoundButton(Icons.Filled.Settings, "Settings", onClick = onPrefs)
+        }
+        Row(
+            Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1)
+                .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.Bolt, null, tint = Yellow)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Ready to receive as ${Core.myName}", color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                val band = link.optString("band")
+                Text(
+                    if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band · ${link.optInt("linkMbps")} Mbps link" else "Connect to Wi-Fi to find devices",
+                    color = TextLo, fontSize = 12.sp
+                )
+            }
+        }
+        val online = peers.filter { it.online }
+        val offline = peers.filter { !it.online }
+        LazyColumn(Modifier.weight(1f)) {
+            item { SectionLabel("Online now") }
+            if (online.isEmpty()) item {
+                Text(
+                    "Looking for devices… Open Velox on your PC or another phone on the same Wi-Fi.",
+                    color = TextLo, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+            }
+            items(online, key = { it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            if (offline.isNotEmpty()) {
+                item { SectionLabel("Offline") }
+                items(offline, key = { "off" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+fun SectionLabel(s: String) = Text(
+    s.uppercase(), color = TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+    modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)
+)
+
+@Composable
+fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
+    val events by p.events.collectAsState()
+    val last = events.lastOrNull()
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DeviceGlyph(p.plat, p.online)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (last) {
+                    is TextEvent -> (if (last.mine) "You: " else "") + last.text
+                    is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
+                    is InfoEvent -> last.text
+                    null -> if (p.online) (p.ip ?: "") else "Last seen ${ago(p.lastSeen)}"
+                },
+                color = TextLo, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (p.online) Row(Modifier.padding(top = 4.dp)) { PathIcons(p.paths) }
+        }
+    }
+}
+
+fun ago(t: Long): String {
+    if (t == 0L) return "a while ago"
+    val s = (now() - t) / 1000
+    return when { s < 60 -> "just now"; s < 3600 -> "${s / 60} min ago"; s < 86400 -> "${s / 3600} h ago"; else -> "${s / 86400} d ago" }
+}
+
+// ---------------------------------------------------------------- chat
+@Composable
+fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
+    val p = remember(peerId) { Core.peerFor(peerId) }
+    val events by p.events.collectAsState()
+    val tick by Core.tick.collectAsState()
+    var text by remember { mutableStateOf("") }
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Thread {
+            val items = Platform.fromUris(uris)
+            if (items.isNotEmpty()) Sender.enqueue(p, if (items.size == 1) items[0].path else "${items.size} files", items)
+        }.start()
+    }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) Thread {
+            p.add(InfoEvent("Reading folder…"))
+            val items = Platform.fromTree(uri)
+            Sender.enqueue(p, items.first().path + " (${items.count { !it.dir }} files)", items)
+        }.start()
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(events.size) { if (events.isNotEmpty()) listState.animateScrollToItem(events.size - 1) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextHi) }
+            DeviceGlyph(p.plat, p.online)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+                Text(
+                    if (p.control != null) "Online · via Router · ${p.ip}" else if (p.online) "Connecting…" else "Offline",
+                    color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp
+                )
+            }
+            RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
+        }
+        HorizontalDivider(color = Line)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(events) { e -> EventView(e, tick) }
+        }
+        HorizontalDivider(color = Line)
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            VChip("Files", Icons.Filled.AttachFile) { pickFiles.launch(arrayOf("*/*")) }
+            VChip("Folder", Icons.Filled.Folder) { pickFolder.launch(null) }
+            VChip("Speed test", Icons.Filled.Speed) { onTest() }
+        }
+        Row(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it }, modifier = Modifier.weight(1f),
+                placeholder = { Text("Message", color = TextLo) }, shape = RoundedCornerShape(22.dp), maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { val t = text; text = ""; Thread { Core.sendText(p, t) }.start() } }),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextHi, unfocusedTextColor = TextHi, focusedBorderColor = Yellow, unfocusedBorderColor = Line)
+            )
+            Spacer(Modifier.width(8.dp))
+            RoundButton(Icons.AutoMirrored.Filled.Send, "Send", tint = Color.White, bg = Red) {
+                if (text.isNotBlank()) { val t = text; text = ""; Thread { Core.sendText(p, t) }.start() }
+            }
+        }
+    }
+}
+
+@Composable
+fun VChip(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(18.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = TextHi, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+
+@Composable
+fun EventView(e: Event, tick: Long) {
+    when (e) {
+        is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
+            Column(
+                Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) Red else Surface1)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Text(e.text, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
+                Text(timeFmt.format(Date(e.time)), color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
+            }
+        }
+        is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(4.dp))
+        is TransferEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
+            val pct = if (e.total > 0) (e.done.get().toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
+            Column(
+                Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
+                    .background(if (e.mine) Color(0xFF1F1416) else Surface1)
+                    .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp)).padding(12.dp)
+            ) {
+                Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = if (e.finished && !e.ok) Red else Yellow, trackColor = Line
+                )
+                Spacer(Modifier.height(6.dp))
+                val speed = e.mbps()
+                val secs = if (e.startMs > 0) ((if (e.finished) e.endMs else now()) - e.startMs) / 1000.0 else 0.0
+                Text(
+                    buildString {
+                        if (e.startMs > 0) append("${SpeedState.fmt(speed / 8)} MB/s · ${SpeedState.fmt(speed)} Mbps")
+                        if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
+                        if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
+                    },
+                    color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                )
+                if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- speed test
+@Composable
+fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
+    val p = remember(peerId) { Core.peerFor(peerId) }
+    val running by SpeedState.running.collectAsState()
+    val lines by SpeedState.lines.collectAsState()
+    val result by SpeedState.result.collectAsState()
+    val race by SpeedState.race.collectAsState()
+    val endurance by SpeedState.endurance.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextHi) }
+            Column(Modifier.weight(1f)) {
+                Text("Speed test", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("with ${p.name}", color = TextLo, fontSize = 12.sp)
+            }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton("Full test", Red, Modifier.weight(1f), enabled = !running) { SpeedState.runFull(p) }
+                BigButton("Route race", Yellow, Modifier.weight(1f), dark = true, enabled = !running) { SpeedState.startRace(p) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton("60 s endurance", Surface2, Modifier.weight(1f), enabled = !running) { SpeedState.runEndurance(p) }
+                BigButton("Export history", Surface2, Modifier.weight(1f)) {
+                    val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
+                }
+            }
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
+            if (lines.isNotEmpty()) VCard { lines.takeLast(8).forEach { Text(it, color = TextLo, fontSize = 13.sp) } }
+            race?.let { RaceCard(it) }
+            result?.let { ResultCard(it) }
+            if (endurance.isNotEmpty()) VCard {
+                Text("Endurance (Mbps per second)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text(endurance.joinToString("  ") { SpeedState.fmt(it) }, color = TextLo, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+fun VCard(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp), content = content
+    )
+}
+
+@Composable
+fun BigButton(label: String, color: Color, modifier: Modifier, dark: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled, modifier = modifier.height(52.dp), shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (dark) Color(0xFF17140A) else Color.White)
+    ) { Text(label, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+fun ResultCard(r: JSONObject) {
+    VCard {
+        Text("Results · via Router", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        val rtt = r.optDouble("rttMs", -1.0)
+        if (rtt >= 0) Text("Latency: %.1f ms".format(rtt), color = TextLo, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text("Streams", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("Upload", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("Download", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        }
+        val up = r.optJSONObject("up"); val down = r.optJSONObject("down")
+        for (s in listOf("1", "2", "4", "8")) {
+            if (up?.has(s) != true && down?.has(s) != true) continue
+            Row(Modifier.fillMaxWidth()) {
+                Text(s, color = TextHi, modifier = Modifier.weight(1f))
+                Text(if (up?.has(s) == true) "${SpeedState.fmt(up.optDouble(s))} Mbps" else "…", color = Yellow, modifier = Modifier.weight(1f))
+                Text(if (down?.has(s) == true) "${SpeedState.fmt(down.optDouble(s))} Mbps" else "…", color = Yellow, modifier = Modifier.weight(1f))
+            }
+        }
+        if (r.has("diskWrite")) Text(
+            "This phone's storage: write %.0f MB/s · read %.0f MB/s".format(r.optDouble("diskWrite"), r.optDouble("diskRead")),
+            color = TextLo, fontSize = 13.sp
+        )
+        r.optJSONObject("myLink")?.let { LinkLine("This phone", it) }
+        r.optJSONObject("peerLink")?.let { LinkLine("Other side", it) }
+        if (r.has("verdict")) Text(r.optString("verdict"), color = TextHi, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+fun LinkLine(who: String, l: JSONObject) {
+    if (l.length() == 0) { Text("$who: not on Wi-Fi (wired or unknown)", color = TextLo, fontSize = 13.sp); return }
+    Text(
+        "$who: ${l.optString("standard", "Wi-Fi")} · ${l.optString("band")} · link ${l.optInt("linkMbps")} Mbps",
+        color = TextLo, fontSize = 13.sp
+    )
+}
+
+@Composable
+fun RaceCard(r: JSONObject) {
+    VCard {
+        Text("Route race", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        val winner = r.optString("winner")
+        val arr = r.optJSONArray("routes")
+        if (arr != null) for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val route = o.optString("route")
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(28.dp)) {
+                    when (route) {
+                        "router" -> Icon(Icons.Filled.Router, null, tint = TextHi, modifier = Modifier.size(18.dp))
+                        "direct" -> DirectIcon()
+                        "hotspot" -> HotspotIcon(18.dp)
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(SpeedState.label(route) + if (route == winner) "  ·  FASTEST" else "", color = if (route == winner) Yellow else TextHi, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (o.optBoolean("ok")) "up ${SpeedState.fmt(o.optDouble("up"))} · down ${SpeedState.fmt(o.optDouble("down"))} Mbps" +
+                                (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "")
+                        else "Not available: ${o.optString("note")}",
+                        color = TextLo, fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- settings
+@Composable
+fun Prefs(act: MainActivity, onBack: () -> Unit) {
+    val prefs = remember { act.getSharedPreferences("velox", 0) }
+    var name by remember { mutableStateOf(Core.myName) }
+    var streams by remember { mutableIntStateOf(prefs.getInt("lab_streams", 0)) }
+    var chunk by remember { mutableIntStateOf(prefs.getInt("lab_chunk_mb", 0)) }
+    val tick by Core.tick.collectAsState()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = TextHi) }
+            Text("Settings", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            VCard {
+                Text("Device name", color = TextHi, fontWeight = FontWeight.SemiBold)
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it; if (it.isNotBlank()) Core.setName(it.trim()) }, singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextHi, unfocusedTextColor = TextHi, focusedBorderColor = Yellow, unfocusedBorderColor = Line)
+                )
+            }
+            VCard {
+                Text("Receive folder", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text(remember(tick / 2000) { Platform.receiveRoot().absolutePath }, color = TextLo, fontSize = 13.sp)
+                val all = remember(tick / 2000) { Platform.hasAllFiles() }
+                if (!all) {
+                    Text("Allow all-files access to save into Download/Velox and keep original dates reliably.", color = Yellow, fontSize = 13.sp)
+                    BigButton("Allow all-files access", Red, Modifier.fillMaxWidth()) { act.openAllFilesAccess() }
+                } else Text("All-files access: on", color = Green, fontSize = 13.sp)
+            }
+            VCard {
+                Text("Background", color = TextHi, fontWeight = FontWeight.SemiBold)
+                val free = remember(tick / 2000) { act.batteryFree() }
+                if (!free) BigButton("Stop battery saver from pausing Velox", Surface2, Modifier.fillMaxWidth()) { act.openBattery() }
+                else Text("Battery optimization: off for Velox", color = Green, fontSize = 13.sp)
+            }
+            VCard {
+                Text("Lab (for testing)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("Streams", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (v in listOf(0, 1, 2, 4, 8)) Pill(if (v == 0) "Auto" else "$v", streams == v) { streams = v; prefs.edit().putInt("lab_streams", v).apply() }
+                }
+                Text("Chunk size", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (v in listOf(0, 1, 4, 8, 16)) Pill(if (v == 0) "Auto" else "$v MB", chunk == v) { chunk = v; prefs.edit().putInt("lab_chunk_mb", v).apply() }
+                }
+            }
+            Text("Velox ${Proto.VERSION} beta · protocol v1", color = TextLo, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label, color = if (selected) Color(0xFF17140A) else TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (selected) Yellow else Surface2).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    )
+}

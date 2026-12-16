@@ -1,0 +1,155 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Windows;
+
+namespace Velox.Core;
+
+public abstract class Notify : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    protected void On([CallerMemberName] string? n = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(n));
+    public void RaiseAll() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+}
+
+public static class Ui
+{
+    public static void Run(Action a)
+    {
+        var d = Application.Current?.Dispatcher;
+        if (d == null) return;
+        if (d.CheckAccess()) a(); else d.BeginInvoke(a);
+    }
+}
+
+public abstract class EventItem : Notify
+{
+    public DateTime Time { get; } = DateTime.Now;
+    public string TimeText => Time.ToString("HH:mm");
+    public virtual void Refresh() { }
+}
+
+public sealed class TextItem : EventItem
+{
+    public TextItem(bool mine, string text) { Mine = mine; Text = text; }
+    public bool Mine { get; }
+    public string Text { get; }
+    public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+}
+
+public sealed class InfoItem : EventItem
+{
+    public InfoItem(string text) { Text = text; }
+    public string Text { get; }
+}
+
+public sealed class TransferItem : EventItem
+{
+    public TransferItem(string xfer, bool mine, string title, long total, int files)
+    { Xfer = xfer; Mine = mine; Title = title; Total = total; Files = files; }
+
+    public string Xfer { get; }
+    public bool Mine { get; }
+    public string Title { get; }
+    public long Total { get; }
+    public int Files { get; }
+    public long Done;
+    public volatile string Status = "Queued";
+    public volatile bool Finished;
+    public volatile bool Ok;
+    public long StartMs, EndMs;
+    public volatile string Detail = "";
+    public int Streams;
+
+    public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+    public double Percent => Total > 0 ? Math.Clamp(Interlocked.Read(ref Done) * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
+    public string Summary => $"{Files} file{(Files == 1 ? "" : "s")} · {Fmt.Size(Total)} · {Status}";
+    public double Mbps
+    {
+        get
+        {
+            if (StartMs == 0) return 0;
+            long end = Finished ? EndMs : Proto.NowMs();
+            long ms = end - StartMs;
+            return ms <= 0 ? 0 : Interlocked.Read(ref Done) * 8.0 / ms / 1000.0;
+        }
+    }
+    public string SpeedText
+    {
+        get
+        {
+            if (StartMs == 0) return "";
+            var s = $"{Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
+            if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
+            if (Finished) s += $" · {(EndMs - StartMs) / 1000.0:0.0} s";
+            return s;
+        }
+    }
+    public string DetailText => Detail;
+    public bool Failed => Finished && !Ok;
+    public override void Refresh() => RaiseAll();
+}
+
+public sealed class Peer : Notify
+{
+    public Peer(string id) { Id = id; }
+    public string Id { get; }
+    public volatile string Name = "Unknown";
+    public volatile string Plat = "?";
+    public volatile string? Ip;
+    public long LastSeen;
+    public volatile string[] Paths = Array.Empty<string>();
+    public volatile ControlConn? Control;
+    public volatile bool OfferOutstanding;
+    public volatile bool Dialing;
+    public readonly ObservableCollection<EventItem> Events = new();
+    public readonly System.Collections.Concurrent.BlockingCollection<OutgoingJob> Queue = new();
+    public Thread? Worker;
+
+    public bool Online => Control != null || Proto.NowMs() - Interlocked.Read(ref LastSeen) < 8000;
+    public string DisplayName => Name;
+    public string Glyph => Plat == "windows" ? "" : "";
+    public bool HasRouter => Paths.Contains("router");
+    public bool HasDirect => Paths.Contains("direct");
+    public bool HasHotspot => Paths.Contains("hotspot");
+    public string StatusText => Control != null ? $"Online · via Router · {Ip}" : Online ? "Connecting…" : "Offline";
+    public string LastLine
+    {
+        get
+        {
+            var e = Events.LastOrDefault();
+            return e switch
+            {
+                TextItem t => (t.Mine ? "You: " : "") + t.Text,
+                TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
+                InfoItem i => i.Text,
+                _ => Online ? (Ip ?? "") : "Offline"
+            };
+        }
+    }
+
+    public void Add(EventItem e) => Ui.Run(() => { Events.Add(e); RaiseAll(); });
+}
+
+public sealed class OutgoingJob
+{
+    public OutgoingJob(string title, List<Src> items, TransferItem ev) { Title = title; Items = items; Ev = ev; }
+    public string Title { get; }
+    public List<Src> Items { get; }
+    public TransferItem Ev { get; }
+}
+
+/// <summary>One item to send. Path is relative with '/' separators.</summary>
+public sealed record Src(string Path, long Size, long Mtime, long Ctime, bool Dir, string? Full);
+
+public static class Fmt
+{
+    public static string N(double d) => d >= 100 ? d.ToString("0") : d.ToString("0.0");
+    public static string Size(long b) => b switch
+    {
+        >= 1L << 30 => $"{b / 1073741824.0:0.00} GB",
+        >= 1L << 20 => $"{b / 1048576.0:0.0} MB",
+        >= 1L << 10 => $"{b / 1024.0:0} KB",
+        _ => $"{b} B"
+    };
+}
