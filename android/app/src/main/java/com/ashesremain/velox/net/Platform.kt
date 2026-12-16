@@ -23,10 +23,19 @@ object Platform {
 
     val downloadsVelox: File get() = File(Environment.getExternalStorageDirectory(), "Download/Velox")
 
+    @Volatile private var rootCache: Pair<Long, File>? = null
+
     /** Always Download/Velox. Falls back to the app's own folder only if Android refuses to write there. */
     fun receiveRoot(): File {
         val d = downloadsVelox
         if (hasAllFiles()) return d
+        rootCache?.let { if (now() - it.first < 10_000) return it.second }
+        val r = probeRoot(d)
+        rootCache = now() to r
+        return r
+    }
+
+    private fun probeRoot(d: File): File {
         try {
             d.mkdirs()
             val probe = File(d, ".velox-probe")
@@ -156,7 +165,13 @@ object Platform {
     }
 
     // ---------- picking files to send ----------
+    /** Keeps read access after a restart, so sent files can still be opened from the chat. */
+    private fun keep(u: Uri) {
+        try { Core.ctx.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+    }
+
     fun fromUris(uris: List<Uri>): List<Src> = uris.mapNotNull { u ->
+        keep(u)
         try {
             var name = "file"; var size = 0L; var mtime = 0L
             Core.ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
@@ -172,6 +187,7 @@ object Platform {
     }
 
     fun fromTree(tree: Uri): List<Src> {
+        keep(tree)
         val out = mutableListOf<Src>()
         val rootId = DocumentsContract.getTreeDocumentId(tree)
         var rootName = rootId.substringAfterLast(':').substringAfterLast('/').ifEmpty { "Folder" }

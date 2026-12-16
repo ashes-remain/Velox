@@ -163,6 +163,19 @@ public static class Hotspot
 
     public record Result(string? Error, string Ssid, string Pass, bool Reused);
 
+    /// <summary>Same name and password every time, so Android remembers the user's approval to join.</summary>
+    public static (string ssid, string pass) Credentials()
+    {
+        var ssid = Settings.Get("hs_ssid"); var pass = Settings.Get("hs_pass");
+        if (ssid.Length == 0 || pass.Length < 8)
+        {
+            ssid = "Velox-" + new string(Enumerable.Range(0, 4).Select(_ => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Random.Shared.Next(32)]).ToArray());
+            pass = new string(Enumerable.Range(0, 12).Select(_ => "abcdefghijkmnpqrstuvwxyz23456789"[Random.Shared.Next(32)]).ToArray());
+            Settings.Set("hs_ssid", ssid); Settings.Set("hs_pass", pass);
+        }
+        return (ssid, pass);
+    }
+
     /// <summary>Finds a connection Windows can share. Waits a little for the internet profile after a Wi-Fi switch.</summary>
     static async Task<NetworkOperatorTetheringManager?> Manager(Action<string>? say)
     {
@@ -371,8 +384,7 @@ public static class Race
 
     static JsonObject HotspotRoute(Peer p)
     {
-        string ssid = "Velox-" + Rand(4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
-        string pass = Rand(12, "abcdefghijkmnpqrstuvwxyz23456789");
+        var (ssid, pass) = Hotspot.Credentials();
         string? err;
         try
         {
@@ -473,8 +485,7 @@ public static class RouteSwitch
     static bool ActivateHotspot(Peer p)
     {
         Say(p, "Big transfer: switching to the PC hotspot (the PC keeps its internet)…");
-        string ssid = "Velox-" + new string(Enumerable.Range(0, 4).Select(_ => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Random.Shared.Next(32)]).ToArray());
-        string pass = new string(Enumerable.Range(0, 12).Select(_ => "abcdefghijkmnpqrstuvwxyz23456789"[Random.Shared.Next(32)]).ToArray());
+        var (ssid, pass) = Hotspot.Credentials();
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
         if (hr.Error != null) { Say(p, hr.Error + " Staying on the router."); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
         Thread.Sleep(2000);
