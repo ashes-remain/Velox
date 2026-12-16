@@ -406,6 +406,24 @@ public static class Race
         {
             if (p.Plat != "android") { Progress(p, "Hotspot and Wi-Fi Direct tests are between this PC and an Android phone."); return; }
             bool viaRouter = p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router" && p.ActiveRoute == null;
+            if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot" && p.ActiveRoute == null)
+            {
+                // The phone already joined this PC's hotspot (by hand or by QR): test the link we're on.
+                if (Node.ActiveBulk > 0) { Progress(p, "Waiting for the current transfer to finish…"); while (Node.ActiveBulk > 0) Thread.Sleep(1000); }
+                if (want.Contains("router")) routes.Add(Entry("router", false, note: "not on the same Wi-Fi network (the phone is on this PC's hotspot)"));
+                if (want.Contains("hotspot"))
+                {
+                    Progress(p, "Hotspot (the phone is already on it)…");
+                    var ip = p.Control.C.RemoteIp;
+                    double rtt = Speed.TcpRttMs(ip);
+                    var (up, down, n) = Measure(p, "hotspot", ip, deep);
+                    Progress(p, $"Hotspot: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+                    routes.Add(Entry("hotspot", up > 0 || down > 0, up, down, rtt, Band(PhoneFreq(p)), n));
+                }
+                if (want.Contains("direct"))
+                    routes.Add(Entry("direct", false, note: "skipped: the phone is on this PC's hotspot. Put it back on its Wi-Fi (or use Bluetooth) to test Wi-Fi Direct"));
+                return;
+            }
             if (!viaRouter && (p.ActiveRoute == null || RouteSwitch.BtHold))
             {
                 // No shared router: set each route up over Bluetooth, one after the other.
@@ -517,6 +535,26 @@ public static class Race
         catch { return ""; }
     }
 
+    /// <summary>"5 GHz, channel 36" from a frequency in MHz ("" when unknown).</summary>
+    public static string Band(int f)
+    {
+        if (f <= 0) return "";
+        if (f >= 5925) return $"6 GHz, channel {(f - 5950) / 5}";
+        if (f >= 4900) return $"5 GHz, channel {(f - 5000) / 5}";
+        return $"2.4 GHz, channel {(f == 2484 ? 14 : (f - 2407) / 5)}";
+    }
+
+    static int PhoneFreq(Peer p)
+    {
+        try
+        {
+            var t = Node.Expect("linkinfo:" + p.Id);
+            Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
+            return Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] is JsonObject w ? Proto.I(w, "freq") : 0;
+        }
+        catch { return 0; }
+    }
+
     public static string Label(string r) => r switch { "router" => "Router", "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", _ => r };
 
     static JsonObject Direct(Peer p, bool deep)
@@ -545,8 +583,7 @@ public static class Race
             double rtt = Speed.TcpRttMs(gip);
             var (up, down, n) = Measure(p, "direct", gip, deep);
             Progress(p, $"Wi-Fi Direct: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
-            var note = freq >= 4900 ? "5 GHz" : freq > 0 ? "2.4 GHz" : "";
-            return Entry("direct", up > 0 || down > 0, up, down, rtt, note, n);
+            return Entry("direct", up > 0 || down > 0, up, down, rtt, Band(freq), n);
         }
         finally
         {
@@ -580,8 +617,10 @@ public static class Race
             if (r == null) return Entry("hotspot", false, note: "phone did not report back");
             if (!Proto.B(r, "ok")) return Entry("hotspot", false, note: Proto.S(r, "reason", "failed"));
             Progress(p, $"Hotspot: up {Fmt.N(Proto.D(r, "up"))} / down {Fmt.N(Proto.D(r, "down"))} Mbps");
-            return Entry("hotspot", true, Proto.D(r, "up"), Proto.D(r, "down"), Proto.D(r, "rtt", -1),
-                Proto.B(r, "keptWifi") ? "phone kept its Wi-Fi internet" : "", Proto.I(r, "streams"));
+            var notes = new List<string>();
+            if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
+            if (Proto.B(r, "keptWifi")) notes.Add("phone kept its Wi-Fi internet");
+            return Entry("hotspot", true, Proto.D(r, "up"), Proto.D(r, "down"), Proto.D(r, "rtt", -1), string.Join(" · ", notes), Proto.I(r, "streams"));
         }
         finally { Hotspot.StopAsync().GetAwaiter().GetResult(); }
     }
@@ -654,10 +693,20 @@ public static class RouteSwitch
     /// <summary>Every finished transfer is also a measurement of the route it used.</summary>
     public static void Record(Peer p, string route, long bytes, long ms)
     {
-        if (bytes < (50L << 20) || ms <= 0) return;
+        // Only big transfers count (short ones never reach full speed), averaged with what's saved.
+        if (bytes < (1L << 30) || ms <= 0) return;
         double mbps = bytes * 8.0 / ms / 1000.0;
-        if (route == "router" || route == "") SaveRouter(p, mbps);
-        else SaveRace(p, Proto.Obj(("route", route), ("ok", true), ("up", mbps), ("down", mbps)));
+        if (route == "router" || route == "")
+        {
+            var old = Load(RouterKey(p));
+            SaveRouter(p, old.Count > 0 && Proto.NowMs() - Proto.L(old, "at") < RouterFreshMs ? (Proto.D(old, "score") + mbps) / 2 : mbps);
+        }
+        else
+        {
+            var old = Load("rs_" + p.Id)[route] as JsonObject;
+            double v = old != null && Proto.B(old, "ok") && Proto.D(old, "score") > 0 ? (Proto.D(old, "score") + mbps) / 2 : mbps;
+            SaveRace(p, Proto.Obj(("route", route), ("ok", true), ("up", v), ("down", v)));
+        }
     }
 
     record Cand(string Route, double Score, bool Trial);

@@ -85,6 +85,7 @@ public static class Node
         MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         History.Load();
+        Resume.Load();
         Publish();
         Bg(ServerLoop, "server");
         Bg(DiscoveryRx, "disc-rx");
@@ -132,6 +133,8 @@ public static class Node
         var real = PeerMap.Values.Where(p => !p.Id.StartsWith("bt-")).ToList();
         var sorted = PeerMap.Values
             .Where(p => !p.Id.StartsWith("bt-") || !real.Any(r => r.Id.Replace("-", "").StartsWith(p.Id[3..])))
+            // Never list this PC itself (an old identity of it, or its own Bluetooth signal).
+            .Where(p => !(p.Plat == "windows" && p.Name == MyName && !p.Online))
             .OrderBy(p => p.Online ? 0 : p.BtNearby ? 1 : 2).ThenBy(p => p.Name).ToList();
         foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
@@ -413,6 +416,8 @@ public static class Node
                 if (old != null && !ReferenceEquals(old, cc)) old.Close();
                 var rip = cc.C.RemoteIp;
                 if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
+                // Now connected: send waiting messages and offer to continue interrupted transfers.
+                Bg(() => { Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); }, "reconnected");
                 if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
                 else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
                 { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
@@ -452,6 +457,9 @@ public static class Node
                 break;
             case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
+            case "resume_offer": Resume.OnOffer(p, j); break;
+            case "resume_info": Resume.OnInfo(p, j); break;
+            case "resume_answer": Resume.OnAnswer(p, j); break;
             case "route_set": { var r = Proto.S(j, "route"); Bg(() => RouteSwitch.SetManual(p, r), "manual"); } break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
@@ -465,9 +473,27 @@ public static class Node
         }
     }
 
+    /// <summary>Sends a message, or keeps it (marked waiting) until the device is connected. Never lost.</summary>
     public static void SendText(Peer p, string text)
     {
-        bool ok = Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", text)));
-        p.Add(ok ? new TextItem(true, text) : new InfoItem($"Not delivered: {p.Name} is not connected"));
+        var e = new TextItem(true, text);
+        if (!Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", text))))
+        {
+            e.Pending = true;
+            if (p.Control == null && p.BtNearby) Bg(() => Sender.AutoConnect(p), "autoconnect");
+        }
+        p.Add(e);
+    }
+
+    public static void FlushTexts(Peer p)
+    {
+        List<TextItem> waiting = new();
+        Ui.Run(() => waiting = p.Events.OfType<TextItem>().Where(t => t.Mine && t.Pending).ToList());
+        foreach (var t in waiting)
+        {
+            if (!Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", t.Text)))) break;
+            Ui.Run(() => t.Pending = false);
+        }
+        History.Changed(p);
     }
 }

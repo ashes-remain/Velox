@@ -186,3 +186,17 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 ## 12. QR pairing
 
 `velox://pair?v=1&id=…&n=…&pl=windows|android&ips=<router addresses>` plus, for a PC, `s`/`p`/`gw` (its hotspot), or for a phone, `ds`/`dp`/`gw` (its Wi-Fi Direct group). The scanner tries the router addresses first, then the hotspot or group.
+
+## 13. Resume (v0.1.7)
+- The receiver keeps `.velox-part` files and a record (`in_<xfer>`: files, pieces received, chunk size), saved every 2 s. The sender keeps `out_<xfer>` (file list, chunk size). Records expire after 3 days. Cancelling deletes both; finishing deletes both.
+- On connect, the side holding `out_` sends `resume_offer {xfer, title, total}`; the receiver answers `resume_info {xfer, have, total}`. Both show "Continue?". The first `resume_answer {xfer, ok}` wins.
+- On ok the sender re-offers with the same `xfer`, same `chunk` and `"resume": true`. The receiver reuses its half-files and replies `accept {skip, have: {"<file index>": [chunk numbers]}}`; only missing chunks are sent. If everything is there it replies `already`.
+
+## 14. Waiting sends and messages (v0.1.7)
+- A send to a device that isn't connected waits until it is (or until cancelled). If the device is seen over Bluetooth, the sender connects by itself once; Retry tries again.
+- Messages typed while disconnected are kept (marked waiting) and sent on the next `hello`.
+
+## 15. Wi-Fi Direct between phones, both ways (v0.1.7)
+- `p2p_join {ssid, pass}` asks the other phone to join our group (or to swap roles when it already hosts). The joiner sends `p2p_joined {ip}` to the group owner so both sides send over the direct link. One group per pair is reused; `p2p_end` closes it.
+- A route is checked (2 s TCP) before a send. A send that fails on a switched route is retried once over the router.
+- If Android's "device to use" join screen fails, the phone shows a manual join banner (Wi-Fi settings + copy password) and remembers that for next time.

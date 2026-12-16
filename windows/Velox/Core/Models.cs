@@ -34,6 +34,10 @@ public sealed class TextItem : EventItem
     public TextItem(bool mine, string text) { Mine = mine; Text = text; }
     public bool Mine { get; }
     public string Text { get; }
+    bool _pending;
+    /// <summary>Not sent yet: waits for the device to connect.</summary>
+    public bool Pending { get => _pending; set { _pending = value; On(); On(nameof(TimeLine)); } }
+    public string TimeLine => TimeText + (Pending ? "  ·  waiting to send" : "");
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 }
 
@@ -72,6 +76,9 @@ public sealed class TransferItem : EventItem
     public List<string> Paths = new();
     /// <summary>Top folder of a received folder transfer.</summary>
     public string Folder = "";
+    /// <summary>Set by Retry on a waiting card: try connecting again.</summary>
+    public volatile bool WantRetry;
+    public bool Waiting => !Finished && StartMs == 0 && (Status.StartsWith("Waiting for") || Status.StartsWith("Connecting"));
     bool _gone; long _goneCheck;
 
     public long ActiveMs
@@ -224,11 +231,17 @@ public sealed class Peer : Notify
     }
 
     public void Add(EventItem e) => Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
+    /// <summary>Takes an item out of the chat (files it points at are not touched).</summary>
+    public void Remove(EventItem e) => Ui.Run(() => { Events.Remove(e); RaiseAll(); History.Changed(this); });
 }
 
 public sealed class OutgoingJob
 {
     public OutgoingJob(string title, List<Src> items, TransferItem ev) { Title = title; Items = items; Ev = ev; }
+    /// <summary>Continuing an interrupted transfer: same id and chunk size, only the missing pieces.</summary>
+    public int ResumeChunk;
+    /// <summary>Retried once over the router after a switched route failed.</summary>
+    public bool Retried;
     public string Title { get; }
     public List<Src> Items { get; }
     public TransferItem Ev { get; }

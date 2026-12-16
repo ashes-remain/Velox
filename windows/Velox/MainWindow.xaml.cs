@@ -265,10 +265,36 @@ public partial class MainWindow : Window
         Task.Run(() => Sender.UserPause(p, it, on));
     }
 
-    void OnCancelItem(object sender, RoutedEventArgs e)
+    /// <summary>The X on a card: waiting → removed; running → asks, then stops; finished → only the card goes.</summary>
+    void OnRemoveItem(object sender, RoutedEventArgs e)
     {
         var it = ItemOf(sender); var p = _peer; if (it == null || p == null) return;
-        Task.Run(() => Sender.UserCancel(p, it));
+        if (!it.Finished && it.StartMs > 0)
+        {
+            var q = MessageBox.Show(this, $"{(it.Mine ? "Stop sending" : "Stop receiving")} {it.Title}?\n{Fmt.Size(it.Shown)} of {Fmt.Size(it.Total)} done. The half-received file is deleted.",
+                "Velox", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (q != MessageBoxResult.Yes) return;
+        }
+        if (!it.Finished) Task.Run(() => Sender.UserCancel(p, it));
+        else if (!it.Ok) Resume.Discard(it.Xfer);
+        p.Remove(it);
+    }
+
+    void OnRetryItem(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } it) it.WantRetry = true; }
+
+    void OnRemoveText(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TextItem t && _peer is { } p) p.Remove(t);
+    }
+
+    void OnResumeYes(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, true));
+    }
+
+    void OnResumeNo(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, false));
     }
 
     void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow { Owner = this }.ShowDialog();

@@ -177,6 +177,7 @@ public static class Sender
 
     static void MarkCancelled(TransferItem ev, string msg)
     {
+        Resume.DeleteOut(ev.Xfer);
         if (ev.Finished) return;
         ev.Cancelled = true;
         ev.SetPaused(false);
@@ -195,13 +196,30 @@ public static class Sender
         if (ActiveOut.TryGetValue(xfer, out var ev)) Interlocked.Exchange(ref ev.Confirmed, done);
     }
 
-    public static void Enqueue(Peer p, string title, List<Src> items)
+    public static bool IsBusy(string xfer) => ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer);
+
+    /// <summary>Connects by itself when the phone is only nearby over Bluetooth (hotspot first, per your rule).</summary>
+    public static void AutoConnect(Peer p)
+    {
+        if (p.Control != null || !p.BtNearby || p.Plat != "android") return;
+        Beacon.ConnectSmart(p);
+    }
+
+    public static void Enqueue(Peer p, string title, List<Src> items) => EnqueueWith(p, title, items, Guid.NewGuid().ToString(), 0);
+    public static void EnqueueResume(Peer p, string xfer, string title, List<Src> items, int chunk) => EnqueueWith(p, title, items, xfer, chunk);
+
+    static void EnqueueWith(Peer p, string title, List<Src> items, string xfer, int chunk)
     {
         var files = items.Where(i => !i.Dir).ToList();
-        var ev = new TransferItem(Guid.NewGuid().ToString(), true, title, files.Sum(f => f.Size), files.Count);
+        var ev = new TransferItem(xfer, true, title, files.Sum(f => f.Size), files.Count);
+        if (chunk > 0)
+        {
+            ev.Status = "Continuing…";
+            Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer).ToList()) p.Events.Remove(old); });
+        }
         ev.Paths = files.Take(500).Select(f => f.Full ?? "").ToList();
         p.Add(ev);
-        var job = new OutgoingJob(title, items, ev);
+        var job = new OutgoingJob(title, items, ev) { ResumeChunk = chunk };
         Jobs[ev.Xfer] = (p, job);
         p.Queue.Add(job);
         lock (p)
@@ -232,7 +250,8 @@ public static class Sender
     {
         var ev = job.Ev;
         var xfer = ev.Xfer;
-        var (streams, chunk) = Tuning.Pick(job.Items, p.Route);
+        var (streams, picked) = Tuning.Pick(job.Items, p.Route);
+        int chunk = job.ResumeChunk > 0 ? job.ResumeChunk : picked;
         ev.Streams = streams;
         var arr = new JsonArray();
         for (int i = 0; i < job.Items.Count; i++)
@@ -242,12 +261,26 @@ public static class Sender
             if (s.Dir) o["dir"] = true; else o["size"] = s.Size;
             arr.Add(o);
         }
-        var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk));
+        var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0));
 
         JsonObject reply;
         while (true)
         {
-            if (!Node.AwaitControl(p, 30_000)) { Fail(ev, $"{p.Name} is not connected"); return; }
+            // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
+            bool tried = false;
+            while (!Node.AwaitControl(p, 5_000))
+            {
+                if (ev.Finished) return;
+                if (ev.WantRetry) { ev.WantRetry = false; tried = false; }
+                if (!tried && p.BtNearby)
+                {
+                    tried = true;
+                    ev.Status = "Connecting over Bluetooth…";
+                    Node.Bg(() => AutoConnect(p), "autoconnect");
+                }
+                else if (!ev.Status.StartsWith("Connecting") || !p.BtNearby) ev.Status = $"Waiting for {p.Name}";
+            }
+            if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;
             Node.Send(p, (JsonObject)offer.DeepClone());
@@ -258,6 +291,7 @@ public static class Sender
             if (t == "already")
             {
                 p.OfferOutstanding = false;
+                Resume.DeleteOut(xfer);
                 Interlocked.Exchange(ref ev.Skipped, ev.Total); Interlocked.Exchange(ref ev.Done, ev.Total); Interlocked.Exchange(ref ev.Confirmed, ev.Total);
                 ev.Ok = true; ev.Finished = true; ev.EndMs = Proto.NowMs();
                 ev.Status = $"Already on {p.Name}";
@@ -273,7 +307,12 @@ public static class Sender
         p.OfferOutstanding = false;
 
         var skip = new HashSet<int>();
-        if (reply["skip"] is JsonArray sk) foreach (var x in sk) skip.Add(x!.GetValue<int>());
+        if (reply["skip"] is JsonArray sk) foreach (var x in sk) skip.Add(Convert.ToInt32(x!.ToString()));
+        // Continuing: pieces the receiver already has, per file.
+        var have = new Dictionary<int, HashSet<long>>();
+        if (reply["have"] is JsonObject hv)
+            foreach (var kv in hv)
+                if (kv.Value is JsonArray ha) have[int.Parse(kv.Key)] = ha.Select(v => Convert.ToInt64(v!.ToString())).ToHashSet();
         var chunks = new ConcurrentQueue<Chunk>();
         var remaining = new ConcurrentDictionary<int, int>();
         long skipped = 0;
@@ -283,9 +322,12 @@ public static class Sender
             if (s.Dir) continue;
             if (skip.Contains(i)) { skipped += s.Size; continue; }
             int n = 0;
+            have.TryGetValue(i, out var got);
             for (long off = 0; off < s.Size; off += chunk)
             {
-                chunks.Enqueue(new Chunk { Index = i, Offset = off, Len = (int)Math.Min(chunk, s.Size - off) });
+                int len = (int)Math.Min(chunk, s.Size - off);
+                if (got != null && got.Contains(off / chunk)) { skipped += len; continue; }
+                chunks.Enqueue(new Chunk { Index = i, Offset = off, Len = len });
                 n++;
             }
             if (n > 0) remaining[i] = n;
@@ -293,9 +335,18 @@ public static class Sender
         Interlocked.Exchange(ref ev.Done, skipped);
         Interlocked.Exchange(ref ev.Skipped, skipped);
         if (skip.Count > 0) ev.Detail = $"{skip.Count} already there, skipped";
+        if (have.Count > 0) ev.Detail = $"continued: {Fmt.Size(skipped)} was already there";
+        Resume.SaveOut(p, job, chunk);
         // Now that duplicates are known: switch to a faster route if it saves time.
         RouteSwitch.Prepare(p, ev.Total - skipped, sending: true);
         if (ev.Finished) return;
+        // On a switched route, check the phone really answers there; if not, use the router.
+        if (p.Route != "router" && !Reachable(p))
+        {
+            ev.Detail = $"the {Proto.RouteLabel(p.Route)} link was gone; using the router";
+            if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
+            Node.AwaitControl(p, 15_000);
+        }
         var doneT = Node.Expect("done:" + xfer);
         ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
@@ -319,19 +370,33 @@ public static class Sender
                 return th;
             }).ToList();
             foreach (var th in threads) th.Join();
-            if (ev.Cancelled) return;
+            if (ev.Cancelled) { Resume.DeleteOut(xfer); return; }
             if (err != null)
             {
-                Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
                 Pending.Remove("done:" + xfer);
-                Fail(ev, err);
+                if (ev.Route != "router" && !job.Retried)
+                {
+                    // A switched route died: back to the router and try once more, by ourselves.
+                    job.Retried = true;
+                    Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+                    if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
+                    Interlocked.Exchange(ref ev.Done, 0); Interlocked.Exchange(ref ev.Confirmed, -1); ev.StartMs = 0;
+                    ev.Status = "Retrying over the router…"; ev.Detail = $"{Proto.RouteLabel(ev.Route)} failed ({err})";
+                    Thread.Sleep(2000);
+                    ActiveOut.TryRemove(xfer, out _);
+                    Run(p, job);
+                    return;
+                }
+                // Keep the record: the phone keeps its half-file, and both get "Continue?" next time.
+                ev.Status = "Interrupted: " + err; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
+                ev.Detail = $"you'll be asked to continue when {p.Name} is back";
                 return;
             }
             ev.Status = "Finishing…";
             var r = Node.Await("done:" + xfer, doneT, 180_000) ?? Proto.Obj(("ok", false), ("error", "No final report"));
             if (ev.Finished) return;
             ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok");
-            if (ev.Ok) Interlocked.Exchange(ref ev.Confirmed, ev.Total);
+            if (ev.Ok) { Interlocked.Exchange(ref ev.Confirmed, ev.Total); Resume.DeleteOut(xfer); }
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
             if (ev.Ok) RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
@@ -353,6 +418,20 @@ public static class Sender
     }
 
     static class Pending { public static void Remove(string k) => Node.Pending.TryRemove(k, out _); }
+
+    /// <summary>A 2 s check that the phone answers on its current address.</summary>
+    public static bool Reachable(Peer p)
+    {
+        var ip = p.Ip; if (ip == null) return false;
+        try
+        {
+            using var s = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            var ar = s.BeginConnect(System.Net.IPAddress.Parse(ip), Proto.Port, null, null);
+            bool ok = ar.AsyncWaitHandle.WaitOne(2000) && s.Connected;
+            return ok;
+        }
+        catch { return false; }
+    }
 
     static void Stream(string ip, string xfer, List<Src> items, ConcurrentQueue<Chunk> chunks,
         ConcurrentDictionary<int, int> remaining, ConcurrentDictionary<int, SafeFileHandle> handles,
@@ -402,6 +481,9 @@ public sealed class InFile
     public string Part => Final + ".velox-part";
     public SafeFileHandle? Handle;
     public long Remaining;
+    /// <summary>Pieces received (offset / chunk), for resuming.</summary>
+    public readonly ConcurrentDictionary<long, byte> DoneChunks = new();
+    public volatile bool Complete;
 }
 
 public sealed class Incoming
@@ -435,7 +517,30 @@ public static class Receiver
             var skip = new JsonArray();
             long need = 0, total = 0; int count = 0;
             string? firstName = null;
-            foreach (var node in (JsonArray)j["files"]!)
+            // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
+            var rec = Proto.B(j, "resume") ? Resume.InRecord(xfer) : null;
+            var haveJ = new JsonObject();
+            if (rec != null)
+            {
+                inc.Chunk = Proto.I(rec, "chunk", 8 << 20);
+                long ch = inc.Chunk;
+                firstName = Proto.S(rec, "title");
+                foreach (var n in (JsonArray)rec["files"]!)
+                {
+                    var o = n!.AsObject();
+                    int i = Proto.I(o, "i"); long size = Proto.L(o, "size");
+                    total += size; count++;
+                    if (Proto.B(o, "complete")) { skip.Add(i); continue; }
+                    var f = new InFile { Index = i, Final = Proto.S(o, "final"), Size = size, Mtime = Proto.L(o, "mtime"), Ctime = Proto.L(o, "ctime") };
+                    if (File.Exists(f.Part) && o["done"] is JsonArray d) foreach (var c in d) f.DoneChunks[Convert.ToInt64(c!.ToString())] = 0;
+                    long got = f.DoneChunks.Keys.Sum(c => Math.Max(0, Math.Min(ch, size - c * ch)));
+                    f.Remaining = size - got; need += size - got;
+                    if (!f.DoneChunks.IsEmpty) { var a = new JsonArray(); foreach (var c in f.DoneChunks.Keys) a.Add(c); haveJ[i.ToString()] = a; }
+                    inc.Files[i] = f;
+                }
+                if (rec["dirs"] is JsonArray da) foreach (var n in da) if (n is JsonObject o) inc.Dirs.Add((Proto.S(o, "path"), Proto.L(o, "mtime"), Proto.L(o, "ctime")));
+            }
+            if (rec == null) foreach (var node in (JsonArray)j["files"]!)
             {
                 var o = node!.AsObject();
                 int i = Proto.I(o, "i");
@@ -463,7 +568,7 @@ public static class Receiver
                     ("reason", $"Not enough space on {Node.MyName}: needs {Fmt.Size(need)}, {Fmt.Size(free)} free")));
                 return;
             }
-            var title = count == 1 ? firstName! : $"{count} files";
+            var title = rec != null ? Proto.S(rec, "title") : count == 1 ? firstName! : $"{count} files";
             if (count > 0 && inc.Files.Count == 0 && inc.Dirs.Count == 0)
             {
                 // Everything is already here: nothing to receive.
@@ -479,14 +584,20 @@ public static class Receiver
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
             Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
             if (skip.Count > 0) inc.Ev.Detail = $"{skip.Count} already there, skipped";
+            if (rec != null) inc.Ev.Detail = $"continued: {Fmt.Size(total - need)} was already here";
             foreach (var f in inc.Files.Values)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(f.Final)!);
                 if (f.Size == 0) continue;
-                f.Handle = File.OpenHandle(f.Part, FileMode.Create, FileAccess.ReadWrite, FileShare.None, FileOptions.None, f.Size);
+                if (rec != null && File.Exists(f.Part))
+                {
+                    f.Handle = File.OpenHandle(f.Part, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    if (RandomAccess.GetLength(f.Handle) != f.Size) RandomAccess.SetLength(f.Handle, f.Size);
+                }
+                else f.Handle = File.OpenHandle(f.Part, FileMode.Create, FileAccess.ReadWrite, FileShare.None, FileOptions.None, f.Size);
                 inc.PendingFiles++;
             }
-            foreach (var f in inc.Files.Values) if (f.Size == 0) FinishFile(inc, f);
+            foreach (var f in inc.Files.Values) if (f.Size == 0 || f.Remaining <= 0) FinishFile(inc, f);
             Active[xfer] = inc;
             Interlocked.Increment(ref Node.ActiveBulk);
             inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
@@ -499,15 +610,19 @@ public static class Receiver
                 if (slash > 0) inc.Ev.Folder = Path.Combine(root, Files.SafeRel(first[..slash], out _));
             }
             RouteSwitch.Busy(p);
+            if (rec != null) Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer && !ReferenceEquals(x, inc.Ev)).ToList()) p.Events.Remove(old); });
             p.Add(inc.Ev);
-            cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip)));
+            Resume.SaveIn(inc);
+            cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
             Node.Bg(() =>
             {
+                int n = 0;
                 while (Volatile.Read(ref inc.Finished) == 0)
                 {
                     Thread.Sleep(400);
-                    if (Volatile.Read(ref inc.Finished) == 0)
-                        Node.Send(p, Proto.Obj(("t", "progress"), ("xfer", xfer), ("done", Interlocked.Read(ref inc.Ev.Done))));
+                    if (Volatile.Read(ref inc.Finished) != 0) break;
+                    Node.Send(p, Proto.Obj(("t", "progress"), ("xfer", xfer), ("done", Interlocked.Read(ref inc.Ev.Done))));
+                    if (++n % 5 == 0) Resume.SaveIn(inc);   // keep the resume record current (every 2 s)
                 }
             }, "progress");
         }
@@ -540,6 +655,7 @@ public static class Receiver
                 if (!inc.Files.TryGetValue((int)idx, out var f)) throw new IOException($"unknown file {idx}");
                 RandomAccess.Write(f.Handle!, buf.AsSpan(0, len), off);
                 Interlocked.Add(ref inc.Ev.Done, len);
+                f.DoneChunks[off / inc.Chunk] = 0;
                 if (Interlocked.Add(ref f.Remaining, -len) == 0) FinishFile(inc, f);
             }
             c.Dispose();
@@ -560,6 +676,7 @@ public static class Receiver
             {
                 f.Handle?.Dispose(); f.Handle = null;
                 File.Move(f.Part, f.Final, overwrite: false);
+                f.Complete = true;
                 Interlocked.Decrement(ref inc.PendingFiles);
             }
             else File.WriteAllBytes(f.Final, Array.Empty<byte>());
@@ -576,6 +693,7 @@ public static class Receiver
         Interlocked.Decrement(ref Node.ActiveBulk);
         bool ok = Volatile.Read(ref inc.PendingFiles) == 0;
         if (!ok) Cleanup(inc);
+        Resume.DeleteIn(inc.Xfer, parts: false);
         foreach (var d in inc.Dirs) try { Directory.CreateDirectory(d.path); } catch { }
         foreach (var d in inc.Dirs.OrderByDescending(d => d.path.Count(ch => ch == Path.DirectorySeparatorChar)))
         {
@@ -608,9 +726,17 @@ public static class Receiver
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
-        Cleanup(inc);
+        bool cancelled = msg.StartsWith("Cancelled");
+        if (cancelled) { Cleanup(inc); Resume.DeleteIn(inc.Xfer, parts: true); }
+        else
+        {
+            // Interrupted, not cancelled: keep the half-files and the record, to continue later.
+            foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
+            Resume.SaveIn(inc);
+            inc.Ev.Detail = $"kept {Fmt.Size(Interlocked.Read(ref inc.Ev.Done))}; you'll be asked to continue";
+        }
         inc.Ev.SetPaused(false);
-        inc.Ev.Status = msg.StartsWith("Cancelled") ? msg : "Failed: " + msg;
+        inc.Ev.Status = cancelled ? msg : "Interrupted: " + msg;
         inc.Ev.Finished = true; inc.Ev.Ok = false; inc.Ev.EndMs = Proto.NowMs();
         History.Touch();
         if (notifyPeer) Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", false), ("error", msg)));
