@@ -171,14 +171,24 @@ object SpeedState {
         "router" -> "Router"; "direct" -> "Wi-Fi Direct"; "hotspot" -> "Hotspot"; else -> route
     }
 
-    fun startRace(p: Peer) {
+    /**
+     * The speed test. [route]: "all" (quick race over every route), or one of "router", "hotspot", "direct"
+     * (a deeper test of just that route). Races are run by the Windows app.
+     */
+    fun startTest(p: Peer, route: String) {
         if (running.value) return
-        race.value = null; lines.value = emptyList()
-        if (p.plat != "windows") { line("The route race needs the Windows app on the other side (v0.1)."); return }
+        if (route == "router") { runFull(p); return }
+        race.value = null; result.value = null; lines.value = emptyList()
+        if (p.plat != "windows") { line("Hotspot and Wi-Fi Direct tests between two phones come in v0.2. Router test works now."); return }
         running.value = true
-        line("Asking ${p.name} to start the route race…")
-        if (!Core.send(p, Proto.obj("t" to "race_start"))) { line("Not connected."); running.value = false }
-        thread(isDaemon = true) { Thread.sleep(180_000); if (race.value == null) running.value = false }
+        thread(isDaemon = true) {
+            if (p.control == null) line("Connecting to ${p.name}…")
+            if (!Core.awaitControl(p, 20_000)) { line("Could not reach ${p.name}. Is Velox open on it?"); running.value = false; return@thread }
+            line(if (route == "all") "Asking ${p.name} to test every route…" else "Asking ${p.name} to test ${label(route)}…")
+            if (!Core.send(p, Proto.obj("t" to "race_start", "routes" to if (route == "all") JSONArray(listOf("router", "hotspot", "direct")) else JSONArray(listOf(route)),
+                    "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }
+            Thread.sleep(240_000); if (race.value == null) running.value = false
+        }
     }
 
     fun runFull(p: Peer) {
@@ -186,6 +196,7 @@ object SpeedState {
         running.value = true; result.value = null; lines.value = emptyList()
         thread(isDaemon = true) {
             try {
+                if (!Core.awaitControl(p, 20_000)) throw IllegalStateException("could not reach ${p.name}")
                 val ip = p.ip ?: throw IllegalStateException("No address")
                 val r = JSONObject()
                 r.put("kind", "full"); r.put("peer", p.name); r.put("at", now()); r.put("route", p.route)

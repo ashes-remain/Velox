@@ -29,7 +29,12 @@ object Routes {
 
     private fun rand(n: Int, chars: String) = (1..n).map { chars[Random.nextInt(chars.length)] }.joinToString("")
 
-    fun hostP2p(p: Peer) {
+    @Volatile var hosting = false
+
+    fun hostP2p(p: Peer) = hostP2p { Core.send(p, it) }
+
+    /** Creates a Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
+    fun hostP2p(out: (JSONObject) -> Unit) {
         val ctx = Core.ctx
         try {
             val m = ctx.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
@@ -38,19 +43,22 @@ object Routes {
             val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             SpeedState.line("Creating Wi-Fi Direct group…")
             m.removeGroup(c, object : WifiP2pManager.ActionListener {
-                override fun onSuccess() = create(p, m, c, wm)
-                override fun onFailure(reason: Int) = create(p, m, c, wm)
+                override fun onSuccess() = create(out, m, c, wm, 0)
+                override fun onFailure(reason: Int) = create(out, m, c, wm, 0)
             })
         } catch (e: Exception) {
-            Core.send(p, Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "Wi-Fi Direct unavailable")))
+            out(Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "Wi-Fi Direct unavailable")))
         }
     }
 
-    private fun create(p: Peer, m: WifiP2pManager, c: WifiP2pManager.Channel, wm: WifiManager) {
+    private fun create(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel, wm: WifiManager, attempt: Int) {
         val listener = object : WifiP2pManager.ActionListener {
-            override fun onSuccess() { Thread { report(p, m, c) }.start() }
+            override fun onSuccess() { hosting = true; Thread { report(out, m, c) }.start() }
             override fun onFailure(reason: Int) {
-                Core.send(p, Proto.obj("t" to "p2p_failed", "reason" to "Group creation failed (code $reason). Is Wi-Fi on and Location allowed?"))
+                // Often "busy" right after the phone switched networks: wait and try once more.
+                if (attempt == 0) { Thread { Thread.sleep(3000); create(out, m, c, wm, 1) }.start(); return }
+                val why = when (reason) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; else -> "code $reason" }
+                out(Proto.obj("t" to "p2p_failed", "reason" to "Group creation failed ($why). Is Wi-Fi on and Location allowed?"))
             }
         }
         try {
@@ -64,11 +72,11 @@ object Routes {
                 m.createGroup(c, listener)
             }
         } catch (e: Exception) {
-            Core.send(p, Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "Wi-Fi Direct error")))
+            out(Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "Wi-Fi Direct error")))
         }
     }
 
-    private fun report(p: Peer, m: WifiP2pManager, c: WifiP2pManager.Channel) {
+    private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel) {
         repeat(20) {
             val f = CompletableFuture<WifiP2pGroup?>()
             m.requestGroupInfo(c) { g -> f.complete(g) }
@@ -76,16 +84,17 @@ object Routes {
             if (g != null && !g.passphrase.isNullOrEmpty()) {
                 val freq = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""}")
-                Core.send(p, Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase,
+                out(Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase,
                     "ip" to "192.168.49.1", "freq" to freq))
                 return
             }
             Thread.sleep(500)
         }
-        Core.send(p, Proto.obj("t" to "p2p_failed", "reason" to "Group did not come up"))
+        out(Proto.obj("t" to "p2p_failed", "reason" to "Group did not come up"))
     }
 
     fun removeP2p() {
+        hosting = false
         val m = mgr; val c = ch
         if (m != null && c != null) try {
             m.removeGroup(c, null)
@@ -143,7 +152,11 @@ object Routes {
         var result = Proto.obj("t" to "hotspot_result", "ok" to false)
         try {
             SpeedState.line("Joining the PC hotspot $ssid… (approve the prompt if Android asks)")
-            joined = joinWifi(ssid, pass)
+            RouteSwitch.leaveLeftovers()
+            joined = try { joinWifi(ssid, pass) } catch (e: Exception) {
+                SpeedState.line("First try failed (${e.message}); trying once more…")
+                Thread.sleep(2000); joinWifi(ssid, pass)
+            }
             val factory = joined.factory
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
@@ -171,21 +184,25 @@ object Routes {
  * this side joins when asked and moves its connection over. Only for big transfers.
  */
 object RouteSwitch {
-    const val BIG = 500L shl 20
+    /** Smallest job worth asking about; the PC decides whether switching actually saves time. */
+    const val ASK = 64L shl 20
     @Volatile private var joined: Routes.Joined? = null
     @Volatile private var peer: Peer? = null
 
-    /** Before a big send to a PC: ask whether to switch. Waits for the switch (or a no). */
-    fun prepare(p: Peer, bytes: Long) {
-        if (bytes < BIG || p.plat != "windows" || p.activeRoute != null) return
-        if (!Core.ctx.prefs().getBoolean("auto_route", true)) return
+    /** Before a send to a PC: ask whether to switch. Waits for the switch (or a no). True if switched. */
+    fun prepare(p: Peer, bytes: Long): Boolean {
+        if (bytes < ASK || p.plat != "windows") return false
+        if (p.activeRoute != null) return false
+        if (!Core.ctx.prefs().getBoolean("auto_route", true)) return false
         val f = CompletableFuture<JSONObject>()
         Core.pending["route:" + p.id] = f
-        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes))) { Core.pending.remove("route:" + p.id); return }
-        try { f.get(70, TimeUnit.SECONDS) } catch (_: Exception) {}
+        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes))) { Core.pending.remove("route:" + p.id); return false }
+        val r = try { f.get(90, TimeUnit.SECONDS) } catch (_: Exception) { null }
         Core.pending.remove("route:" + p.id)
+        if (r?.optString("t") != "route_active") return false
         // Give the new control connection a moment.
         Core.awaitControl(p, 10_000)
+        return true
     }
 
     /** The PC asks this phone to join a route it set up. */
@@ -195,14 +212,17 @@ object RouteSwitch {
         try {
             if (route == "hotspot") {
                 p.add(InfoEvent("Switching to the PC hotspot for a faster transfer…"))
-                val jn = Routes.joinWifi(j.getString("ssid"), j.getString("pass"))
+                // Drop anything left over from an earlier switch, then join (one retry).
+                joined?.leave(); joined = null
+                val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass")) }
+                    catch (e: Exception) { Thread.sleep(2000); Routes.joinWifi(j.getString("ssid"), j.getString("pass")) }
                 joined = jn; peer = p
                 p.routeFactory = jn.factory
                 p.routeIp = ip.ifEmpty { "192.168.137.1" }
                 p.activeRoute = "hotspot"
                 // Move the control connection onto the hotspot.
                 val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, jn.factory)
-                val cc = ControlConn(c)
+                val cc = ControlConn(c, outgoing = true)
                 cc.send(Core.hello())
                 kotlin.concurrent.thread(isDaemon = true) { cc.loop() }
             } else if (route == "direct") {
@@ -226,15 +246,29 @@ object RouteSwitch {
 
     /** The PC says the switched route is no longer needed. */
     fun down(p: Peer) {
-        val r = p.activeRoute ?: return
+        val r = p.activeRoute
+        if (r == null && !Routes.hosting && joined == null) return
         clear(p)
-        if (r == "direct") Routes.removeP2p()
+        if (r == "direct" || Routes.hosting) Routes.removeP2p()
         p.add(InfoEvent("Back on the router"))
         Core.publish()
+        // Reconnect over the router right away, whichever side normally dials.
+        p.lostAt = 0
+        kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(2500); Core.awaitControl(p, 20_000) }
     }
+
+    /** Leftovers from the race or an earlier switch, before a new hotspot test. */
+    fun leaveLeftovers() { joined?.leave(); joined = null; peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
 
     /** Called when a transfer ends. The PC decides when to go back; nothing to do here yet. */
     fun idle(@Suppress("UNUSED_PARAMETER") p: Peer) {}
+
+    /** A route set up over Bluetooth (no router): hold it until the PC says it's done. */
+    fun adopt(p: Peer, jn: Routes.Joined, ip: String) {
+        joined?.leave()
+        joined = jn; peer = p
+        p.routeFactory = jn.factory; p.routeIp = ip; p.activeRoute = "hotspot"
+    }
 
     fun lost() { peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
 

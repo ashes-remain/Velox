@@ -24,6 +24,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -84,6 +87,13 @@ fun VeloxUi(act: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
         var setup by remember { mutableStateOf(!act.setupDone()) }
+        val redirect by Beacon.redirect.collectAsState()
+        LaunchedEffect(redirect) {
+            val r = redirect ?: return@LaunchedEffect
+            val s = screen
+            if (s is Screen.Chat && s.peerId == r.first) screen = Screen.Chat(r.second)
+            Beacon.redirect.value = null
+        }
         BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
         Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
             if (setup) { Setup(act) { act.finishSetup(); setup = false }; return@Box }
@@ -121,6 +131,7 @@ fun PathIcons(paths: List<String>) {
         if ("router" in paths) Icon(Icons.Filled.Router, "Router", tint = TextHi, modifier = Modifier.size(16.dp))
         if ("direct" in paths) DirectIcon()
         if ("hotspot" in paths) HotspotIcon()
+        if ("bluetooth" in paths) Icon(Icons.Filled.Bluetooth, "Bluetooth", tint = Color(0xFF5AA9FF), modifier = Modifier.size(16.dp))
     }
 }
 
@@ -172,16 +183,19 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 Text("Ready to receive as ${Core.myName}", color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 val band = link.optString("band")
                 Text(
-                    if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band · ${link.optInt("linkMbps")} Mbps link" else "Connect to Wi-Fi to find devices",
+                    if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band · ${link.optInt("linkMbps")} Mbps link" else "Not on Wi-Fi: nearby devices still show up over Bluetooth",
                     color = TextLo, fontSize = 12.sp
                 )
+                val bts by Beacon.status.collectAsState()
+                Text(bts, color = TextLo, fontSize = 12.sp)
             }
         }
         val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
         val online = peers.filter { it.online }
-        val offline = peers.filter { !it.online }
+        val nearby = peers.filter { !it.online && it.btNearby }
+        val offline = peers.filter { !it.online && !it.btNearby }
         LazyColumn(Modifier.weight(1f)) {
             item { SectionLabel("Online now") }
             if (online.isEmpty()) item {
@@ -191,6 +205,10 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 )
             }
             items(online, key = { it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            if (nearby.isNotEmpty()) {
+                item { SectionLabel("Nearby (Bluetooth)") }
+                items(nearby, key = { "bt" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            }
             if (offline.isNotEmpty()) {
                 item { SectionLabel("Offline") }
                 items(offline, key = { "off" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
@@ -229,11 +247,14 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is InfoEvent -> last.text
-                    null -> if (p.online) (p.ip ?: "") else "Last seen ${ago(p.lastSeen)}"
+                    null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = TextLo, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            if (p.online) Row(Modifier.padding(top = 4.dp)) { PathIcons(p.paths) }
+            if (p.online || p.btNearby) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                PathIcons(p.paths)
+                if (!p.online && p.btNearby) Text("  Nearby · " + Beacon.describe(p), color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -275,9 +296,15 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Text(
-                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)} · ${p.ip}" else if (p.online) "Connecting…" else "Offline",
-                    color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp
+                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)} · ${p.ip}" else if (p.online) "Connecting…"
+                    else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
+                    color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (p.control == null && p.btNearby && p.bt?.plat == "windows") {
+                Text("Connect", color = Color(0xFF17140A), fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                    modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(12.dp)).background(Yellow)
+                        .clickable { Thread { Beacon.connectToPc(p) }.start() }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
         }
@@ -444,14 +471,52 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("Full test", Red, Modifier.weight(1f), enabled = !running) { SpeedState.runFull(p) }
-                BigButton("Route race", Yellow, Modifier.weight(1f), dark = true, enabled = !running) { SpeedState.startRace(p) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigButton("60 s endurance", Surface2, Modifier.weight(1f), enabled = !running) { SpeedState.runEndurance(p) }
-                BigButton("Export history", Surface2, Modifier.weight(1f)) {
-                    val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
+            var route by remember { mutableStateOf("all") }
+            var pick by remember { mutableStateOf(false) }
+            var more by remember { mutableStateOf(false) }
+            val pc = p.plat == "windows"
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(Surface2)
+                            .border(1.dp, Line, RoundedCornerShape(14.dp)).clickable { pick = true }.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(routeName(route), color = TextHi, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Icon(Icons.Filled.ArrowDropDown, null, tint = TextHi)
+                    }
+                    DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
+                        for (r in listOf("all", "router", "hotspot", "direct")) {
+                            val why = when {
+                                r == "all" && !pc -> "only Router between two phones for now"
+                                (r == "hotspot" || r == "direct") && !pc -> "between two phones: coming in v0.2"
+                                else -> ""
+                            }
+                            DropdownMenuItem(
+                                enabled = why.isEmpty() || r == "all",
+                                text = {
+                                    Column {
+                                        Text(routeName(r), fontWeight = FontWeight.SemiBold)
+                                        if (why.isNotEmpty()) Text(why, fontSize = 11.sp, color = TextLo)
+                                        else if (r == "direct") Text("The PC goes offline during this test", fontSize = 11.sp, color = TextLo)
+                                    }
+                                },
+                                onClick = { route = r; pick = false }
+                            )
+                        }
+                    }
+                }
+                BigButton("Test", Yellow, Modifier.weight(1f), dark = true, enabled = !running) {
+                    SpeedState.startTest(p, if (!pc) "router" else route)
+                }
+                Box {
+                    RoundButton(Icons.Filled.MoreVert, "More") { more = true }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("60 s endurance") }, enabled = !running, onClick = { more = false; SpeedState.runEndurance(p) })
+                        DropdownMenuItem(text = { Text("Export history") }, onClick = {
+                            more = false; val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
+                        })
+                    }
                 }
             }
             if (running) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
@@ -467,6 +532,8 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
     }
 }
 
+fun routeName(r: String) = when (r) { "all" -> "All routes"; "router" -> "Router"; "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> r }
+
 @Composable
 fun VCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -479,7 +546,12 @@ fun VCard(content: @Composable ColumnScope.() -> Unit) {
 fun BigButton(label: String, color: Color, modifier: Modifier, dark: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, modifier = modifier.height(52.dp), shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (dark) Color(0xFF17140A) else Color.White)
+        colors = ButtonDefaults.buttonColors(
+            containerColor = color, contentColor = if (dark) Color(0xFF17140A) else Color.White,
+            // Greyed out but still readable while a test runs.
+            disabledContainerColor = color.copy(alpha = 0.35f),
+            disabledContentColor = (if (dark) Color(0xFF17140A) else Color.White).copy(alpha = 0.75f)
+        )
     ) { Text(label, fontWeight = FontWeight.Bold) }
 }
 

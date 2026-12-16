@@ -147,9 +147,6 @@ object Sender {
     private fun run(p: Peer, job: OutgoingJob) {
         val ev = job.ev
         val xfer = ev.xfer
-        // Big job to a PC: ask it whether a faster route should be switched on first.
-        RouteSwitch.prepare(p, ev.total)
-        if (ev.finished) return
         val (streams, chunk) = Tuning.pick(job.items, p.route)
         ev.streams = streams
         val arr = JSONArray()
@@ -173,6 +170,14 @@ object Sender {
             if (ev.finished) { p.offerOutstanding = false; return }
             when (reply.optString("t")) {
                 "accept" -> break
+                "already" -> {
+                    p.offerOutstanding = false
+                    ev.skipped = ev.total; ev.done.set(ev.total); ev.confirmed.set(ev.total)
+                    ev.ok = true; ev.finished = true; ev.endMs = now()
+                    ev.status = "Already on ${p.name}"
+                    ev.detail = "nothing to send (${ev.files} file${if (ev.files == 1) "" else "s"} already there)"
+                    History.touch(); return
+                }
                 "wait", "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
                 else -> { p.offerOutstanding = false; fail(ev, reply.optString("reason", "Declined")); return }
             }
@@ -196,7 +201,12 @@ object Sender {
             if (n > 0) remainingChunks[i] = AtomicInteger(n)
         }
         ev.done.set(skippedBytes)
+        ev.skipped = skippedBytes
         if (skip.isNotEmpty()) ev.detail = "${skip.size} already there, skipped"
+        // Now that duplicates are known: a big job to a PC may switch to a faster route first.
+        val left = ev.total - skippedBytes
+        RouteSwitch.prepare(p, left)
+        if (ev.finished) return
         val doneF = CompletableFuture<JSONObject>()
         Core.pending["done:$xfer"] = doneF
         active[xfer] = ev
@@ -364,8 +374,18 @@ object Receiver {
                 return
             }
             val title = if (count == 1) arr.getJSONObject(0).getString("path").substringAfterLast('/') else "$count files"
+            if (count > 0 && files.isEmpty() && dirs.isEmpty()) {
+                // Everything is already here: say so, nothing to receive.
+                val ev = TransferEvent(xfer, false, title, total, count)
+                ev.skipped = total; ev.done.set(total); ev.ok = true; ev.finished = true; ev.startMs = 0
+                ev.status = "Already here"; ev.detail = "nothing to receive ($count file${if (count == 1) "" else "s"} already saved)"
+                p.add(ev)
+                cc.send(Proto.obj("t" to "already", "xfer" to xfer))
+                return
+            }
             val ev = TransferEvent(xfer, false, title, total, count)
             ev.done.set(total - need)
+            ev.skipped = total - need
             if (skip.length() > 0) ev.detail = "${skip.length()} already there, skipped"
             for (f in files.values) {
                 f.final.parentFile?.mkdirs()
@@ -400,6 +420,8 @@ object Receiver {
 
     fun handleData(c: Proto.Conn, pre: JSONObject) {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
+        // The route actually used (a switch can happen after the offer).
+        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = Proto.routeOf(it) }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {

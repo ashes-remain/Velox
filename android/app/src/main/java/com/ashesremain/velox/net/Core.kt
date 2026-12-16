@@ -52,6 +52,8 @@ class TransferEvent(
     @Volatile var paths: List<String> = emptyList()
     /** Top folder of a received folder transfer, if any. */
     @Volatile var folder: String = ""
+    /** Bytes that were already on the other side (skipped): shown in progress, not in speed. */
+    @Volatile var skipped = 0L
 
     fun shown(): Long { val c = confirmed.get(); return if (c >= 0) c else done.get() }
     fun activeMs(): Long {
@@ -60,7 +62,10 @@ class TransferEvent(
         val p = pausedMs + if (paused && pauseStart > 0) now() - pauseStart else 0
         return (end - startMs - p).coerceAtLeast(0)
     }
-    fun mbps(): Double { val ms = activeMs(); return if (ms <= 0) 0.0 else shown() * 8.0 / ms / 1000.0 }
+    fun mbps(): Double {
+        val ms = activeMs(); val sent = (shown() - skipped).coerceAtLeast(0)
+        return if (ms < 300 || sent <= 0) 0.0 else sent * 8.0 / ms / 1000.0
+    }
     fun applyPause(on: Boolean) {
         if (on == paused) return
         if (on) pauseStart = now() else { if (pauseStart > 0) pausedMs += now() - pauseStart; pauseStart = 0 }
@@ -79,6 +84,10 @@ class Peer(val id: String) {
     @Volatile var control: ControlConn? = null
     @Volatile var offerOutstanding = false
     @Volatile var dialing = false
+    /** When the control connection was last lost (or the peer first seen). */
+    @Volatile var lostAt = now()
+    /** Seen over the Bluetooth beacon. */
+    @Volatile var bt: Beacon.Seen? = null
     /** Route forced by an auto-switch (hotspot or direct), with its target address and socket factory. */
     @Volatile var activeRoute: String? = null
     @Volatile var routeIp: String? = null
@@ -88,6 +97,7 @@ class Peer(val id: String) {
     @Volatile var worker: Thread? = null
 
     val online get() = control != null || now() - lastSeen < 8000
+    val btNearby get() = bt?.let { now() - it.at < 15_000 } == true
 
     /** The address to use right now: the switched route, the live control connection, then discovery. */
     val ip: String?
@@ -104,7 +114,8 @@ class Peer(val id: String) {
             val t = now()
             val s = seen.filter { t - it.value < 8000 }.keys.toMutableSet()
             if (control != null) s += route
-            return listOf("router", "direct", "hotspot").filter { it in s }
+            if (btNearby) s += "bluetooth"
+            return listOf("router", "direct", "hotspot", "bluetooth").filter { it in s }
         }
 
     fun add(e: Event) {
@@ -113,22 +124,25 @@ class Peer(val id: String) {
     }
 }
 
-class ControlConn(val c: Proto.Conn) {
+class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     @Volatile var peer: Peer? = null
+    @Volatile var lastRx = now()
+    @Volatile var lastTx = now()
+    val isClosed get() = closed.get()
     val remoteIp: String? = c.socket.inetAddress?.hostAddress
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
     fun send(j: JSONObject): Boolean = try {
-        synchronized(c.out) { Proto.writeFrame(c.out, j) }; true
+        synchronized(c.out) { Proto.writeFrame(c.out, j) }; lastTx = now(); true
     } catch (e: Exception) { close(); false }
 
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         c.close()
-        peer?.let { if (it.control === this) { it.control = null; Core.publish() } }
+        peer?.let { if (it.control === this) { it.control = null; it.lostAt = now(); Core.publish() } }
     }
 
     fun loop() {
-        try { while (true) Core.onControl(this, Proto.readFrame(c.inp)) }
+        try { while (true) { val j = Proto.readFrame(c.inp); lastRx = now(); Core.onControl(this, j) } }
         catch (_: Exception) {} finally { close() }
     }
 }
@@ -169,6 +183,8 @@ object Core {
         thread(name = "velox-tick", isDaemon = true) {
             while (true) { Thread.sleep(300); tick.value = now() }
         }
+        thread(name = "velox-keepalive", isDaemon = true) { keepAlive() }
+        Beacon.start(ctx)
     }
 
     fun setName(n: String) {
@@ -176,7 +192,27 @@ object Core {
         ctx.getSharedPreferences("velox", Context.MODE_PRIVATE).edit().putString("name", n).apply()
     }
 
-    fun publish() { peers.value = peerMap.values.sortedWith(compareBy({ !it.online }, { it.name })) }
+    /** Pings every live link; a link silent for 15 s is dead and gets dropped (no more "connected" ghosts). */
+    private fun keepAlive() {
+        while (true) {
+            Thread.sleep(2000)
+            for (p in peerMap.values) {
+                val c = p.control ?: continue
+                if (now() - c.lastRx > 15_000) { c.close(); continue }
+                if (now() - c.lastTx > 4000) c.send(Proto.obj("t" to "ka"))
+            }
+        }
+    }
+
+    /** Whether this side should dial now. Normally the lower id dials; after 5 s stuck, either side does. */
+    fun shouldDial(p: Peer) = p.control == null && !p.dialing && (myId < p.id || now() - p.lostAt > 5000)
+
+    fun publish() {
+        // Hide Bluetooth placeholders once the real device (same id prefix) is known.
+        val real = peerMap.values.filter { !it.id.startsWith("bt-") }
+        val list = peerMap.values.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
+        peers.value = list.sortedWith(compareBy({ !(it.online || it.btNearby) }, { it.name }))
+    }
 
     fun peerFor(id: String): Peer = peerMap.getOrPut(id) { Peer(id) }
 
@@ -213,7 +249,7 @@ object Core {
             if (!magic.contentEquals(Proto.MAGIC)) { c.close(); return }
             when (c.inp.readUnsignedByte()) {
                 Proto.KIND_CONTROL -> {
-                    val cc = ControlConn(c)
+                    val cc = ControlConn(c, outgoing = false)
                     cc.send(hello())
                     cc.loop()
                 }
@@ -313,7 +349,7 @@ object Core {
         p.seen[r] = now()
         p.lastSeen = now()
         if (!wasOnline || peers.value.none { it.id == id }) publish()
-        if (p.control == null && !p.dialing && myId < id) p.ip?.let { dial(p, it) }
+        if (shouldDial(p)) p.ip?.let { dial(p, it) }
     }
 
     fun dial(p: Peer, ip: String) {
@@ -322,7 +358,7 @@ object Core {
             try {
                 val f = if (Proto.routeOf(ip) == "hotspot") p.factory() else SocketFactory.getDefault()
                 val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
-                val cc = ControlConn(c)
+                val cc = ControlConn(c, outgoing = true)
                 cc.send(hello())
                 p.dialing = false
                 cc.loop()
@@ -349,7 +385,7 @@ object Core {
         val end = now() + ms
         while (now() < end) {
             if (p.control != null) return true
-            p.ip?.let { if (!p.dialing && myId < p.id) dial(p, it) }
+            p.ip?.let { if (shouldDial(p) || (p.control == null && !p.dialing && now() - p.lostAt > 2000)) dial(p, it) }
             Thread.sleep(500)
         }
         return p.control != null
@@ -373,6 +409,15 @@ object Core {
             cc.peer = p
             if (!j.optBoolean("once")) {
                 val old = p.control
+                // Both sides may dial at once. Keep the link dialed by the lower id, unless the new one is a
+                // switched route (hotspot / Wi-Fi Direct), which always wins.
+                val newByLower = if (cc.outgoing) myId < p.id else p.id < myId
+                val oldByLower = old != null && (if (old.outgoing) myId < p.id else p.id < myId)
+                val newSwitched = Proto.routeOf(cc.remoteIp) != "router"
+                if (old != null && old !== cc && !old.isClosed && oldByLower && !newByLower && !newSwitched &&
+                    Proto.routeOf(old.remoteIp) == Proto.routeOf(cc.remoteIp)) {
+                    cc.close(); return
+                }
                 p.control = cc
                 if (old != null && old !== cc) old.close()
                 cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it }
@@ -386,11 +431,12 @@ object Core {
         p.lastSeen = now()
         val xfer = j.optString("xfer")
         when (t) {
+            "ka" -> {}
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
             "msg" -> p.add(TextEvent(false, j.optString("text")))
             "offer" -> Receiver.onOffer(p, cc, j)
-            "accept", "wait", "reject" -> pending[xfer]?.complete(j)
+            "accept", "wait", "reject", "already" -> pending[xfer]?.complete(j)
             "done" -> pending["done:$xfer"]?.complete(j)
             "progress" -> Sender.onProgress(j)
             "pause" -> { val on = j.optBoolean("on"); Sender.setPaused(xfer, on); Receiver.setPaused(xfer, on) }
@@ -411,6 +457,7 @@ object Core {
             "route_active" -> RouteSwitch.onActive(p, j)
             "route_none" -> pending["route:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)
+            "test_progress" -> SpeedState.line(j.optString("text"))
         }
     }
 
