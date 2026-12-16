@@ -488,9 +488,12 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                         SmallAction("Folder", Icons.Filled.Folder) { say(Platform.showFolder(ctx, e.folder.ifEmpty { e.paths.first() })) }
                     SmallAction("Share", Icons.AutoMirrored.Filled.Send) { say(Platform.share(ctx, e.paths)) }
                 }
-                if (!e.finished && e.startMs > 0) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
+                // Pause / Resume while it runs or is paused; Resume on an interrupted card with something kept.
+                val kept = remember(e.finished, t / 3000) { e.finished && !e.ok && Resume.canContinue(e.xfer) }
+                val canResume = kept && !e.cancelled && !e.status.startsWith("Cancel")
+                if (!e.finished && (e.startMs > 0 || e.paused)) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
                     val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
-                }
+                } else if (canResume) SmallAction("Resume", Icons.Filled.PlayArrow) { Thread { Sender.userPause(p, e, false) }.start() }
                 if (waiting && e.mine) SmallAction("Retry", Icons.Filled.Bluetooth) { e.wantRetry = true }
             }
         }

@@ -86,9 +86,15 @@ object Routes {
             val g = try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
             if (g != null && !g.passphrase.isNullOrEmpty()) {
                 val freq = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
-                SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""}")
+                // Our real address as group owner (not always 192.168.49.1).
+                val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
+                m.requestConnectionInfo(c) { inf.complete(it) }
+                val gi = try { inf.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
+                val ip = gi?.groupOwnerAddress?.hostAddress?.takeIf { gi.isGroupOwner } ?: waitP2pIp(5000) ?: "192.168.49.1"
+                Proto.learn(ip, "direct")
+                SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
                 out(Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase,
-                    "ip" to "192.168.49.1", "freq" to freq))
+                    "ip" to ip, "freq" to freq))
                 return
             }
             Thread.sleep(500)
@@ -119,11 +125,24 @@ object Routes {
         Thread.sleep(1500)
     }
 
-    /** This phone's own Wi-Fi Direct address, if it has one. */
+    /**
+     * This phone's own Wi-Fi Direct address, if it has one: whatever IPv4 address the Wi-Fi Direct adapter ("p2p…")
+     * has. (Not always 192.168.49.x: newer Android picks a free 192.168.x.x network.) Registers that network.
+     */
     fun p2pIp(): String? = try {
-        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp }.flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }.firstOrNull { it.startsWith("192.168.49.") }
+        val ifs = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+        fun v4(n: java.net.NetworkInterface) = n.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
+        (ifs.filter { it.name.startsWith("p2p") }.flatMap { v4(it) }.firstOrNull()
+            ?: ifs.flatMap { v4(it) }.firstOrNull { it.startsWith("192.168.49.") })
+            ?.also { Proto.learn(it, "direct") }
     } catch (_: Exception) { null }
+
+    /** Waits up to [ms] for this phone's Wi-Fi Direct address. */
+    fun waitP2pIp(ms: Long): String? {
+        val end = now() + ms
+        while (now() < end) { p2pIp()?.let { return it }; Thread.sleep(250) }
+        return null
+    }
 
     /** A Wi-Fi Direct group this phone was in (as host or client) is gone: forget routes that used it. */
     fun onP2pDown() {
@@ -164,16 +183,20 @@ object Routes {
                     })
                     f.get(15, TimeUnit.SECONDS)
                     joinedP2p = true
-                    val end = now() + 30_000
+                    val end = now() + 20_000
                     while (now() < end) {
                         val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
                         m.requestConnectionInfo(c) { inf.complete(it) }
                         val i = try { inf.get(3, TimeUnit.SECONDS) } catch (_: Exception) { null }
-                        if (i != null && i.groupFormed && !i.isGroupOwner && i.groupOwnerAddress != null && hasIp("192.168.49."))
-                            return i.groupOwnerAddress.hostAddress ?: "192.168.49.1"
-                        Thread.sleep(500)
+                        // Any address on the Wi-Fi Direct adapter counts (newer phones don't use 192.168.49.x).
+                        val gip = i?.groupOwnerAddress?.hostAddress
+                        if (i != null && i.groupFormed && !i.isGroupOwner && gip != null && p2pIp() != null) {
+                            Proto.learn(gip, "direct")
+                            return gip
+                        }
+                        Thread.sleep(300)
                     }
-                    throw IllegalStateException("joined the group but got no address")
+                    throw IllegalStateException("joined the group but got no address in 20 s")
                 } catch (e: Exception) {
                     last = (e.cause as? Exception) ?: e
                     joinedP2p = false
@@ -205,6 +228,7 @@ object Routes {
         val m = mgr; val c = ch
         if (m != null && c != null) { p2pBusy = true; try { removeGroupAndWait(m, c) } finally { p2pBusy = false } }
         for (p in Core.peers.value) if (Proto.routeOf(p.routeIp) == "direct" && !joinedP2p) { p.routeIp = null; if (p.activeRoute == "direct") p.activeRoute = null }
+        if (!joinedP2p) Proto.forget("direct")
         SpeedState.line("Wi-Fi Direct group removed")
     }
 

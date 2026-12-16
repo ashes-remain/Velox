@@ -99,11 +99,14 @@ public sealed class TransferItem : EventItem
         else { if (PauseStart > 0) PausedMs += Proto.NowMs() - PauseStart; PauseStart = 0; }
         Paused = on;
         if (!Finished) Status = on ? "Paused" : Mine ? "Sending" : "Receiving";
+        On(nameof(PauseLabel)); On(nameof(CanPause)); On(nameof(Paused));
     }
 
     public bool Live => !Finished;
-    public bool CanPause => !Finished && StartMs > 0;
-    public string PauseLabel => Paused ? "Resume" : "Pause";
+    public bool CanPause => (!Finished && (StartMs > 0 || Paused)) || CanContinue;
+    /// <summary>Interrupted with something kept: Resume continues it.</summary>
+    public bool CanContinue => Finished && !Ok && !Cancelled && !Status.StartsWith("Cancel") && Resume.CanContinue(Xfer);
+    public string PauseLabel => Paused || Finished ? "Resume" : "Pause";
     public string? Target => Files == 1 || Folder.Length == 0 ? Paths.FirstOrDefault() : null;
     public bool Gone
     {

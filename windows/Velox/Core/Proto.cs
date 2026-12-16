@@ -15,6 +15,8 @@ public static class Proto
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
+    /// <summary>Sent on a data stream instead of a chunk when the transfer is paused: the stream ends, nothing is lost.</summary>
+    public const uint PauseIndex = 0xFFFFFFFE;
     public const int SockBuf = 4 << 20;
     public const int MaxFrame = 16 << 20;
 
@@ -51,8 +53,18 @@ public static class Proto
     }
 
     /// <summary>Which route an address belongs to: PC hotspot, Wi-Fi Direct group, or the router network.</summary>
+    /// <summary>
+    /// Networks learned at run time. Newer Android gives Wi-Fi Direct groups an address from the whole 192.168.x.x
+    /// pool instead of the old fixed 192.168.49.x, so a route can't be told by the number alone: every group we join
+    /// registers its network here.
+    /// </summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Learned = new();
+    public static string Net(string ip) => ip[..(ip.LastIndexOf('.') + 1)];
+    public static void Learn(string? ip, string route) { if (!string.IsNullOrEmpty(ip) && ip.Count(c => c == '.') == 3) Learned[Net(ip)] = route; }
+
     public static string RouteOf(string? ip) =>
-        ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : ip.StartsWith("192.168.49.") ? "direct" : "router";
+        ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : ip.StartsWith("192.168.49.") ? "direct"
+        : Learned.TryGetValue(Net(ip), out var r) ? r : "router";
 
     public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Wi-Fi Direct", _ => "Router" };
 

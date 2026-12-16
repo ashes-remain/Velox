@@ -450,7 +450,7 @@ object Core {
                 publish()
                 History.changed(p)
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
-                thread(isDaemon = true) { Thread.sleep(500); flushTexts(p); Resume.offerAll(p) }
+                thread(isDaemon = true) { Thread.sleep(500); flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p) }
             }
             return
         }
@@ -466,7 +466,7 @@ object Core {
             "accept", "wait", "reject", "already" -> pending[xfer]?.complete(j)
             "done" -> pending["done:$xfer"]?.complete(j)
             "progress" -> Sender.onProgress(j)
-            "pause" -> { val on = j.optBoolean("on"); Sender.setPaused(xfer, on); Receiver.setPaused(xfer, on) }
+            "pause" -> { val on = j.optBoolean("on"); Sender.setPaused(p, xfer, on); Receiver.setPaused(xfer, on) }
             "cancel" -> {
                 Receiver.cancel(xfer, notify = false)
                 Sender.cancelRemote(xfer, p.name)
@@ -474,10 +474,10 @@ object Core {
             "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> Routes.hostP2p(p)
-            "p2p_ready", "p2p_failed" -> pending["p2p:" + p.id]?.complete(j)
+            "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
-                else if (j.optString("ip").isNotEmpty()) { p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
+                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
             "p2p_join" -> thread(isDaemon = true) { PhoneSwitch.onJoinRequest(p, j) }
             "resume_offer" -> Resume.onOffer(p, j)
             "resume_info" -> Resume.onInfo(p, j)

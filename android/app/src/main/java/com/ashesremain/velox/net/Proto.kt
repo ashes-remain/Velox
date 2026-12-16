@@ -20,6 +20,8 @@ object Proto {
     const val KIND_SINK = 3
     const val KIND_SOURCE = 4
     const val END_INDEX = 0xFFFFFFFFL
+    /** Sent on a data stream instead of a chunk when the transfer is paused: the stream ends, nothing is lost. */
+    const val PAUSE_INDEX = 0xFFFFFFFEL
     const val MAX_FRAME = 16 * 1024 * 1024
     const val SOCK_BUF = 4 * 1024 * 1024
 
@@ -52,12 +54,22 @@ object Proto {
         if (!autoBuffers) try { s.sendBufferSize = SOCK_BUF; s.receiveBufferSize = SOCK_BUF } catch (_: Exception) {}
     }
 
-    /** Which route an address belongs to: PC hotspot, Wi-Fi Direct group, or the router network. */
+    /**
+     * Networks learned at run time. Newer Android gives Wi-Fi Direct groups (and phone hotspots) an address from
+     * the whole 192.168.x.x pool instead of the old fixed 192.168.49.x, so a route can't be told by the number alone:
+     * every group or hotspot we make or join registers its network here.
+     */
+    private val learned = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun net(ip: String) = ip.substringBeforeLast('.') + "."
+    fun learn(ip: String?, route: String) { if (!ip.isNullOrEmpty() && ip.count { it == '.' } == 3) learned[net(ip)] = route }
+    fun forget(route: String) { learned.entries.removeIf { it.value == route } }
+
+    /** Which route an address belongs to: hotspot (PC's or a phone's), Wi-Fi Direct group, or the router network. */
     fun routeOf(ip: String?): String = when {
         ip == null -> "router"
         ip.startsWith("192.168.137.") -> "hotspot"
         ip.startsWith("192.168.49.") -> "direct"
-        else -> "router"
+        else -> learned[net(ip)] ?: "router"
     }
 
     fun routeLabel(r: String) = when (r) { "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> "Router" }

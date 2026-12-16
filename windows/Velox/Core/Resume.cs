@@ -97,6 +97,16 @@ public static class Resume
     }
 
     public static void Discard(string x) { DeleteOut(x); DeleteIn(x, true); }
+    public static bool CanContinue(string x) { try { return File.Exists(OutFile(x)) || File.Exists(InFile(x)); } catch { return false; } }
+
+    /// <summary>Resume pressed on an interrupted card: same as answering "Continue" (either side).</summary>
+    public static void ContinueNow(Peer p, string x)
+    {
+        Ui.Run(() => { foreach (var r in p.Events.OfType<ResumeItem>().Where(r => r.Xfer == x).ToList()) { r.Answered = true; p.Events.Remove(r); } });
+        var title = Read(OutFile(x)) is { } o ? Proto.S(o, "title") : InRecord(x) is { } i ? Proto.S(i, "title") : "";
+        Node.Send(p, Proto.Obj(("t", "resume_answer"), ("xfer", x), ("ok", true)));
+        Apply(p, new ResumeItem(x, title), true);
+    }
 
     // ---------------- the prompt ----------------
     public static void OfferAll(Peer p)
@@ -106,8 +116,8 @@ public static class Resume
             var j = Read(f);
             if (j == null || Proto.S(j, "peer") != p.Id) continue;
             var x = Proto.S(j, "xfer");
-            lock (Offered) if (!Offered.Add(x)) continue;
             if (Sender.IsBusy(x)) continue;
+            lock (Offered) if (!Offered.Add(x)) continue;
             p.Add(new ResumeItem(x, Proto.S(j, "title")) { Text = $"Continue sending {Proto.S(j, "title")} to {p.Name}?" });
             Node.Send(p, Proto.Obj(("t", "resume_offer"), ("xfer", x), ("title", Proto.S(j, "title")), ("total", Proto.L(j, "total"))));
         }

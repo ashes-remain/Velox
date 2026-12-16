@@ -61,6 +61,9 @@ object Resume {
             .put("files", files).put("dirs", dirs).put("folder", inc.ev.folder))
     }
     fun inRecord(xfer: String): JSONObject? = read(inFile(xfer))
+    fun hasIn(xfer: String) = inFile(xfer).exists()
+    /** Something kept that this transfer can continue from (either side). */
+    fun canContinue(xfer: String) = hasOut(xfer) || hasIn(xfer)
     fun deleteIn(xfer: String, parts: Boolean) {
         if (parts) read(inFile(xfer))?.let { deleteParts(it) }
         inFile(xfer).delete()
@@ -93,7 +96,7 @@ object Resume {
             val j = read(f) ?: continue
             if (j.optString("peer") != p.id) continue
             val x = j.optString("xfer")
-            if (!offered.add(x) || Sender.isBusy(x)) continue
+            if (Sender.isBusy(x) || !offered.add(x)) continue
             val ev = ResumeEvent(x, j.optString("title")).apply { text = "Continue sending ${j.optString("title")} to ${p.name}?" }
             p.add(ev)
             Core.send(p, Proto.obj("t" to "resume_offer", "xfer" to x, "title" to j.optString("title"), "total" to j.optLong("total")))
@@ -126,6 +129,14 @@ object Resume {
         ev.answered = true
         Core.send(p, Proto.obj("t" to "resume_answer", "xfer" to ev.xfer, "ok" to ok))
         apply(p, ev, ok)
+    }
+
+    /** Resume pressed on an interrupted card: same as answering "Continue" (works from either side). */
+    fun continueNow(p: Peer, xfer: String) {
+        p.events.value.filterIsInstance<ResumeEvent>().filter { it.xfer == xfer }.forEach { it.answered = true; Core.remove(p, it) }
+        val title = read(outFile(xfer))?.optString("title") ?: inRecord(xfer)?.optString("title") ?: ""
+        Core.send(p, Proto.obj("t" to "resume_answer", "xfer" to xfer, "ok" to true))
+        apply(p, ResumeEvent(xfer, title), true)
     }
 
     /** The other device answered first. */

@@ -60,22 +60,39 @@ object Tuning {
 object Sender {
     private val active = ConcurrentHashMap<String, TransferEvent>()
     private val jobs = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
-    private val pauseLock = Object()
+    /**
+     * Paused jobs. Pausing stops the data streams cleanly (nothing idles, nothing can time out), keeps the resume
+     * records on both sides, and parks the job here. Resume (from either device, any time later) re-offers it and
+     * only the missing pieces are sent. If the app restarts meanwhile, the card says Interrupted and Resume still works.
+     */
+    private val parked = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
 
     /** Pause or resume (from the other side). */
-    fun setPaused(xfer: String, on: Boolean) {
-        val ev = active[xfer] ?: return
-        ev.applyPause(on)
-        if (!on) synchronized(pauseLock) { pauseLock.notifyAll() }
+    fun setPaused(p: Peer, xfer: String, on: Boolean) {
+        val ev = active[xfer] ?: parked[xfer]?.second?.ev ?: jobs[xfer]?.second?.ev ?: return
+        if (on) ev.applyPause(true) else unpark(p, ev)
     }
 
     /** The user pressed Pause/Resume on this device (works on both sending and receiving cards). */
     fun userPause(p: Peer, ev: TransferEvent, on: Boolean) {
-        if (ev.finished) return
-        ev.applyPause(on)
-        if (ev.mine) { if (!on) synchronized(pauseLock) { pauseLock.notifyAll() } }
-        else Receiver.setPaused(ev.xfer, on)
+        if (ev.finished) {
+            // An interrupted card: Resume continues from what was kept.
+            if (!on && Resume.canContinue(ev.xfer)) Resume.continueNow(p, ev.xfer)
+            return
+        }
         Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on))
+        if (ev.mine) { if (on) ev.applyPause(true) else unpark(p, ev) }
+        else Receiver.userPause(p, ev, on)
+    }
+
+    /** Puts a paused job back in the queue (it continues from where it stopped). */
+    private fun unpark(p: Peer, ev: TransferEvent) {
+        ev.applyPause(false)
+        val (pp, job) = parked.remove(ev.xfer) ?: return
+        ev.status = "Continuing…"
+        jobs[ev.xfer] = pp to job
+        pp.queue.add(job)
+        startWorker(pp)
     }
 
     /** The user pressed Cancel on this device. */
@@ -91,16 +108,15 @@ object Sender {
             return
         }
         ev.cancelled = true
-        synchronized(pauseLock) { pauseLock.notifyAll() }
+        parked.remove(ev.xfer)
         Core.send(p, Proto.obj("t" to "cancel", "xfer" to ev.xfer))
         markCancelled(ev, "Cancelled")
     }
 
     /** The other side cancelled. */
     fun cancelRemote(xfer: String, who: String) {
-        val ev = active[xfer] ?: jobs[xfer]?.second?.ev ?: return
+        val ev = active[xfer] ?: jobs[xfer]?.second?.ev ?: parked.remove(xfer)?.second?.ev ?: return
         ev.cancelled = true
-        synchronized(pauseLock) { pauseLock.notifyAll() }
         Core.pending[xfer]?.complete(Proto.obj("t" to "reject", "reason" to "Cancelled by $who"))
         Core.pending["done:$xfer"]?.complete(Proto.obj("ok" to false, "error" to "Cancelled by $who"))
         markCancelled(ev, "Cancelled by $who")
@@ -114,16 +130,18 @@ object Sender {
         History.touch()
     }
 
-    private fun waitIfPaused(ev: TransferEvent) {
-        while (ev.paused && !ev.cancelled) synchronized(pauseLock) { pauseLock.wait(500) }
-    }
 
     /** Receiver-confirmed progress, so both devices show the same numbers. */
     fun onProgress(j: JSONObject) {
         active[j.optString("xfer")]?.confirmed?.set(j.optLong("done"))
     }
 
-    fun isBusy(xfer: String) = active.containsKey(xfer) || jobs.containsKey(xfer)
+    fun isBusy(xfer: String) = active.containsKey(xfer) || jobs.containsKey(xfer) || parked.containsKey(xfer)
+
+    /** Connected again: a job resumed while the other device was away goes on now. */
+    fun onReconnect(p: Peer) {
+        for ((x, pj) in parked) if (pj.first === p && !pj.second.ev.paused) unpark(p, pj.second.ev)
+    }
 
     fun enqueue(p: Peer, title: String, items: List<Src>) = enqueueWith(p, title, items, UUID.randomUUID().toString(), 0)
 
@@ -140,10 +158,15 @@ object Sender {
         val ev = TransferEvent(xfer, true, title, files.sumOf { it.size }, files.size)
         ev.status = if (chunk > 0) "Continuing…" else "Queued"
         ev.paths = files.take(500).map { it.file?.absolutePath ?: it.uri.toString() }
+        if (chunk > 0) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer }.forEach { Core.remove(p, it) }
         p.add(ev)
         val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
         jobs[ev.xfer] = p to job
         p.queue.add(job)
+        startWorker(p)
+    }
+
+    private fun startWorker(p: Peer) {
         synchronized(p) {
             if (p.worker?.isAlive != true) {
                 p.worker = thread(name = "velox-send-${p.id.take(6)}", isDaemon = true) {
@@ -256,11 +279,12 @@ object Sender {
         Core.pending["done:$xfer"] = doneF
         active[xfer] = ev
         Core.activeBulk.incrementAndGet()
-        ev.status = if (ev.paused) "Paused" else "Sending"
-        ev.startMs = now()
+        ev.status = "Sending"
+        ev.startMs = now(); ev.pausedMs = 0; ev.pauseStart = 0
         ev.route = p.route
         val readers = ConcurrentHashMap<Int, Reader>()
         val error = AtomicBoolean(false)
+        val pausedStop = AtomicBoolean(false)
         var errMsg = ""
         try {
             val ip = p.ip ?: throw IllegalStateException("No address for ${p.name}")
@@ -268,7 +292,7 @@ object Sender {
             val threads = (0 until streams).map {
                 thread(isDaemon = true) {
                     try {
-                        stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error)
+                        stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error, pausedStop)
                     } catch (e: Exception) {
                         if (error.compareAndSet(false, true)) errMsg = e.message ?: e.toString()
                     }
@@ -276,6 +300,16 @@ object Sender {
             }
             threads.forEach { it.join() }
             if (ev.cancelled) { Resume.deleteOut(xfer); return }
+            if (pausedStop.get() && !error.get()) {
+                // Paused: the streams stopped cleanly. Park the job; Resume picks it up from here.
+                job.resumeChunk = chunk
+                Resume.saveOut(p, job, chunk)
+                parked[xfer] = p to job
+                ev.status = "Paused"
+                ev.detail = "paused at ${Platform.size(ev.shown())}; press Resume to continue (also after the app restarts)"
+                if (!ev.paused) thread(isDaemon = true) { Thread.sleep(300); unpark(p, ev) }  // resumed while stopping
+                return
+            }
             if (error.get()) {
                 if (ev.route != "router" && !job.retried) {
                     // A switched route died: go back to the router and try once more, by ourselves.
@@ -337,15 +371,24 @@ object Sender {
     private fun stream(
         ip: String, factory: javax.net.SocketFactory, xfer: String, items: List<Src>, chunks: ConcurrentLinkedQueue<LongArray>,
         remaining: ConcurrentHashMap<Int, AtomicInteger>, readers: ConcurrentHashMap<Int, Reader>,
-        chunkSize: Int, ev: TransferEvent, error: AtomicBoolean
+        chunkSize: Int, ev: TransferEvent, error: AtomicBoolean, pausedStop: AtomicBoolean
     ) {
         val c = Proto.connect(ip, Proto.KIND_DATA, Proto.obj("xfer" to xfer, "from" to Core.myId), factory)
         try {
             val bb = ByteBuffer.allocate(chunkSize)
             val crc = CRC32()
             while (!error.get()) {
-                waitIfPaused(ev)
                 if (ev.cancelled) { c.close(); return }
+                if (ev.paused || pausedStop.get()) {
+                    // Tell the receiver this stream ends because of a pause (not an error), then stop.
+                    pausedStop.set(true)
+                    c.out.writeInt(Proto.PAUSE_INDEX.toInt()); c.out.writeLong(0); c.out.writeInt(0); c.out.writeInt(0)
+                    c.out.flush()
+                    c.socket.shutdownOutput()
+                    c.socket.soTimeout = 10_000
+                    try { while (c.inp.read() >= 0) {} } catch (_: Exception) {}
+                    return
+                }
                 val ck = chunks.poll() ?: break
                 val idx = ck[0].toInt(); val off = ck[1]; val len = ck[2].toInt()
                 val r = readers[idx] ?: synchronized(readers) { readers.getOrPut(idx) { Reader(items[idx]) } }
@@ -395,8 +438,39 @@ class Incoming(
 
 object Receiver {
     private val incoming = ConcurrentHashMap<String, Incoming>()
+    /** Paused transfers whose streams have stopped: the card stays, the half-files and record are kept. */
+    private val parked = ConcurrentHashMap<String, TransferEvent>()
 
-    fun setPaused(xfer: String, on: Boolean) { incoming[xfer]?.ev?.applyPause(on) }
+    fun setPaused(xfer: String, on: Boolean) {
+        val ev = incoming[xfer]?.ev ?: parked[xfer] ?: return
+        ev.applyPause(on)
+        if (!on && parked.containsKey(xfer)) ev.status = "Continuing…"
+    }
+
+    fun userPause(p: Peer, ev: TransferEvent, on: Boolean) {
+        ev.applyPause(on)
+        if (!on && parked.containsKey(ev.xfer)) ev.status = if (p.control != null) "Continuing…" else "Will continue when ${p.name} is back"
+    }
+
+    /** Connected again: ask the sender to go on with anything resumed here while it was away. */
+    fun onReconnect(p: Peer) {
+        for ((x, ev) in parked) if (!ev.paused && p.events.value.contains(ev)) Core.send(p, Proto.obj("t" to "pause", "xfer" to x, "on" to false))
+    }
+
+    /** All streams stopped because of a pause: keep everything and wait for Resume. */
+    private fun park(inc: Incoming) {
+        if (!inc.finished.compareAndSet(false, true)) return
+        incoming.remove(inc.xfer)
+        Core.activeBulk.decrementAndGet()
+        for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
+        Resume.saveIn(inc)
+        val ev = inc.ev
+        if (!ev.paused) ev.applyPause(true)
+        parked[inc.xfer] = ev
+        ev.status = "Paused"
+        ev.detail = "paused at ${Platform.size(ev.done.get())}; press Resume to continue (also after the app restarts)"
+        History.touch()
+    }
 
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
@@ -471,7 +545,10 @@ object Receiver {
                 cc.send(Proto.obj("t" to "already", "xfer" to xfer))
                 return
             }
-            val ev = TransferEvent(xfer, false, title, total, count)
+            // Continuing a paused transfer: keep the same card.
+            val reuse = parked.remove(xfer)
+            val ev = reuse ?: TransferEvent(xfer, false, title, total, count)
+            if (reuse != null) { ev.applyPause(false); ev.pausedMs = 0; ev.pauseStart = 0; ev.confirmed.set(-1) }
             ev.done.set(total - need)
             ev.skipped = total - need
             if (skip.length() > 0) ev.detail = "${skip.length()} already there, skipped"
@@ -496,7 +573,7 @@ object Receiver {
                 if (top.isNotEmpty()) ev.folder = File(root, Platform.safeRel(top)).absolutePath
             }
             if (rec != null) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer && it !== ev }.forEach { Core.remove(p, it) }
-            p.add(ev)
+            if (reuse == null || !p.events.value.contains(ev)) p.add(ev)
             Resume.saveIn(inc)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip, "have" to haveJ))
             thread(isDaemon = true, name = "velox-progress") {
@@ -526,6 +603,13 @@ object Receiver {
                 val len = c.inp.readInt()
                 val sum = c.inp.readInt().toLong() and 0xFFFFFFFFL
                 if (idx == Proto.END_INDEX) break
+                if (idx == Proto.PAUSE_INDEX) {
+                    // The sender paused: this stream ends cleanly; when all have, the transfer is parked.
+                    c.close()
+                    inc.ev.applyPause(true)
+                    streamEnded(inc)
+                    return
+                }
                 if (len < 0 || len > buf.size) throw IllegalStateException("bad chunk length $len")
                 c.inp.readFully(buf, 0, len)
                 crc.reset(); crc.update(buf, 0, len)
@@ -540,10 +624,13 @@ object Receiver {
                 if (f.remaining.addAndGet(-len.toLong()) == 0L) finishFile(inc, f)
             }
             c.close()
-            if (inc.ended.incrementAndGet() >= inc.streams) complete(inc)
+            streamEnded(inc)
         } catch (e: Exception) {
             c.close()
-            fail(inc, e.message ?: e.toString())
+            // A pause can reach us as a closed stream: give the pause message a moment before calling it a failure.
+            if (!inc.ev.paused) Thread.sleep(1500)
+            if (inc.ev.paused && !inc.ev.cancelled) streamEnded(inc)
+            else fail(inc, e.message ?: e.toString())
         }
     }
 
@@ -562,6 +649,12 @@ object Receiver {
         } catch (e: Exception) {
             fail(inc, e.message ?: e.toString())
         }
+    }
+
+    /** One data stream ended. When all have: done if everything arrived, parked if paused, else incomplete. */
+    private fun streamEnded(inc: Incoming) {
+        if (inc.ended.incrementAndGet() < inc.streams) return
+        if (inc.pendingFiles.get() > 0 && inc.ev.paused && !inc.ev.cancelled) park(inc) else complete(inc)
     }
 
     private fun complete(inc: Incoming) {
@@ -622,6 +715,15 @@ object Receiver {
 
     /** Cancels a transfer being received. [notify] tells the sender (when this device's user cancelled). */
     fun cancel(xfer: String, notify: Boolean) {
+        parked.remove(xfer)?.let { ev ->
+            val p = Core.peers.value.firstOrNull { it.events.value.contains(ev) }
+            if (notify && p != null) Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
+            Resume.deleteIn(xfer, parts = true)
+            ev.applyPause(false); ev.cancelled = true
+            ev.status = if (notify) "Cancelled" else "Cancelled by ${p?.name ?: "the sender"}"
+            ev.finished = true; ev.ok = false; ev.endMs = now()
+            History.touch(); return
+        }
         val inc = incoming[xfer] ?: return
         if (notify) Core.send(inc.peer, Proto.obj("t" to "cancel", "xfer" to xfer))
         fail(inc, if (notify) "Cancelled" else "Cancelled by ${inc.peer.name}", notifyPeer = false)

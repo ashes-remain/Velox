@@ -89,7 +89,7 @@ object QrPair {
         if (android.os.Build.VERSION.SDK_INT < 29) { myCode.value = base; myStatus.value = "Works on the same Wi-Fi (Wi-Fi Direct pairing needs Android 10+)"; return }
         Routes.hostP2p { j: JSONObject ->
             if (j.optString("t") == "p2p_ready") {
-                myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=192.168.49.1"
+                myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=" + j.optString("ip", "192.168.49.1")
                 myStatus.value = "Scan with Velox on the other phone (Home ▸ Scan)"
             } else {
                 myCode.value = base

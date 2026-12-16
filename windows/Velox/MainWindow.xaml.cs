@@ -261,7 +261,7 @@ public partial class MainWindow : Window
     void OnPauseItem(object sender, RoutedEventArgs e)
     {
         var it = ItemOf(sender); var p = _peer; if (it == null || p == null) return;
-        bool on = !it.Paused;
+        bool on = !it.Paused && !it.Finished;
         Task.Run(() => Sender.UserPause(p, it, on));
     }
 

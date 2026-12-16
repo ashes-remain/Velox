@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO.Hashing;
@@ -128,22 +129,46 @@ public static class Sender
     static readonly ConcurrentDictionary<string, TransferItem> ActiveOut = new();
     static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Jobs = new();
     static readonly object PauseLock = new();
+    /// <summary>
+    /// Paused jobs. Pausing stops the data streams cleanly (nothing idles, nothing can time out), keeps the resume
+    /// records on both sides, and parks the job here. Resume (either device, any time later) re-offers it and only the
+    /// missing pieces are sent. After a restart the card says Interrupted and Resume still works.
+    /// </summary>
+    static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Parked = new();
 
-    public static void SetPaused(string xfer, bool on)
+    public static void SetPaused(Peer p, string xfer, bool on)
     {
-        if (!ActiveOut.TryGetValue(xfer, out var ev)) return;
-        ev.SetPaused(on);
-        if (!on) lock (PauseLock) Monitor.PulseAll(PauseLock);
+        TransferItem? ev = ActiveOut.TryGetValue(xfer, out var a) ? a : Parked.TryGetValue(xfer, out var pj) ? pj.job.Ev : Jobs.TryGetValue(xfer, out var j) ? j.job.Ev : null;
+        if (ev == null) return;
+        if (on) ev.SetPaused(true); else Unpark(ev);
     }
 
     /// <summary>The user pressed Pause/Resume on this PC (works on sending and receiving cards).</summary>
     public static void UserPause(Peer p, TransferItem ev, bool on)
     {
-        if (ev.Finished) return;
-        ev.SetPaused(on);
-        if (ev.Mine) { if (!on) lock (PauseLock) Monitor.PulseAll(PauseLock); }
-        else Receiver.SetPaused(ev.Xfer, on);
+        if (ev.Finished)
+        {
+            if (!on && Resume.CanContinue(ev.Xfer)) Resume.ContinueNow(p, ev.Xfer);
+            return;
+        }
         Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", ev.Xfer), ("on", on)));
+        if (ev.Mine) { if (on) ev.SetPaused(true); else Unpark(ev); }
+        else Receiver.UserPause(p, ev, on);
+    }
+
+    static void Unpark(TransferItem ev)
+    {
+        ev.SetPaused(false);
+        if (!Parked.TryRemove(ev.Xfer, out var pj)) return;
+        ev.Status = "Continuing…";
+        Jobs[ev.Xfer] = pj;
+        pj.p.Queue.Add(pj.job);
+        StartWorker(pj.p);
+    }
+
+    public static void OnReconnect(Peer p)
+    {
+        foreach (var kv in Parked) if (ReferenceEquals(kv.Value.p, p) && !kv.Value.job.Ev.Paused) Unpark(kv.Value.job.Ev);
     }
 
     /// <summary>The user pressed Cancel on this PC.</summary>
@@ -151,6 +176,7 @@ public static class Sender
     {
         if (ev.Finished) return;
         if (!ev.Mine) { Receiver.Cancel(ev.Xfer, notify: true); return; }
+        if (Parked.TryRemove(ev.Xfer, out _)) { Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", ev.Xfer))); MarkCancelled(ev, "Cancelled"); return; }
         if (!ActiveOut.ContainsKey(ev.Xfer))
         {
             // Still queued or waiting for the other side.
@@ -166,7 +192,8 @@ public static class Sender
 
     public static void CancelRemote(string xfer, string who)
     {
-        TransferItem? ev = ActiveOut.TryGetValue(xfer, out var a) ? a : Jobs.TryGetValue(xfer, out var j) ? j.job.Ev : null;
+        TransferItem? ev = ActiveOut.TryGetValue(xfer, out var a) ? a : Jobs.TryGetValue(xfer, out var j) ? j.job.Ev
+            : Parked.TryRemove(xfer, out var pj) ? pj.job.Ev : null;
         if (ev == null) return;
         ev.Cancelled = true;
         lock (PauseLock) Monitor.PulseAll(PauseLock);
@@ -185,10 +212,6 @@ public static class Sender
         History.Touch();
     }
 
-    static void WaitIfPaused(TransferItem ev)
-    {
-        while (ev.Paused && !ev.Cancelled) lock (PauseLock) Monitor.Wait(PauseLock, 500);
-    }
 
     /// <summary>Receiver-confirmed progress, so both devices show the same numbers.</summary>
     public static void OnProgress(string xfer, long done)
@@ -196,7 +219,7 @@ public static class Sender
         if (ActiveOut.TryGetValue(xfer, out var ev)) Interlocked.Exchange(ref ev.Confirmed, done);
     }
 
-    public static bool IsBusy(string xfer) => ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer);
+    public static bool IsBusy(string xfer) => ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
     /// <summary>Connects by itself when the phone is only nearby over Bluetooth (hotspot first, per your rule).</summary>
     public static void AutoConnect(Peer p)
@@ -222,6 +245,11 @@ public static class Sender
         var job = new OutgoingJob(title, items, ev) { ResumeChunk = chunk };
         Jobs[ev.Xfer] = (p, job);
         p.Queue.Add(job);
+        StartWorker(p);
+    }
+
+    static void StartWorker(Peer p)
+    {
         lock (p)
         {
             if (p.Worker is { IsAlive: true }) return;
@@ -350,12 +378,13 @@ public static class Sender
         var doneT = Node.Expect("done:" + xfer);
         ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
-        ev.Status = ev.Paused ? "Paused" : "Sending";
-        ev.StartMs = Proto.NowMs();
+        ev.Status = "Sending";
+        ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
         ev.Route = p.Route;
         RouteSwitch.Busy(p);
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
         string? err = null;
+        var pausedStop = new StrongBox<bool>(false);
         try
         {
             var ip = p.Ip ?? throw new IOException($"No address for {p.Name}");
@@ -363,7 +392,7 @@ public static class Sender
             {
                 var th = new Thread(() =>
                 {
-                    try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null || ev.Cancelled); }
+                    try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null || ev.Cancelled, pausedStop); }
                     catch (Exception e) { Interlocked.CompareExchange(ref err, e.Message, null); }
                 }) { IsBackground = true, Name = "stream" };
                 th.Start();
@@ -371,6 +400,18 @@ public static class Sender
             }).ToList();
             foreach (var th in threads) th.Join();
             if (ev.Cancelled) { Resume.DeleteOut(xfer); return; }
+            if (pausedStop.Value && err == null)
+            {
+                // Paused: the streams stopped cleanly. Park the job; Resume picks it up from here.
+                Pending.Remove("done:" + xfer);
+                job.ResumeChunk = chunk;
+                Resume.SaveOut(p, job, chunk);
+                Parked[xfer] = (p, job);
+                ev.Status = "Paused";
+                ev.Detail = $"paused at {Fmt.Size(ev.Shown)}; press Resume to continue (also after a restart)";
+                if (!ev.Paused) Node.Bg(() => { Thread.Sleep(300); Unpark(ev); }, "unpark");
+                return;
+            }
             if (err != null)
             {
                 Pending.Remove("done:" + xfer);
@@ -435,15 +476,26 @@ public static class Sender
 
     static void Stream(string ip, string xfer, List<Src> items, ConcurrentQueue<Chunk> chunks,
         ConcurrentDictionary<int, int> remaining, ConcurrentDictionary<int, SafeFileHandle> handles,
-        int chunkSize, TransferItem ev, Func<bool> stop)
+        int chunkSize, TransferItem ev, Func<bool> stop, StrongBox<bool> pausedStop)
     {
         using var c = Proto.Connect(ip, Proto.KindData, Proto.Obj(("xfer", xfer), ("from", Node.MyId)));
         var buf = new byte[chunkSize];
         var hdr = new byte[20];
         while (true)
         {
-            WaitIfPaused(ev);
             if (stop()) { if (ev.Cancelled) return; break; }
+            if (ev.Paused || pausedStop.Value)
+            {
+                // Tell the receiver this stream ends because of a pause (not an error), then stop.
+                pausedStop.Value = true;
+                Array.Clear(hdr);
+                BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(0), Proto.PauseIndex);
+                c.Out.Write(hdr); c.Out.Flush();
+                c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+                c.Sock.ReceiveTimeout = 10_000;
+                try { while (c.In.ReadByte() >= 0) { } } catch { }
+                return;
+            }
             if (!chunks.TryDequeue(out var ck)) break;
             var h = handles.GetOrAdd(ck.Index, i => File.OpenHandle(items[i].Full!, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
@@ -499,7 +551,51 @@ public static class Receiver
 {
     static readonly ConcurrentDictionary<string, Incoming> Active = new();
 
-    public static void SetPaused(string xfer, bool on) { if (Active.TryGetValue(xfer, out var inc)) inc.Ev.SetPaused(on); }
+    /// <summary>Paused transfers whose streams have stopped: the card stays, the half-files and record are kept.</summary>
+    static readonly ConcurrentDictionary<string, (Peer p, TransferItem ev)> Parked = new();
+
+    public static void SetPaused(string xfer, bool on)
+    {
+        TransferItem? ev = Active.TryGetValue(xfer, out var inc) ? inc.Ev : Parked.TryGetValue(xfer, out var pk) ? pk.ev : null;
+        if (ev == null) return;
+        ev.SetPaused(on);
+        if (!on && Parked.ContainsKey(xfer)) ev.Status = "Continuing…";
+    }
+
+    public static void UserPause(Peer p, TransferItem ev, bool on)
+    {
+        ev.SetPaused(on);
+        if (!on && Parked.ContainsKey(ev.Xfer)) ev.Status = p.Control != null ? "Continuing…" : $"Will continue when {p.Name} is back";
+    }
+
+    public static void OnReconnect(Peer p)
+    {
+        foreach (var kv in Parked)
+            if (ReferenceEquals(kv.Value.p, p) && !kv.Value.ev.Paused) Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", kv.Key), ("on", false)));
+    }
+
+    /// <summary>All streams stopped because of a pause: keep everything and wait for Resume.</summary>
+    static void Park(Incoming inc)
+    {
+        if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
+        Active.TryRemove(inc.Xfer, out _);
+        Interlocked.Decrement(ref Node.ActiveBulk);
+        foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
+        Resume.SaveIn(inc);
+        var ev = inc.Ev;
+        if (!ev.Paused) ev.SetPaused(true);
+        Parked[inc.Xfer] = (inc.Peer, ev);
+        ev.Status = "Paused";
+        ev.Detail = $"paused at {Fmt.Size(Interlocked.Read(ref ev.Done))}; press Resume to continue (also after a restart)";
+        History.Touch();
+    }
+
+    /// <summary>One data stream ended. When all have: done if everything arrived, parked if paused, else incomplete.</summary>
+    static void StreamEnded(Incoming inc)
+    {
+        if (Interlocked.Increment(ref inc.Ended) < inc.Streams) return;
+        if (Volatile.Read(ref inc.PendingFiles) > 0 && inc.Ev.Paused && !inc.Ev.Cancelled) Park(inc); else Complete(inc);
+    }
 
     public static void OnOffer(Peer p, ControlConn cc, JsonObject j)
     {
@@ -580,7 +676,10 @@ public static class Receiver
                 cc.Send(Proto.Obj(("t", "already"), ("xfer", xfer)));
                 return;
             }
-            inc.Ev = new TransferItem(xfer, false, title, total, count);
+            // Continuing a paused transfer: keep the same card.
+            TransferItem? reuse = Parked.TryRemove(xfer, out var pk) ? pk.ev : null;
+            inc.Ev = reuse ?? new TransferItem(xfer, false, title, total, count);
+            if (reuse != null) { reuse.SetPaused(false); reuse.PausedMs = 0; reuse.PauseStart = 0; Interlocked.Exchange(ref reuse.Confirmed, -1); }
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
             Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
             if (skip.Count > 0) inc.Ev.Detail = $"{skip.Count} already there, skipped";
@@ -611,7 +710,9 @@ public static class Receiver
             }
             RouteSwitch.Busy(p);
             if (rec != null) Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer && !ReferenceEquals(x, inc.Ev)).ToList()) p.Events.Remove(old); });
-            p.Add(inc.Ev);
+            bool shown = false;
+            Ui.Run(() => shown = p.Events.Contains(inc.Ev));
+            if (!shown) p.Add(inc.Ev);
             Resume.SaveIn(inc);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
             Node.Bg(() =>
@@ -649,6 +750,14 @@ public static class Receiver
                 int len = BinaryPrimitives.ReadInt32BigEndian(hdr.AsSpan(12));
                 uint sum = BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(16));
                 if (idx == Proto.EndIndex) break;
+                if (idx == Proto.PauseIndex)
+                {
+                    // The sender paused: this stream ends cleanly; when all have, the transfer is parked.
+                    c.Dispose();
+                    inc.Ev.SetPaused(true);
+                    StreamEnded(inc);
+                    return;
+                }
                 if (len < 0 || len > buf.Length) throw new IOException($"bad chunk length {len}");
                 c.In.ReadExactly(buf, 0, len);
                 if (Crc32.HashToUInt32(buf.AsSpan(0, len)) != sum) throw new IOException("checksum mismatch");
@@ -659,12 +768,15 @@ public static class Receiver
                 if (Interlocked.Add(ref f.Remaining, -len) == 0) FinishFile(inc, f);
             }
             c.Dispose();
-            if (Interlocked.Increment(ref inc.Ended) >= inc.Streams) Complete(inc);
+            StreamEnded(inc);
         }
         catch (Exception e)
         {
             c.Dispose();
-            Fail(inc, e.Message);
+            // A pause can reach us as a closed stream: give the pause message a moment before calling it a failure.
+            if (!inc.Ev.Paused) Thread.Sleep(1500);
+            if (inc.Ev.Paused && !inc.Ev.Cancelled) StreamEnded(inc);
+            else Fail(inc, e.Message);
         }
     }
 
@@ -755,6 +867,16 @@ public static class Receiver
     /// <summary>Cancels a transfer being received. notify: this PC's user cancelled, so tell the sender.</summary>
     public static void Cancel(string xfer, bool notify)
     {
+        if (Parked.TryRemove(xfer, out var pk))
+        {
+            if (notify) Node.Send(pk.p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+            Resume.DeleteIn(xfer, parts: true);
+            var ev = pk.ev;
+            ev.SetPaused(false); ev.Cancelled = true;
+            ev.Status = notify ? "Cancelled" : "Cancelled by " + pk.p.Name;
+            ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
+            History.Touch(); return;
+        }
         if (!Active.TryGetValue(xfer, out var inc)) return;
         if (notify) Node.Send(inc.Peer, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
         Fail(inc, notify ? "Cancelled" : "Cancelled by " + inc.Peer.Name, notifyPeer: false);

@@ -417,7 +417,7 @@ public static class Node
                 var rip = cc.C.RemoteIp;
                 if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
-                Bg(() => { Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); }, "reconnected");
+                Bg(() => { Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0); }, "reconnected");
                 if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
                 else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
                 { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
@@ -452,7 +452,7 @@ public static class Node
                 Sender.CancelRemote(Proto.S(j, "xfer"), p.Name);
                 break;
             case "pause":
-                Sender.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
+                Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
                 Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
                 break;
             case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes")), "route"); break;

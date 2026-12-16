@@ -578,7 +578,8 @@ public static class Race
         try
         {
             if (!Wlan.Join(ssid, pass)) return Entry("direct", false, note: "Windows could not join the group");
-            if (!Wlan.WaitForIp("192.168.49.", 30_000)) return Entry("direct", false, note: "no address on the direct link");
+            Proto.Learn(gip, "direct");
+            if (!Wlan.WaitForIp(Proto.Net(gip), 20_000)) return Entry("direct", false, note: "no address on the direct link");
             Thread.Sleep(1000);
             double rtt = Speed.TcpRttMs(gip);
             var (up, down, n) = Measure(p, "direct", gip, deep);
@@ -872,7 +873,8 @@ public static class RouteSwitch
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
         _restore = Wlan.Home(); _ssid = ssid;
-        if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp("192.168.49.", 30_000))
+        Proto.Learn(gip, "direct");
+        if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), 20_000))
         {
             Wlan.Leave(ssid, _restore);
             Node.AwaitControl(p, 20_000);

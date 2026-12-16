@@ -336,7 +336,8 @@ public static class Beacon
             string ssid = Proto.S(j, "ssid"), pass = Proto.S(j, "pass"), gip = Proto.S(j, "ip", "192.168.49.1");
             var restore = Wlan.Home();
             real.Add(new InfoItem($"Joining {ssid} (the PC leaves its Wi-Fi while connected)…"));
-            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp("192.168.49.", 30_000)) { Wlan.Leave(ssid, restore); throw new IOException("this PC could not join the group"); }
+            Proto.Learn(gip, "direct");
+            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), 20_000)) { Wlan.Leave(ssid, restore); throw new IOException("this PC could not join the group"); }
             Thread.Sleep(1000);
             RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
             Node.Dial(real, gip);
