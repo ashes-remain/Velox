@@ -13,7 +13,7 @@ import javax.net.SocketFactory
 object Proto {
     const val DISCOVERY_PORT = 47700
     const val PORT = 47701
-    const val VERSION = "0.1.0"
+    const val VERSION = "0.1.3"
     val MAGIC = byteArrayOf('V'.code.toByte(), 'L'.code.toByte(), 'X'.code.toByte(), '1'.code.toByte())
     const val KIND_CONTROL = 1
     const val KIND_DATA = 2
@@ -44,10 +44,23 @@ object Proto {
         fun close() = try { socket.close() } catch (_: Exception) {}
     }
 
+    /** Lab: when true, let the OS size socket buffers (autotuning) instead of fixing them. */
+    @Volatile var autoBuffers = false
+
     fun tune(s: Socket) {
         s.tcpNoDelay = true
-        try { s.sendBufferSize = SOCK_BUF; s.receiveBufferSize = SOCK_BUF } catch (_: Exception) {}
+        if (!autoBuffers) try { s.sendBufferSize = SOCK_BUF; s.receiveBufferSize = SOCK_BUF } catch (_: Exception) {}
     }
+
+    /** Which route an address belongs to: PC hotspot, Wi-Fi Direct group, or the router network. */
+    fun routeOf(ip: String?): String = when {
+        ip == null -> "router"
+        ip.startsWith("192.168.137.") -> "hotspot"
+        ip.startsWith("192.168.49.") -> "direct"
+        else -> "router"
+    }
+
+    fun routeLabel(r: String) = when (r) { "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> "Router" }
 
     /** Opens a connection and writes the preface (and optional parameter frame). */
     fun connect(

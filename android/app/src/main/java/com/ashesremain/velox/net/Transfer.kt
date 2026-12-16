@@ -29,7 +29,7 @@ class Src(val path: String, val size: Long, val mtime: Long, val dir: Boolean, v
 class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent)
 
 object Tuning {
-    fun pick(items: List<Src>): Pair<Int, Int> {
+    fun pick(items: List<Src>, route: String = "router"): Pair<Int, Int> {
         val prefs = Core.ctx.getSharedPreferences("velox", Context.MODE_PRIVATE)
         val files = items.filter { !it.dir }
         val total = files.sumOf { it.size }
@@ -40,6 +40,9 @@ object Tuning {
             else -> 4
         }
         var chunk = if (avg < 4L shl 20) 4 shl 20 else 8 shl 20
+        // Best stream count learned by the route race for this route (Windows shares it).
+        val learned = prefs.getInt("best_streams_$route", 0)
+        if (learned > 0 && total >= 64L shl 20) streams = learned
         val ps = prefs.getInt("lab_streams", 0)
         val pc = prefs.getInt("lab_chunk_mb", 0)
         if (ps > 0) streams = ps
@@ -51,6 +54,63 @@ object Tuning {
 // ============================== SENDING ==============================
 object Sender {
     private val active = ConcurrentHashMap<String, TransferEvent>()
+    private val jobs = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
+    private val pauseLock = Object()
+
+    /** Pause or resume (from the other side). */
+    fun setPaused(xfer: String, on: Boolean) {
+        val ev = active[xfer] ?: return
+        ev.setPaused(on)
+        if (!on) synchronized(pauseLock) { pauseLock.notifyAll() }
+    }
+
+    /** The user pressed Pause/Resume on this device (works on both sending and receiving cards). */
+    fun userPause(p: Peer, ev: TransferEvent, on: Boolean) {
+        if (ev.finished) return
+        ev.setPaused(on)
+        if (ev.mine) { if (!on) synchronized(pauseLock) { pauseLock.notifyAll() } }
+        else Receiver.setPaused(ev.xfer, on)
+        Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on))
+    }
+
+    /** The user pressed Cancel on this device. */
+    fun userCancel(p: Peer, ev: TransferEvent) {
+        if (ev.finished) return
+        if (!ev.mine) { Receiver.cancel(ev.xfer, notify = true); return }
+        val queued = jobs[ev.xfer]
+        if (queued != null && active[ev.xfer] == null) {
+            p.queue.remove(queued.second)
+            jobs.remove(ev.xfer)
+            markCancelled(ev, "Cancelled")
+            Core.pending[ev.xfer]?.complete(Proto.obj("t" to "reject", "reason" to "Cancelled"))
+            return
+        }
+        ev.cancelled = true
+        synchronized(pauseLock) { pauseLock.notifyAll() }
+        Core.send(p, Proto.obj("t" to "cancel", "xfer" to ev.xfer))
+        markCancelled(ev, "Cancelled")
+    }
+
+    /** The other side cancelled. */
+    fun cancelRemote(xfer: String, who: String) {
+        val ev = active[xfer] ?: jobs[xfer]?.second?.ev ?: return
+        ev.cancelled = true
+        synchronized(pauseLock) { pauseLock.notifyAll() }
+        Core.pending[xfer]?.complete(Proto.obj("t" to "reject", "reason" to "Cancelled by $who"))
+        Core.pending["done:$xfer"]?.complete(Proto.obj("ok" to false, "error" to "Cancelled by $who"))
+        markCancelled(ev, "Cancelled by $who")
+    }
+
+    private fun markCancelled(ev: TransferEvent, msg: String) {
+        if (ev.finished) return
+        ev.setPaused(false)
+        ev.status = msg; ev.finished = true; ev.ok = false; ev.endMs = now()
+        History.touch()
+    }
+
+    private fun waitIfPaused(ev: TransferEvent) {
+        while (ev.paused && !ev.cancelled) synchronized(pauseLock) { pauseLock.wait(500) }
+    }
 
     /** Receiver-confirmed progress, so both devices show the same numbers. */
     fun onProgress(j: JSONObject) {
@@ -61,14 +121,18 @@ object Sender {
         val files = items.filter { !it.dir }
         val ev = TransferEvent(UUID.randomUUID().toString(), true, title, files.sumOf { it.size }, files.size)
         ev.status = "Queued"
+        ev.paths = files.take(500).map { it.file?.absolutePath ?: it.uri.toString() }
         p.add(ev)
-        p.queue.add(OutgoingJob(title, items, ev))
+        val job = OutgoingJob(title, items, ev)
+        jobs[ev.xfer] = p to job
+        p.queue.add(job)
         synchronized(p) {
             if (p.worker?.isAlive != true) {
                 p.worker = thread(name = "velox-send-${p.id.take(6)}", isDaemon = true) {
                     while (true) {
                         val job = p.queue.poll(60, TimeUnit.SECONDS) ?: break
-                        try { run(p, job) } catch (e: Exception) { fail(job.ev, e.message ?: e.toString()) }
+                        try { if (!job.ev.finished) run(p, job) } catch (e: Exception) { if (!job.ev.cancelled) fail(job.ev, e.message ?: e.toString()) }
+                        finally { jobs.remove(job.ev.xfer); History.touch() }
                     }
                 }
             }
@@ -76,13 +140,17 @@ object Sender {
     }
 
     private fun fail(ev: TransferEvent, msg: String) {
+        if (ev.finished) return
         ev.status = "Failed: $msg"; ev.finished = true; ev.ok = false; ev.endMs = now()
     }
 
     private fun run(p: Peer, job: OutgoingJob) {
         val ev = job.ev
         val xfer = ev.xfer
-        val (streams, chunk) = Tuning.pick(job.items)
+        // Big job to a PC: ask it whether a faster route should be switched on first.
+        RouteSwitch.prepare(p, ev.total)
+        if (ev.finished) return
+        val (streams, chunk) = Tuning.pick(job.items, p.route)
         ev.streams = streams
         val arr = JSONArray()
         job.items.forEachIndexed { i, s ->
@@ -102,6 +170,7 @@ object Sender {
             Core.send(p, offer)
             reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") }
             Core.pending.remove(xfer)
+            if (ev.finished) { p.offerOutstanding = false; return }
             when (reply.optString("t")) {
                 "accept" -> break
                 "wait", "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
@@ -132,29 +201,33 @@ object Sender {
         Core.pending["done:$xfer"] = doneF
         active[xfer] = ev
         Core.activeBulk.incrementAndGet()
-        ev.status = "Sending"
+        ev.status = if (ev.paused) "Paused" else "Sending"
         ev.startMs = now()
+        ev.route = p.route
         val readers = ConcurrentHashMap<Int, Reader>()
         val error = AtomicBoolean(false)
         var errMsg = ""
         try {
             val ip = p.ip ?: throw IllegalStateException("No address for ${p.name}")
+            val factory = p.factory()
             val threads = (0 until streams).map {
                 thread(isDaemon = true) {
                     try {
-                        stream(ip, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error)
+                        stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error)
                     } catch (e: Exception) {
                         if (error.compareAndSet(false, true)) errMsg = e.message ?: e.toString()
                     }
                 }
             }
             threads.forEach { it.join() }
+            if (ev.cancelled) return
             if (error.get()) {
                 Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
                 fail(ev, errMsg); return
             }
             ev.status = "Finishing…"
             val r = try { doneF.get(180, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("ok" to false, "error" to "No final report") }
+            if (ev.finished) return
             ev.endMs = now(); ev.ok = r.optBoolean("ok")
             if (ev.ok) ev.confirmed.set(ev.total)
             ev.finished = true
@@ -171,6 +244,7 @@ object Sender {
             Core.pending.remove("done:$xfer")
             active.remove(xfer)
             Core.activeBulk.decrementAndGet()
+            RouteSwitch.idle(p)
         }
     }
 
@@ -191,15 +265,17 @@ object Sender {
     }
 
     private fun stream(
-        ip: String, xfer: String, items: List<Src>, chunks: ConcurrentLinkedQueue<LongArray>,
+        ip: String, factory: javax.net.SocketFactory, xfer: String, items: List<Src>, chunks: ConcurrentLinkedQueue<LongArray>,
         remaining: ConcurrentHashMap<Int, AtomicInteger>, readers: ConcurrentHashMap<Int, Reader>,
         chunkSize: Int, ev: TransferEvent, error: AtomicBoolean
     ) {
-        val c = Proto.connect(ip, Proto.KIND_DATA, Proto.obj("xfer" to xfer, "from" to Core.myId))
+        val c = Proto.connect(ip, Proto.KIND_DATA, Proto.obj("xfer" to xfer, "from" to Core.myId), factory)
         try {
             val bb = ByteBuffer.allocate(chunkSize)
             val crc = CRC32()
             while (!error.get()) {
+                waitIfPaused(ev)
+                if (ev.cancelled) { c.close(); return }
                 val ck = chunks.poll() ?: break
                 val idx = ck[0].toInt(); val off = ck[1]; val len = ck[2].toInt()
                 val r = readers[idx] ?: synchronized(readers) { readers.getOrPut(idx) { Reader(items[idx]) } }
@@ -246,6 +322,8 @@ class Incoming(
 
 object Receiver {
     private val incoming = ConcurrentHashMap<String, Incoming>()
+
+    fun setPaused(xfer: String, on: Boolean) { incoming[xfer]?.ev?.setPaused(on) }
 
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
@@ -301,6 +379,12 @@ object Receiver {
             incoming[xfer] = inc
             Core.activeBulk.incrementAndGet()
             ev.status = "Receiving"; ev.startMs = now(); ev.streams = inc.streams
+            ev.route = Proto.routeOf(cc.remoteIp)
+            ev.paths = files.values.sortedBy { it.index }.take(500).map { it.final.absolutePath }
+            if (count > 1) {
+                val top = arr.getJSONObject(0).getString("path").substringBefore('/', "")
+                if (top.isNotEmpty()) ev.folder = File(root, Platform.safeRel(top)).absolutePath
+            }
             p.add(ev)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip))
             thread(isDaemon = true, name = "velox-progress") {
@@ -373,7 +457,10 @@ object Receiver {
         val paths = inc.scan.toTypedArray()
         if (paths.isNotEmpty()) try { MediaScannerConnection.scanFile(Core.ctx, paths, null, null) } catch (_: Exception) {}
         val ev = inc.ev
+        ev.setPaused(false)
         ev.endMs = now(); ev.finished = true; ev.ok = ok
+        History.touch()
+        RouteSwitch.idle(inc.peer)
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")
@@ -384,13 +471,17 @@ object Receiver {
             "renamed" to inc.renamed, "error" to if (ok) null else "incomplete"))
     }
 
-    private fun fail(inc: Incoming, msg: String) {
+    private fun fail(inc: Incoming, msg: String, notifyPeer: Boolean = true) {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
         cleanup(inc)
-        inc.ev.status = "Failed: $msg"; inc.ev.finished = true; inc.ev.ok = false; inc.ev.endMs = now()
-        Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to false, "error" to msg))
+        inc.ev.setPaused(false)
+        inc.ev.status = if (msg.startsWith("Cancelled")) msg else "Failed: $msg"
+        inc.ev.finished = true; inc.ev.ok = false; inc.ev.endMs = now()
+        History.touch()
+        if (notifyPeer) Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to false, "error" to msg))
+        RouteSwitch.idle(inc.peer)
     }
 
     private fun cleanup(inc: Incoming) {
@@ -400,5 +491,10 @@ object Receiver {
         }
     }
 
-    fun cancel(xfer: String) { incoming[xfer]?.let { fail(it, "Cancelled") } }
+    /** Cancels a transfer being received. [notify] tells the sender (when this device's user cancelled). */
+    fun cancel(xfer: String, notify: Boolean) {
+        val inc = incoming[xfer] ?: return
+        if (notify) Core.send(inc.peer, Proto.obj("t" to "cancel", "xfer" to xfer))
+        fail(inc, if (notify) "Cancelled" else "Cancelled by ${inc.peer.name}", notifyPeer = false)
+    }
 }

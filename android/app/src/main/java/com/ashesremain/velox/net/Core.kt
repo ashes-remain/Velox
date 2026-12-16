@@ -43,32 +43,79 @@ class TransferEvent(
     @Volatile var endMs = 0L
     @Volatile var detail = ""
     @Volatile var streams = 0
+    @Volatile var route = ""
+    @Volatile var paused = false
+    @Volatile var cancelled = false
+    @Volatile var pausedMs = 0L
+    @Volatile var pauseStart = 0L
+    /** Where the files ended up (receiver: saved files; sender: source URIs or paths). */
+    @Volatile var paths: List<String> = emptyList()
+    /** Top folder of a received folder transfer, if any. */
+    @Volatile var folder: String = ""
+
     fun shown(): Long { val c = confirmed.get(); return if (c >= 0) c else done.get() }
-    fun mbps(): Double {
+    fun activeMs(): Long {
+        if (startMs == 0L) return 0
         val end = if (finished) endMs else now()
-        val ms = end - startMs
-        return if (startMs == 0L || ms <= 0) 0.0 else shown() * 8.0 / ms / 1000.0
+        val p = pausedMs + if (paused && pauseStart > 0) now() - pauseStart else 0
+        return (end - startMs - p).coerceAtLeast(0)
+    }
+    fun mbps(): Double { val ms = activeMs(); return if (ms <= 0) 0.0 else shown() * 8.0 / ms / 1000.0 }
+    fun setPaused(on: Boolean) {
+        if (on == paused) return
+        if (on) pauseStart = now() else { if (pauseStart > 0) pausedMs += now() - pauseStart; pauseStart = 0 }
+        paused = on
+        if (!finished) status = if (on) "Paused" else if (mine) "Sending" else "Receiving"
     }
 }
 
 class Peer(val id: String) {
     @Volatile var name = "Unknown"
     @Volatile var plat = "?"
-    @Volatile var ip: String? = null
+    /** Addresses by route, learned from discovery. */
+    val addrs = ConcurrentHashMap<String, String>()
+    val seen = ConcurrentHashMap<String, Long>()
     @Volatile var lastSeen = 0L
-    @Volatile var paths: List<String> = emptyList()
     @Volatile var control: ControlConn? = null
     @Volatile var offerOutstanding = false
     @Volatile var dialing = false
+    /** Route forced by an auto-switch (hotspot or direct), with its target address and socket factory. */
+    @Volatile var activeRoute: String? = null
+    @Volatile var routeIp: String? = null
+    @Volatile var routeFactory: SocketFactory? = null
     val events = MutableStateFlow<List<Event>>(emptyList())
     val queue = java.util.concurrent.LinkedBlockingQueue<OutgoingJob>()
     @Volatile var worker: Thread? = null
+
     val online get() = control != null || now() - lastSeen < 8000
-    fun add(e: Event) { synchronized(this) { events.value = events.value + e } }
+
+    /** The address to use right now: the switched route, the live control connection, then discovery. */
+    val ip: String?
+        get() = routeIp ?: control?.remoteIp ?: addrs["router"] ?: addrs["hotspot"] ?: addrs["direct"]
+
+    fun factory(): SocketFactory =
+        if (Proto.routeOf(ip) == "hotspot" && routeFactory != null) routeFactory!! else SocketFactory.getDefault()
+
+    val route: String get() = Proto.routeOf(ip)
+
+    /** Paths seen in the last 8 seconds, plus the one in use. */
+    val paths: List<String>
+        get() {
+            val t = now()
+            val s = seen.filter { t - it.value < 8000 }.keys.toMutableSet()
+            if (control != null) s += route
+            return listOf("router", "direct", "hotspot").filter { it in s }
+        }
+
+    fun add(e: Event) {
+        synchronized(this) { events.value = events.value + e }
+        History.changed(this)
+    }
 }
 
 class ControlConn(val c: Proto.Conn) {
     @Volatile var peer: Peer? = null
+    val remoteIp: String? = c.socket.inetAddress?.hostAddress
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
     fun send(j: JSONObject): Boolean = try {
         synchronized(c.out) { Proto.writeFrame(c.out, j) }; true
@@ -99,6 +146,7 @@ object Core {
     private val pings = ConcurrentHashMap<Int, CompletableFuture<Long>>()
     private val pingSeq = AtomicInteger(0)
     @Volatile private var started = false
+    @Volatile var portBusy = false
     private var mcLock: WifiManager.MulticastLock? = null
 
     fun start(context: Context) {
@@ -108,10 +156,13 @@ object Core {
         val prefs = ctx.getSharedPreferences("velox", Context.MODE_PRIVATE)
         myId = prefs.getString("id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
         myName = prefs.getString("name", null) ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+        Proto.autoBuffers = prefs.getBoolean("lab_auto_buf", false)
         try {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
             mcLock = wm.createMulticastLock("velox").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
+        History.load()
+        publish()
         thread(name = "velox-server", isDaemon = true) { serverLoop() }
         thread(name = "velox-disc-rx", isDaemon = true) { discoveryRx() }
         thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
@@ -139,14 +190,16 @@ object Core {
             try {
                 val ss = ServerSocket()
                 ss.reuseAddress = true
-                ss.receiveBufferSize = Proto.SOCK_BUF
+                if (!Proto.autoBuffers) ss.receiveBufferSize = Proto.SOCK_BUF
                 ss.bind(InetSocketAddress(Proto.PORT))
+                portBusy = false
                 while (true) {
                     val s = ss.accept()
                     thread(isDaemon = true) { handleIncoming(s) }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "server: $e"); Thread.sleep(2000)
+                portBusy = true
+                Log.w(TAG, "server: $e"); Thread.sleep(5000)
             }
         }
     }
@@ -199,15 +252,32 @@ object Core {
         }
     }
 
+    /** Which routes this device is on right now, from its own IPv4 addresses. */
+    fun myPaths(): JSONArray {
+        val s = linkedSetOf<String>()
+        try {
+            for (ni in NetworkInterface.getNetworkInterfaces()) {
+                if (!ni.isUp || ni.isLoopback) continue
+                if (ni.name.startsWith("rmnet") || ni.name.startsWith("ccmni")) continue // mobile data
+                for (a in ni.inetAddresses) {
+                    if (a !is Inet4Address) continue
+                    val ip = a.hostAddress ?: continue
+                    s += Proto.routeOf(ip)
+                }
+            }
+        } catch (_: Exception) {}
+        if (s.isEmpty()) s += "router"
+        return JSONArray(s.toList())
+    }
+
     private fun discoveryTx() {
         while (true) {
             try {
                 DatagramSocket().use { ds ->
                     ds.broadcast = true
                     while (true) {
-                        val paths = JSONArray().put("router")
                         val j = Proto.obj("app" to "velox", "v" to 1, "id" to myId, "name" to myName,
-                            "plat" to "android", "port" to Proto.PORT, "paths" to paths)
+                            "plat" to "android", "port" to Proto.PORT, "paths" to myPaths())
                         val b = j.toString().toByteArray()
                         for (addr in broadcastAddrs()) {
                             try { ds.send(DatagramPacket(b, b.size, addr, Proto.DISCOVERY_PORT)) } catch (_: Exception) {}
@@ -238,19 +308,20 @@ object Core {
         val wasOnline = p.online
         p.name = j.optString("name", p.name)
         p.plat = j.optString("plat", p.plat)
-        p.ip = ip
+        val r = Proto.routeOf(ip)
+        p.addrs[r] = ip
+        p.seen[r] = now()
         p.lastSeen = now()
-        val arr = j.optJSONArray("paths")
-        p.paths = if (arr != null) List(arr.length()) { arr.getString(it) } else listOf("router")
         if (!wasOnline || peers.value.none { it.id == id }) publish()
-        if (p.control == null && !p.dialing && myId < id) dial(p, ip)
+        if (p.control == null && !p.dialing && myId < id) p.ip?.let { dial(p, it) }
     }
 
     fun dial(p: Peer, ip: String) {
         p.dialing = true
         thread(isDaemon = true) {
             try {
-                val c = Proto.connect(ip, Proto.KIND_CONTROL)
+                val f = if (Proto.routeOf(ip) == "hotspot") p.factory() else SocketFactory.getDefault()
+                val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
                 val cc = ControlConn(c)
                 cc.send(hello())
                 p.dialing = false
@@ -304,23 +375,29 @@ object Core {
                 val old = p.control
                 p.control = cc
                 if (old != null && old !== cc) old.close()
-                if (p.ip == null) p.ip = cc.c.socket.inetAddress.hostAddress
+                cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it }
                 p.lastSeen = now()
                 publish()
+                History.changed(p)
             }
             return
         }
         val p = cc.peer ?: return
         p.lastSeen = now()
+        val xfer = j.optString("xfer")
         when (t) {
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
             "msg" -> p.add(TextEvent(false, j.optString("text")))
             "offer" -> Receiver.onOffer(p, cc, j)
-            "accept", "wait", "reject" -> pending[j.optString("xfer")]?.complete(j)
-            "done" -> pending["done:" + j.optString("xfer")]?.complete(j)
+            "accept", "wait", "reject" -> pending[xfer]?.complete(j)
+            "done" -> pending["done:$xfer"]?.complete(j)
             "progress" -> Sender.onProgress(j)
-            "cancel" -> { Receiver.cancel(j.optString("xfer")); pending["done:" + j.optString("xfer")]?.complete(Proto.obj("ok" to false, "error" to "Cancelled by ${p.name}")) }
+            "pause" -> { val on = j.optBoolean("on"); Sender.setPaused(xfer, on); Receiver.setPaused(xfer, on) }
+            "cancel" -> {
+                Receiver.cancel(xfer, notify = false)
+                Sender.cancelRemote(xfer, p.name)
+            }
             "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> Routes.hostP2p(p)
@@ -328,7 +405,12 @@ object Core {
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> SpeedState.line(j.optString("text"))
             "race_result" -> SpeedState.onRaceResult(p, j)
-            "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app in v0.1."))
+            "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
+            // Auto-switch (the Windows app decides and sets the route up)
+            "route_join" -> thread(isDaemon = true) { RouteSwitch.join(p, j) }
+            "route_active" -> RouteSwitch.onActive(p, j)
+            "route_none" -> pending["route:" + p.id]?.complete(j)
+            "route_down" -> RouteSwitch.down(p)
         }
     }
 

@@ -7,6 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +24,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -39,6 +46,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,8 +83,10 @@ sealed class Screen {
 fun VeloxUi(act: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
-        BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+        var setup by remember { mutableStateOf(!act.setupDone()) }
+        BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
         Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
+            if (setup) { Setup(act) { act.finishSetup(); setup = false }; return@Box }
             when (val s = screen) {
                 Screen.Home -> Home(onOpen = { screen = Screen.Chat(it) }, onPrefs = { screen = Screen.Prefs })
                 is Screen.Chat -> Chat(s.peerId, onBack = { screen = Screen.Home }, onTest = { screen = Screen.Test(s.peerId) })
@@ -166,6 +177,9 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 )
             }
         }
+        val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
+        if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
+        if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
         val online = peers.filter { it.online }
         val offline = peers.filter { !it.online }
         LazyColumn(Modifier.weight(1f)) {
@@ -184,6 +198,13 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         }
     }
 }
+
+@Composable
+fun Warn(s: String) = Text(
+    s, color = Color(0xFF17140A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
+        .background(Yellow).padding(12.dp)
+)
 
 @Composable
 fun SectionLabel(s: String) = Text(
@@ -254,7 +275,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Text(
-                    if (p.control != null) "Online · via Router · ${p.ip}" else if (p.online) "Connecting…" else "Offline",
+                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)} · ${p.ip}" else if (p.online) "Connecting…" else "Offline",
                     color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp
                 )
             }
@@ -262,7 +283,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
         }
         HorizontalDivider(color = Line)
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(events) { e -> EventView(e, tick) }
+            items(events) { e -> EventView(e, tick, p) }
         }
         HorizontalDivider(color = Line)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -302,7 +323,7 @@ fun VChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
-fun EventView(e: Event, tick: Long) {
+fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
             Column(
@@ -314,25 +335,48 @@ fun EventView(e: Event, tick: Long) {
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(4.dp))
-        is TransferEvent -> TransferCard(e)
+        is TransferEvent -> TransferCard(e, p)
     }
 }
 
 /** Reads the global tick itself, so the card redraws live while a transfer runs. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TransferCard(e: TransferEvent) {
+fun TransferCard(e: TransferEvent, p: Peer) {
     val t = Core.tick.collectAsState().value
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    // Check the saved files now and then: a record stays, even if the files were moved.
+    val gone = remember(e.finished, t / 5000) {
+        e.finished && e.ok && e.paths.isNotEmpty() && Platform.exists(e.paths[0]).not() && !java.io.File(e.folder).exists()
+    }
+    fun say(m: String?) { if (m != null) Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show() }
+    val target = if (e.files == 1 || e.folder.isEmpty()) e.paths.firstOrNull() else null
     val shown = e.shown()
     val pct = if (e.total > 0) (shown.toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
-    val endT = if (e.finished) e.endMs else maxOf(t, e.startMs)
-    val secs = if (e.startMs > 0) (endT - e.startMs) / 1000.0 else 0.0
+    val secs = e.activeMs() / 1000.0
     val speed = e.mbps()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
                 .background(if (e.mine) Color(0xFF1F1416) else Surface1)
-                .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp)).padding(12.dp)
+                .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp))
+                .combinedClickable(
+                    onClick = {
+                        if (!e.finished || e.paths.isEmpty()) return@combinedClickable
+                        if (target != null) say(Platform.open(ctx, target)) else menu = true
+                    },
+                    onLongClick = { if (e.paths.isNotEmpty()) menu = true }
+                ).padding(12.dp)
         ) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (target != null) DropdownMenuItem(text = { Text("Open") }, onClick = { menu = false; say(Platform.open(ctx, target)) })
+                DropdownMenuItem(text = { Text("Share") }, onClick = { menu = false; say(Platform.share(ctx, e.paths)) })
+                if (!e.paths.first().startsWith("content://") || e.folder.isNotEmpty())
+                    DropdownMenuItem(text = { Text("Show in folder") }, onClick = {
+                        menu = false; say(Platform.showFolder(ctx, e.folder.ifEmpty { e.paths.first() }))
+                    })
+            }
             Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
             Spacer(Modifier.height(8.dp))
@@ -350,13 +394,35 @@ fun TransferCard(e: TransferEvent) {
                 },
                 color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
-            if (!e.finished && e.startMs > 0 && speed > 0) {
+            if (!e.finished && !e.paused && e.startMs > 0 && speed > 0) {
                 val left = (e.total - shown).coerceAtLeast(0)
                 val eta = left * 8.0 / (speed * 1_000_000)
                 Text("${Platform.size(left)} left · ~${eta.toInt()} s", color = TextLo, fontSize = 12.sp)
             }
             if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
+            if (e.route.isNotEmpty()) Text("via ${Proto.routeLabel(e.route)}", color = TextLo, fontSize = 12.sp)
+            if (gone) Text("Moved or deleted", color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            else if (e.finished && e.ok && e.paths.isNotEmpty())
+                Text(if (target != null) "Tap to open · hold for more" else "Tap for options", color = TextLo, fontSize = 11.sp)
+            if (!e.finished) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (e.startMs > 0) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
+                    val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
+                }
+                SmallAction("Cancel", Icons.Filled.Close) { Thread { Sender.userCancel(p, e) }.start() }
+            }
         }
+    }
+}
+
+@Composable
+fun SmallAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(12.dp)).background(Surface2).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = TextHi, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -420,7 +486,7 @@ fun BigButton(label: String, color: Color, modifier: Modifier, dark: Boolean = f
 @Composable
 fun ResultCard(r: JSONObject) {
     VCard {
-        Text("Results · via Router", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        Text("Results · via ${Proto.routeLabel(r.optString("route", "router"))}", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         val rtt = r.optDouble("rttMs", -1.0)
         if (rtt >= 0) Text("Latency: %.1f ms".format(rtt), color = TextLo, fontSize = 13.sp)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -494,6 +560,8 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
     var name by remember { mutableStateOf(Core.myName) }
     var streams by remember { mutableIntStateOf(prefs.getInt("lab_streams", 0)) }
     var chunk by remember { mutableIntStateOf(prefs.getInt("lab_chunk_mb", 0)) }
+    var autoBuf by remember { mutableStateOf(prefs.getBoolean("lab_auto_buf", false)) }
+    var autoRoute by remember { mutableStateOf(prefs.getBoolean("auto_route", true)) }
     val tick by Core.tick.collectAsState()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -524,6 +592,14 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                 else Text("Battery optimization: off for Velox", color = Green, fontSize = 13.sp)
             }
             VCard {
+                Text("Automatic route switch", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("For big transfers (500 MB+) with a PC, move to the fastest route the race found, then come back to the router. The PC app decides which route (it can keep its internet).", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("On", autoRoute) { autoRoute = true; prefs.edit().putBoolean("auto_route", true).apply() }
+                    Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
+                }
+            }
+            VCard {
                 Text("Lab (for testing)", color = TextHi, fontWeight = FontWeight.SemiBold)
                 Text("Streams", color = TextLo, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -532,6 +608,11 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                 Text("Chunk size", color = TextLo, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (v in listOf(0, 1, 4, 8, 16)) Pill(if (v == 0) "Auto" else "$v MB", chunk == v) { chunk = v; prefs.edit().putInt("lab_chunk_mb", v).apply() }
+                }
+                Text("Socket buffers (applies to new connections)", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("Fixed 4 MB", !autoBuf) { autoBuf = false; Proto.autoBuffers = false; prefs.edit().putBoolean("lab_auto_buf", false).apply() }
+                    Pill("System auto", autoBuf) { autoBuf = true; Proto.autoBuffers = true; prefs.edit().putBoolean("lab_auto_buf", true).apply() }
                 }
             }
             Text("Velox ${Proto.VERSION} beta · protocol v1", color = TextLo, fontSize = 12.sp)
@@ -546,4 +627,56 @@ fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (selected) Yellow else Surface2).clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
     )
+}
+
+// ---------------------------------------------------------------- first-run setup
+@Composable
+fun Setup(act: MainActivity, onDone: () -> Unit) {
+    val r = act.resumes.intValue
+    val nearby = remember(r) { act.nearbyOk() }
+    val notif = remember(r) { act.notifOk() }
+    val bt = remember(r) { act.btOk() }
+    val files = remember(r) { Platform.hasAllFiles() }
+    val battery = remember(r) { act.batteryFree() }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Bolt, null, tint = Yellow, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Set up Velox", color = TextHi, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Velox needs these to find devices and move files at full speed. Grant them once and you're done.", color = TextLo, fontSize = 14.sp)
+        SetupRow("Nearby devices & location", "Find devices and use Wi-Fi Direct", nearby) { act.requestRuntime() }
+        SetupRow("Notifications", "Show progress while sending in the background", notif) { act.requestRuntime() }
+        SetupRow("Bluetooth", "For the device beacon (coming in v0.2)", bt) { act.requestRuntime() }
+        SetupRow("All-files access", "Save to Download/Velox and keep original dates", files) { act.openAllFilesAccess() }
+        SetupRow("No battery limits", "Stop Android pausing transfers", battery) { act.openBattery() }
+        Spacer(Modifier.height(4.dp))
+        val all = nearby && notif && bt && files && battery
+        if (!all) BigButton("Grant everything", Red, Modifier.fillMaxWidth()) {
+            when {
+                !nearby || !notif || !bt -> act.requestRuntime()
+                !files -> act.openAllFilesAccess()
+                else -> act.openBattery()
+            }
+        }
+        BigButton(if (all) "Start" else "Continue anyway", if (all) Yellow else Surface2, Modifier.fillMaxWidth(), dark = all, onClick = onDone)
+        if (!all) Text("Tap Grant everything again after each screen until every row is ticked.", color = TextLo, fontSize = 12.sp)
+    }
+}
+
+@Composable
+fun SetupRow(title: String, sub: String, ok: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp))
+            .clickable(enabled = !ok, onClick = onClick).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(if (ok) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = if (ok) Green else TextLo)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(sub, color = TextLo, fontSize = 12.sp)
+        }
+        if (!ok) Text("Allow", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+    }
 }

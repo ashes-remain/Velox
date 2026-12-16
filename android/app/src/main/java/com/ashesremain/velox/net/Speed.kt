@@ -155,6 +155,12 @@ object SpeedState {
         j.put("kind", "race"); j.put("peer", p.name); j.put("at", now())
         race.value = j
         save(j)
+        // Remember the best stream counts the PC measured per route (used by automatic tuning).
+        j.optJSONObject("streams")?.let { st ->
+            val e = Core.ctx.prefs().edit()
+            for (k in st.keys()) e.putInt("best_streams_$k", st.optInt(k))
+            e.apply()
+        }
         val w = j.optString("winner")
         line(if (w.isNotEmpty()) "Fastest route: ${label(w)}" else "Race finished: no working route")
         p.add(InfoEvent(if (w.isNotEmpty()) "Route race: ${label(w)} was fastest" else "Route race finished"))
@@ -182,7 +188,8 @@ object SpeedState {
             try {
                 val ip = p.ip ?: throw IllegalStateException("No address")
                 val r = JSONObject()
-                r.put("kind", "full"); r.put("peer", p.name); r.put("at", now()); r.put("route", "router")
+                r.put("kind", "full"); r.put("peer", p.name); r.put("at", now()); r.put("route", p.route)
+                val f = p.factory()
                 line("Measuring latency…")
                 val pings = (0 until 10).mapNotNull { Core.ping(p) }.sorted()
                 r.put("rttMs", if (pings.isEmpty()) -1.0 else pings[pings.size / 2] / 1000.0)
@@ -195,10 +202,10 @@ object SpeedState {
                 val up = JSONObject(); val down = JSONObject()
                 for (s in listOf(1, 2, 4, 8)) {
                     line("Upload with $s stream${if (s > 1) "s" else ""}…")
-                    up.put(s.toString(), Speed.upload(ip, 3, s))
+                    up.put(s.toString(), Speed.upload(ip, 3, s, f))
                     result.value = JSONObject(r.toString()).put("up", up).put("down", down)
                     line("Download with $s stream${if (s > 1) "s" else ""}…")
-                    down.put(s.toString(), Speed.download(ip, 3, s))
+                    down.put(s.toString(), Speed.download(ip, 3, s, f))
                     result.value = JSONObject(r.toString()).put("up", up).put("down", down)
                 }
                 r.put("up", up); r.put("down", down)
@@ -223,7 +230,7 @@ object SpeedState {
             try {
                 val ip = p.ip ?: throw IllegalStateException("No address")
                 line("60-second download with 4 streams…")
-                val avg = Speed.download(ip, 60, 4) { s -> endurance.value = endurance.value + s }
+                val avg = Speed.download(ip, 60, 4, p.factory()) { s -> endurance.value = endurance.value + s }
                 val e = endurance.value
                 line("Average ${fmt(avg)} Mbps · min ${fmt(e.minOrNull() ?: 0.0)} · max ${fmt(e.maxOrNull() ?: 0.0)}")
                 save(Proto.obj("kind" to "endurance", "peer" to p.name, "at" to now(), "avg" to avg, "samples" to JSONArray(e)))

@@ -16,17 +16,30 @@ import com.ashesremain.velox.net.Core
 import com.ashesremain.velox.ui.VeloxUi
 
 class MainActivity : ComponentActivity() {
-    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    /** Bumped whenever the user comes back to the app, so permission states refresh. */
+    val resumes = androidx.compose.runtime.mutableIntStateOf(0)
+    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumes.intValue++ }
+
+    override fun onResume() { super.onResume(); resumes.intValue++ }
+
+    fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    fun nearbyOk() = granted(Manifest.permission.ACCESS_FINE_LOCATION) &&
+        (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.NEARBY_WIFI_DEVICES))
+    fun notifOk() = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+    fun btOk() = Build.VERSION.SDK_INT < 31 || granted(Manifest.permission.BLUETOOTH_CONNECT)
+    fun setupDone() = getSharedPreferences("velox", MODE_PRIVATE).getBoolean("setup_done", false)
+    fun finishSetup() = getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("setup_done", true).apply()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Core.start(this)
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
-        requestRuntime()
+        if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }
     }
 
-    private fun requestRuntime() {
+    fun requestRuntime() {
         val list = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 33) {
             list += Manifest.permission.NEARBY_WIFI_DEVICES

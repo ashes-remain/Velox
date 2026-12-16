@@ -93,61 +93,150 @@ object Routes {
         SpeedState.line("Wi-Fi Direct group removed")
     }
 
-    /** Joins the PC's hotspot, measures, reports back, and leaves. */
-    fun joinHotspotAndTest(p: Peer, j: JSONObject) {
-        val ssid = j.getString("ssid"); val pass = j.getString("pass"); val ip = j.optString("ip", "192.168.137.1")
+    class Joined(val factory: SocketFactory, val leave: () -> Unit)
+
+    /** Joins a Wi-Fi network (the PC's hotspot) without touching saved networks where possible. */
+    fun joinWifi(ssid: String, pass: String): Joined {
         val ctx = Core.ctx
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        var cleanup: () -> Unit = {}
-        var result = Proto.obj("t" to "hotspot_result", "ok" to false)
-        var factory: SocketFactory = SocketFactory.getDefault()
-        try {
-            SpeedState.line("Joining the PC hotspot $ssid… (approve the prompt if Android asks)")
-            if (Build.VERSION.SDK_INT >= 29) {
-                val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
-                val req = NetworkRequest.Builder()
-                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .setNetworkSpecifier(spec).build()
-                val f = CompletableFuture<Network>()
-                val cb = object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) { f.complete(network) }
-                    override fun onUnavailable() { f.completeExceptionally(IllegalStateException("Could not join the hotspot")) }
-                }
-                cm.requestNetwork(req, cb, 60_000)
-                cleanup = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
-                val net = f.get(65, TimeUnit.SECONDS)
-                factory = net.socketFactory
-            } else {
-                val prev = wm.connectionInfo?.networkId ?: -1
-                val conf = WifiConfiguration().apply { SSID = "\"$ssid\""; preSharedKey = "\"$pass\"" }
-                val id = wm.addNetwork(conf)
-                wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect()
-                cleanup = {
-                    try { wm.removeNetwork(id); if (prev != -1) wm.enableNetwork(prev, true); wm.reconnect() } catch (_: Exception) {}
-                }
-                val end = now() + 25_000
-                while (now() < end) {
-                    val info = wm.connectionInfo
-                    if (info != null && info.ssid == "\"$ssid\"" && wm.dhcpInfo?.ipAddress != 0) break
-                    Thread.sleep(500)
-                }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .setNetworkSpecifier(spec).build()
+            val f = CompletableFuture<Network>()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { f.complete(network) }
+                override fun onUnavailable() { f.completeExceptionally(IllegalStateException("Could not join $ssid")) }
+                override fun onLost(network: Network) { RouteSwitch.lost() }
+            }
+            cm.requestNetwork(req, cb, 60_000)
+            val leave = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
+            val net = try { f.get(65, TimeUnit.SECONDS) } catch (e: Exception) { leave(); throw IllegalStateException(e.cause?.message ?: "Could not join $ssid") }
+            Thread.sleep(1500)
+            return Joined(net.socketFactory, leave)
+        } else {
+            val prev = wm.connectionInfo?.networkId ?: -1
+            val conf = WifiConfiguration().apply { SSID = "\"$ssid\""; preSharedKey = "\"$pass\"" }
+            val id = wm.addNetwork(conf)
+            wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect()
+            val leave = {
+                try { wm.removeNetwork(id); if (prev != -1) wm.enableNetwork(prev, true); wm.reconnect() } catch (_: Exception) {}
+            }
+            val end = now() + 25_000
+            while (now() < end) {
+                val info = wm.connectionInfo
+                if (info != null && info.ssid == "\"$ssid\"" && wm.dhcpInfo?.ipAddress != 0) break
+                Thread.sleep(500)
             }
             Thread.sleep(1500)
+            return Joined(SocketFactory.getDefault(), leave)
+        }
+    }
+
+    /** Joins the PC's hotspot, measures, reports back, and leaves. */
+    fun joinHotspotAndTest(p: Peer, j: JSONObject) {
+        val ssid = j.getString("ssid"); val pass = j.getString("pass"); val ip = j.optString("ip", "192.168.137.1")
+        var joined: Joined? = null
+        var result = Proto.obj("t" to "hotspot_result", "ok" to false)
+        try {
+            SpeedState.line("Joining the PC hotspot $ssid… (approve the prompt if Android asks)")
+            joined = joinWifi(ssid, pass)
+            val factory = joined.factory
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
             val up = Speed.upload(ip, 3, 4, factory)
             val down = Speed.download(ip, 3, 4, factory)
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt)
             SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps")
-            if (Core.oneShot(ip, result, factory)) { cleanup(); return }
+            if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()))
             SpeedState.line("Hotspot route failed: ${result.optString("reason")}")
         }
-        cleanup()
+        joined?.leave()
         // Fall back to the router connection to report.
         if (Core.awaitControl(p, 25_000)) Core.send(p, result)
+    }
+}
+
+/**
+ * Automatic route switching. The Windows app decides (it ran the race) and sets the route up;
+ * this side joins when asked and moves its connection over. Only for big transfers.
+ */
+object RouteSwitch {
+    const val BIG = 500L shl 20
+    @Volatile private var joined: Routes.Joined? = null
+    @Volatile private var peer: Peer? = null
+
+    /** Before a big send to a PC: ask whether to switch. Waits for the switch (or a no). */
+    fun prepare(p: Peer, bytes: Long) {
+        if (bytes < BIG || p.plat != "windows" || p.activeRoute != null) return
+        if (!Core.ctx.prefs().getBoolean("auto_route", true)) return
+        val f = CompletableFuture<JSONObject>()
+        Core.pending["route:" + p.id] = f
+        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes))) { Core.pending.remove("route:" + p.id); return }
+        try { f.get(70, TimeUnit.SECONDS) } catch (_: Exception) {}
+        Core.pending.remove("route:" + p.id)
+        // Give the new control connection a moment.
+        Core.awaitControl(p, 10_000)
+    }
+
+    /** The PC asks this phone to join a route it set up. */
+    fun join(p: Peer, j: JSONObject) {
+        val route = j.optString("route")
+        val ip = j.optString("ip")
+        try {
+            if (route == "hotspot") {
+                p.add(InfoEvent("Switching to the PC hotspot for a faster transfer…"))
+                val jn = Routes.joinWifi(j.getString("ssid"), j.getString("pass"))
+                joined = jn; peer = p
+                p.routeFactory = jn.factory
+                p.routeIp = ip.ifEmpty { "192.168.137.1" }
+                p.activeRoute = "hotspot"
+                // Move the control connection onto the hotspot.
+                val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, jn.factory)
+                val cc = ControlConn(c)
+                cc.send(Core.hello())
+                kotlin.concurrent.thread(isDaemon = true) { cc.loop() }
+            } else if (route == "direct") {
+                // The group is already up (p2p_create); the PC dials us on 192.168.49.1.
+                p.activeRoute = "direct"; peer = p
+            }
+        } catch (e: Exception) {
+            p.add(InfoEvent("Route switch failed (${e.message}); staying on the router"))
+            clear(p)
+            Core.send(p, Proto.obj("t" to "route_failed", "reason" to (e.message ?: "join failed")))
+        }
+    }
+
+    fun onActive(p: Peer, j: JSONObject) {
+        val r = j.optString("route")
+        p.activeRoute = r
+        p.add(InfoEvent("Now on ${Proto.routeLabel(r)}"))
+        Core.pending["route:" + p.id]?.complete(j)
+        Core.publish()
+    }
+
+    /** The PC says the switched route is no longer needed. */
+    fun down(p: Peer) {
+        val r = p.activeRoute ?: return
+        clear(p)
+        if (r == "direct") Routes.removeP2p()
+        p.add(InfoEvent("Back on the router"))
+        Core.publish()
+    }
+
+    /** Called when a transfer ends. The PC decides when to go back; nothing to do here yet. */
+    fun idle(@Suppress("UNUSED_PARAMETER") p: Peer) {}
+
+    fun lost() { peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
+
+    private fun clear(p: Peer) {
+        joined?.leave(); joined = null
+        p.routeIp = null; p.routeFactory = null; p.activeRoute = null
+        p.control?.let { if (Proto.routeOf(it.remoteIp) != "router") it.close() }
     }
 }

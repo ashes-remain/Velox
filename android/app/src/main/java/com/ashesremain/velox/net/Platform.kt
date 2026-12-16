@@ -21,10 +21,86 @@ object Platform {
         else -> Core.ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
-    /** Download/Velox with all-files access; otherwise the app's own folder. */
-    fun receiveRoot(): File =
-        if (hasAllFiles()) File(Environment.getExternalStorageDirectory(), "Download/Velox")
-        else File(Core.ctx.getExternalFilesDir(null), "Velox")
+    val downloadsVelox: File get() = File(Environment.getExternalStorageDirectory(), "Download/Velox")
+
+    /** Always Download/Velox. Falls back to the app's own folder only if Android refuses to write there. */
+    fun receiveRoot(): File {
+        val d = downloadsVelox
+        if (hasAllFiles()) return d
+        try {
+            d.mkdirs()
+            val probe = File(d, ".velox-probe")
+            probe.writeText("ok"); probe.delete()
+            return d
+        } catch (_: Exception) {}
+        return File(Core.ctx.getExternalFilesDir(null), "Velox")
+    }
+
+    fun usingFallbackFolder(): Boolean = receiveRoot() != downloadsVelox
+
+    // ---------- opening received files ----------
+    private fun uriFor(path: String): Uri =
+        if (path.startsWith("content://")) Uri.parse(path)
+        else androidx.core.content.FileProvider.getUriForFile(Core.ctx, Core.ctx.packageName + ".files", File(path))
+
+    fun exists(path: String): Boolean = try {
+        if (path.startsWith("content://")) {
+            Core.ctx.contentResolver.openFileDescriptor(Uri.parse(path), "r")?.use { true } ?: false
+        } else File(path).exists()
+    } catch (_: Exception) { false }
+
+    fun mime(path: String): String {
+        if (path.startsWith("content://")) return Core.ctx.contentResolver.getType(Uri.parse(path)) ?: "*/*"
+        val ext = path.substringAfterLast('.', "").lowercase()
+        return android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+    }
+
+    /** Opens with the system "Open with" chooser. Returns an error message, or null. */
+    fun open(ctx: Context, path: String): String? {
+        if (!exists(path)) return "This file was moved or deleted"
+        return try {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uriFor(path), mime(path))
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(android.content.Intent.createChooser(i, "Open with")
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: Exception) { "No app can open this file" }
+    }
+
+    fun share(ctx: Context, paths: List<String>): String? {
+        val ok = paths.filter { exists(it) }
+        if (ok.isEmpty()) return "These files were moved or deleted"
+        return try {
+            val uris = ArrayList(ok.map { uriFor(it) })
+            val i = if (uris.size == 1)
+                android.content.Intent(android.content.Intent.ACTION_SEND).putExtra(android.content.Intent.EXTRA_STREAM, uris[0]).setType(mime(ok[0]))
+            else android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, uris).setType("*/*")
+            i.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ctx.startActivity(android.content.Intent.createChooser(i, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: Exception) { "Could not share: ${e.message}" }
+    }
+
+    /** Opens the folder in the system Files app (best effort; varies by phone). */
+    fun showFolder(ctx: Context, path: String): String? {
+        val f = File(path)
+        val dir = if (f.isDirectory) f else f.parentFile ?: receiveRoot()
+        val root = Environment.getExternalStorageDirectory().absolutePath
+        val tries = mutableListOf<android.content.Intent>()
+        if (dir.absolutePath.startsWith(root)) {
+            val rel = dir.absolutePath.removePrefix(root).trimStart('/')
+            val doc = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
+            tries += android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(doc, DocumentsContract.Document.MIME_TYPE_DIR)
+            tries += android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.document/directory")
+        }
+        tries += android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+        for (i in tries) try {
+            ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            return null
+        } catch (_: Exception) {}
+        return "Open your Files app: Download/Velox"
+    }
 
     fun linkInfo(): JSONObject {
         val o = JSONObject()
