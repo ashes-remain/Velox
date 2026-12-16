@@ -510,17 +510,17 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                     DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
                         for (r in listOf("all", "router", "hotspot", "direct")) {
                             val why = when {
-                                r == "all" && !pc -> "only Router between two phones for now"
-                                (r == "hotspot" || r == "direct") && !pc -> "between two phones: coming in v0.2"
+                                r == "hotspot" && !pc -> "not between two phones (Wi-Fi Direct does the job)"
+                                r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10 or newer"
                                 else -> ""
                             }
                             DropdownMenuItem(
-                                enabled = why.isEmpty() || r == "all",
+                                enabled = why.isEmpty(),
                                 text = {
                                     Column {
                                         Text(routeName(r), fontWeight = FontWeight.SemiBold)
                                         if (why.isNotEmpty()) Text(why, fontSize = 11.sp, color = TextLo)
-                                        else if (r == "direct") Text("The PC goes offline during this test", fontSize = 11.sp, color = TextLo)
+                                        else if (r == "direct") Text(if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi", fontSize = 11.sp, color = TextLo)
                                     }
                                 },
                                 onClick = { route = r; pick = false }
@@ -529,7 +529,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                     }
                 }
                 BigButton("Test", Yellow, Modifier.weight(1f), dark = true, enabled = !running) {
-                    SpeedState.startTest(p, if (!pc) "router" else route)
+                    SpeedState.startTest(p, route)
                 }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }

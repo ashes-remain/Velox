@@ -170,6 +170,19 @@ Normally the device with the lower id dials the control connection. If a device 
 
 Every device advertises manufacturer data, company `0xFFFF`: `'V' 'X' ver plat routes id[4] name`. `plat`: 1 Android, 2 Windows. `id[4]` = first 8 hex digits of the device id. `name` = up to 14 bytes UTF-8. Phones add a scan response, company `0xFFFE`: `'V' 'W' ssid`. `routes` bits: 1 on a router network · 2 can host Wi-Fi Direct · 4 can host a hotspot · 8 hotspot on.
 
-GATT service `7e1a0001-5643-4f58-9a1e-56454c4f5801`, characteristic `7e1a0002-…` (read/write). Write one byte: `1` = "PC, start your hotspot", `2` = "phone, create a Wi-Fi Direct group". `3` + PC id[4] (PC → phone) = "join my hotspot": the phone then does `1`. `5` + phone id[4] (phone → PC) = "connect us the best way": the PC answers with hotspot details, or `{"do":"direct"}` and sets up Wi-Fi Direct itself. The choice follows the saved test results (hotspot if within 15%).
+GATT service `7e1a0001-5643-4f58-9a1e-56454c4f5801`, characteristic `7e1a0002-…` (read/write). Write one byte: `1` = "PC, start your hotspot", `2` = "phone, create a Wi-Fi Direct group". `3` + PC id[4] (PC → phone) = "join my hotspot": the phone then does `1`. `4` + PC id[4] + ssid `\0` password (PC → phone) = "join my hotspot" (the PC sends the details; the phone doesn't connect back). `5` + phone id[4] + pref (phone → PC; pref 0 = PC picks, 1 = hotspot, 2 = Wi-Fi Direct) = "connect us": the PC answers with hotspot details, or `{"do":"direct"}` and sets up Wi-Fi Direct itself. `7` = "close the Wi-Fi Direct group you made for me". Long writes (prepared writes) are accepted. The PC's connectable advert carries service data `'V' 'X' id[4]` so a phone can tell it apart. The choice follows the saved test results (hotspot if within 15%).
 
 With no shared router, the speed test is coordinated over Bluetooth: the PC links the hotspot (`3`), measures, closes it; links Wi-Fi Direct (`2`), measures, closes it; then reconnects on the best and reports. Then read (repeat while it returns `{"wait":true}`): `{ssid, pass, ip, id, name}` or `{error}` / `p2p_failed`. The asking side joins that network and opens a normal control connection to `ip`. The link is held until idle for 5 minutes. The beacon does not encrypt anything yet (encryption is planned).
+
+
+## 10. Route picked by hand
+
+`route_set` {`route`: auto | router | hotspot | direct} (phone → PC): the PC sets that route up and keeps it until changed (`auto` clears it). Not saved: every start is Auto.
+
+## 11. Phone ↔ phone Wi-Fi Direct
+
+One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` over Bluetooth); the other joins as a Wi-Fi Direct client (Android 10+, no prompt) and both keep their normal Wi-Fi. Data connections go to the group owner's address (`192.168.49.1`); the control connection stays on the router when there is one. `p2p_end` (or GATT `7`) closes the group.
+
+## 12. QR pairing
+
+`velox://pair?v=1&id=…&n=…&pl=windows|android&ips=<router addresses>` plus, for a PC, `s`/`p`/`gw` (its hotspot), or for a phone, `ds`/`dp`/`gw` (its Wi-Fi Direct group). The scanner tries the router addresses first, then the hotspot or group.
