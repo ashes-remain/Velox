@@ -267,6 +267,7 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is InfoEvent -> last.text
+                    is ResumeEvent -> "Continue ${last.title}?"
                     null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = TextLo, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
