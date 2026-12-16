@@ -34,6 +34,8 @@ class TransferEvent(
     override val time: Long = now()
 ) : Event() {
     val done = AtomicLong(0)
+    /** Bytes the receiver has confirmed (sender side only); -1 until the first report. */
+    val confirmed = AtomicLong(-1)
     @Volatile var status = "Queued"
     @Volatile var finished = false
     @Volatile var ok = false
@@ -41,10 +43,11 @@ class TransferEvent(
     @Volatile var endMs = 0L
     @Volatile var detail = ""
     @Volatile var streams = 0
+    fun shown(): Long { val c = confirmed.get(); return if (c >= 0) c else done.get() }
     fun mbps(): Double {
         val end = if (finished) endMs else now()
         val ms = end - startMs
-        return if (startMs == 0L || ms <= 0) 0.0 else done.get() * 8.0 / ms / 1000.0
+        return if (startMs == 0L || ms <= 0) 0.0 else shown() * 8.0 / ms / 1000.0
     }
 }
 
@@ -316,6 +319,7 @@ object Core {
             "offer" -> Receiver.onOffer(p, cc, j)
             "accept", "wait", "reject" -> pending[j.optString("xfer")]?.complete(j)
             "done" -> pending["done:" + j.optString("xfer")]?.complete(j)
+            "progress" -> Sender.onProgress(j)
             "cancel" -> { Receiver.cancel(j.optString("xfer")); pending["done:" + j.optString("xfer")]?.complete(Proto.obj("ok" to false, "error" to "Cancelled by ${p.name}")) }
             "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)

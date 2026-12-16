@@ -5,7 +5,7 @@
         Title="Velox" Width="1180" Height="760" MinWidth="820" MinHeight="520"
         Background="{StaticResource Bg}" Foreground="{StaticResource TextHi}"
         FontFamily="Segoe UI" AllowDrop="True" Drop="OnDrop" DragOver="OnDragOver"
-        Icon="velox.ico">
+        >
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Vis"/>
 

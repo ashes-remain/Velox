@@ -54,6 +54,9 @@ public sealed class TransferItem : EventItem
     public long Total { get; }
     public int Files { get; }
     public long Done;
+    /// <summary>Bytes the receiver confirmed (sender side); -1 until the first report.</summary>
+    public long Confirmed = -1;
+    public long Shown { get { long c = Interlocked.Read(ref Confirmed); return c >= 0 ? c : Interlocked.Read(ref Done); } }
     public volatile string Status = "Queued";
     public volatile bool Finished;
     public volatile bool Ok;
@@ -62,7 +65,7 @@ public sealed class TransferItem : EventItem
     public int Streams;
 
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-    public double Percent => Total > 0 ? Math.Clamp(Interlocked.Read(ref Done) * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
+    public double Percent => Total > 0 ? Math.Clamp(Shown * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
     public string Summary => $"{Files} file{(Files == 1 ? "" : "s")} · {Fmt.Size(Total)} · {Status}";
     public double Mbps
     {
@@ -71,7 +74,7 @@ public sealed class TransferItem : EventItem
             if (StartMs == 0) return 0;
             long end = Finished ? EndMs : Proto.NowMs();
             long ms = end - StartMs;
-            return ms <= 0 ? 0 : Interlocked.Read(ref Done) * 8.0 / ms / 1000.0;
+            return ms <= 0 ? 0 : Shown * 8.0 / ms / 1000.0;
         }
     }
     public string SpeedText
@@ -79,13 +82,25 @@ public sealed class TransferItem : EventItem
         get
         {
             if (StartMs == 0) return "";
-            var s = $"{Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
+            var s = $"{(int)Percent}% · {Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
             if (Finished) s += $" · {(EndMs - StartMs) / 1000.0:0.0} s";
             return s;
         }
     }
-    public string DetailText => Detail;
+    public string DetailText
+    {
+        get
+        {
+            if (!Finished && StartMs > 0 && Mbps > 0)
+            {
+                long left = Math.Max(0, Total - Shown);
+                var eta = $"{Fmt.Size(left)} left · ~{(int)(left * 8.0 / (Mbps * 1_000_000))} s";
+                return Detail.Length > 0 ? eta + " · " + Detail : eta;
+            }
+            return Detail;
+        }
+    }
     public bool Failed => Finished && !Ok;
     public override void Refresh() => RaiseAll();
 }

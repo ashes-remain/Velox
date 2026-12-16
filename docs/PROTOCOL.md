@@ -61,6 +61,7 @@ Connection rule: when a device sees a discovered peer with no live control conne
 | `accept` | receiver → sender | `xfer`, `skip[]` | `skip` = file indexes already present (same size + date). |
 | `wait` | receiver → sender | `xfer` | Link busy; sender retries in 2 s. |
 | `reject` | receiver → sender | `xfer`, `reason` | e.g. not enough space. |
+| `progress` | receiver → sender | `xfer`, `done` | Every ~400 ms while receiving. Both devices display the receiver's confirmed byte count. |
 | `done` | receiver → sender | `xfer`, `ok`, `files`, `bytes`, `ms`, `datesOk`, `datesFailed`, `renamed`, `error?` | Final report. |
 | `cancel` | any | `xfer` | Abort transfer. |
 | `linkinfo_req` / `linkinfo` | any | `wifi{}` | Radio details for the speed test. |

@@ -354,6 +354,7 @@ public static class Node
             case "offer": Receiver.OnOffer(p, cc, j); break;
             case "accept": case "wait": case "reject": Complete(Proto.S(j, "xfer")); break;
             case "done": Complete("done:" + Proto.S(j, "xfer")); break;
+            case "progress": Sender.OnProgress(Proto.S(j, "xfer"), Proto.L(j, "done")); break;
             case "cancel":
                 Receiver.Cancel(Proto.S(j, "xfer"));
                 if (Pending.TryGetValue("done:" + Proto.S(j, "xfer"), out var dt))

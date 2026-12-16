@@ -122,6 +122,14 @@ public static class Files
 // ============================== SENDING ==============================
 public static class Sender
 {
+    static readonly ConcurrentDictionary<string, TransferItem> ActiveOut = new();
+
+    /// <summary>Receiver-confirmed progress, so both devices show the same numbers.</summary>
+    public static void OnProgress(string xfer, long done)
+    {
+        if (ActiveOut.TryGetValue(xfer, out var ev)) Interlocked.Exchange(ref ev.Confirmed, done);
+    }
+
     public static void Enqueue(Peer p, string title, List<Src> items)
     {
         var files = items.Where(i => !i.Dir).ToList();
@@ -204,6 +212,7 @@ public static class Sender
         Interlocked.Exchange(ref ev.Done, skipped);
         if (skip.Count > 0) ev.Detail = $"{skip.Count} already there, skipped";
         var doneT = Node.Expect("done:" + xfer);
+        ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
         ev.Status = "Sending";
         ev.StartMs = Proto.NowMs();
@@ -232,7 +241,9 @@ public static class Sender
             }
             ev.Status = "Finishing…";
             var r = Node.Await("done:" + xfer, doneT, 180_000) ?? Proto.Obj(("ok", false), ("error", "No final report"));
-            ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok"); ev.Finished = true;
+            ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok");
+            if (ev.Ok) Interlocked.Exchange(ref ev.Confirmed, ev.Total);
+            ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
             if (ev.Ok)
             {
@@ -245,6 +256,7 @@ public static class Sender
         finally
         {
             foreach (var h in handles.Values) try { h.Dispose(); } catch { }
+            ActiveOut.TryRemove(xfer, out _);
             Interlocked.Decrement(ref Node.ActiveBulk);
         }
     }
@@ -372,6 +384,15 @@ public static class Receiver
             inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
             p.Add(inc.Ev);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip)));
+            Node.Bg(() =>
+            {
+                while (Volatile.Read(ref inc.Finished) == 0)
+                {
+                    Thread.Sleep(400);
+                    if (Volatile.Read(ref inc.Finished) == 0)
+                        Node.Send(p, Proto.Obj(("t", "progress"), ("xfer", xfer), ("done", Interlocked.Read(ref inc.Ev.Done))));
+                }
+            }, "progress");
         }
         catch (Exception e)
         {

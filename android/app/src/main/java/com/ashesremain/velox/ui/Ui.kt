@@ -314,33 +314,48 @@ fun EventView(e: Event, tick: Long) {
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(4.dp))
-        is TransferEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
-            val pct = if (e.total > 0) (e.done.get().toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
-            Column(
-                Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (e.mine) Color(0xFF1F1416) else Surface1)
-                    .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp)).padding(12.dp)
-            ) {
-                Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = if (e.finished && !e.ok) Red else Yellow, trackColor = Line
-                )
-                Spacer(Modifier.height(6.dp))
-                val speed = e.mbps()
-                val secs = if (e.startMs > 0) ((if (e.finished) e.endMs else now()) - e.startMs) / 1000.0 else 0.0
-                Text(
-                    buildString {
-                        if (e.startMs > 0) append("${SpeedState.fmt(speed / 8)} MB/s · ${SpeedState.fmt(speed)} Mbps")
-                        if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
-                        if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
-                    },
-                    color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                )
-                if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
+        is TransferEvent -> TransferCard(e)
+    }
+}
+
+/** Reads the global tick itself, so the card redraws live while a transfer runs. */
+@Composable
+fun TransferCard(e: TransferEvent) {
+    val t = Core.tick.collectAsState().value
+    val shown = e.shown()
+    val pct = if (e.total > 0) (shown.toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
+    val endT = if (e.finished) e.endMs else maxOf(t, e.startMs)
+    val secs = if (e.startMs > 0) (endT - e.startMs) / 1000.0 else 0.0
+    val speed = e.mbps()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
+        Column(
+            Modifier.width(290.dp).clip(RoundedCornerShape(18.dp))
+                .background(if (e.mine) Color(0xFF1F1416) else Surface1)
+                .border(1.dp, if (e.mine) Color(0xFF4A1F1C) else Line, RoundedCornerShape(18.dp)).padding(12.dp)
+        ) {
+            Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = if (e.finished && !e.ok) Red else Yellow, trackColor = Line
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                buildString {
+                    append("${(pct * 100).toInt()}%")
+                    if (e.startMs > 0) append(" · ${SpeedState.fmt(speed / 8)} MB/s · ${SpeedState.fmt(speed)} Mbps")
+                    if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
+                    if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
+                },
+                color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+            )
+            if (!e.finished && e.startMs > 0 && speed > 0) {
+                val left = (e.total - shown).coerceAtLeast(0)
+                val eta = left * 8.0 / (speed * 1_000_000)
+                Text("${Platform.size(left)} left · ~${eta.toInt()} s", color = TextLo, fontSize = 12.sp)
             }
+            if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
         }
     }
 }

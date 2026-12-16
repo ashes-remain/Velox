@@ -50,6 +50,13 @@ object Tuning {
 
 // ============================== SENDING ==============================
 object Sender {
+    private val active = ConcurrentHashMap<String, TransferEvent>()
+
+    /** Receiver-confirmed progress, so both devices show the same numbers. */
+    fun onProgress(j: JSONObject) {
+        active[j.optString("xfer")]?.confirmed?.set(j.optLong("done"))
+    }
+
     fun enqueue(p: Peer, title: String, items: List<Src>) {
         val files = items.filter { !it.dir }
         val ev = TransferEvent(UUID.randomUUID().toString(), true, title, files.sumOf { it.size }, files.size)
@@ -123,6 +130,7 @@ object Sender {
         if (skip.isNotEmpty()) ev.detail = "${skip.size} already there, skipped"
         val doneF = CompletableFuture<JSONObject>()
         Core.pending["done:$xfer"] = doneF
+        active[xfer] = ev
         Core.activeBulk.incrementAndGet()
         ev.status = "Sending"
         ev.startMs = now()
@@ -147,7 +155,9 @@ object Sender {
             }
             ev.status = "Finishing…"
             val r = try { doneF.get(180, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("ok" to false, "error" to "No final report") }
-            ev.endMs = now(); ev.finished = true; ev.ok = r.optBoolean("ok")
+            ev.endMs = now(); ev.ok = r.optBoolean("ok")
+            if (ev.ok) ev.confirmed.set(ev.total)
+            ev.finished = true
             ev.status = if (ev.ok) "Delivered" else "Failed: ${r.optString("error")}"
             if (ev.ok) {
                 val parts = mutableListOf<String>()
@@ -159,6 +169,7 @@ object Sender {
         } finally {
             readers.values.forEach { it.close() }
             Core.pending.remove("done:$xfer")
+            active.remove(xfer)
             Core.activeBulk.decrementAndGet()
         }
     }
@@ -292,6 +303,12 @@ object Receiver {
             ev.status = "Receiving"; ev.startMs = now(); ev.streams = inc.streams
             p.add(ev)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip))
+            thread(isDaemon = true, name = "velox-progress") {
+                while (!inc.finished.get()) {
+                    Thread.sleep(400)
+                    if (!inc.finished.get()) Core.send(p, Proto.obj("t" to "progress", "xfer" to xfer, "done" to ev.done.get()))
+                }
+            }
         } catch (e: Exception) {
             cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Receiver error: ${e.message}"))
         }
