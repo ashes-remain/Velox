@@ -61,7 +61,7 @@ class TransferEvent(
         return (end - startMs - p).coerceAtLeast(0)
     }
     fun mbps(): Double { val ms = activeMs(); return if (ms <= 0) 0.0 else shown() * 8.0 / ms / 1000.0 }
-    fun setPaused(on: Boolean) {
+    fun applyPause(on: Boolean) {
         if (on == paused) return
         if (on) pauseStart = now() else { if (pauseStart > 0) pausedMs += now() - pauseStart; pauseStart = 0 }
         paused = on

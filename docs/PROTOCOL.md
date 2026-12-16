@@ -63,7 +63,8 @@ Connection rule: when a device sees a discovered peer with no live control conne
 | `reject` | receiver → sender | `xfer`, `reason` | e.g. not enough space. |
 | `progress` | receiver → sender | `xfer`, `done` | Every ~400 ms while receiving. Both devices display the receiver's confirmed byte count. |
 | `done` | receiver → sender | `xfer`, `ok`, `files`, `bytes`, `ms`, `datesOk`, `datesFailed`, `renamed`, `error?` | Final report. |
-| `cancel` | any | `xfer` | Abort transfer. |
+| `cancel` | any | `xfer` | Abort the transfer (either side, queued or running). The receiver deletes its `.velox-part` files. |
+| `pause` | any | `xfer`, `on` | Pause (`on: true`) or resume. The sender stops handing out chunks; paused time is left out of the speed. |
 | `linkinfo_req` / `linkinfo` | any | `wifi{}` | Radio details for the speed test. |
 | `race_start` | any → Windows | | Ask the Windows side to run the route race. |
 | `race_progress` | Windows → phone | `text` | Status line. |
@@ -72,8 +73,14 @@ Connection rule: when a device sees a discovered peer with no live control conne
 | `p2p_failed` | phone → Windows | `reason` | |
 | `p2p_end` | Windows → phone | | Remove the group. May arrive over any path. |
 | `hotspot_join` | Windows → phone | `ssid`, `pass`, `ip` | Phone joins the PC hotspot and runs the test itself. |
-| `hotspot_result` | phone → Windows | `ok`, `up`, `down`, `rtt`, `reason?` | Sent as a one-shot over whichever path works. |
-| `race_result` | Windows → phone | `routes[]`, `winner` | `routes[]`: `{route, ok, up, down, rtt, note}`; speeds in Mbit/s. |
+| `hotspot_result` | phone → Windows | `ok`, `up`, `down`, `rtt`, `streams`, `reason?` | Sent as a one-shot over whichever path works. |
+| `race_result` | Windows → phone | `routes[]`, `winner`, `streams{}` | `routes[]`: `{route, ok, up, down, rtt, note, streams}`; speeds in Mbit/s. `streams{}` = best stream count per route. |
+| `route_want` | phone → Windows | `bytes` | Phone is about to send a big job (500 MB+). Windows answers `route_active` or `route_none`. |
+| `route_join` | Windows → phone | `route`, `ssid?`, `pass?`, `ip?` | Join the route Windows set up. `hotspot`: phone joins, then opens a new control connection to `ip`. `direct`: the group from `p2p_create` is already up; Windows dials `192.168.49.1`. |
+| `route_failed` | phone → Windows | `reason` | Could not join; stay on the router. |
+| `route_active` | Windows → phone | `route` | The switched route is live (sent on the new control connection). |
+| `route_none` | Windows → phone | | No switch; send over the current route. |
+| `route_down` | Windows → phone | | Idle for ~15 s: leave the switched route, go back to the router. |
 
 ## 4. Transfers
 
@@ -133,10 +140,21 @@ A full test runs latency (10 pings), then upload and download with 1, 2, 4 and 8
 
 ## 6. Route race
 
-Run by the Windows app (either side can request it with `race_start`). Each route gets 4-stream upload and download tests of 3 s each.
+Run by the Windows app (either side can request it with `race_start`). Each route is tested with 2, 4 and 8 streams, upload and download, 2 s each; the best stream count is kept per route and used by automatic tuning for files of 64 MB+.
 
 1. **Router:** test over the current shared network.
-2. **Wi-Fi Direct (phone hosts):** `p2p_create` → phone replies `p2p_ready` → Windows joins the group as a normal Wi-Fi client, tests against `ip`, sends `p2p_end`, then reconnects to its previous Wi-Fi network.
-3. **Hotspot (PC hosts):** Windows starts its Mobile Hotspot with a temporary name and password → `hotspot_join` → phone joins, tests against `ip`, sends `hotspot_result` → Windows stops the hotspot and restores its previous hotspot settings.
+2. **Hotspot (PC hosts):** Windows starts its Mobile Hotspot with a temporary name and password (or reuses one that is already on) → `hotspot_join` → phone joins, tests against `ip`, sends `hotspot_result` → Windows stops the hotspot (only if it started it) and restores its previous settings. Windows waits up to ~25 s for its internet profile before starting.
+3. **Wi-Fi Direct (phone hosts):** `p2p_create` → phone replies `p2p_ready` → Windows joins the group as a normal Wi-Fi client, tests against `ip`, sends `p2p_end`, then reconnects to its previous Wi-Fi network. Last, because the PC leaves its Wi-Fi for it.
 
-The fastest working route (by the lower of up/down) is the `winner`.
+The fastest working route (by the lower of up/down) is the `winner`. Windows stores the result per phone.
+
+## 7. Automatic route switch
+
+For jobs of 500 MB+ between a PC and a phone, using the last race with that phone. Policy (Windows setting):
+
+- **Keep the PC's internet** (default): if the best route that keeps the PC online (router or hotspot) scores within 15% of the fastest, use it; otherwise the fastest.
+- **Always fastest.**
+
+If the pick is the router, nothing changes. Otherwise Windows sets the route up (`route_join`), both sides move the control connection to it, and data streams follow the control connection's address. After ~15 s with nothing to send, Windows sends `route_down` and both return to the router.
+
+Routes are recognised by subnet: `192.168.137.x` = PC hotspot, `192.168.49.x` = Wi-Fi Direct, anything else = router. Discovery `paths` lists the routes the sender has addresses on.

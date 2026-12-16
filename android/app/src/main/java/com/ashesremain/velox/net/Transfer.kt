@@ -60,14 +60,14 @@ object Sender {
     /** Pause or resume (from the other side). */
     fun setPaused(xfer: String, on: Boolean) {
         val ev = active[xfer] ?: return
-        ev.setPaused(on)
+        ev.applyPause(on)
         if (!on) synchronized(pauseLock) { pauseLock.notifyAll() }
     }
 
     /** The user pressed Pause/Resume on this device (works on both sending and receiving cards). */
     fun userPause(p: Peer, ev: TransferEvent, on: Boolean) {
         if (ev.finished) return
-        ev.setPaused(on)
+        ev.applyPause(on)
         if (ev.mine) { if (!on) synchronized(pauseLock) { pauseLock.notifyAll() } }
         else Receiver.setPaused(ev.xfer, on)
         Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on))
@@ -103,7 +103,7 @@ object Sender {
 
     private fun markCancelled(ev: TransferEvent, msg: String) {
         if (ev.finished) return
-        ev.setPaused(false)
+        ev.applyPause(false)
         ev.status = msg; ev.finished = true; ev.ok = false; ev.endMs = now()
         History.touch()
     }
@@ -323,7 +323,7 @@ class Incoming(
 object Receiver {
     private val incoming = ConcurrentHashMap<String, Incoming>()
 
-    fun setPaused(xfer: String, on: Boolean) { incoming[xfer]?.ev?.setPaused(on) }
+    fun setPaused(xfer: String, on: Boolean) { incoming[xfer]?.ev?.applyPause(on) }
 
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
@@ -457,7 +457,7 @@ object Receiver {
         val paths = inc.scan.toTypedArray()
         if (paths.isNotEmpty()) try { MediaScannerConnection.scanFile(Core.ctx, paths, null, null) } catch (_: Exception) {}
         val ev = inc.ev
-        ev.setPaused(false)
+        ev.applyPause(false)
         ev.endMs = now(); ev.finished = true; ev.ok = ok
         History.touch()
         RouteSwitch.idle(inc.peer)
@@ -476,7 +476,7 @@ object Receiver {
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
         cleanup(inc)
-        inc.ev.setPaused(false)
+        inc.ev.applyPause(false)
         inc.ev.status = if (msg.startsWith("Cancelled")) msg else "Failed: $msg"
         inc.ev.finished = true; inc.ev.ok = false; inc.ev.endMs = now()
         History.touch()
