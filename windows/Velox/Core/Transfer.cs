@@ -9,16 +9,16 @@ namespace Velox.Core;
 
 public static class Tuning
 {
-    public static (int streams, int chunk) Pick(List<Src> items, string route = "router")
+    public static (int streams, int chunk) Pick(List<Src> items, string route = "router", string peerId = "")
     {
         var files = items.Where(i => !i.Dir).ToList();
         long total = files.Sum(f => f.Size);
         long avg = files.Count == 0 ? 0 : total / files.Count;
         int streams = total < (8L << 20) ? 1 : avg < (4L << 20) ? 2 : 4;
         int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
-        // Best stream count the route race measured for this route.
-        int learned = Settings.GetInt("best_streams_" + route);
-        if (learned > 0 && total >= (64L << 20)) streams = learned;
+        // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
+        int learned = Settings.GetInt($"bs_{peerId}_{route}");
+        if (total >= (64L << 20)) streams = learned > 0 ? learned : Math.Max(streams, 4);
         int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
         if (ps > 0) streams = ps;
         if (pc > 0) chunk = pc << 20;
@@ -290,7 +290,7 @@ public static class Sender
     {
         var ev = job.Ev;
         var xfer = ev.Xfer;
-        var (streams, picked) = Tuning.Pick(job.Items, p.Route);
+        var (streams, picked) = Tuning.Pick(job.Items, p.Route, p.Id);
         int chunk = job.ResumeChunk > 0 ? job.ResumeChunk : picked;
         ev.Streams = streams;
         var arr = new JsonArray();

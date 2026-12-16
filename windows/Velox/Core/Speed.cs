@@ -48,12 +48,14 @@ public static class Speed
         long bytes = 0, maxUs = 0;
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
-            using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)));
+            using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)), 3000);
+            // A write to a link that died must not block (that made tests hang for minutes).
+            c.Sock.SendTimeout = 4000;
             var end = Stopwatch.GetTimestamp() + secs * Stopwatch.Frequency;
             while (Stopwatch.GetTimestamp() < end) c.Out.Write(Payload);
             c.Out.Flush();
             c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send);
-            c.Sock.ReceiveTimeout = 15000;
+            c.Sock.ReceiveTimeout = 4000;
             long b = Proto.ReadInt64(c.In), us = Proto.ReadInt64(c.In);
             Interlocked.Add(ref bytes, b);
             lock (Payload) if (us > maxUs) maxUs = us;
@@ -67,8 +69,8 @@ public static class Speed
         long bytes = 0, maxUs = 0;
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
-            using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)));
-            c.Sock.ReceiveTimeout = 15000;
+            using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)), 3000);
+            c.Sock.ReceiveTimeout = 4000;
             var buf = new byte[1 << 20];
             long first = 0;
             while (true)

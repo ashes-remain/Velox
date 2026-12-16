@@ -23,7 +23,7 @@ object Budget {
     private val cleanups = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
     fun start(totalMs: Long) { stopped = false; end = now() + totalMs; stepEnd = end; cleanups.clear() }
-    fun finish() { end = Long.MAX_VALUE; stepEnd = Long.MAX_VALUE; cleanups.clear() }
+    fun finish() { stopped = false; end = Long.MAX_VALUE; stepEnd = Long.MAX_VALUE; cleanups.clear() }
     val active get() = end != Long.MAX_VALUE
 
     /** Runs [block] with at most [ms] of the run's time; the next step can't be eaten into. */

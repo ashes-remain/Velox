@@ -267,6 +267,7 @@
                                 <Button.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem x:Name="EnduranceItem" Header="60 s endurance" Click="OnEndurance"/>
+                                        <MenuItem Header="Copy debug log" Click="OnCopyLog"/>
                                         <MenuItem Header="Export history" Click="OnExport"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>

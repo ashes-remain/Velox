@@ -122,7 +122,7 @@ public static class Node
         new Thread(() => { try { a(); } catch { } }) { IsBackground = true, Name = name }.Start();
     }
 
-    public static void Say(string s) => Log?.Invoke(s);
+    public static void Say(string s) { Dbg.Log("pc", s); Log?.Invoke(s); }
 
     public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
     public static IEnumerable<Peer> AllPeers() => PeerMap.Values.ToList();
@@ -353,7 +353,7 @@ public static class Node
 
     public static bool AwaitControl(Peer p, int ms)
     {
-        var end = Proto.NowMs() + ms;
+        var end = Proto.NowMs() + Budget.Cap(ms);
         while (Proto.NowMs() < end)
         {
             if (p.Control != null) return true;
@@ -386,7 +386,8 @@ public static class Node
 
     public static JsonObject? Await(string key, TaskCompletionSource<JsonObject> t, int ms)
     {
-        try { return t.Task.Wait(ms) ? t.Task.Result : null; }
+        // Within the time budget (a test or a route switch), and right away when Stop is pressed.
+        try { return Budget.WaitTask(t.Task, ms) && t.Task.IsCompletedSuccessfully ? t.Task.Result : null; }
         finally { Pending.TryRemove(key, out _); }
     }
 
@@ -451,6 +452,7 @@ public static class Node
                 Receiver.Cancel(Proto.S(j, "xfer"), notify: false);
                 Sender.CancelRemote(Proto.S(j, "xfer"), p.Name);
                 break;
+            case "race_stop": Race.Stop(p); break;
             case "pause":
                 Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
                 Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));

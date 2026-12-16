@@ -322,7 +322,16 @@ public partial class MainWindow : Window
     void SetTesting(bool on)
     {
         _testing = on;
-        TestBtn.IsEnabled = EnduranceItem.IsEnabled = !on;
+        EnduranceItem.IsEnabled = !on;
+        // While a test runs the button stops it (every test ends within 90 s anyway).
+        TestBtn.Content = on ? "Stop" : "Test";
+        TestBtn.IsEnabled = true;
+    }
+
+    void OnCopyLog(object sender, RoutedEventArgs e)
+    {
+        try { Clipboard.SetText(Dbg.Text()); AddSpeedLine("Debug log copied: paste it to Claude."); }
+        catch (Exception ex) { AddSpeedLine("Couldn't copy the log: " + ex.Message); }
     }
 
     string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
@@ -335,7 +344,7 @@ public partial class MainWindow : Window
             "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
             "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
             "direct" => Wlan.HasWifi() ? "Deep test of Wi-Fi Direct. The PC goes offline during this test." : "Not available: this PC has no Wi-Fi adapter.",
-            _ => "Quick race over every route (about 30–60 s). The winner is saved for automatic switching."
+            _ => "Quick race over every route (at most 90 s). The winner is saved for automatic switching."
         };
     }
 
@@ -343,7 +352,8 @@ public partial class MainWindow : Window
 
     void OnTest(object sender, RoutedEventArgs e)
     {
-        var p = _peer; if (p == null || _testing) return;
+        if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
+        var p = _peer; if (p == null) return;
         var route = PickedRoute;
         if (route == "router" || p.Plat != "android") { OnFullTest(sender, e); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
