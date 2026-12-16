@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/v*']
     tags: ['v*']
   workflow_dispatch:
 
@@ -18,7 +18,9 @@ jobs:
       - name: Version
         id: ver
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.1.0-beta.dev${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}";
+          elif [[ "$GITHUB_REF" == refs/heads/release/v* ]]; then V="${GITHUB_REF#refs/heads/release/v}";
+          else V="0.1.0-beta.dev${GITHUB_RUN_NUMBER}"; fi
           echo "name=$V" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4
@@ -67,7 +69,9 @@ jobs:
         id: ver
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.1.0-beta.dev${GITHUB_RUN_NUMBER}"; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}";
+          elif [[ "$GITHUB_REF" == refs/heads/release/v* ]]; then V="${GITHUB_REF#refs/heads/release/v}";
+          else V="0.1.0-beta.dev${GITHUB_RUN_NUMBER}"; fi
           echo "name=$V" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-dotnet@v4
@@ -87,10 +91,16 @@ jobs:
           path: Velox-*-win-x64.exe
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v')
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
+      - name: Version
+        id: ver
+        run: |
+          R="${GITHUB_REF#refs/tags/}"; R="${R#refs/heads/release/}"
+          echo "tag=$R" >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -98,7 +108,9 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          name: Velox ${{ github.ref_name }}
+          name: Velox ${{ steps.ver.outputs.tag }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           prerelease: true
           files: dist/*
           body: |
