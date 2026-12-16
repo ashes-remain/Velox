@@ -97,6 +97,7 @@ public static class Resume
     }
 
     public static void Discard(string x) { DeleteOut(x); DeleteIn(x, true); }
+    public static bool HasOut(string x) { try { return File.Exists(OutFile(x)); } catch { return false; } }
     public static bool CanContinue(string x) { try { return File.Exists(OutFile(x)) || File.Exists(InFile(x)); } catch { return false; } }
 
     /// <summary>Resume pressed on an interrupted card: same as answering "Continue" (either side).</summary>
@@ -179,6 +180,7 @@ public static class Resume
             return;
         }
         if (outRec == null) return; // we receive: the sender sends a resume offer now
+        if (Sender.ResumeExisting(e.Xfer)) return;
         var items = new List<Src>();
         if (outRec["items"] is JsonArray a)
             foreach (var n in a)

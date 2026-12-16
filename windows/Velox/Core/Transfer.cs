@@ -139,8 +139,20 @@ public static class Sender
     public static void SetPaused(Peer p, string xfer, bool on)
     {
         TransferItem? ev = ActiveOut.TryGetValue(xfer, out var a) ? a : Parked.TryGetValue(xfer, out var pj) ? pj.job.Ev : Jobs.TryGetValue(xfer, out var j) ? j.job.Ev : null;
-        if (ev == null) return;
+        if (ev == null)
+        {
+            // Resumed on the other device, but this PC restarted since: continue from the kept record.
+            if (!on && Resume.HasOut(xfer)) Resume.ContinueNow(p, xfer);
+            return;
+        }
         if (on) ev.SetPaused(true); else Unpark(ev);
+    }
+
+    /// <summary>A resume for a job that is still here (parked or running): use it instead of starting a second one.</summary>
+    public static bool ResumeExisting(string xfer)
+    {
+        if (Parked.TryGetValue(xfer, out var pj)) { Unpark(pj.job.Ev); return true; }
+        return ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer);
     }
 
     /// <summary>The user pressed Pause/Resume on this PC (works on sending and receiving cards).</summary>

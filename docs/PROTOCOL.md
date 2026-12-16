@@ -200,3 +200,16 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - `p2p_join {ssid, pass}` asks the other phone to join our group (or to swap roles when it already hosts). The joiner sends `p2p_joined {ip}` to the group owner so both sides send over the direct link. One group per pair is reused; `p2p_end` closes it.
 - A route is checked (2 s TCP) before a send. A send that fails on a switched route is retried once over the router.
 - If Android's "device to use" join screen fails, the phone shows a manual join banner (Wi-Fi settings + copy password) and remembers that for next time.
+
+## 16. Pause (v0.1.8)
+- Pausing stops the data streams cleanly: each sender stream writes a chunk header with index `0xFFFFFFFE` (pause) instead of the next chunk and ends. Nothing sits idle, so nothing can time out.
+- Both sides keep their resume records; the receiver keeps its half-files and the same card. The sender parks the job.
+- Resume (`pause {on:false}`, from either device, any time) re-offers with `resume: true`; only missing chunks are sent. A device that restarted meanwhile continues from its record. An interrupted card with a record shows Resume too.
+
+## 17. Wi-Fi Direct addresses (v0.1.8)
+- Newer Android may give a group any 192.168.x.x network, not 192.168.49.x. Addresses come from the group info and the Wi-Fi Direct adapter; `p2p_ready.ip` is the owner's real address. Each side registers the networks of groups it makes or joins, and labels routes from that.
+
+## 18. Phone hotspot between phones (v0.1.8)
+- `lohs_create` → the other phone opens Android's local-only hotspot and replies `lohs_ready {ssid, pass, ip}` or `lohs_failed {reason}`. This phone joins and sends `lohs_joined {ip}` (its address there).
+- If that fails, roles swap: `lohs_join {ssid, pass, ip}` asks the other phone to join ours; it replies `lohs_joined {ip}` (empty ip + reason on failure).
+- `lohs_end` closes it. An unused hotspot closes itself after 150 s.

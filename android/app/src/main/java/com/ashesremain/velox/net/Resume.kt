@@ -155,6 +155,7 @@ object Resume {
             return
         }
         if (out == null) return // we're the receiver: the sender sends a resume offer now
+        if (Sender.resumeExisting(ev.xfer)) return
         val items = ArrayList<Src>()
         val a = out.optJSONArray("items") ?: JSONArray()
         for (k in 0 until a.length()) {

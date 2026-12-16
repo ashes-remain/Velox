@@ -69,8 +69,19 @@ object Sender {
 
     /** Pause or resume (from the other side). */
     fun setPaused(p: Peer, xfer: String, on: Boolean) {
-        val ev = active[xfer] ?: parked[xfer]?.second?.ev ?: jobs[xfer]?.second?.ev ?: return
+        val ev = active[xfer] ?: parked[xfer]?.second?.ev ?: jobs[xfer]?.second?.ev
+        if (ev == null) {
+            // Resumed on the other device, but this one restarted since: continue from the kept record.
+            if (!on && Resume.hasOut(xfer)) Resume.continueNow(p, xfer)
+            return
+        }
         if (on) ev.applyPause(true) else unpark(p, ev)
+    }
+
+    /** A resume for a job that is still here (parked or running): use it instead of starting a second one. */
+    fun resumeExisting(xfer: String): Boolean {
+        parked[xfer]?.let { unpark(it.first, it.second.ev); return true }
+        return active.containsKey(xfer) || jobs.containsKey(xfer)
     }
 
     /** The user pressed Pause/Resume on this device (works on both sending and receiving cards). */
