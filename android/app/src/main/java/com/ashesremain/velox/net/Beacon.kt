@@ -82,8 +82,7 @@ object Beacon {
         adapter = a
         if (!running) {
             startGatt(bm)
-            startScan(a)
-            running = true
+            running = startScan(a)
         }
         advertise(a)
     }
@@ -150,12 +149,13 @@ object Beacon {
         override fun onScanFailed(errorCode: Int) { running = false; status.value = "Bluetooth beacon: scan failed (code $errorCode)" }
     }
 
-    private fun startScan(a: BluetoothAdapter) {
-        val sc = a.bluetoothLeScanner ?: return
+    /** True if scanning started (false: retry on the next tick, e.g. after the permission is granted). */
+    private fun startScan(a: BluetoothAdapter): Boolean {
+        val sc = a.bluetoothLeScanner ?: return false
         val f = ScanFilter.Builder().setManufacturerData(COMPANY, byteArrayOf(0x56, 0x58), byteArrayOf(-1, -1)).build()
         val st = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build()
-        try { sc.startScan(listOf(f), st, scanCb) }
-        catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission" }
+        return try { sc.startScan(listOf(f), st, scanCb); true }
+        catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission"; false }
     }
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }

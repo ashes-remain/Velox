@@ -64,9 +64,11 @@ Connection rule: when a device sees a discovered peer with no live control conne
 | `progress` | receiver → sender | `xfer`, `done` | Every ~400 ms while receiving. Both devices display the receiver's confirmed byte count. |
 | `done` | receiver → sender | `xfer`, `ok`, `files`, `bytes`, `ms`, `datesOk`, `datesFailed`, `renamed`, `error?` | Final report. |
 | `cancel` | any | `xfer` | Abort the transfer (either side, queued or running). The receiver deletes its `.velox-part` files. |
+| `already` | receiver → sender | `xfer` | Every file is already there (same size and date): nothing to send. |
+| `ka` | any | | Keep-alive, sent after 4 s of silence. A link with nothing received for 15 s is closed and redialed. |
 | `pause` | any | `xfer`, `on` | Pause (`on: true`) or resume. The sender stops handing out chunks; paused time is left out of the speed. |
 | `linkinfo_req` / `linkinfo` | any | `wifi{}` | Radio details for the speed test. |
-| `race_start` | any → Windows | | Ask the Windows side to run the route race. |
+| `race_start` | any → Windows | `routes[]?`, `deep?` | Ask the Windows side to test. No `routes` = all. `deep` = one route, 1/2/4/8 streams × 3 s. |
 | `race_progress` | Windows → phone | `text` | Status line. |
 | `p2p_create` | Windows → phone | | Phone creates a Wi-Fi Direct group (5 GHz when possible). |
 | `p2p_ready` | phone → Windows | `ssid`, `pass`, `ip`, `freq` | `ip` is the group owner address (normally `192.168.49.1`). |
@@ -158,3 +160,14 @@ For jobs of 500 MB+ between a PC and a phone, using the last race with that phon
 If the pick is the router, nothing changes. Otherwise Windows sets the route up (`route_join`), both sides move the control connection to it, and data streams follow the control connection's address. After ~15 s with nothing to send, Windows sends `route_down` and both return to the router.
 
 Routes are recognised by subnet: `192.168.137.x` = PC hotspot, `192.168.49.x` = Wi-Fi Direct, anything else = router. Discovery `paths` lists the routes the sender has addresses on.
+
+
+## 8. Reconnecting
+
+Normally the device with the lower id dials the control connection. If a device has had no control connection for 5 s, it dials too, whatever its id. When both links arrive, each side keeps the one dialed by the lower id (a switched-route link always wins), so both end up on the same one.
+
+## 9. Bluetooth beacon (BLE)
+
+Every device advertises manufacturer data, company `0xFFFF`: `'V' 'X' ver plat routes id[4] name`. `plat`: 1 Android, 2 Windows. `id[4]` = first 8 hex digits of the device id. `name` = up to 14 bytes UTF-8. Phones add a scan response, company `0xFFFE`: `'V' 'W' ssid`. `routes` bits: 1 on a router network · 2 can host Wi-Fi Direct · 4 can host a hotspot · 8 hotspot on.
+
+GATT service `7e1a0001-5643-4f58-9a1e-56454c4f5801`, characteristic `7e1a0002-…` (read/write). Write one byte: `1` = "PC, start your hotspot", `2` = "phone, create a Wi-Fi Direct group". Then read (repeat while it returns `{"wait":true}`): `{ssid, pass, ip, id, name}` or `{error}` / `p2p_failed`. The asking side joins that network and opens a normal control connection to `ip`. The link is held until idle for 5 minutes. The beacon does not encrypt anything yet (encryption is planned).
