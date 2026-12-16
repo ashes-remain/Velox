@@ -12,6 +12,7 @@
 2. **Universal.** Every feature must work on every Android phone (8.0+) and on Windows. No vendor-only tricks (no HMS, no Samsung-only APIs).
 3. **Organized.** A transfer is a perfect mirror: same files, same names, same folders, same dates.
 4. **It just connects.** Devices find each other whatever network each one is on.
+5. **Automatic by default.** Works out of the box. Velox chooses the route, stream count, chunk size and ordering by itself. Manual controls exist but are never required.
 
 **Non-goals for now:** iOS, macOS, cloud relay, accounts, ads, analytics.
 
@@ -23,7 +24,7 @@
 |---|---|---|
 | Minimum | Android 8.0 (API 26) | Windows 10 21H2+, Windows 11 recommended |
 | Language | Kotlin | C# / .NET 8 |
-| UI | Jetpack Compose | WinUI 3 (proposed) |
+| UI | Jetpack Compose | **WPF** (.NET 8) with a modern dark theme |
 | Build | GitHub Actions → signed APK | GitHub Actions → .exe / MSIX |
 
 Repo layout:
@@ -52,7 +53,11 @@ Velox's engine only needs an IP link. Which link is used is decided per session.
 | **Multi-route bonding** *(later)* | Stripe chunks across two routes at once (e.g. USB + Wi-Fi) | Engine designed for it; enabled later. |
 
 ### Automatic route choice
-On connect, Velox runs a ~2-second speed race on every reachable route and picks the winner. The chat header shows the active route and speed (e.g. `via Router · 940 Mbps`). The user can override manually.
+On connect, Velox runs a ~2-second speed race on every reachable route and picks the winner. The chat header shows the active route and speed (e.g. `via Router · 940 Mbps`). The user can override manually, but never has to.
+
+No assumptions about the user's setup: the PC may be on Ethernet or Wi-Fi, the router may be fast or slow. The race decides.
+
+During a transfer Velox keeps watching. If speed drops sharply or a faster route appears (e.g. a hotspot comes up), it re-races and switches routes at a chunk boundary without restarting the transfer.
 
 ### 5 GHz safety
 Before using a 5 GHz direct link, check that **both** devices support and can scan 5 GHz. If not, fall back silently to the best working option instead of making the user switch modes by hand.
@@ -71,8 +76,27 @@ Problem we're solving: most apps only search on one network, so devices on diffe
 - **Also:** mDNS + UDP broadcast on shared networks, and **QR code** pairing as a universal fallback.
 - **Privacy:** beacon IDs rotate and are only recognizable by paired devices.
 
-### UI
-Each device row shows an icon per path it is reachable on: router 📶, hotspot 🔥, Bluetooth-only. If a device offers both router and hotspot at the same time, both icons show.
+### Beacon status card
+Each device announces exactly what it offers, so the other side knows who should join whom:
+
+- **Router:** connected or not, plus a hashed fingerprint of *which* router (so two devices know if they share one without exposing the network name).
+- **Wi-Fi Direct:** can create/join a direct group, and on which band (2.4 / 5 / 6 GHz).
+- **Hotspot:** hosting one right now or not, and on which band.
+- **Role:** host or guest.
+
+A legacy BLE advertisement fits only ~30 bytes, so it carries compact status flags. The full card (bands, router fingerprint, IPs) is exchanged in a short BLE handshake once devices see each other.
+
+### Path icons
+Each device row shows one icon per path it is reachable on; the conversation header shows which one is **active** (e.g. `via Hotspot · 5 GHz · 1.1 Gbps`).
+
+| Path | Icon |
+|---|---|
+| Router | Small router box with two antennas |
+| Wi-Fi Direct | Wi-Fi fan with two arrows pointing in opposite directions (Velox's own icon) |
+| Hotspot | **Orange** circle with a dot in the middle |
+| Bluetooth only | Small grey Bluetooth mark: "seen, but no Wi-Fi path yet" |
+
+A device offering several paths shows several icons (e.g. router + hotspot).
 
 ---
 
@@ -86,6 +110,22 @@ Each device row shows an icon per path it is reachable on: router 📶, hotspot 
 - **Encryption on by default** (AES-GCM, hardware-accelerated). Lab mode can turn it off to measure its cost.
 - **Integrity:** checksum per chunk (xxHash or BLAKE3) and per file. A bad chunk is resent on its own.
 - Engine is **route-agnostic** and **multi-receiver capable** (one sender, several targets).
+
+### Automatic tuning per batch
+Once the sender has gathered the file list (the manifest), Velox decides how to send it:
+- **Many small files** (photo dumps): packed into a continuous stream, fewer parallel streams, minimal per-file overhead.
+- **Few big files:** split into chunks across more parallel streams.
+- **Mixed batches:** big files striped, small files packed, interleaved so the link never idles.
+- Stream count and chunk size also follow the route's measured speed and both devices' link rates.
+The plan is re-evaluated as files are added and as measured speed changes.
+
+### Queue
+- **One queue per connection, shared by both devices.** Either side can add files at any time, including mid-transfer. New items join the end of the queue.
+- **One bulk job on the link at a time**, in queue order, whichever direction it goes. Sending both ways at once splits Wi-Fi airtime and chokes both, so we don't.
+- **Express lane:** tiny items (text messages, thumbnails, control messages) skip the queue and go immediately.
+- The user can **reorder, pause, or cancel** queued items. Queued items show in the conversation as *"Queued · 3rd"*.
+- Resume records are per queue item, so a reconnect resumes the queue exactly where it stopped.
+- **Multi-device send:** each target device has its own queue. If targets share the same Wi-Fi medium, Velox schedules them to avoid choking; if they use independent routes (e.g. one on Ethernet), they may run in parallel.
 
 ### Later experiment: UDP engine
 A UDP transport with its own acknowledgements, retransmission and congestion control (in the spirit of QUIC). It may beat TCP on lossy Wi-Fi. It goes into Lab mode as an A/B option and only becomes default if the speed test proves it.
@@ -182,7 +222,7 @@ Each booster is a separate switch so its effect can be measured in the speed tes
 - Auto-grant Velox's own permissions
 - Reliable date stamping fallback
 
-Without Shizuku, everything still works through normal APIs. Root mode via Shizuku is supported if the phone is rooted.
+**Target devices are non-rooted.** Everything core works on a stock, non-rooted phone. Shizuku is an optional booster (it runs without root via Wireless Debugging, and needs re-starting after a reboot). Root mode via Shizuku is a bonus for the few who have it.
 
 ### Windows "Turbo setup" (one-time, asks for admin once)
 - Firewall rules for Velox
@@ -216,6 +256,7 @@ Chosen direction: **dark theme** (black, red `#E5322B`, yellow `#FFD21A`), match
 - [ ] Router (LAN) route + mDNS/UDP discovery + QR pairing
 - [ ] Speed test + Lab mode + history export, on both platforms
 - [ ] Minimal UI to run tests and send files
+- [ ] Queue (both sides can add mid-transfer, express lane) + automatic per-batch tuning
 
 ### v0.2: connect anywhere
 - [ ] Direct routes (phone hosts on 5 GHz / PC hosts hotspot) + auto speed race
@@ -249,9 +290,14 @@ Takeaways adopted: automatic 5 GHz with capability check, BLE + network discover
 
 ---
 
-## 13. Open questions
+## 13. Decisions log
 
-- Windows UI framework: **WinUI 3** (proposed) or WPF?
-- Is the main PC on **Ethernet or Wi-Fi** to the router? (Affects default route expectations.)
-- Is the Redmagic **rooted**? (Shizuku root mode survives reboots.)
+- **Windows UI: WPF** over WinUI 3. Our custom dark theme removes WinUI's main advantage (stock Windows 11 look); WPF is more mature, lighter, has easy tray support and builds cleanly in CI. A modern-theme library can add Windows 11 styling.
+- **Network setup: no assumptions.** Must work whether the PC is on Ethernet or Wi-Fi; the speed race picks the route.
+- **Root: not required.** Non-rooted phones are the target; Shizuku is optional.
+- **Automatic by default:** route, tuning and ordering are chosen by Velox.
+- **Queue:** shared, sequential bulk jobs, express lane for small items.
+
+## 14. Open questions
+
 - Final Android package name.
