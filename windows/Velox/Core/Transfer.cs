@@ -8,13 +8,16 @@ namespace Velox.Core;
 
 public static class Tuning
 {
-    public static (int streams, int chunk) Pick(List<Src> items)
+    public static (int streams, int chunk) Pick(List<Src> items, string route = "router")
     {
         var files = items.Where(i => !i.Dir).ToList();
         long total = files.Sum(f => f.Size);
         long avg = files.Count == 0 ? 0 : total / files.Count;
         int streams = total < (8L << 20) ? 1 : avg < (4L << 20) ? 2 : 4;
         int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
+        // Best stream count the route race measured for this route.
+        int learned = Settings.GetInt("best_streams_" + route);
+        if (learned > 0 && total >= (64L << 20)) streams = learned;
         int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
         if (ps > 0) streams = ps;
         if (pc > 0) chunk = pc << 20;
@@ -123,6 +126,68 @@ public static class Files
 public static class Sender
 {
     static readonly ConcurrentDictionary<string, TransferItem> ActiveOut = new();
+    static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Jobs = new();
+    static readonly object PauseLock = new();
+
+    public static void SetPaused(string xfer, bool on)
+    {
+        if (!ActiveOut.TryGetValue(xfer, out var ev)) return;
+        ev.SetPaused(on);
+        if (!on) lock (PauseLock) Monitor.PulseAll(PauseLock);
+    }
+
+    /// <summary>The user pressed Pause/Resume on this PC (works on sending and receiving cards).</summary>
+    public static void UserPause(Peer p, TransferItem ev, bool on)
+    {
+        if (ev.Finished) return;
+        ev.SetPaused(on);
+        if (ev.Mine) { if (!on) lock (PauseLock) Monitor.PulseAll(PauseLock); }
+        else Receiver.SetPaused(ev.Xfer, on);
+        Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", ev.Xfer), ("on", on)));
+    }
+
+    /// <summary>The user pressed Cancel on this PC.</summary>
+    public static void UserCancel(Peer p, TransferItem ev)
+    {
+        if (ev.Finished) return;
+        if (!ev.Mine) { Receiver.Cancel(ev.Xfer, notify: true); return; }
+        if (!ActiveOut.ContainsKey(ev.Xfer))
+        {
+            // Still queued or waiting for the other side.
+            MarkCancelled(ev, "Cancelled");
+            if (Node.Pending.TryGetValue(ev.Xfer, out var t)) t.TrySetResult(Proto.Obj(("t", "reject"), ("reason", "Cancelled")));
+            return;
+        }
+        ev.Cancelled = true;
+        lock (PauseLock) Monitor.PulseAll(PauseLock);
+        Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", ev.Xfer)));
+        MarkCancelled(ev, "Cancelled");
+    }
+
+    public static void CancelRemote(string xfer, string who)
+    {
+        TransferItem? ev = ActiveOut.TryGetValue(xfer, out var a) ? a : Jobs.TryGetValue(xfer, out var j) ? j.job.Ev : null;
+        if (ev == null) return;
+        ev.Cancelled = true;
+        lock (PauseLock) Monitor.PulseAll(PauseLock);
+        if (Node.Pending.TryGetValue(xfer, out var t)) t.TrySetResult(Proto.Obj(("t", "reject"), ("reason", "Cancelled by " + who)));
+        if (Node.Pending.TryGetValue("done:" + xfer, out var d)) d.TrySetResult(Proto.Obj(("ok", false), ("error", "Cancelled by " + who)));
+        MarkCancelled(ev, "Cancelled by " + who);
+    }
+
+    static void MarkCancelled(TransferItem ev, string msg)
+    {
+        if (ev.Finished) return;
+        ev.Cancelled = true;
+        ev.SetPaused(false);
+        ev.Status = msg; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
+        History.Touch();
+    }
+
+    static void WaitIfPaused(TransferItem ev)
+    {
+        while (ev.Paused && !ev.Cancelled) lock (PauseLock) Monitor.Wait(PauseLock, 500);
+    }
 
     /// <summary>Receiver-confirmed progress, so both devices show the same numbers.</summary>
     public static void OnProgress(string xfer, long done)
@@ -134,8 +199,11 @@ public static class Sender
     {
         var files = items.Where(i => !i.Dir).ToList();
         var ev = new TransferItem(Guid.NewGuid().ToString(), true, title, files.Sum(f => f.Size), files.Count);
+        ev.Paths = files.Take(500).Select(f => f.Full ?? "").ToList();
         p.Add(ev);
-        p.Queue.Add(new OutgoingJob(title, items, ev));
+        var job = new OutgoingJob(title, items, ev);
+        Jobs[ev.Xfer] = (p, job);
+        p.Queue.Add(job);
         lock (p)
         {
             if (p.Worker is { IsAlive: true }) return;
@@ -143,8 +211,9 @@ public static class Sender
             {
                 while (p.Queue.TryTake(out var job, TimeSpan.FromSeconds(60)))
                 {
-                    try { Run(p, job); }
-                    catch (Exception e) { Fail(job.Ev, e.Message); }
+                    try { if (!job.Ev.Finished) Run(p, job); }
+                    catch (Exception e) { if (!job.Ev.Cancelled) Fail(job.Ev, e.Message); }
+                    finally { Jobs.TryRemove(job.Ev.Xfer, out _); History.Touch(); }
                 }
             }) { IsBackground = true, Name = "send" };
             p.Worker.Start();
@@ -153,6 +222,7 @@ public static class Sender
 
     static void Fail(TransferItem ev, string msg)
     {
+        if (ev.Finished) return;
         ev.Status = "Failed: " + msg; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
     }
 
@@ -162,7 +232,10 @@ public static class Sender
     {
         var ev = job.Ev;
         var xfer = ev.Xfer;
-        var (streams, chunk) = Tuning.Pick(job.Items);
+        // Big job: switch to a faster route first, if the race found one.
+        RouteSwitch.Prepare(p, ev.Total);
+        if (ev.Finished) return;
+        var (streams, chunk) = Tuning.Pick(job.Items, p.Route);
         ev.Streams = streams;
         var arr = new JsonArray();
         for (int i = 0; i < job.Items.Count; i++)
@@ -182,6 +255,7 @@ public static class Sender
             p.OfferOutstanding = true;
             Node.Send(p, (JsonObject)offer.DeepClone());
             reply = Node.Await(xfer, tcs, 30_000) ?? Proto.Obj(("t", "timeout"));
+            if (ev.Finished) { p.OfferOutstanding = false; return; }
             var t = Proto.S(reply, "t");
             if (t == "accept") break;
             if (t == "wait" || t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
@@ -214,8 +288,10 @@ public static class Sender
         var doneT = Node.Expect("done:" + xfer);
         ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
-        ev.Status = "Sending";
+        ev.Status = ev.Paused ? "Paused" : "Sending";
         ev.StartMs = Proto.NowMs();
+        ev.Route = p.Route;
+        RouteSwitch.Busy(p);
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
         string? err = null;
         try
@@ -225,13 +301,14 @@ public static class Sender
             {
                 var th = new Thread(() =>
                 {
-                    try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null); }
+                    try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null || ev.Cancelled); }
                     catch (Exception e) { Interlocked.CompareExchange(ref err, e.Message, null); }
                 }) { IsBackground = true, Name = "stream" };
                 th.Start();
                 return th;
             }).ToList();
             foreach (var th in threads) th.Join();
+            if (ev.Cancelled) return;
             if (err != null)
             {
                 Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
@@ -241,6 +318,7 @@ public static class Sender
             }
             ev.Status = "Finishing…";
             var r = Node.Await("done:" + xfer, doneT, 180_000) ?? Proto.Obj(("ok", false), ("error", "No final report"));
+            if (ev.Finished) return;
             ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok");
             if (ev.Ok) Interlocked.Exchange(ref ev.Confirmed, ev.Total);
             ev.Finished = true;
@@ -258,6 +336,7 @@ public static class Sender
             foreach (var h in handles.Values) try { h.Dispose(); } catch { }
             ActiveOut.TryRemove(xfer, out _);
             Interlocked.Decrement(ref Node.ActiveBulk);
+            RouteSwitch.Idle(p);
         }
     }
 
@@ -270,8 +349,11 @@ public static class Sender
         using var c = Proto.Connect(ip, Proto.KindData, Proto.Obj(("xfer", xfer), ("from", Node.MyId)));
         var buf = new byte[chunkSize];
         var hdr = new byte[20];
-        while (!stop() && chunks.TryDequeue(out var ck))
+        while (true)
         {
+            WaitIfPaused(ev);
+            if (stop()) { if (ev.Cancelled) return; break; }
+            if (!chunks.TryDequeue(out var ck)) break;
             var h = handles.GetOrAdd(ck.Index, i => File.OpenHandle(items[i].Full!, FileMode.Open, FileAccess.Read,
                 FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
             int got = 0;
@@ -322,6 +404,8 @@ public sealed class Incoming
 public static class Receiver
 {
     static readonly ConcurrentDictionary<string, Incoming> Active = new();
+
+    public static void SetPaused(string xfer, bool on) { if (Active.TryGetValue(xfer, out var inc)) inc.Ev.SetPaused(on); }
 
     public static void OnOffer(Peer p, ControlConn cc, JsonObject j)
     {
@@ -382,6 +466,15 @@ public static class Receiver
             Active[xfer] = inc;
             Interlocked.Increment(ref Node.ActiveBulk);
             inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
+            inc.Ev.Route = Proto.RouteOf(cc.C.RemoteIp);
+            inc.Ev.Paths = inc.Files.Values.OrderBy(f => f.Index).Take(500).Select(f => f.Final).ToList();
+            if (count > 1 && j["files"] is JsonArray fa && fa.Count > 0)
+            {
+                var first = Proto.S(fa[0]!.AsObject(), "path").Replace('\\', '/');
+                int slash = first.IndexOf('/');
+                if (slash > 0) inc.Ev.Folder = Path.Combine(root, Files.SafeRel(first[..slash], out _));
+            }
+            RouteSwitch.Busy(p);
             p.Add(inc.Ev);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip)));
             Node.Bg(() =>
@@ -469,7 +562,10 @@ public static class Receiver
             catch { }
         }
         var ev = inc.Ev;
+        ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
+        History.Touch();
+        RouteSwitch.Idle(inc.Peer);
         ev.Status = ok ? "Received" : "Failed: incomplete";
         var parts = new List<string> { $"dates {inc.DatesOk}/{inc.DatesOk + inc.DatesFailed} kept" };
         if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
@@ -480,14 +576,18 @@ public static class Receiver
             ("datesFailed", inc.DatesFailed), ("renamed", inc.Renamed), ("error", ok ? null : "incomplete")));
     }
 
-    static void Fail(Incoming inc, string msg)
+    static void Fail(Incoming inc, string msg, bool notifyPeer = true)
     {
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
         Cleanup(inc);
-        inc.Ev.Status = "Failed: " + msg; inc.Ev.Finished = true; inc.Ev.Ok = false; inc.Ev.EndMs = Proto.NowMs();
-        Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", false), ("error", msg)));
+        inc.Ev.SetPaused(false);
+        inc.Ev.Status = msg.StartsWith("Cancelled") ? msg : "Failed: " + msg;
+        inc.Ev.Finished = true; inc.Ev.Ok = false; inc.Ev.EndMs = Proto.NowMs();
+        History.Touch();
+        if (notifyPeer) Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", false), ("error", msg)));
+        RouteSwitch.Idle(inc.Peer);
     }
 
     static void Cleanup(Incoming inc)
@@ -499,5 +599,11 @@ public static class Receiver
         }
     }
 
-    public static void Cancel(string xfer) { if (Active.TryGetValue(xfer, out var inc)) Fail(inc, "Cancelled"); }
+    /// <summary>Cancels a transfer being received. notify: this PC's user cancelled, so tell the sender.</summary>
+    public static void Cancel(string xfer, bool notify)
+    {
+        if (!Active.TryGetValue(xfer, out var inc)) return;
+        if (notify) Node.Send(inc.Peer, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+        Fail(inc, notify ? "Cancelled" : "Cancelled by " + inc.Peer.Name, notifyPeer: false);
+    }
 }

@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.1.2";
+    public const string Version = "0.1.3";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
@@ -41,11 +41,20 @@ public static class Proto
     public static long ReadInt64(Stream s) { Span<byte> b = stackalloc byte[8]; s.ReadExactly(b); return BinaryPrimitives.ReadInt64BigEndian(b); }
     public static void WriteInt64(Stream s, long v) { Span<byte> b = stackalloc byte[8]; BinaryPrimitives.WriteInt64BigEndian(b, v); s.Write(b); }
 
+    /// <summary>Lab: let Windows size socket buffers (autotuning) instead of fixing them at 4 MB.</summary>
+    public static volatile bool AutoBuffers;
+
     public static void Tune(Socket s)
     {
         s.NoDelay = true;
-        try { s.SendBufferSize = SockBuf; s.ReceiveBufferSize = SockBuf; } catch { }
+        if (!AutoBuffers) try { s.SendBufferSize = SockBuf; s.ReceiveBufferSize = SockBuf; } catch { }
     }
+
+    /// <summary>Which route an address belongs to: PC hotspot, Wi-Fi Direct group, or the router network.</summary>
+    public static string RouteOf(string? ip) =>
+        ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : ip.StartsWith("192.168.49.") ? "direct" : "router";
+
+    public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Wi-Fi Direct", _ => "Router" };
 
     public static Conn Connect(string ip, byte kind, JsonObject? p = null, int timeoutMs = 5000)
     {

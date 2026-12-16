@@ -52,6 +52,8 @@ public static class Settings
     public static int GetInt(string k, int def = 0) => Proto.I(_j, k, def);
     public static void Set(string k, string v) { _j[k] = v; Save(); }
     public static void SetInt(string k, int v) { _j[k] = v; Save(); }
+    public static bool GetBool(string k, bool def) => _j[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : def;
+    public static void SetBool(string k, bool v) { _j[k] = v; Save(); }
     public static string DataDir => Dir;
 }
 
@@ -67,6 +69,7 @@ public static class Node
     static int _pingSeq;
     static bool _started;
     public static event Action<string>? Log;
+    public static volatile bool PortBusy;
 
     public static void Start()
     {
@@ -77,6 +80,9 @@ public static class Node
         if (string.IsNullOrEmpty(MyId)) { MyId = Guid.NewGuid().ToString(); Settings.Set("id", MyId); }
         var n = Settings.Get("name");
         MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
+        Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
+        History.Load();
+        Publish();
         Bg(ServerLoop, "server");
         Bg(DiscoveryRx, "disc-rx");
         Bg(DiscoveryTx, "disc-tx");
@@ -92,6 +98,7 @@ public static class Node
     public static void Say(string s) => Log?.Invoke(s);
 
     public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
+    public static IEnumerable<Peer> AllPeers() => PeerMap.Values.ToList();
 
     public static void Publish() => Ui.Run(() =>
     {
@@ -111,20 +118,30 @@ public static class Node
     // ---------------- server ----------------
     static void ServerLoop()
     {
+        bool said = false;
         while (true)
         {
             try
             {
                 var l = new TcpListener(IPAddress.Any, Proto.Port);
-                l.Server.ReceiveBufferSize = Proto.SockBuf;
+                l.ExclusiveAddressUse = true;
+                if (!Proto.AutoBuffers) l.Server.ReceiveBufferSize = Proto.SockBuf;
                 l.Start(64);
+                if (PortBusy) Say("Port is free again; Velox is listening.");
+                PortBusy = false; said = false;
                 while (true)
                 {
                     var s = l.AcceptSocket();
                     Bg(() => HandleIncoming(s), "conn");
                 }
             }
-            catch (Exception e) { Say($"Server: {e.Message}"); Thread.Sleep(2000); }
+            catch (Exception e)
+            {
+                PortBusy = true;
+                if (!said) Say($"Can't listen on port {Proto.Port}: {e.Message}");
+                said = true;
+                Thread.Sleep(3000);
+            }
         }
     }
 
@@ -195,7 +212,7 @@ public static class Node
                 while (true)
                 {
                     var j = Proto.Obj(("app", "velox"), ("v", 1), ("id", MyId), ("name", MyName), ("plat", "windows"),
-                        ("port", Proto.Port), ("paths", new JsonArray("router")));
+                        ("port", Proto.Port), ("paths", MyPaths()));
                     var b = Encoding.UTF8.GetBytes(j.ToJsonString());
                     foreach (var a in BroadcastAddrs())
                         try { u.Send(b, b.Length, new IPEndPoint(a, Proto.DiscoveryPort)); } catch { }
@@ -204,6 +221,30 @@ public static class Node
             }
             catch { Thread.Sleep(2000); }
         }
+    }
+
+    /// <summary>Which routes this PC is on now, from its own IPv4 addresses.</summary>
+    public static JsonArray MyPaths()
+    {
+        var set = new List<string>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var r = Proto.RouteOf(ua.Address.ToString());
+                    if (!set.Contains(r)) set.Add(r);
+                }
+            }
+        }
+        catch { }
+        if (set.Count == 0) set.Add("router");
+        var a = new JsonArray();
+        foreach (var r in set) a.Add(r);
+        return a;
     }
 
     static List<IPAddress> BroadcastAddrs()
@@ -234,10 +275,11 @@ public static class Node
         bool wasOnline = p.Online;
         p.Name = Proto.S(j, "name", p.Name);
         p.Plat = Proto.S(j, "plat", p.Plat);
-        // Keep the router address: ignore packets arriving over temporary race links.
-        if (!ip.StartsWith("192.168.49.") && !ip.StartsWith("192.168.137.")) p.Ip = ip;
+        // Track the address per route (router, hotspot, Wi-Fi Direct) by its subnet.
+        var route = Proto.RouteOf(ip);
+        p.Addrs[route] = ip;
+        p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
-        if (j["paths"] is JsonArray arr) p.Paths = arr.Select(x => x?.GetValue<string>() ?? "").ToArray();
         if (!wasOnline || !Peers.Contains(p)) Publish();
         if (p.Control == null && !p.Dialing && string.CompareOrdinal(MyId, id) < 0 && p.Ip != null) Dial(p, p.Ip);
     }
@@ -330,7 +372,9 @@ public static class Node
                 p0.Control = cc;
                 if (old != null && !ReferenceEquals(old, cc)) old.Close();
                 var rip = cc.C.RemoteIp;
-                if (p0.Ip == null && !rip.StartsWith("192.168.49.") && !rip.StartsWith("192.168.137.")) p0.Ip = rip;
+                if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
+                if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
+                History.Changed(p0);
                 Interlocked.Exchange(ref p0.LastSeen, Proto.NowMs());
                 Publish();
             }
@@ -356,10 +400,15 @@ public static class Node
             case "done": Complete("done:" + Proto.S(j, "xfer")); break;
             case "progress": Sender.OnProgress(Proto.S(j, "xfer"), Proto.L(j, "done")); break;
             case "cancel":
-                Receiver.Cancel(Proto.S(j, "xfer"));
-                if (Pending.TryGetValue("done:" + Proto.S(j, "xfer"), out var dt))
-                    dt.TrySetResult(Proto.Obj(("ok", false), ("error", $"Cancelled by {p.Name}")));
+                Receiver.Cancel(Proto.S(j, "xfer"), notify: false);
+                Sender.CancelRemote(Proto.S(j, "xfer"), p.Name);
                 break;
+            case "pause":
+                Sender.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
+                Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
+                break;
+            case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes")), "route"); break;
+            case "route_failed": Complete("routeconn:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
             case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;

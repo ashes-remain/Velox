@@ -39,6 +39,19 @@
                                  Foreground="{StaticResource Yellow}" BorderThickness="0"/>
                     <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Margin="0,6,0,0"/>
                     <TextBlock Text="{Binding DetailText}" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding RouteText}" FontSize="12" Foreground="{StaticResource TextLo}"/>
+                    <TextBlock Text="Moved or deleted" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Red}"
+                               Visibility="{Binding Gone, Converter={StaticResource Vis}}"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Open" Click="OnOpenItem"
+                                Visibility="{Binding CanOpen, Converter={StaticResource Vis}}"/>
+                        <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Show in folder" Click="OnShowItem"
+                                Visibility="{Binding CanOpen, Converter={StaticResource Vis}}"/>
+                        <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="{Binding PauseLabel}" Click="OnPauseItem"
+                                Visibility="{Binding CanPause, Converter={StaticResource Vis}}"/>
+                        <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Cancel" Click="OnCancelItem"
+                                Visibility="{Binding Live, Converter={StaticResource Vis}}"/>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
@@ -74,15 +87,19 @@
                             <TextBlock x:Name="LinkText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
+                    <Border x:Name="PortBanner" Visibility="Collapsed" Background="{StaticResource Yellow}" CornerRadius="12" Padding="12" Margin="0,0,0,10">
+                        <TextBlock TextWrapping="Wrap" Foreground="#17140A" FontWeight="SemiBold" FontSize="12"
+                                   Text="Velox can't listen for connections: another program is using port 47701. Close it (or an old Velox in Task Manager), and Velox picks it up by itself."/>
+                    </Border>
                     <Button x:Name="FirewallBtn" Style="{StaticResource YellowBtn}" Margin="0,0,0,10" Click="OnFirewall"
-                            Content="One-time setup: allow Velox through the firewall"/>
+                            Content="Allow Velox through the firewall"/>
                     <TextBlock Text="DEVICES" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextLo}" Margin="4,4,0,6"/>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
                     <Button Style="{StaticResource Btn}" Content="Settings" Click="OnSettings"/>
                     <Button Style="{StaticResource Btn}" Content="Open received folder" Click="OnOpenFolder"/>
                 </StackPanel>
-                <ListBox x:Name="PeerList" Background="Transparent" BorderThickness="0" SelectionChanged="OnPeerSelected"
+                <ListBox x:Name="PeerList" Foreground="{StaticResource TextHi}" Background="Transparent" BorderThickness="0" SelectionChanged="OnPeerSelected"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
@@ -117,14 +134,14 @@
                                 </Grid.ColumnDefinitions>
                                 <Grid Width="40" Height="40" VerticalAlignment="Top">
                                     <Border CornerRadius="11" Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1">
-                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Glyph}" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{StaticResource TextHi}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <Ellipse Width="11" Height="11" Fill="{StaticResource Green}" Stroke="{StaticResource Side}" StrokeThickness="2"
                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
                                              Visibility="{Binding Online, Converter={StaticResource Vis}}"/>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding LastLine}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Online, Converter={StaticResource Vis}}">
                                         <Path Visibility="{Binding HasRouter, Converter={StaticResource Vis}}" Stroke="{StaticResource TextHi}" StrokeThickness="1.4"
@@ -180,7 +197,7 @@
                                  ToolTip="Type a message, or drop files and folders anywhere"/>
                     </DockPanel>
                 </Border>
-                <ListBox x:Name="EventList" Background="Transparent" BorderThickness="0" Padding="16,8"
+                <ListBox x:Name="EventList" Foreground="{StaticResource TextHi}" Background="Transparent" BorderThickness="0" Padding="16,8"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">

@@ -113,7 +113,7 @@ object Routes {
                 override fun onLost(network: Network) { RouteSwitch.lost() }
             }
             cm.requestNetwork(req, cb, 60_000)
-            val leave = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
+            val leave: () -> Unit = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
             val net = try { f.get(65, TimeUnit.SECONDS) } catch (e: Exception) { leave(); throw IllegalStateException(e.cause?.message ?: "Could not join $ssid") }
             Thread.sleep(1500)
             return Joined(net.socketFactory, leave)
@@ -122,7 +122,7 @@ object Routes {
             val conf = WifiConfiguration().apply { SSID = "\"$ssid\""; preSharedKey = "\"$pass\"" }
             val id = wm.addNetwork(conf)
             wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect()
-            val leave = {
+            val leave: () -> Unit = {
                 try { wm.removeNetwork(id); if (prev != -1) wm.enableNetwork(prev, true); wm.reconnect() } catch (_: Exception) {}
             }
             val end = now() + 25_000
@@ -147,10 +147,14 @@ object Routes {
             val factory = joined.factory
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
-            val up = Speed.upload(ip, 3, 4, factory)
-            val down = Speed.download(ip, 3, 4, factory)
-            result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt)
-            SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps")
+            var up = 0.0; var down = 0.0; var best = -1.0; var bestN = 4
+            for (n in listOf(2, 4, 8)) {
+                val u = Speed.upload(ip, 2, n, factory); val d = Speed.download(ip, 2, n, factory)
+                SpeedState.line("Hotspot · $n streams: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
+                if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
+            }
+            result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt, "streams" to bestN)
+            SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()))

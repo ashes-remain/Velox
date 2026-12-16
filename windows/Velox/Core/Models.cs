@@ -24,7 +24,7 @@ public static class Ui
 
 public abstract class EventItem : Notify
 {
-    public DateTime Time { get; } = DateTime.Now;
+    public DateTime Time { get; set; } = DateTime.Now;
     public string TimeText => Time.ToString("HH:mm");
     public virtual void Refresh() { }
 }
@@ -63,6 +63,55 @@ public sealed class TransferItem : EventItem
     public long StartMs, EndMs;
     public volatile string Detail = "";
     public int Streams;
+    public volatile string Route = "";
+    public volatile bool Paused, Cancelled;
+    public long PausedMs, PauseStart;
+    /// <summary>Saved files (receiver) or source files (sender).</summary>
+    public List<string> Paths = new();
+    /// <summary>Top folder of a received folder transfer.</summary>
+    public string Folder = "";
+    bool _gone; long _goneCheck;
+
+    public long ActiveMs
+    {
+        get
+        {
+            if (StartMs == 0) return 0;
+            long end = Finished ? EndMs : Proto.NowMs();
+            long p = PausedMs + (Paused && PauseStart > 0 ? Proto.NowMs() - PauseStart : 0);
+            return Math.Max(0, end - StartMs - p);
+        }
+    }
+
+    public void SetPaused(bool on)
+    {
+        if (on == Paused) return;
+        if (on) PauseStart = Proto.NowMs();
+        else { if (PauseStart > 0) PausedMs += Proto.NowMs() - PauseStart; PauseStart = 0; }
+        Paused = on;
+        if (!Finished) Status = on ? "Paused" : Mine ? "Sending" : "Receiving";
+    }
+
+    public bool Live => !Finished;
+    public bool CanPause => !Finished && StartMs > 0;
+    public string PauseLabel => Paused ? "Resume" : "Pause";
+    public string? Target => Files == 1 || Folder.Length == 0 ? Paths.FirstOrDefault() : null;
+    public bool Gone
+    {
+        get
+        {
+            if (!Finished || !Ok || Paths.Count == 0) return false;
+            long now = Proto.NowMs();
+            if (now - _goneCheck > 5000)
+            {
+                _goneCheck = now;
+                _gone = !File.Exists(Paths[0]) && !(Folder.Length > 0 && Directory.Exists(Folder));
+            }
+            return _gone;
+        }
+    }
+    public bool CanOpen => Finished && Ok && Paths.Count > 0 && !Gone;
+    public string RouteText => Route.Length == 0 ? "" : "via " + Proto.RouteLabel(Route);
 
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public double Percent => Total > 0 ? Math.Clamp(Shown * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
@@ -71,9 +120,7 @@ public sealed class TransferItem : EventItem
     {
         get
         {
-            if (StartMs == 0) return 0;
-            long end = Finished ? EndMs : Proto.NowMs();
-            long ms = end - StartMs;
+            long ms = ActiveMs;
             return ms <= 0 ? 0 : Shown * 8.0 / ms / 1000.0;
         }
     }
@@ -84,7 +131,7 @@ public sealed class TransferItem : EventItem
             if (StartMs == 0) return "";
             var s = $"{(int)Percent}% · {Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
-            if (Finished) s += $" · {(EndMs - StartMs) / 1000.0:0.0} s";
+            if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
             return s;
         }
     }
@@ -92,7 +139,7 @@ public sealed class TransferItem : EventItem
     {
         get
         {
-            if (!Finished && StartMs > 0 && Mbps > 0)
+            if (!Finished && !Paused && StartMs > 0 && Mbps > 0)
             {
                 long left = Math.Max(0, Total - Shown);
                 var eta = $"{Fmt.Size(left)} left · ~{(int)(left * 8.0 / (Mbps * 1_000_000))} s";
@@ -111,10 +158,29 @@ public sealed class Peer : Notify
     public string Id { get; }
     public volatile string Name = "Unknown";
     public volatile string Plat = "?";
-    public volatile string? Ip;
+    /// <summary>Addresses by route, learned from discovery and connections.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Addrs = new();
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Seen = new();
+    /// <summary>Set while an automatic route switch is active.</summary>
+    public volatile string? RouteIp;
+    public volatile string? ActiveRoute;
     public long LastSeen;
-    public volatile string[] Paths = Array.Empty<string>();
     public volatile ControlConn? Control;
+
+    /// <summary>The address to use now: switched route, live control connection, then discovery.</summary>
+    public string? Ip => RouteIp ?? (Control?.C.RemoteIp is { Length: > 0 } r ? r : null)
+        ?? (Addrs.TryGetValue("router", out var a) ? a : Addrs.TryGetValue("hotspot", out a) ? a : Addrs.TryGetValue("direct", out a) ? a : null);
+    public string Route => Proto.RouteOf(Ip);
+    public string[] Paths
+    {
+        get
+        {
+            long t = Proto.NowMs();
+            var s = Seen.Where(kv => t - kv.Value < 8000).Select(kv => kv.Key).ToHashSet();
+            if (Control != null) s.Add(Route);
+            return new[] { "router", "direct", "hotspot" }.Where(s.Contains).ToArray();
+        }
+    }
     public volatile bool OfferOutstanding;
     public volatile bool Dialing;
     public readonly ObservableCollection<EventItem> Events = new();
@@ -127,7 +193,7 @@ public sealed class Peer : Notify
     public bool HasRouter => Paths.Contains("router");
     public bool HasDirect => Paths.Contains("direct");
     public bool HasHotspot => Paths.Contains("hotspot");
-    public string StatusText => Control != null ? $"Online · via Router · {Ip}" : Online ? "Connecting…" : "Offline";
+    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)} · {Ip}" : Online ? "Connecting…" : "Offline";
     public string LastLine
     {
         get
@@ -143,7 +209,7 @@ public sealed class Peer : Notify
         }
     }
 
-    public void Add(EventItem e) => Ui.Run(() => { Events.Add(e); RaiseAll(); });
+    public void Add(EventItem e) => Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
 }
 
 public sealed class OutgoingJob

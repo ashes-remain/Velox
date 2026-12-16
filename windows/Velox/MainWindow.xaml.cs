@@ -24,6 +24,15 @@ public partial class MainWindow : Window
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
         Race.Finished += r => Ui.Run(() => ShowRace(r));
         if (Settings.Get("fw_done") == "1") FirewallBtn.Visibility = Visibility.Collapsed;
+        // First start: ask once for the firewall rule (one Windows admin prompt), so phones can connect.
+        Loaded += (_, _) =>
+        {
+            if (Settings.Get("fw_done") != "1" && Settings.Get("fw_asked") != "1")
+            {
+                Settings.Set("fw_asked", "1");
+                Dispatcher.BeginInvoke(() => OnFirewall(this, new RoutedEventArgs()), DispatcherPriority.ApplicationIdle);
+            }
+        };
 
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         int n = 0;
@@ -35,6 +44,7 @@ public partial class MainWindow : Window
                 foreach (var e in _peer.Events) if (e is TransferItem t && (!t.Finished || n % 10 == 0)) t.Refresh();
                 PeerStatus.Text = _peer.StatusText;
             }
+            PortBanner.Visibility = Node.PortBusy ? Visibility.Visible : Visibility.Collapsed;
             if (n % 10 == 0)
             {
                 foreach (var p in Node.Peers) p.RaiseAll();
@@ -130,6 +140,51 @@ public partial class MainWindow : Window
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Files.ReceiveRoot}\"") { UseShellExecute = true });
     }
 
+    // ---------------- transfer card buttons ----------------
+    static TransferItem? ItemOf(object sender) => (sender as FrameworkElement)?.DataContext as TransferItem;
+
+    void OnOpenItem(object sender, RoutedEventArgs e)
+    {
+        var it = ItemOf(sender); if (it == null) return;
+        var target = it.Target;
+        try
+        {
+            if (target != null && File.Exists(target))
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            else if (it.Folder.Length > 0 && Directory.Exists(it.Folder))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{it.Folder}\"") { UseShellExecute = true });
+            else MessageBox.Show(this, "This file was moved or deleted.", "Velox");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // No app is set for this type: show Windows' "Open with" picker.
+            if (target != null) Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {target}") { UseShellExecute = true });
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Velox"); }
+    }
+
+    void OnShowItem(object sender, RoutedEventArgs e)
+    {
+        var it = ItemOf(sender); if (it == null) return;
+        var f = it.Paths.FirstOrDefault(File.Exists);
+        if (f != null) Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f}\"") { UseShellExecute = true });
+        else if (it.Folder.Length > 0 && Directory.Exists(it.Folder)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{it.Folder}\"") { UseShellExecute = true });
+        else MessageBox.Show(this, "These files were moved or deleted.", "Velox");
+    }
+
+    void OnPauseItem(object sender, RoutedEventArgs e)
+    {
+        var it = ItemOf(sender); var p = _peer; if (it == null || p == null) return;
+        bool on = !it.Paused;
+        Task.Run(() => Sender.UserPause(p, it, on));
+    }
+
+    void OnCancelItem(object sender, RoutedEventArgs e)
+    {
+        var it = ItemOf(sender); var p = _peer; if (it == null || p == null) return;
+        Task.Run(() => Sender.UserCancel(p, it));
+    }
+
     void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow { Owner = this }.ShowDialog();
 
     void OnFirewall(object sender, RoutedEventArgs e)
@@ -142,7 +197,7 @@ public partial class MainWindow : Window
         {
             var pr = Process.Start(new ProcessStartInfo("cmd.exe", args) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
             pr?.WaitForExit(20000);
-            Settings.Set("fw_done", "1");
+            if (pr != null && pr.ExitCode == 0) Settings.Set("fw_done", "1"); else { AddSpeedLine("Firewall setup did not finish; use the yellow button to try again."); return; }
             FirewallBtn.Visibility = Visibility.Collapsed;
             AddSpeedLine("Firewall rule added: Velox is allowed on all networks.");
         }
@@ -197,7 +252,8 @@ public partial class MainWindow : Window
             void L(string s) => Ui.Run(() => AddSpeedLine(s));
             try
             {
-                var r = Proto.Obj(("kind", "full"), ("peer", p.Name), ("at", Proto.NowMs()), ("route", "router"));
+                var r = Proto.Obj(("kind", "full"), ("peer", p.Name), ("at", Proto.NowMs()), ("route", p.Route));
+                L($"Testing via {Proto.RouteLabel(p.Route)} ({ip})");
                 var pings = Enumerable.Range(0, 10).Select(_ => Node.Ping(p)).Where(x => x >= 0).OrderBy(x => x).ToList();
                 double rtt = pings.Count > 0 ? pings[pings.Count / 2] / 1000.0 : -1;
                 r["rttMs"] = rtt;
@@ -288,10 +344,25 @@ public class SettingsWindow : Window
         sp.Children.Add(Label("Receive folder"));
         sp.Children.Add(new TextBlock { Text = Files.ReceiveRoot, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
 
+        sp.Children.Add(Label("Automatic route switch (big transfers, 500 MB+)"));
+        sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));
+        sp.Children.Add(Label("When switching routes"));
+        sp.Children.Add(Pick(new[] { ("Keep the PC's internet", "keep"), ("Always fastest", "fastest") }, "route_policy", "keep"));
+        sp.Children.Add(new TextBlock
+        {
+            Text = "Keep the PC's internet: uses the router or the PC hotspot when they are within about 15% of the fastest route; otherwise the fastest (Wi-Fi Direct takes the PC offline for the transfer). Uses your last route race with that phone.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+            Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
+        });
+
         sp.Children.Add(Label("Lab: streams"));
         sp.Children.Add(Choice(new[] { 0, 1, 2, 4, 8 }, "lab_streams", v => v == 0 ? "Auto" : v.ToString()));
         sp.Children.Add(Label("Lab: chunk size"));
         sp.Children.Add(Choice(new[] { 0, 1, 4, 8, 16 }, "lab_chunk_mb", v => v == 0 ? "Auto" : $"{v} MB"));
+        sp.Children.Add(Label("Lab: socket buffers (new connections)"));
+        var buf = Toggle(new[] { ("Fixed 4 MB", false), ("System auto", true) }, "lab_auto_buf", false);
+        foreach (Button b in buf.Children) b.Click += (_, _) => Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
+        sp.Children.Add(buf);
 
         sp.Children.Add(new TextBlock
         {
@@ -303,6 +374,42 @@ public class SettingsWindow : Window
         close.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) Node.SetName(name.Text.Trim()); Close(); };
         sp.Children.Add(close);
         Content = sp;
+    }
+
+    static WrapPanel Toggle((string label, bool value)[] opts, string key, bool def)
+    {
+        var wp = new WrapPanel();
+        var buttons = new List<Button>();
+        foreach (var (label, v) in opts)
+        {
+            var b = new Button { Content = label, Tag = v, Margin = new Thickness(0, 0, 6, 6) };
+            b.Style = (Style)Application.Current.Resources[Settings.GetBool(key, def) == v ? "YellowBtn" : "Btn"];
+            b.Click += (_, _) =>
+            {
+                Settings.SetBool(key, v);
+                foreach (var o in buttons) o.Style = (Style)Application.Current.Resources[(bool)o.Tag == v ? "YellowBtn" : "Btn"];
+            };
+            buttons.Add(b); wp.Children.Add(b);
+        }
+        return wp;
+    }
+
+    static WrapPanel Pick((string label, string value)[] opts, string key, string def)
+    {
+        var wp = new WrapPanel();
+        var buttons = new List<Button>();
+        foreach (var (label, v) in opts)
+        {
+            var b = new Button { Content = label, Tag = v, Margin = new Thickness(0, 0, 6, 6) };
+            b.Style = (Style)Application.Current.Resources[Settings.Get(key, def) == v ? "YellowBtn" : "Btn"];
+            b.Click += (_, _) =>
+            {
+                Settings.Set(key, v);
+                foreach (var o in buttons) o.Style = (Style)Application.Current.Resources[(string)o.Tag == v ? "YellowBtn" : "Btn"];
+            };
+            buttons.Add(b); wp.Children.Add(b);
+        }
+        return wp;
     }
 
     static WrapPanel Choice(int[] values, string key, Func<int, string> label)

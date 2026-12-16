@@ -5,6 +5,9 @@ namespace Velox;
 
 public partial class App : Application
 {
+    static Mutex? _single;
+    static EventWaitHandle? _show;
+
     static string CrashLog => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "crash.log");
 
@@ -21,13 +24,57 @@ public partial class App : Application
                 "Velox", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 
+    /// <summary>True once the main window is on screen. Errors before that end the process (no invisible leftovers).</summary>
+    bool WindowUp => MainWindow is { IsLoaded: true };
+
     protected override void OnStartup(StartupEventArgs e)
     {
-        DispatcherUnhandledException += (_, a) => { Report(a.Exception, true); a.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, a) => { if (a.ExceptionObject is Exception ex) Report(ex, true); };
+        // One Velox per user: a second launch brings the first window forward and exits.
+        _single = new Mutex(true, @"Local\Velox.SingleInstance", out bool first);
+        _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Show");
+        if (!first)
+        {
+            _show.Set();
+            Environment.Exit(0);
+        }
+        new Thread(() =>
+        {
+            while (true)
+            {
+                _show.WaitOne();
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var w = MainWindow;
+                    if (w == null) return;
+                    if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+                    w.Show(); w.Activate(); w.Topmost = true; w.Topmost = false; w.Focus();
+                });
+            }
+        }) { IsBackground = true, Name = "single-instance" }.Start();
+
+        DispatcherUnhandledException += (_, a) =>
+        {
+            Report(a.Exception, true);
+            a.Handled = true;
+            if (!WindowUp) Shutdown(1);
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, a) =>
+        {
+            if (a.ExceptionObject is Exception ex) Report(ex, true);
+            if (a.IsTerminating) Environment.Exit(1);
+        };
         TaskScheduler.UnobservedTaskException += (_, a) => { Report(a.Exception, false); a.SetObserved(); };
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         base.OnStartup(e);
         try { Core.Node.Start(); }
-        catch (Exception ex) { Report(ex, true); }
+        catch (Exception ex) { Report(ex, true); Shutdown(1); }
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { _single?.ReleaseMutex(); } catch { }
+        base.OnExit(e);
+        // Background threads (server, discovery) must not keep the process alive.
+        Environment.Exit(e.ApplicationExitCode);
     }
 }
