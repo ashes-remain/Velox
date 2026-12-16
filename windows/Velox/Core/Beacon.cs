@@ -22,7 +22,7 @@ public static class Beacon
     const ushort Company = 0xFFFF, CompanyWifi = 0xFFFE;
     static readonly Guid Service = Guid.Parse("7e1a0001-5643-4f58-9a1e-56454c4f5801");
     static readonly Guid Ctrl = Guid.Parse("7e1a0002-5643-4f58-9a1e-56454c4f5801");
-    const byte OpHotspot = 1, OpDirect = 2, OpJoinMe = 3, OpSmart = 5;
+    const byte OpHotspot = 1, OpDirect = 2, OpJoinMe = 3, OpJoinCreds = 4, OpSmart = 5, OpEnd = 7;
 
     static BluetoothLEAdvertisementPublisher? _pub;
     static BluetoothLEAdvertisementWatcher? _watch;
@@ -165,11 +165,14 @@ public static class Beacon
                 if (v != null && v.Length > 0 && v[0] == OpHotspot) StartHotspotFor(who);
                 else if (v != null && v.Length >= 5 && v[0] == OpSmart)
                 {
-                    // The phone asks us to pick the link: hotspot (reply with its name/password) or Wi-Fi Direct (we set it up).
+                    // The phone asks us to link: pref 0 = we pick, 1 = hotspot, 2 = Wi-Fi Direct.
                     var prefix = Convert.ToHexString(v, 1, 4).ToLowerInvariant();
+                    int pref = v.Length >= 6 ? v[5] : 0;
                     var p = Node.AllPeers().FirstOrDefault(x => x.Id.Replace("-", "").StartsWith(prefix) && !x.Id.StartsWith("bt-"))
                             ?? Node.AllPeers().FirstOrDefault(x => x.Id == "bt-" + prefix);
-                    if (p != null && RouteSwitch.ChooseBt(p) == "direct")
+                    if (p != null && pref != 0) p.ManualRoute = pref == 2 ? "direct" : "hotspot";
+                    string pick = pref == 1 ? "hotspot" : pref == 2 ? "direct" : p != null ? RouteSwitch.ChooseBt(p) : "hotspot";
+                    if (p != null && pick == "direct")
                     {
                         Responses[who] = Encoding.UTF8.GetBytes("{\"do\":\"direct\"}");
                         Node.Bg(() => { Thread.Sleep(2500); ConnectToPhone(p); }, "bt-direct");
@@ -194,7 +197,19 @@ public static class Beacon
             catch { }
             finally { def.Complete(); }
         };
-        prov.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true });
+        // The connectable advert carries our id too, so a phone can match it to the beacon.
+        try
+        {
+            prov.StartAdvertising(new GattServiceProviderAdvertisingParameters
+            {
+                IsConnectable = true, IsDiscoverable = true,
+                ServiceData = CryptographicBuffer.CreateFromByteArray(new byte[] { 0x56, 0x58 }.Concat(IdBytes()).ToArray())
+            });
+        }
+        catch
+        {
+            prov.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true });
+        }
         _gatt = prov;
     }
 
@@ -254,14 +269,22 @@ public static class Beacon
         return LinkHotspot(p) || ConnectToPhone(p);
     }
 
-    /// <summary>Starts this PC's hotspot and tells the phone (over Bluetooth) to join it. Waits until it's connected.</summary>
-    public static bool LinkHotspot(Peer p, int ms = 90_000)
+    /// <summary>
+    /// Starts this PC's hotspot and sends its name and password to the phone over Bluetooth (the phone just joins;
+    /// it doesn't have to connect back). Waits until the phone is connected.
+    /// </summary>
+    public static bool LinkHotspot(Peer p, int ms = 45_000)
     {
-        p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to join this PC's hotspot (the PC keeps its internet)…"));
+        p.Add(new InfoItem($"Starting the PC hotspot and sending its details to {p.Name} over Bluetooth (the PC keeps its internet)…"));
         try
         {
+            var (ssid, pass) = Hotspot.Credentials();
+            var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
+            if (hr.Error != null) { p.Add(new InfoItem(hr.Error)); return false; }
             HotspotForBt = true;
-            using (OpenPhone(p, new[] { OpJoinMe }.Concat(IdBytes()).ToArray())) { }
+            var payload = new[] { OpJoinCreds }.Concat(IdBytes()).Concat(Encoding.UTF8.GetBytes(hr.Ssid)).Append((byte)0)
+                .Concat(Encoding.UTF8.GetBytes(hr.Pass)).ToArray();
+            using (OpenPhone(p, payload)) { }
             var end = Proto.NowMs() + ms;
             while (Proto.NowMs() < end)
             {
@@ -274,7 +297,9 @@ public static class Beacon
                 }
                 Thread.Sleep(500);
             }
-            p.Add(new InfoItem("The phone didn't join the hotspot in time"));
+            p.Add(new InfoItem("The phone didn't join the hotspot within 45 s"));
+            HotspotForBt = false;
+            if (!Node.AllPeers().Any(x => x.ActiveRoute == "hotspot")) Hotspot.StopAsync().GetAwaiter().GetResult();
             return false;
         }
         catch (Exception e) { p.Add(new InfoItem("Bluetooth connect (hotspot) failed: " + e.Message)); return false; }
@@ -309,7 +334,7 @@ public static class Beacon
             real.Name = Proto.S(j, "name", p.Name); real.Plat = "android"; real.Bt = p.Bt;
             if (!ReferenceEquals(real, p)) Ui.Run(() => Redirect?.Invoke(p.Id, real.Id));
             string ssid = Proto.S(j, "ssid"), pass = Proto.S(j, "pass"), gip = Proto.S(j, "ip", "192.168.49.1");
-            var restore = Wlan.Current()?.Profile;
+            var restore = Wlan.Home();
             real.Add(new InfoItem($"Joining {ssid} (the PC leaves its Wi-Fi while connected)…"));
             if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp("192.168.49.", 30_000)) { Wlan.Leave(ssid, restore); throw new IOException("this PC could not join the group"); }
             Thread.Sleep(1000);
@@ -323,3 +348,4 @@ public static class Beacon
         catch (Exception e) { p.Add(new InfoItem("Bluetooth connect (Wi-Fi Direct) failed: " + e.Message)); return false; }
     }
 }
+

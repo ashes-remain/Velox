@@ -92,6 +92,8 @@ class Peer(val id: String) {
     @Volatile var activeRoute: String? = null
     @Volatile var routeIp: String? = null
     @Volatile var routeFactory: SocketFactory? = null
+    /** Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart. */
+    @Volatile var manualRoute: String? = null
     val events = MutableStateFlow<List<Event>>(emptyList())
     val queue = java.util.concurrent.LinkedBlockingQueue<OutgoingJob>()
     @Volatile var worker: Thread? = null
@@ -447,6 +449,7 @@ object Core {
             "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> Routes.hostP2p(p)
+            "p2p_ready", "p2p_failed" -> pending["p2p:" + p.id]?.complete(j)
             "p2p_end" -> Routes.removeP2p()
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> SpeedState.line(j.optString("text"))

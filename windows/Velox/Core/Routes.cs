@@ -169,10 +169,34 @@ public static class Wlan
         finally { try { File.Delete(f); } catch { } }
     }
 
+    /// <summary>
+    /// The PC's normal Wi-Fi, remembered while it's on one (never a Wi-Fi Direct group), so it can always go back.
+    /// </summary>
+    public static string? Home()
+    {
+        var cur = Current()?.Profile;
+        if (!string.IsNullOrEmpty(cur) && !cur.StartsWith("DIRECT-")) { if (Settings.Get("home_wifi") != cur) Settings.Set("home_wifi", cur); return cur; }
+        var h = Settings.Get("home_wifi");
+        return h.Length > 0 ? h : null;
+    }
+
     public static void Leave(string ssid, string? restoreProfile)
     {
         Netsh($"wlan delete profile name=\"{ssid}\"");
-        if (!string.IsNullOrEmpty(restoreProfile)) Netsh($"wlan connect name=\"{restoreProfile}\"");
+        var home = !string.IsNullOrEmpty(restoreProfile) && !restoreProfile.StartsWith("DIRECT-") ? restoreProfile : Settings.Get("home_wifi");
+        if (string.IsNullOrEmpty(home)) return;
+        // Reconnect, check, and try again if Windows didn't go back by itself.
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            Netsh($"wlan connect name=\"{home}\"");
+            var end = Proto.NowMs() + 10_000;
+            while (Proto.NowMs() < end)
+            {
+                if (Current()?.Profile == home) { Node.Say($"Back on {home}"); return; }
+                Thread.Sleep(1000);
+            }
+        }
+        Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
     }
 
     public static bool WaitForIp(string prefix, int ms)
@@ -457,7 +481,7 @@ public static class Race
             if (routes.Count > 0)
             {
                 var verdict = Verdict(p, winner, best);
-                if (verdict.Length > 0) { result["verdict"] = verdict; Progress(p, verdict); }
+                if (verdict.Length > 0) { result["verdict"] = verdict; Progress(p, verdict); Settings.Set("verdict_" + p.Id, verdict); }
                 Node.Send(p, (JsonObject)result.DeepClone());
                 var saved = (JsonObject)result.DeepClone();
                 saved["kind"] = "race"; saved["peer"] = p.Name; saved["at"] = Proto.NowMs();
@@ -511,7 +535,7 @@ public static class Race
         if (Proto.S(r, "t") == "p2p_failed") return Entry("direct", false, note: Proto.S(r, "reason"));
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         int freq = Proto.I(r, "freq");
-        var restore = Wlan.Current()?.Profile;
+        var restore = Wlan.Home();
         Progress(p, $"Joining {ssid}{(freq > 0 ? $" ({freq} MHz)" : "")}…");
         try
         {
@@ -698,6 +722,7 @@ public static class RouteSwitch
     /// <summary>Before this PC sends a job (after duplicates are known). True if a faster route is now active.</summary>
     public static bool Prepare(Peer p, long bytes, bool sending)
     {
+        if (p.ManualRoute != null) { Busy(p); return p.ActiveRoute != null; }
         if (!Enabled || p.Plat != "android" || bytes < (64L << 20)) return false;
         if (p.ActiveRoute != null) { Busy(p); return true; }
         lock (Lock)
@@ -714,6 +739,12 @@ public static class RouteSwitch
     /// <summary>The phone is about to send a job and asks whether to switch.</summary>
     public static void OnWant(Peer p, long bytes)
     {
+        if (p.ManualRoute != null)
+        {
+            Busy(p);
+            Node.Send(p, p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none")));
+            return;
+        }
         if (p.ActiveRoute != null) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute))); return; }
         bool ok = Prepare(p, bytes, sending: false);
         if (!ok) Node.Send(p, Proto.Obj(("t", "route_none")));
@@ -791,7 +822,7 @@ public static class RouteSwitch
         if (r == null || Proto.S(r, "t") == "p2p_failed") { Say(p, "The Wi-Fi Direct group did not start" + (r != null ? $" ({Proto.S(r, "reason")})" : "")); return false; }
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
-        _restore = Wlan.Current()?.Profile; _ssid = ssid;
+        _restore = Wlan.Home(); _ssid = ssid;
         if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp("192.168.49.", 30_000))
         {
             Wlan.Leave(ssid, _restore);
@@ -830,10 +861,67 @@ public static class RouteSwitch
             Thread.Sleep(1000);
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle) { Busy(p); continue; }
-            long limit = _btHold ? 300_000 : 15_000;
+            if (p.ManualRoute != null) { Busy(p); continue; }   // manual: held until changed
+            // Wi-Fi Direct takes the PC offline: back after 15 s. A hotspot made over Bluetooth costs nothing: 2 min.
+            long limit = _btHold && p.ActiveRoute == "hotspot" ? 120_000 : 15_000;
             if (Proto.NowMs() - Interlocked.Read(ref _lastBusy) > limit) { Deactivate(p); return; }
         }
     }, "route-watch");
+
+    /// <summary>
+    /// The route picked by hand (from this PC or the phone). "auto" clears it. Sets the route up right away;
+    /// if that fails, says why and stays where it was.
+    /// </summary>
+    public static void SetManual(Peer p, string route)
+    {
+        route = route.ToLowerInvariant();
+        if (route == "auto")
+        {
+            p.ManualRoute = null;
+            Say(p, "Route: Auto");
+            if (p.ActiveRoute != null && HasRouter(p)) Deactivate(p);
+            Node.Publish();
+            return;
+        }
+        if (route == "router")
+        {
+            if (!HasRouter(p) && p.ActiveRoute == null) { Say(p, "Router: not on the same Wi-Fi network"); return; }
+            p.ManualRoute = "router";
+            if (p.ActiveRoute != null) Deactivate(p);
+            Say(p, "Route: Router (manual)");
+            Node.Publish();
+            return;
+        }
+        if (route == "direct" && !Wlan.HasWifi()) { Say(p, "Wi-Fi Direct: this PC has no Wi-Fi adapter"); return; }
+        if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (manual)"); Node.Publish(); return; }
+        var prev = p.ManualRoute;
+        p.ManualRoute = route;
+        bool ok;
+        lock (Lock)
+        {
+            if (p.ActiveRoute != null) Deactivate(p);
+            if (HasRouter(p)) ok = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p);
+            else if (p.BtNearby) ok = route == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
+            else { Say(p, "Not reachable: no shared Wi-Fi and not seen over Bluetooth"); ok = false; }
+        }
+        if (!ok) { p.ManualRoute = prev; Say(p, $"Could not switch to {Race.Label(route)}; staying as it was."); }
+        else Say(p, $"Route: {Race.Label(route)} (manual)");
+        Node.Publish();
+    }
+
+    /// <summary>The saved figures for the speed panel: (route, Mbit/s or 0 if failed, ok, when).</summary>
+    public static List<(string route, double mbps, bool ok, long at)> Summary(Peer p)
+    {
+        var list = new List<(string, double, bool, long)>();
+        var r = Load(RouterKey(p));
+        if (r.Count > 0) list.Add(("router", Proto.D(r, "score"), true, Proto.L(r, "at")));
+        var all = Load("rs_" + p.Id);
+        foreach (var route in new[] { "hotspot", "direct" })
+            if (all[route] is JsonObject o) list.Add((route, Proto.D(o, "score"), Proto.B(o, "ok"), Proto.L(o, "at")));
+        return list;
+    }
+
+    public static bool HasRouter(Peer p) => p.Addrs.ContainsKey("router") && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000;
 
     public static void Deactivate(Peer p)
     {

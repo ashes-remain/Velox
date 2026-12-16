@@ -205,7 +205,7 @@ object Sender {
         if (skip.isNotEmpty()) ev.detail = "${skip.size} already there, skipped"
         // Now that duplicates are known: a big job to a PC may switch to a faster route first.
         val left = ev.total - skippedBytes
-        RouteSwitch.prepare(p, left)
+        if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left)
         if (ev.finished) return
         val doneF = CompletableFuture<JSONObject>()
         Core.pending["done:$xfer"] = doneF
@@ -239,7 +239,8 @@ object Sender {
             val r = try { doneF.get(180, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("ok" to false, "error" to "No final report") }
             if (ev.finished) return
             ev.endMs = now(); ev.ok = r.optBoolean("ok")
-            if (ev.ok) ev.confirmed.set(ev.total)
+            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
+            PhoneSwitch.busy()
             ev.finished = true
             ev.status = if (ev.ok) "Delivered" else "Failed: ${r.optString("error")}"
             if (ev.ok) {
@@ -483,6 +484,8 @@ object Receiver {
         ev.endMs = now(); ev.finished = true; ev.ok = ok
         History.touch()
         RouteSwitch.idle(inc.peer)
+        PhoneSwitch.busy()
+        if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs())
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")

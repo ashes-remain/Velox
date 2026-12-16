@@ -22,7 +22,7 @@ public partial class MainWindow : Window
         PeerList.ItemsSource = Node.Peers;
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
-        Race.Finished += r => Ui.Run(() => ShowRace(r));
+        Race.Finished += r => Ui.Run(() => { ShowRace(r); RefreshBars(); });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -55,6 +55,7 @@ public partial class MainWindow : Window
             PortBanner.Visibility = Node.PortBusy ? Visibility.Visible : Visibility.Collapsed;
             if (n % 10 == 0)
             {
+                if (_peer != null) { RefreshBars(); if (RouteModePick.IsEnabled) ShowRouteMode(); }
                 foreach (var p in Node.Peers) p.RaiseAll();
                 ReadyText.Text = $"Ready to receive as {Node.MyName}";
                 var li = Wlan.LinkInfo();
@@ -70,7 +71,82 @@ public partial class MainWindow : Window
     {
         _speed.Add(s);
         while (_speed.Count > 200) _speed.RemoveAt(0);
+        LogScroll.ScrollToEnd();
     }
+
+    // ---------------- speed panel: last test bars ----------------
+    public sealed class RouteBar
+    {
+        public string Name { get; init; } = "";
+        public string Value { get; init; } = "";
+        public double Percent { get; init; }
+        public System.Windows.Media.Brush NameBrush { get; init; } = null!;
+        public System.Windows.Media.Brush ValueBrush { get; init; } = null!;
+        public System.Windows.Media.Brush BarBrush { get; init; } = null!;
+        public FontWeight Weight { get; init; }
+    }
+
+    void RefreshBars()
+    {
+        var p = _peer;
+        if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; return; }
+        var sum = RouteSwitch.Summary(p);
+        NoTestText.Visibility = sum.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        double best = sum.Where(x => x.ok).Select(x => x.mbps).DefaultIfEmpty(0).Max();
+        var res = Application.Current.Resources;
+        var bars = new List<RouteBar>();
+        foreach (var route in new[] { "hotspot", "direct", "router" })
+        {
+            var e = sum.FirstOrDefault(x => x.route == route);
+            if (e.route == null) continue;
+            bool win = e.ok && e.mbps > 0 && e.mbps >= best;
+            bars.Add(new RouteBar
+            {
+                Name = Race.Label(route) + (win ? " · best" : ""),
+                Value = e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed",
+                Percent = best > 0 && e.ok ? Math.Clamp(e.mbps / best * 100, 2, 100) : 0,
+                NameBrush = (System.Windows.Media.Brush)res[win ? "TextHi" : "TextLo"],
+                ValueBrush = (System.Windows.Media.Brush)res[win ? "Yellow" : e.ok ? "TextLo" : "Red"],
+                BarBrush = win ? (System.Windows.Media.Brush)res["Yellow"] : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x5A, 0x5A, 0x63)),
+                Weight = win ? FontWeights.Bold : FontWeights.Normal,
+            });
+        }
+        RouteBars.ItemsSource = bars;
+        long at = sum.Select(x => x.at).DefaultIfEmpty(0).Max();
+        LastTestAge.Text = at > 0 ? Ago(at) : "";
+        VerdictText.Text = Settings.Get("verdict_" + p.Id);
+    }
+
+    static string Ago(long ms)
+    {
+        var s = (Proto.NowMs() - ms) / 1000;
+        return s < 60 ? "just now" : s < 3600 ? $"{s / 60} min ago" : s < 86400 ? $"{s / 3600} h ago" : $"{s / 86400} d ago";
+    }
+
+    // ---------------- route picked by hand ----------------
+    bool _settingMode;
+
+    void ShowRouteMode()
+    {
+        _settingMode = true;
+        var m = _peer?.ManualRoute ?? "auto";
+        foreach (ComboBoxItem it in RouteModePick.Items) if ((string)it.Tag == m) RouteModePick.SelectedItem = it;
+        _settingMode = false;
+    }
+
+    void OnRouteMode(object sender, SelectionChangedEventArgs e)
+    {
+        if (_settingMode || _peer == null || RouteModePick.SelectedItem is not ComboBoxItem it) return;
+        var p = _peer; var route = (string)it.Tag;
+        if ((p.ManualRoute ?? "auto") == route) return;
+        if (route == "direct" && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) until you change the route back. Continue?",
+                "Velox", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) { ShowRouteMode(); return; }
+        RouteModePick.IsEnabled = false;
+        Task.Run(() => { try { RouteSwitch.SetManual(p, route); } finally { Ui.Run(() => { RouteModePick.IsEnabled = true; ShowRouteMode(); }); } });
+    }
+
+    // ---------------- QR pairing ----------------
+    void OnShowQr(object sender, RoutedEventArgs e) => new QrWindow { Owner = this }.Show();
 
     // ---------------- peers & chat ----------------
     void OnPeerSelected(object sender, SelectionChangedEventArgs e)
@@ -81,6 +157,8 @@ public partial class MainWindow : Window
         PeerName.Text = _peer.Name;
         PeerStatus.Text = _peer.StatusText;
         EventList.ItemsSource = _peer.Events;
+        ShowRouteMode();
+        RefreshBars();
         ScrollToEnd();
         _peer.Events.CollectionChanged -= OnEventsChanged;
         _peer.Events.CollectionChanged += OnEventsChanged;

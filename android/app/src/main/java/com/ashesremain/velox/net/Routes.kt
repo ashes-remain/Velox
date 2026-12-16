@@ -35,6 +35,7 @@ object Routes {
 
     /** Creates a Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
     fun hostP2p(out: (JSONObject) -> Unit) {
+        if (joinedP2p) leaveP2p()
         val ctx = Core.ctx
         try {
             val m = ctx.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
@@ -91,6 +92,56 @@ object Routes {
             Thread.sleep(500)
         }
         out(Proto.obj("t" to "p2p_failed", "reason" to "Group did not come up"))
+    }
+
+    private fun ensure(): Pair<WifiP2pManager, WifiP2pManager.Channel> {
+        val m = mgr ?: (Core.ctx.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager).also { mgr = it }
+        val c = ch ?: m.initialize(Core.ctx, Looper.getMainLooper(), null).also { ch = it }
+        return m to c
+    }
+
+    @Volatile var joinedP2p = false
+
+    /**
+     * Joins another phone's Wi-Fi Direct group as a client (Android 10+: no prompt). This phone stays on its
+     * normal Wi-Fi. Returns the group owner's address.
+     */
+    fun joinP2p(ssid: String, pass: String): String {
+        if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("joining Wi-Fi Direct needs Android 10 or newer on this phone")
+        val (m, c) = ensure()
+        if (hosting) removeP2p()
+        val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(pass).enablePersistentMode(false).build()
+        val f = CompletableFuture<Boolean>()
+        m.connect(c, cfg, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() { f.complete(true) }
+            override fun onFailure(reason: Int) { f.completeExceptionally(IllegalStateException("Wi-Fi Direct connect failed (code $reason)")) }
+        })
+        f.get(15, TimeUnit.SECONDS)
+        joinedP2p = true
+        val end = now() + 30_000
+        while (now() < end) {
+            val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
+            m.requestConnectionInfo(c) { inf.complete(it) }
+            val i = try { inf.get(3, TimeUnit.SECONDS) } catch (_: Exception) { null }
+            if (i != null && i.groupFormed && !i.isGroupOwner && i.groupOwnerAddress != null && hasIp("192.168.49.")) return i.groupOwnerAddress.hostAddress ?: "192.168.49.1"
+            Thread.sleep(500)
+        }
+        leaveP2p()
+        throw IllegalStateException("joined the group but got no address")
+    }
+
+    private fun hasIp(prefix: String): Boolean = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().any { ni ->
+            ni.isUp && ni.inetAddresses.toList().any { it is java.net.Inet4Address && it.hostAddress?.startsWith(prefix) == true && !ni.name.startsWith("lo") }
+        }
+    } catch (_: Exception) { false }
+
+    fun leaveP2p() {
+        if (!joinedP2p) return
+        joinedP2p = false
+        val (m, c) = ensure()
+        try { m.removeGroup(c, null) } catch (_: Exception) {}
+        try { m.cancelConnect(c, null) } catch (_: Exception) {}
     }
 
     fun removeP2p() {

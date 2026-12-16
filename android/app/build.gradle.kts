@@ -57,4 +57,6 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    // QR pairing: camera scanner and code generator (no Google Play services needed)
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

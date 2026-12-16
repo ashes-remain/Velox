@@ -166,6 +166,9 @@ public sealed class Peer : Notify
     /// <summary>Set while an automatic route switch is active.</summary>
     public volatile string? RouteIp;
     public volatile string? ActiveRoute;
+    /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
+    public volatile string? ManualRoute;
+    public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
     public long LastSeen;
     /// <summary>When the control connection was last lost (or the peer first seen).</summary>
     public long LostAt = Proto.NowMs();
@@ -203,7 +206,7 @@ public sealed class Peer : Notify
     public bool HasHotspot => Paths.Contains("hotspot");
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
-    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)} · {Ip}" : Online ? "Connecting…"
+    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)}{(ManualRoute != null ? " (manual)" : "")} · {Ip}" : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastLine
     {

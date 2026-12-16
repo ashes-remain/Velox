@@ -96,10 +96,12 @@
                             Content="Allow Velox through the firewall"/>
                     <TextBlock Text="DEVICES" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextLo}" Margin="4,4,0,6"/>
                 </StackPanel>
-                <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,10,0,0">
-                    <Button Style="{StaticResource Btn}" Content="Settings" Click="OnSettings"/>
-                    <Button Style="{StaticResource Btn}" Content="Open received folder" Click="OnOpenFolder"/>
-                </StackPanel>
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+                    <Button Style="{StaticResource Btn}" Content="Settings" Click="OnSettings" Margin="0,0,6,6"/>
+                    <Button Style="{StaticResource Btn}" Content="Received" Click="OnOpenFolder" Margin="0,0,6,6" ToolTip="Open Downloads\Velox"/>
+                    <Button Style="{StaticResource YellowBtn}" Content="Pair with QR" Click="OnShowQr" Margin="0,0,0,6"
+                            ToolTip="Shows a QR code; scan it with Velox on the phone to connect without Bluetooth or a shared Wi-Fi"/>
+                </WrapPanel>
                 <ListBox x:Name="PeerList" Foreground="{StaticResource TextHi}" Background="Transparent" BorderThickness="0" SelectionChanged="OnPeerSelected"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemContainerStyle>
@@ -170,7 +172,7 @@
         <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition x:Name="SpeedCol" Width="380"/>
+                <ColumnDefinition x:Name="SpeedCol" Width="250"/>
             </Grid.ColumnDefinitions>
 
             <TextBlock x:Name="EmptyText" Text="Open Velox on your phone (same Wi-Fi), then pick it on the left."
@@ -179,9 +181,17 @@
             <DockPanel x:Name="ChatPanel" Visibility="Collapsed">
                 <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,14">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="ConnectBtn" Style="{StaticResource YellowBtn}" Content="Connect over Bluetooth" Click="OnBtConnect" Visibility="Collapsed"
-                                    ToolTip="Sets up Wi-Fi Direct with the phone (no router needed). The PC leaves its Wi-Fi while connected."/>
+                                    ToolTip="Connects with no shared router: hotspot first (the PC keeps its internet)."/>
+                            <TextBlock Text="Route" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="RouteModePick" Width="150" SelectedIndex="0" SelectionChanged="OnRouteMode"
+                                      ToolTip="Auto picks the fastest route from your tests. Pick one to force it until you change it (Auto again after a restart).">
+                                <ComboBoxItem Content="Auto" Tag="auto"/>
+                                <ComboBoxItem Content="Router" Tag="router"/>
+                                <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
+                                <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
+                            </ComboBox>
                         </StackPanel>
                         <StackPanel>
                             <TextBlock x:Name="PeerName" FontSize="20" FontWeight="Bold"/>
@@ -215,10 +225,20 @@
             </DockPanel>
 
             <Border Grid.Column="1" Background="{StaticResource Side}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
-                <DockPanel Margin="16">
+                <DockPanel Margin="14">
                     <StackPanel DockPanel.Dock="Top">
-                        <TextBlock Text="Speed test" FontSize="18" FontWeight="Bold" Margin="0,0,0,10"/>
-                        <DockPanel Margin="0,0,0,8">
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock x:Name="LastTestAge" DockPanel.Dock="Right" FontSize="11" Foreground="{StaticResource TextLo}" VerticalAlignment="Center"/>
+                            <TextBlock Text="&#xEC4A;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <TextBlock Text="Speed" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ComboBox x:Name="RoutePick" SelectedIndex="0" FontSize="13" Margin="0,0,0,8" SelectionChanged="OnRoutePicked">
+                            <ComboBoxItem Content="All routes" Tag="all"/>
+                            <ComboBoxItem Content="Router" Tag="router"/>
+                            <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
+                            <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
+                        </ComboBox>
+                        <DockPanel Margin="0,0,0,10">
                             <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="More ▾" Click="OnMore" Margin="8,0,0,0">
                                 <Button.ContextMenu>
                                     <ContextMenu>
@@ -227,22 +247,38 @@
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-                            <Button x:Name="TestBtn" DockPanel.Dock="Right" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="8,0,0,0" MinWidth="80"/>
-                            <ComboBox x:Name="RoutePick" SelectedIndex="0" FontSize="13" VerticalContentAlignment="Center" Padding="8,6" SelectionChanged="OnRoutePicked">
-                                <ComboBoxItem Content="All routes" Tag="all"/>
-                                <ComboBoxItem Content="Router" Tag="router"/>
-                                <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
-                                <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
-                            </ComboBox>
+                            <Button x:Name="TestBtn" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="0"/>
                         </DockPanel>
-                        <TextBlock x:Name="RouteNote" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
+                        <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="LAST TEST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,8"/>
+                                <TextBlock x:Name="NoTestText" Text="No test with this device yet. Press Test." FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                                <ItemsControl x:Name="RouteBars">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,8">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="Bold" Foreground="{Binding ValueBrush}"/>
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{Binding NameBrush}" FontWeight="{Binding Weight}"/>
+                                                </DockPanel>
+                                                <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="5" Margin="0,4,0,0" BorderThickness="0"
+                                                             Background="{StaticResource Surface2}" Foreground="{Binding BarBrush}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="VerdictText" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="RouteNote" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
                                    Text="Quick race over every route (about 30–60 s). The winner is saved for automatic switching."/>
+                        <TextBlock Text="LOG" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,4"/>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto">
                         <ItemsControl x:Name="SpeedLines">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="13" Margin="0,2" Foreground="{StaticResource TextHi}"/>
+                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11.5" Margin="0,1" Foreground="{StaticResource TextHi}"/>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>

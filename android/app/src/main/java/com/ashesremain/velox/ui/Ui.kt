@@ -24,6 +24,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.QrCode
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Bluetooth
@@ -87,6 +91,8 @@ fun VeloxUi(act: MainActivity) {
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
         var setup by remember { mutableStateOf(!act.setupDone()) }
+        val qrOpen by QrPair.open.collectAsState()
+        LaunchedEffect(qrOpen) { qrOpen?.let { screen = Screen.Chat(it); QrPair.open.value = null } }
         val redirect by Beacon.redirect.collectAsState()
         LaunchedEffect(redirect) {
             val r = redirect ?: return@LaunchedEffect
@@ -161,6 +167,12 @@ fun RoundButton(icon: ImageVector, desc: String, tint: Color = TextHi, bg: Color
 // ---------------------------------------------------------------- home
 @Composable
 fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
+    val scan = rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { r ->
+        r.contents?.let { QrPair.handle(it) }
+    }
+    var showMine by remember { mutableStateOf(false) }
+    if (showMine) MyQrDialog { showMine = false; QrPair.closeMine() }
+    val qrStatus by QrPair.myStatus.collectAsState()
     val peers by Core.peers.collectAsState()
     val tick by Core.tick.collectAsState()
     val link = remember(tick / 5000) { Platform.linkInfo() }
@@ -170,6 +182,13 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text("Velox", color = TextHi, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text("beta", color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
+            RoundButton(Icons.Filled.QrCodeScanner, "Scan a Velox QR code", tint = Yellow) {
+                scan.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("Scan the Velox code on the other device")
+                    .setBeepEnabled(false).setOrientationLocked(false).setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE))
+            }
+            Spacer(Modifier.width(8.dp))
+            RoundButton(Icons.Filled.QrCode, "Show this phone's QR code") { showMine = true; Thread { QrPair.showMine() }.start() }
+            Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Filled.Settings, "Settings", onClick = onPrefs)
         }
         Row(
@@ -190,6 +209,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 Text(bts, color = TextLo, fontSize = 12.sp)
             }
         }
+        if (qrStatus.isNotEmpty() && !showMine) Text(qrStatus, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
@@ -296,16 +316,18 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Text(
-                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)} · ${p.ip}" else if (p.online) "Connecting…"
+                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)}${if (p.manualRoute != null) " (manual)" else ""} · ${p.ip}" else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
                     color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            if (p.control == null && p.btNearby && p.bt?.plat == "windows") {
+            if (p.control == null && p.btNearby) {
                 Text("Connect", color = Color(0xFF17140A), fontWeight = FontWeight.Bold, fontSize = 13.sp,
                     modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(12.dp)).background(Yellow)
-                        .clickable { Thread { Beacon.connectToPc(p, smart = true) }.start() }.padding(horizontal = 12.dp, vertical = 8.dp))
+                        .clickable { Thread { if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p) }.start() }
+                        .padding(horizontal = 12.dp, vertical = 8.dp))
             }
+            RoutePicker(p)
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
         }
         HorizontalDivider(color = Line)
@@ -751,4 +773,74 @@ fun SetupRow(title: String, sub: String, ok: Boolean, onClick: () -> Unit) {
         }
         if (!ok) Text("Allow", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp)
     }
+}
+
+// ---------------------------------------------------------------- route picked by hand
+@Composable
+fun RoutePicker(p: Peer) {
+    var open by remember { mutableStateOf(false) }
+    Core.tick.collectAsState().value
+    val mode = p.manualRoute ?: "auto"
+    Box(Modifier.padding(end = 6.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(12.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(12.dp))
+                .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode), color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val pc = p.plat == "windows"
+            for (r in listOf("auto", "router", "hotspot", "direct")) {
+                val why = when {
+                    r == "hotspot" && !pc -> "not between two phones"
+                    r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10+"
+                    else -> ""
+                }
+                DropdownMenuItem(
+                    enabled = why.isEmpty(),
+                    text = {
+                        Column {
+                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto (recommended)" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
+                            Text(
+                                why.ifEmpty {
+                                    when (r) {
+                                        "auto" -> "Picks the fastest route from your tests"
+                                        "router" -> "Always the shared Wi-Fi"
+                                        "hotspot" -> "The PC hotspot; the PC keeps its internet"
+                                        else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
+                                    }
+                                }, fontSize = 11.sp, color = TextLo
+                            )
+                        }
+                    },
+                    onClick = { open = false; if (r != mode) Thread { PhoneSwitch.setManual(p, r) }.start() }
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- this phone's QR code
+@Composable
+fun MyQrDialog(onClose: () -> Unit) {
+    val code by QrPair.myCode.collectAsState()
+    val status by QrPair.myStatus.collectAsState()
+    val bmp = remember(code) {
+        code?.let { try { com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(it, com.google.zxing.BarcodeFormat.QR_CODE, 720, 720) } catch (_: Exception) { null } }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = Yellow) } },
+        title = { Text("This phone's code", color = TextHi) },
+        containerColor = Surface1,
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (bmp != null) Image(bmp.asImageBitmap(), "QR code", Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
+                else CircularProgressIndicator(color = Yellow)
+                Text(status, color = TextLo, fontSize = 13.sp)
+            }
+        }
+    )
 }

@@ -452,6 +452,7 @@ public static class Node
                 break;
             case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
+            case "route_set": { var r = Proto.S(j, "route"); Bg(() => RouteSwitch.SetManual(p, r), "manual"); } break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
             case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;

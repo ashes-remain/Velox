@@ -93,21 +93,31 @@ public static class Proto
 
     public static string S(JsonObject j, string k, string def = "") =>
         j[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : def;
+    /// <summary>
+    /// Reads a number whether it came from the network (parsed) or was set in this app (int, long, double...).
+    /// A value set as int does not answer TryGetValue&lt;long&gt;, so every number type is tried.
+    /// </summary>
+    static bool Num(JsonObject j, string k, out double d)
+    {
+        d = 0;
+        if (j[k] is not JsonValue v) return false;
+        if (v.TryGetValue<double>(out d)) return true;
+        if (v.TryGetValue<long>(out var l)) { d = l; return true; }
+        if (v.TryGetValue<int>(out var i)) { d = i; return true; }
+        if (v.TryGetValue<float>(out var f)) { d = f; return true; }
+        if (v.TryGetValue<uint>(out var u)) { d = u; return true; }
+        if (v.TryGetValue<ulong>(out var ul)) { d = ul; return true; }
+        if (v.TryGetValue<short>(out var sh)) { d = sh; return true; }
+        if (v.TryGetValue<byte>(out var by)) { d = by; return true; }
+        return double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out d);
+    }
     public static long L(JsonObject j, string k, long def = 0)
     {
-        if (j[k] is not JsonValue v) return def;
-        if (v.TryGetValue<long>(out var l)) return l;
-        if (v.TryGetValue<double>(out var d)) return (long)d;
-        return def;
+        if (j[k] is JsonValue v && v.TryGetValue<long>(out var l)) return l;
+        return Num(j, k, out var d) ? (long)d : def;
     }
     public static int I(JsonObject j, string k, int def = 0) => (int)L(j, k, def);
-    public static double D(JsonObject j, string k, double def = 0)
-    {
-        if (j[k] is not JsonValue v) return def;
-        if (v.TryGetValue<double>(out var d)) return d;
-        if (v.TryGetValue<long>(out var l)) return l;
-        return def;
-    }
+    public static double D(JsonObject j, string k, double def = 0) => Num(j, k, out var d) ? d : def;
     public static bool B(JsonObject j, string k) => j[k] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 
     public static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();

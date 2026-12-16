@@ -177,9 +177,19 @@ object SpeedState {
      */
     fun startTest(p: Peer, route: String) {
         if (running.value) return
-        if (route == "router") { runFull(p); return }
+        if (route == "router" && p.plat == "windows") { runFull(p); return }
         race.value = null; result.value = null; lines.value = emptyList()
-        if (p.plat != "windows") { line("Hotspot and Wi-Fi Direct tests between two phones come in v0.2. Router test works now."); return }
+        if (p.plat != "windows") {
+            // Two phones: this phone runs the test itself (Router and Wi-Fi Direct).
+            if (route == "hotspot") { line("Hotspot between two phones isn't available; use Wi-Fi Direct."); return }
+            running.value = true
+            thread(isDaemon = true) {
+                try { PhoneSwitch.runTest(p, route) }
+                catch (e: Exception) { line("Test failed: ${e.message}") }
+                finally { running.value = false }
+            }
+            return
+        }
         running.value = true
         thread(isDaemon = true) {
             if (p.control == null && !p.online && p.btNearby) {
