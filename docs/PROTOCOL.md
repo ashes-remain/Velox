@@ -213,3 +213,10 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - `lohs_create` → the other phone opens Android's local-only hotspot and replies `lohs_ready {ssid, pass, ip}` or `lohs_failed {reason}`. This phone joins and sends `lohs_joined {ip}` (its address there).
 - If that fails, roles swap: `lohs_join {ssid, pass, ip}` asks the other phone to join ours; it replies `lohs_joined {ip}` (empty ip + reason on failure).
 - `lohs_end` closes it. An unused hotspot closes itself after 150 s.
+
+## 19. Time budget, Stop, ways and shared results (v0.1.9)
+- Tests run within 90 s (router 10 s, Wi-Fi Direct 35 s, hotspot 35 s). Requests that ask the other side to join carry `ms`, the time it may take. `race_stop` (phone → PC) stops the PC's race.
+- `lohs_create {kind: "group"|"lohs"}`: the other phone hosts a Wi-Fi Direct group used as a hotspot, or Android's local-only hotspot. `lohs_join {ssid, pass, ip, kind, manual, ms}` asks it to join ours. The joiner finds the host from its network's gateway (DHCP server or default route), never from the announced address.
+- `p2p_failed` / `lohs_failed` / `p2p_joined` with reason "busy…": the other side is testing or setting something up.
+- `race_share {routes, streams, ways}`: after a phone-to-phone test the tester sends its results; the other phone saves them as its own ("them"/"us" swapped in `ways`).
+- Stream counts are saved per device and route: `bs_<device id>_<route>`.

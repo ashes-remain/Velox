@@ -113,20 +113,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           prerelease: true
           files: dist/*
-          body: |
-            First beta of Velox for Android and Windows.
-
-            **Install**
-            - Android 8+: download the `.apk`, open it, allow installing from this source.
-            - Windows 10/11 (64-bit): download the `.exe` and run it. SmartScreen may warn because the app is new and unsigned: choose "More info" → "Run anyway".
-
-            **In this beta**
-            - Devices find each other on the same Wi-Fi / router network
-            - Chat-style history per device, text messages
-            - Send files and whole folders, both directions, multi-stream engine
-            - Original file dates and folder structure preserved; identical files are skipped
-            - Free-space check, shared queue (one transfer at a time), per-chunk checksums
-            - Speed test: latency, 1/2/4/8 streams up and down, disk speed, Wi-Fi link info, 60 s endurance, history export
-            - Route race: Router vs Wi-Fi Direct vs PC hotspot, between Windows and Android
-
-            **Not yet:** encryption, resume, Bluetooth beacon discovery, automatic switching to the fastest route, Shizuku boosters, duplicates pop-up. See docs/SPEC.md.
+          body_path: docs/RELEASE_NOTES.md

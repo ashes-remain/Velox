@@ -29,7 +29,7 @@ object Budget {
     /** Runs [block] with at most [ms] of the run's time; the next step can't be eaten into. */
     fun <T> step(ms: Long, block: () -> T): T {
         val prev = stepEnd
-        stepEnd = minOf(end, now() + ms)
+        stepEnd = minOf(end, prev, now() + ms)   // a step inside a step never outlasts it
         try { return block() } finally { stepEnd = prev }
     }
 

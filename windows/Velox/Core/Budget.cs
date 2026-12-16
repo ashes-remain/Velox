@@ -27,7 +27,8 @@ public static class Budget
     public static T Step<T>(long ms, Func<T> f)
     {
         long prev = Interlocked.Read(ref _stepEnd);
-        Interlocked.Exchange(ref _stepEnd, Math.Min(Interlocked.Read(ref _end), Proto.NowMs() + ms));
+        // A step inside a step never outlasts it.
+        Interlocked.Exchange(ref _stepEnd, Math.Min(Math.Min(Interlocked.Read(ref _end), prev), Proto.NowMs() + ms));
         try { return f(); } finally { Interlocked.Exchange(ref _stepEnd, prev); }
     }
 
