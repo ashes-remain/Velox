@@ -249,14 +249,18 @@ Chosen direction: **dark theme** (black, red `#E5322B`, yellow `#FFD21A`), match
 
 ## 11. Milestones
 
-### v0.1: measure first
-- [ ] `docs/PROTOCOL.md`: wire protocol (handshake, chunks, resume records, metadata incl. dates)
-- [ ] Repo scaffolding + GitHub Actions for both apps (signed APK, Windows build)
-- [ ] Transfer engine: multi-stream TCP, chunking, encryption, checksums
-- [ ] Router (LAN) route + mDNS/UDP discovery + QR pairing
-- [ ] Speed test + Lab mode + history export, on both platforms
-- [ ] Minimal UI to run tests and send files
-- [ ] Queue (both sides can add mid-transfer, express lane) + automatic per-batch tuning
+### v0.1: measure first (released as v0.1.0-beta)
+- [x] `docs/PROTOCOL.md`: wire protocol
+- [x] GitHub Actions for both apps: signed APK, single-file Windows exe, pre-release from `release/v*` branches
+- [x] Transfer engine: multi-stream TCP, chunking, per-chunk CRC32 checksums
+- [ ] Encryption (moved to v0.2)
+- [x] Router (LAN) route + UDP broadcast discovery
+- [ ] mDNS + QR pairing (moved to v0.2)
+- [x] Speed test (latency, 1/2/4/8 streams, disk, link info, endurance) + Lab settings + history export, on both platforms
+- [x] **Route race** (Router vs Wi-Fi Direct vs PC hotspot), run by Windows
+- [x] Chat-style UI on both platforms, text messages, files and folders
+- [x] File dates + folder structure preserved, identical files skipped, free-space check
+- [x] Shared queue (one bulk job at a time, express lane for text) + automatic per-batch tuning
 
 ### v0.2: connect anywhere
 - [ ] Direct routes (phone hosts on 5 GHz / PC hosts hotspot) + auto speed race
