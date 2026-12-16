@@ -95,6 +95,10 @@ jobs:
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs
+
       - name: Version
         id: ver
         run: |
