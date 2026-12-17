@@ -30,8 +30,46 @@ public static class Resume
     static void Write(string f, JsonObject j) { try { File.WriteAllText(f + ".tmp", j.ToJsonString()); File.Move(f + ".tmp", f, true); } catch { } }
     static JsonObject? Read(string f) { try { return File.Exists(f) ? JsonNode.Parse(File.ReadAllText(f))!.AsObject() : null; } catch { return null; } }
 
+    /// <summary>Half-finished received files: their total size on disk (shown in Settings).</summary>
+    public static long HalfBytes()
+    {
+        long n = 0;
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Dir, "in_*.json"))
+                if (Read(f)?["files"] is JsonArray a)
+                    foreach (var x in a) if (x is JsonObject o && !Proto.B(o, "complete")) { var pf = new FileInfo(Proto.S(o, "final") + ".velox-part"); if (pf.Exists) n += pf.Length; }
+        }
+        catch { }
+        return n;
+    }
+
+    /// <summary>Settings → Clean up: removes every half-finished file and record not in use right now.</summary>
+    public static long CleanAll()
+    {
+        long before = HalfBytes();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Dir, "*.json").ToList())
+            {
+                var name = Path.GetFileNameWithoutExtension(f);
+                var x = name[(name.IndexOf('_') + 1)..];
+                if (Sender.Busy(x) || Receiver.Busy(x)) continue;
+                if (name.StartsWith("in_") && Read(f) is { } j) DeleteParts(j);
+                try { File.Delete(f); } catch { }
+            }
+        }
+        catch { }
+        return before - HalfBytes();
+    }
+
+    static long _lastSweep;
+    /// <summary>Daily while running (not only at start): drop what's older than 3 days.</summary>
+    public static void SweepDaily() { if (Proto.NowMs() - _lastSweep > 86_400_000L) Load(); }
+
     public static void Load()
     {
+        _lastSweep = Proto.NowMs();
         try
         {
             foreach (var f in Directory.EnumerateFiles(Dir, "*.json"))
@@ -127,7 +165,7 @@ public static class Resume
     static ResumeItem? Find(Peer p, string x)
     {
         ResumeItem? r = null;
-        Ui.Run(() => r = p.Events.OfType<ResumeItem>().FirstOrDefault(e => e.Xfer == x));
+        r = Ui.Get(() => p.Events.OfType<ResumeItem>().FirstOrDefault(e => e.Xfer == x));
         return r;
     }
 

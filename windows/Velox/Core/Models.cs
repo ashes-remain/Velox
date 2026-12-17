@@ -20,6 +20,16 @@ public static class Ui
         if (d == null) return;
         if (d.CheckAccess()) a(); else d.BeginInvoke(a);
     }
+
+    /// <summary>Reads something from the screen's lists and waits for the answer (Run doesn't wait).</summary>
+    public static T Get<T>(Func<T> f, T fallback = default!)
+    {
+        var d = Application.Current?.Dispatcher;
+        if (d == null) return fallback;
+        if (d.CheckAccess()) return f();
+        try { return d.Invoke(f, System.Windows.Threading.DispatcherPriority.Send, System.Threading.CancellationToken.None, TimeSpan.FromSeconds(3)); }
+        catch { return fallback; }
+    }
 }
 
 public abstract class EventItem : Notify
@@ -43,8 +53,10 @@ public sealed class TextItem : EventItem
 
 public sealed class InfoItem : EventItem
 {
-    public InfoItem(string text) { Text = text; }
+    public InfoItem(string text, bool remote = false) { Text = text; Remote = remote; }
     public string Text { get; }
+    /// <summary>It happened on the other device and was mirrored here.</summary>
+    public bool Remote { get; }
 }
 
 public sealed class TransferItem : EventItem
@@ -179,6 +191,15 @@ public sealed class Peer : Notify
     /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
     public volatile string? ManualRoute;
     public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
+    /// <summary>The route the other device says the pair is on (both devices show the same).</summary>
+    public volatile string? PeerRoute;
+    /// <summary>How the current link was made (for labels), and its frequency in MHz when known.</summary>
+    public volatile string LinkHow = "";
+    public volatile int LinkFreq;
+    public volatile string SentState = "";
+    public volatile string? SentManual;
+    /// <summary>Notes that happened while the other device was away: sent when it's back.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<string> PendingNotes = new();
     public long LastSeen;
     /// <summary>When the control connection was last lost (or the peer first seen).</summary>
     public long LostAt = Proto.NowMs();
@@ -189,7 +210,7 @@ public sealed class Peer : Notify
     /// <summary>The address to use now: switched route, live control connection, then discovery.</summary>
     public string? Ip => RouteIp ?? (Control?.C.RemoteIp is { Length: > 0 } r ? r : null)
         ?? (Addrs.TryGetValue("router", out var a) ? a : Addrs.TryGetValue("hotspot", out a) ? a : Addrs.TryGetValue("direct", out a) ? a : null);
-    public string Route => Proto.RouteOf(Ip);
+    public string Route => ActiveRoute ?? PeerRoute ?? Proto.RouteOf(Ip);
     public string[] Paths
     {
         get
@@ -233,7 +254,12 @@ public sealed class Peer : Notify
         }
     }
 
-    public void Add(EventItem e) => Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
+    public void Add(EventItem e)
+    {
+        // Everything that happens here shows on the other device too (queued while it's away).
+        if (e is InfoItem { Remote: false } i) Node.Mirror(this, Proto.Obj(("t", "note"), ("text", i.Text)), i.Text);
+        Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
+    }
     /// <summary>Takes an item out of the chat (files it points at are not touched).</summary>
     public void Remove(EventItem e) => Ui.Run(() => { Events.Remove(e); RaiseAll(); History.Changed(this); });
 }

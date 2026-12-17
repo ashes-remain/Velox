@@ -40,11 +40,27 @@ public partial class MainWindow : Window
             }
         };
 
+        // Something changed on a device (route, state, a note): refresh what's on screen now, not on the next tab switch.
+        Node.Changed += () => Dispatcher.BeginInvoke(() =>
+        {
+            if (_peer == null) return;
+            PeerStatus.Text = _peer.StatusText;
+            if (RouteModePick.IsEnabled) ShowRouteMode();
+        });
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        int n = 0;
+        int n = 0, shownCount = -1;
         timer.Tick += (_, _) =>
         {
             n++;
+            if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
+            // The open chat always shows its latest items (and the newest one is scrolled into view).
+            if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
+            if (_peer != null && _peer.Events.Count != shownCount)
+            {
+                shownCount = _peer.Events.Count;
+                foreach (var e in _peer.Events) e.RaiseAll();
+                Dispatcher.BeginInvoke(ScrollToEnd, DispatcherPriority.Background);
+            }
             if (_peer != null)
             {
                 foreach (var e in _peer.Events) if (e is TransferItem t && (!t.Finished || n % 10 == 0)) t.Refresh();
@@ -164,7 +180,7 @@ public partial class MainWindow : Window
         _peer.Events.CollectionChanged += OnEventsChanged;
     }
 
-    void OnEventsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => ScrollToEnd();
+    void OnEventsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Dispatcher.BeginInvoke(ScrollToEnd, DispatcherPriority.Background);
 
     void ScrollToEnd()
     {
@@ -341,6 +357,7 @@ public partial class MainWindow : Window
         if (RouteNote == null) return;
         RouteNote.Text = PickedRoute switch
         {
+            "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
             "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
             "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
             "direct" => Wlan.HasWifi() ? "Deep test of Wi-Fi Direct. The PC goes offline during this test." : "Not available: this PC has no Wi-Fi adapter.",
@@ -355,11 +372,12 @@ public partial class MainWindow : Window
         if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
-        if (route == "router" || p.Plat != "android") { OnFullTest(sender, e); return; }
+        if (route == "router" || (p.Plat != "android" && route != "current")) { OnFullTest(sender, e); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}. The PC may briefly switch Wi-Fi networks; it reconnects by itself."
                                     : $"Testing {Race.Label(route)} with {p.Name}…");
+        if (route == "current") AddSpeedLine("Current link: measuring what connects you now…");
         var only = route == "all" ? null : new List<string> { route };
         Task.Run(() => { try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); } });
     }
@@ -515,6 +533,19 @@ public class SettingsWindow : Window
         var buf = Toggle(new[] { ("Fixed 4 MB", false), ("System auto", true) }, "lab_auto_buf", false);
         foreach (Button b in buf.Children) b.Click += (_, _) => Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         sp.Children.Add(buf);
+
+        sp.Children.Add(Label("Half-finished files"));
+        var halfText = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] };
+        var clean = new Button { Content = "Clean up", Style = (Style)Application.Current.Resources["Btn"], HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        void ShowHalf() { long h = Resume.HalfBytes(); halfText.Text = (h > 0 ? Fmt.Size(h) : "None") + " · parts of stopped transfers, kept so they can continue; removed by themselves after 3 days."; clean.IsEnabled = h > 0; }
+        clean.Click += (_, _) => { long n = Resume.CleanAll(); ShowHalf(); halfText.Text = $"Freed {Fmt.Size(n)}. " + halfText.Text; };
+        ShowHalf();
+        sp.Children.Add(halfText); sp.Children.Add(clean);
+
+        sp.Children.Add(Label("Updates"));
+        var rel = new Button { Content = "Open Velox releases", Style = (Style)Application.Current.Resources["Btn"], HorizontalAlignment = HorizontalAlignment.Left };
+        rel.Click += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/ashes-remain/Velox/releases") { UseShellExecute = true }); } catch { } };
+        sp.Children.Add(rel);
 
         sp.Children.Add(new TextBlock
         {

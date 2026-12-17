@@ -18,7 +18,9 @@ public static class Tuning
         int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
         // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
         int learned = Settings.GetInt($"bs_{peerId}_{route}");
-        if (total >= (64L << 20)) streams = learned > 0 ? learned : Math.Max(streams, 4);
+        // Otherwise 8 on 5/6 GHz or a direct link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
+        bool fast = route != "router" || (Wlan.Current()?.Channel ?? 36) > 14;
+        if (total >= (64L << 20)) streams = learned > 0 ? learned : Math.Max(streams, fast ? 8 : 4);
         int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
         if (ps > 0) streams = ps;
         if (pc > 0) chunk = pc << 20;
@@ -135,6 +137,8 @@ public static class Sender
     /// missing pieces are sent. After a restart the card says Interrupted and Resume still works.
     /// </summary>
     static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Parked = new();
+    /// <summary>A transfer that's running or paused (its records mustn't be cleaned up).</summary>
+    public static bool Busy(string xfer) => ActiveOut.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
     public static void SetPaused(Peer p, string xfer, bool on)
     {
@@ -291,6 +295,7 @@ public static class Sender
         var ev = job.Ev;
         var xfer = ev.Xfer;
         var (streams, picked) = Tuning.Pick(job.Items, p.Route, p.Id);
+        var firstRoute = p.Route;
         int chunk = job.ResumeChunk > 0 ? job.ResumeChunk : picked;
         ev.Streams = streams;
         var arr = new JsonArray();
@@ -390,6 +395,12 @@ public static class Sender
         var doneT = Node.Expect("done:" + xfer);
         ActiveOut[xfer] = ev;
         Interlocked.Increment(ref Node.ActiveBulk);
+        // The stream count goes with the route actually used (it may have switched after the offer).
+        if (p.Route != firstRoute)
+        {
+            int n2 = Tuning.Pick(job.Items, p.Route, p.Id).streams;
+            if (n2 != streams) { streams = n2; ev.Streams = n2; Node.Send(p, Proto.Obj(("t", "xfer_streams"), ("xfer", xfer), ("n", n2))); }
+        }
         ev.Status = "Sending";
         ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
         ev.Route = p.Route;
@@ -566,6 +577,12 @@ public static class Receiver
     /// <summary>Paused transfers whose streams have stopped: the card stays, the half-files and record are kept.</summary>
     static readonly ConcurrentDictionary<string, (Peer p, TransferItem ev)> Parked = new();
 
+    /// <summary>The sender changed the stream count after the offer (its route switched).</summary>
+    public static void SetStreams(string xfer, int n) { if (n > 0 && Active.TryGetValue(xfer, out var inc)) { inc.Streams = n; inc.Ev.Streams = n; } }
+
+    /// <summary>A transfer that's running or paused (its half-files mustn't be cleaned up).</summary>
+    public static bool Busy(string xfer) => Active.ContainsKey(xfer) || Parked.ContainsKey(xfer);
+
     public static void SetPaused(string xfer, bool on)
     {
         TransferItem? ev = Active.TryGetValue(xfer, out var inc) ? inc.Ev : Parked.TryGetValue(xfer, out var pk) ? pk.ev : null;
@@ -712,7 +729,7 @@ public static class Receiver
             Active[xfer] = inc;
             Interlocked.Increment(ref Node.ActiveBulk);
             inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
-            inc.Ev.Route = Proto.RouteOf(cc.C.RemoteIp);
+            inc.Ev.Route = p.ActiveRoute ?? p.PeerRoute ?? Proto.RouteOf(cc.C.RemoteIp);
             inc.Ev.Paths = inc.Files.Values.OrderBy(f => f.Index).Take(500).Select(f => f.Final).ToList();
             if (count > 1 && j["files"] is JsonArray fa && fa.Count > 0)
             {
@@ -723,7 +740,7 @@ public static class Receiver
             RouteSwitch.Busy(p);
             if (rec != null) Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer && !ReferenceEquals(x, inc.Ev)).ToList()) p.Events.Remove(old); });
             bool shown = false;
-            Ui.Run(() => shown = p.Events.Contains(inc.Ev));
+            shown = Ui.Get(() => p.Events.Contains(inc.Ev));
             if (!shown) p.Add(inc.Ev);
             Resume.SaveIn(inc);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
@@ -751,7 +768,7 @@ public static class Receiver
         var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
         var hdr = new byte[20];
         // The route actually used (a switch can happen after the offer).
-        if (c.RemoteIp.Length > 0) inc.Ev.Route = Proto.RouteOf(c.RemoteIp);
+        if (c.RemoteIp.Length > 0) inc.Ev.Route = inc.Peer.ActiveRoute ?? inc.Peer.PeerRoute ?? Proto.RouteOf(c.RemoteIp);
         try
         {
             while (true)

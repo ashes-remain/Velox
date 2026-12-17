@@ -144,6 +144,8 @@ public static class Node
             else if (at != i) Peers.Move(at, i);
         }
         foreach (var p in Peers) p.RaiseAll();
+        Changed?.Invoke();
+        Task.Run(() => { try { ShareStates(); } catch { } });
     });
 
     public static JsonObject Hello(bool once = false) => Proto.Obj(
@@ -351,6 +353,70 @@ public static class Node
 
     public static bool Send(Peer p, JsonObject j) => p.Control?.Send(j) ?? false;
 
+    static readonly System.Collections.Concurrent.BlockingCollection<(Peer p, JsonObject j, string? keep)> MirrorQ = new();
+    static Thread? _mirror;
+
+    /// <summary>Sends in the background, in order; if it can't go now and <paramref name="keep"/> is set, it goes when the device is back.</summary>
+    public static void Mirror(Peer p, JsonObject j, string? keep = null)
+    {
+        lock (MirrorQ)
+            if (_mirror == null)
+            {
+                _mirror = new Thread(() =>
+                {
+                    foreach (var (pp, jj, k) in MirrorQ.GetConsumingEnumerable())
+                        try { if (!Send(pp, jj) && k != null) { pp.PendingNotes.Enqueue(k); while (pp.PendingNotes.Count > 50) pp.PendingNotes.TryDequeue(out _); } } catch { }
+                }) { IsBackground = true, Name = "mirror" };
+                _mirror.Start();
+            }
+        MirrorQ.Add((p, j, keep));
+    }
+
+    /// <summary>For messages that must arrive ("close the link"): the connection, else straight to its known addresses.</summary>
+    public static bool SendAny(Peer p, JsonObject j)
+    {
+        if (Send(p, j)) return true;
+        foreach (var ip in new[] { p.Addrs.GetValueOrDefault("router"), p.RouteIp, p.Addrs.GetValueOrDefault("direct") }.Where(x => !string.IsNullOrEmpty(x)).Distinct())
+            if (OneShot(ip!, j)) return true;
+        Dbg.Log("net", $"couldn't deliver {Proto.S(j, "t")} to {p.Name}");
+        return false;
+    }
+
+    /// <summary>Tells each connected device the pair's route state when it changed.</summary>
+    static void ShareStates()
+    {
+        foreach (var p in PeerMap.Values)
+        {
+            var cc = p.Control;
+            if (cc == null) continue;
+            var st = $"{p.ActiveRoute}|{p.ManualRoute}|{p.LinkHow}|{p.LinkFreq}";
+            if (st == p.SentState) continue;
+            p.SentState = st;
+            bool mset = p.ManualRoute != p.SentManual;
+            p.SentManual = p.ManualRoute;
+            cc.Send(Proto.Obj(("t", "route_state"), ("route", p.ActiveRoute ?? ""), ("manual", p.ManualRoute ?? ""), ("mset", mset), ("how", p.LinkHow), ("freq", p.LinkFreq)));
+        }
+    }
+
+    static void OnRouteState(Peer p, JsonObject j)
+    {
+        var r = Proto.S(j, "route");
+        p.PeerRoute = r.Length > 0 ? r : null;
+        if (Proto.B(j, "mset"))
+        {
+            var m = Proto.S(j, "manual");
+            string? manual = m.Length > 0 ? m : null;
+            if (manual != p.ManualRoute) { p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
+            p.SentManual = manual;
+        }
+        if (Proto.I(j, "freq") > 0 && p.ActiveRoute == null) p.LinkFreq = Proto.I(j, "freq");
+        p.SentState = $"{p.ActiveRoute}|{p.ManualRoute}|{p.LinkHow}|{p.LinkFreq}";
+        Ui.Run(() => { p.RaiseAll(); Changed?.Invoke(); });
+    }
+
+    /// <summary>Something about a device changed: the open screen refreshes right away.</summary>
+    public static event Action? Changed;
+
     public static bool AwaitControl(Peer p, int ms)
     {
         var end = Proto.NowMs() + Budget.Cap(ms);
@@ -418,7 +484,13 @@ public static class Node
                 var rip = cc.C.RemoteIp;
                 if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
-                Bg(() => { Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0); }, "reconnected");
+                Bg(() =>
+                {
+                    Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+                    // Catch up: what happened here while the other device was away, and the route state.
+                    while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
+                    p0.SentState = ""; Publish();
+                }, "reconnected");
                 if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
                 else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
                 { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
@@ -472,6 +544,10 @@ public static class Node
                 Bg(() => Race.Run(p, routes, Proto.B(j, "deep")), "race");
                 break;
             case "race_progress": Say(Proto.S(j, "text")); break;
+            case "test_line": Say($"{p.Name}: {Proto.S(j, "text")}"); break;
+            case "note": p.Add(new InfoItem($"{p.Name}: {Proto.S(j, "text")}", true)); break;
+            case "route_state": OnRouteState(p, j); break;
+            case "xfer_streams": Receiver.SetStreams(Proto.S(j, "xfer"), Proto.I(j, "n")); break;
         }
     }
 
@@ -490,7 +566,7 @@ public static class Node
     public static void FlushTexts(Peer p)
     {
         List<TextItem> waiting = new();
-        Ui.Run(() => waiting = p.Events.OfType<TextItem>().Where(t => t.Mine && t.Pending).ToList());
+        waiting = Ui.Get(() => p.Events.OfType<TextItem>().Where(t => t.Mine && t.Pending).ToList(), new List<TextItem>());
         foreach (var t in waiting)
         {
             if (!Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", t.Text)))) break;

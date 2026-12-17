@@ -13,57 +13,74 @@ public sealed class OutOfTimeException : Exception { public OutOfTimeException(s
 /// </summary>
 public static class Budget
 {
-    static long _end = long.MaxValue, _stepEnd = long.MaxValue;
-    static volatile bool _stopped;
-    static readonly ConcurrentBag<Action> Cleanups = new();
+    // Each run belongs to the code that started it and what it starts (threads and tasks): a transfer running
+    // beside a test, or a message arriving meanwhile, is never cut short by the test's clock.
+    sealed class RunState
+    {
+        public RunState(long end) { End = end; StepEnd = end; }
+        public readonly long End;
+        public long StepEnd;
+        public volatile bool Stopped, Done;
+        public readonly ConcurrentBag<Action> Cleanups = new();
+    }
+    static readonly AsyncLocal<RunState?> Cur = new();
+    static readonly ConcurrentDictionary<RunState, byte> Runs = new();
+    static RunState? R => Cur.Value is { Done: false } r ? r : null;
 
-    public static bool Stopped => _stopped;
-    public static bool Active => Interlocked.Read(ref _end) != long.MaxValue;
+    public static bool Stopped => R?.Stopped == true;
+    public static bool Active => R != null;
 
-    public static void Start(long ms) { _stopped = false; Interlocked.Exchange(ref _end, Proto.NowMs() + ms); Interlocked.Exchange(ref _stepEnd, long.MaxValue); Cleanups.Clear(); }
-    public static void Finish() { _stopped = false; Interlocked.Exchange(ref _end, long.MaxValue); Interlocked.Exchange(ref _stepEnd, long.MaxValue); Cleanups.Clear(); }
+    public static void Start(long ms) { var r = new RunState(Proto.NowMs() + ms); Cur.Value = r; Runs[r] = 0; }
+    public static void Finish() { if (Cur.Value is { } r) { r.Done = true; r.Cleanups.Clear(); Runs.TryRemove(r, out _); } Cur.Value = null; }
 
     /// <summary>Runs <paramref name="f"/> with at most <paramref name="ms"/> of the run; the next step can't be eaten into.</summary>
     public static T Step<T>(long ms, Func<T> f)
     {
-        long prev = Interlocked.Read(ref _stepEnd);
+        var r = R;
+        if (r == null) return f();
+        long prev = Interlocked.Read(ref r.StepEnd);
         // A step inside a step never outlasts it.
-        Interlocked.Exchange(ref _stepEnd, Math.Min(Math.Min(Interlocked.Read(ref _end), prev), Proto.NowMs() + ms));
-        try { return f(); } finally { Interlocked.Exchange(ref _stepEnd, prev); }
+        Interlocked.Exchange(ref r.StepEnd, Math.Min(Math.Min(r.End, prev), Proto.NowMs() + ms));
+        try { return f(); } finally { Interlocked.Exchange(ref r.StepEnd, prev); }
     }
 
     public static long Left()
     {
-        if (_stopped) return 0;
-        long e = Math.Min(Interlocked.Read(ref _end), Interlocked.Read(ref _stepEnd));
-        return e == long.MaxValue ? long.MaxValue / 4 : Math.Max(0, e - Proto.NowMs());
+        var r = R;
+        if (r == null) return long.MaxValue / 4;
+        if (r.Stopped) return 0;
+        return Math.Max(0, Math.Min(r.End, Interlocked.Read(ref r.StepEnd)) - Proto.NowMs());
     }
-    public static bool Over => _stopped || Left() <= 0;
-    public static void Check() { if (_stopped) throw new OutOfTimeException("stopped"); if (Left() <= 0) throw new OutOfTimeException("not in time"); }
+    public static bool Over => Stopped || Left() <= 0;
+    public static void Check() { if (Stopped) throw new OutOfTimeException("stopped"); if (Left() <= 0) throw new OutOfTimeException("not in time"); }
 
     /// <summary>Caps a timeout to what's left.</summary>
     public static int Cap(int ms) => (int)Math.Max(0, Math.Min(ms, Left()));
 
-    public static void OnStop(Action a) { if (Active) Cleanups.Add(a); }
+    public static void OnStop(Action a) { R?.Cleanups.Add(a); }
 
+    /// <summary>The Stop button: stops every run going on.</summary>
     public static void Stop()
     {
-        _stopped = true;
         Dbg.Log("budget", "Stop pressed");
-        while (Cleanups.TryTake(out var a)) try { a(); } catch { }
+        foreach (var r in Runs.Keys)
+        {
+            r.Stopped = true;
+            while (r.Cleanups.TryTake(out var a)) try { a(); } catch { }
+        }
     }
 
     public static void Sleep(int ms)
     {
         long until = Proto.NowMs() + Cap(ms);
-        while (Proto.NowMs() < until && !_stopped) Thread.Sleep((int)Math.Clamp(until - Proto.NowMs(), 1, 200));
+        while (Proto.NowMs() < until && !Stopped) Thread.Sleep((int)Math.Clamp(until - Proto.NowMs(), 1, 200));
     }
 
     /// <summary>Waits for a task up to <paramref name="ms"/> (capped), in slices so Stop is immediate.</summary>
     public static bool WaitTask(Task t, int ms)
     {
         long until = Proto.NowMs() + Cap(ms);
-        while (!_stopped)
+        while (!Stopped)
         {
             long slice = Math.Min(200, until - Proto.NowMs());
             if (slice <= 0) return t.IsCompleted;

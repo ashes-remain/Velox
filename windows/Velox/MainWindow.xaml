@@ -258,6 +258,7 @@
                         </DockPanel>
                         <ComboBox x:Name="RoutePick" SelectedIndex="0" FontSize="13" Margin="0,0,0,8" SelectionChanged="OnRoutePicked">
                             <ComboBoxItem Content="All routes" Tag="all"/>
+                            <ComboBoxItem Content="Current link" Tag="current"/>
                             <ComboBoxItem Content="Router" Tag="router"/>
                             <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
                             <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>

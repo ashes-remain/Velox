@@ -199,18 +199,39 @@ public static class Wlan
         Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
     }
 
+    /// <summary>Every adapter's IPv4 addresses, for the debug log.</summary>
+    public static string Addresses()
+    {
+        try
+        {
+            return string.Join("; ", NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .Select(n => n.Name + " " + string.Join(",", n.GetIPProperties().UnicastAddresses.Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork).Select(u => u.Address.ToString())))
+                .Where(x => x.Contains('.')));
+        }
+        catch { return ""; }
+    }
+
     public static bool WaitForIp(string prefix, int ms)
     {
-        var end = Proto.NowMs() + ms;
+        var start = Proto.NowMs();
+        var end = start + ms;
         while (Proto.NowMs() < end)
         {
+            bool selfOnly = false;
             try
             {
                 foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
                     foreach (var ua in ni.GetIPProperties().UnicastAddresses)
-                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork && ua.Address.ToString().StartsWith(prefix)) return true;
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        var a = ua.Address.ToString();
+                        if (a.StartsWith(prefix)) return true;
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && a.StartsWith("169.254.")) selfOnly = true;
+                    }
             }
             catch { }
+            // Windows gave the Wi-Fi a made-up address (169.254.x.x): the group didn't hand one out; stop waiting.
+            if (selfOnly && Proto.NowMs() - start > 12_000) { Dbg.Log("direct", "Wi-Fi has only a 169.254 address: no address from the group"); return false; }
             Thread.Sleep(500);
         }
         return false;
@@ -342,9 +363,10 @@ public static class Race
     }
 
     /// <summary>One route of the race: at most 35 s (80 s on its own), "not in time" otherwise.</summary>
+    // Shares of the 90 s: router 10, hotspot 35, Wi-Fi Direct 40, 5 left to clean up and report.
     static JsonObject Leg(string route, bool deep, Func<JsonObject> f)
     {
-        try { return Budget.Step(deep ? 80_000 : 35_000, f); }
+        try { return Budget.Step(deep ? 80_000 : route == "direct" ? 40_000 : 35_000, f); }
         catch (OutOfTimeException) when (!Budget.Stopped) { return Entry(route, false, note: "not in time"); }
     }
 
@@ -422,6 +444,7 @@ public static class Race
     public static void Run(Peer p, List<string>? only, bool deep)
     {
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
+        if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
         var routes = new JsonArray();
         var started = Proto.NowMs();
@@ -457,9 +480,16 @@ public static class Race
                 BtRace(p, want, deep, routes);
                 return;
             }
-            if (p.ActiveRoute != null) { Progress(p, "A transfer is using a faster route right now; test again when it ends."); return; }
+            if (p.ActiveRoute != null)
+            {
+                Progress(p, p.ManualRoute != null
+                    ? $"A route is set by hand ({Label(p.ActiveRoute)}). Test it with \"Current link\", or set the route to Auto first."
+                    : $"A transfer is on {Label(p.ActiveRoute)} right now; test again when it ends (or use \"Current link\").");
+                return;
+            }
             if (Node.ActiveBulk > 0) { Progress(p, "A transfer is running; test again when it ends."); return; }
             int total = want.Count, k = 0;
+            ChannelLines(p);
 
             if (want.Contains("router")) Budget.Step(deep ? 40_000 : 10_000, () =>
             {
@@ -586,6 +616,59 @@ public static class Race
         catch { return 0; }
     }
 
+    static int Chan(int f) => f >= 5925 ? (f - 5950) / 5 : f >= 4900 ? (f - 5000) / 5 : f == 2484 ? 14 : f > 0 ? (f - 2407) / 5 : 0;
+    /// <summary>Radar-shared 5 GHz channels (52–144): no PC or phone may host a hotspot or group there.</summary>
+    public static bool IsDfs(int channel) => channel >= 52 && channel <= 144;
+
+    /// <summary>What the channels mean for speed (a radio serving two channels hops between them: up to 10× slower).</summary>
+    static string ChannelVerdict(int routerChannel, int linkFreq)
+    {
+        int lc = Chan(linkFreq);
+        if (routerChannel <= 0 || lc <= 0) return "";
+        if (lc == routerChannel) return $"same channel as the router ({lc}): no hopping";
+        if (IsDfs(routerChannel)) return $"router on channel {routerChannel} (radar), link on {lc}: the radio hops. Set the router to channel 36 for full speed";
+        return $"router on channel {routerChannel}, link on {lc}: the radio hops between them";
+    }
+
+    /// <summary>Both devices' Wi-Fi at the start of a test, and a warning when the router is on a radar channel.</summary>
+    static void ChannelLines(Peer p)
+    {
+        try
+        {
+            var my = Wlan.LinkInfo();
+            int ch = Proto.I(my, "channel");
+            Progress(p, $"This PC: {(ch > 0 ? (ch <= 14 ? "2.4 GHz" : "5 GHz") + $", channel {ch}" : "no Wi-Fi")} · {Proto.I(my, "linkMbps")} Mbps link · {Proto.S(my, "standard")}");
+            int pf = PhoneFreq(p);
+            if (pf > 0) Progress(p, $"{p.Name}: {Band(pf)}");
+            if (IsDfs(ch)) Progress(p, $"The router is on channel {ch} (radar): hotspots and groups can't use it, so they land elsewhere and the devices hop. Channel 36 is best.");
+            Dbg.Log("test", $"adapters: {Wlan.Addresses()}");
+        }
+        catch { }
+    }
+
+    /// <summary>"Current link": measures whatever connects the two devices now (~10 s); sets nothing up.</summary>
+    static void Current(Peer p)
+    {
+        var started = Proto.NowMs();
+        var ip = p.Ip;
+        if (ip == null || p.Control == null) { Progress(p, $"{p.Name} isn't connected."); return; }
+        var r = p.Route;
+        Progress(p, $"Current link: {Label(r)} at {ip}");
+        ChannelLines(p);
+        double rtt = Speed.TcpRttMs(ip);
+        var (up, down, n) = Measure(p, r, ip, false);
+        Progress(p, $"{Label(r)}: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+        bool ok = up > 0 || down > 0;
+        if (ok && n > 0) Settings.SetInt($"bs_{p.Id}_{r}", n);
+        var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
+        var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
+            ("secs", (Proto.NowMs() - started) / 1000));
+        if (ok) result["verdict"] = $"Current link ({Label(r)}): {Fmt.N(Math.Min(up, down) / 8)} MB/s";
+        Node.Send(p, (JsonObject)result.DeepClone());
+        Finished?.Invoke(result);
+        Progress(p, $"Done in {(Proto.NowMs() - started) / 1000} s");
+    }
+
     public static string Label(string r) => r switch { "router" => "Router", "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", _ => r };
 
     static JsonObject Direct(Peer p, bool deep)
@@ -613,7 +696,10 @@ public static class Race
         {
             if (!Budget.RunWithin(() => Wlan.Join(ssid, pass), 15_000)) return Entry("direct", false, note: Budget.Over ? "not in time" : "Windows could not join the group");
             Proto.Learn(gip, "direct");
-            if (!Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(15_000))) return Entry("direct", false, note: "no address on the direct link");
+            // Windows can take 20 s or more to get an address on the group (seen in the logs): wait up to 30 s.
+            var t0 = Proto.NowMs();
+            if (!Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000))) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : "no address on the direct link"); }
+            Dbg.Log("direct", $"address after {(Proto.NowMs() - t0) / 1000.0:0.0} s; adapters: {Wlan.Addresses()}");
             Budget.Sleep(800);
             double rtt = Speed.TcpRttMs(gip);
             var (up, down, n) = Measure(p, "direct", gip, deep);
@@ -662,6 +748,8 @@ public static class Race
             Progress(p, $"Hotspot: up {Fmt.N(Proto.D(r, "up"))} / down {Fmt.N(Proto.D(r, "down"))} Mbps");
             var notes = new List<string>();
             if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
+            // This PC keeps the router and serves the hotspot on one radio: different channels make it hop.
+            if (ChannelVerdict(Wlan.Current()?.Channel ?? 0, Proto.I(r, "freq")) is { Length: > 0 } cv) { notes.Add(cv); Progress(p, "Hotspot: " + cv); }
             if (Proto.B(r, "keptWifi")) notes.Add("phone kept its Wi-Fi internet");
             return Entry("hotspot", true, Proto.D(r, "up"), Proto.D(r, "down"), Proto.D(r, "rtt", -1), string.Join(" · ", notes), Proto.I(r, "streams"));
         }
@@ -701,7 +789,9 @@ public static class RouteSwitch
         double hot = Score("hotspot"), dir = Score("direct");
         if (dir <= 0) return "hotspot";
         if (hot <= 0) return all["hotspot"] is JsonObject ? "direct" : "hotspot";
-        if (Policy == "keep") return hot >= dir * 0.85 ? "hotspot" : "direct";
+        bool hops = all["hotspot"] is JsonObject h && Proto.B(h, "hops");
+        // Keeping the PC's internet is worth 15%, unless the hotspot can't share the router's channel.
+        if (Policy == "keep" && !hops) return hot >= dir * 0.85 ? "hotspot" : "direct";
         return dir > hot ? "direct" : "hotspot";
     }
 
@@ -727,7 +817,9 @@ public static class RouteSwitch
         var prev = all[route] as JsonObject;
         bool everOk = ok || (prev != null && Proto.B(prev, "everOk"));
         double lastOk = ok ? score : prev != null ? Proto.D(prev, "lastOk") : 0;
-        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk));
+        // "hops": the hotspot was on another channel than the router, so this PC's radio hopped between them.
+        bool hops = Proto.S(o, "note").Contains("hops");
+        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk), ("hops", hops));
         Settings.Set(key, all.ToJsonString());
     }
 
@@ -797,7 +889,8 @@ public static class RouteSwitch
         if (Policy == "keep" && best.c.Route == "direct")
         {
             var hot = timed.FirstOrDefault(x => x.c.Route == "hotspot");
-            if (hot.c != null && hot.c.Score >= best.c.Score * 0.85) best = hot;
+            bool hops = Load("rs_" + p.Id)["hotspot"] is JsonObject h && Proto.B(h, "hops");
+            if (hot.c != null && !hops && hot.c.Score >= best.c.Score * 0.85) best = hot;
         }
         if (best.t + 5 >= routerSecs)
         {
@@ -895,7 +988,7 @@ public static class RouteSwitch
             var ip = r == null ? "" : Proto.S(r, "ip");
             if (ip.Length > 0)
             {
-                p.RouteIp = ip; p.ActiveRoute = "hotspot"; _btHold = false;
+                p.RouteIp = ip; p.ActiveRoute = "hotspot"; p.LinkHow = "pc_hotspot"; _btHold = false;
                 Node.Send(p, Proto.Obj(("t", "route_active"), ("route", "hotspot")));
                 Say(p, "Now on Hotspot");
                 Node.Publish();
@@ -920,7 +1013,7 @@ public static class RouteSwitch
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
         _restore = Wlan.Home(); _ssid = ssid;
         Proto.Learn(gip, "direct");
-        if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), 20_000))
+        if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000)))
         {
             Wlan.Leave(ssid, _restore);
             Node.AwaitControl(p, 20_000);
@@ -929,7 +1022,7 @@ public static class RouteSwitch
             return false;
         }
         Thread.Sleep(1000);
-        p.RouteIp = gip; p.ActiveRoute = "direct"; _btHold = false;
+        p.RouteIp = gip; p.ActiveRoute = "direct"; p.LinkHow = "them"; p.LinkFreq = Proto.I(r, "freq"); _btHold = false;
         Node.Dial(p, gip);
         var end = Proto.NowMs() + 10_000;
         while (Proto.NowMs() < end && p.Control?.C.RemoteIp != gip) Thread.Sleep(200);
@@ -1026,9 +1119,9 @@ public static class RouteSwitch
         {
             var r = p.ActiveRoute;
             if (r == null) return;
-            Node.Send(p, Proto.Obj(("t", "route_down")));
+            Node.SendAny(p, Proto.Obj(("t", "route_down")));
             Thread.Sleep(1500);
-            p.ActiveRoute = null; p.RouteIp = null;
+            p.ActiveRoute = null; p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
             if (r == "hotspot") Hotspot.StopAsync().GetAwaiter().GetResult();
             else if (r == "direct" && _ssid != null) Wlan.Leave(_ssid, _restore);
             var c = p.Control;

@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.1.9";
+    public const string Version = "0.1.10";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
@@ -63,8 +63,9 @@ public static class Proto
     public static void Learn(string? ip, string route) { if (!string.IsNullOrEmpty(ip) && ip.Count(c => c == '.') == 3) Learned[Net(ip)] = route; }
 
     public static string RouteOf(string? ip) =>
-        ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : ip.StartsWith("192.168.49.") ? "direct"
-        : Learned.TryGetValue(Net(ip), out var r) ? r : "router";
+        // What we know about the link wins over the usual addresses (192.168.137.x is always this PC's hotspot).
+        ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : Learned.TryGetValue(Net(ip), out var r) ? r
+        : ip.StartsWith("192.168.49.") ? "direct" : "router";
 
     public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Wi-Fi Direct", _ => "Router" };
 
@@ -150,7 +151,17 @@ public sealed class Conn : IDisposable
         Out = new BufferedStream(Net, 1 << 20);
     }
 
-    public string RemoteIp => (Sock.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "";
+    string? _remoteIp;
+    /// <summary>Read once and kept: a closed socket can't be asked any more (that crashed the status line).</summary>
+    public string RemoteIp
+    {
+        get
+        {
+            if (_remoteIp != null) return _remoteIp;
+            try { return _remoteIp = (Sock.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? ""; }
+            catch { return ""; }
+        }
+    }
 
     public void Dispose()
     {

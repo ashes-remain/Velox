@@ -15,25 +15,35 @@ class OutOfTime(msg: String) : Exception(msg)
  * One clock for route setups and tests. A test sets a hard end for the whole run and a share for each step; every
  * wait in a setup goes through [await] / [sleep], which give up as soon as the share ends or Stop is pressed. Outside
  * a test there is no limit unless a caller sets one (switching routes before a transfer gets 25 s).
+ *
+ * Each run belongs to the thread that started it and the threads it starts: a transfer running beside a test (or
+ * a message arriving meanwhile) is never cut short by the test's clock.
  */
 object Budget {
-    @Volatile private var end = Long.MAX_VALUE          // the whole run
-    @Volatile private var stepEnd = Long.MAX_VALUE      // the current step
-    @Volatile var stopped = false; private set
-    private val cleanups = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private class Run(val end: Long) {
+        @Volatile var stepEnd = end
+        @Volatile var stopped = false
+        @Volatile var done = false
+        val cleanups = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    }
+    private val cur = InheritableThreadLocal<Run?>()
+    private val runs = java.util.concurrent.CopyOnWriteArrayList<Run>()
+    private fun run(): Run? = cur.get()?.takeIf { !it.done }
 
-    fun start(totalMs: Long) { stopped = false; end = now() + totalMs; stepEnd = end; cleanups.clear() }
-    fun finish() { stopped = false; end = Long.MAX_VALUE; stepEnd = Long.MAX_VALUE; cleanups.clear() }
-    val active get() = end != Long.MAX_VALUE
+    fun start(totalMs: Long) { val r = Run(now() + totalMs); cur.set(r); runs += r }
+    fun finish() { cur.get()?.let { it.done = true; it.cleanups.clear(); runs -= it }; cur.set(null) }
+    val active get() = run() != null
+    val stopped get() = run()?.stopped == true
 
     /** Runs [block] with at most [ms] of the run's time; the next step can't be eaten into. */
     fun <T> step(ms: Long, block: () -> T): T {
-        val prev = stepEnd
-        stepEnd = minOf(end, prev, now() + ms)   // a step inside a step never outlasts it
-        try { return block() } finally { stepEnd = prev }
+        val r = run() ?: return block()
+        val prev = r.stepEnd
+        r.stepEnd = minOf(r.end, prev, now() + ms)   // a step inside a step never outlasts it
+        try { return block() } finally { r.stepEnd = prev }
     }
 
-    fun left(): Long = if (stopped) 0 else (minOf(end, stepEnd) - now()).coerceAtLeast(0)
+    fun left(): Long { val r = run() ?: return Long.MAX_VALUE / 4; return if (r.stopped) 0 else (minOf(r.end, r.stepEnd) - now()).coerceAtLeast(0) }
     fun over() = stopped || left() <= 0
     fun check() { if (stopped) throw OutOfTime("stopped"); if (left() <= 0) throw OutOfTime("not in time") }
 
@@ -41,14 +51,16 @@ object Budget {
     fun cap(ms: Long): Long = minOf(ms, left())
 
     /** Something to undo if the run is stopped (a group, a hotspot, a joined network). */
-    fun onStop(f: () -> Unit) { if (active) cleanups += f }
+    fun onStop(f: () -> Unit) { run()?.cleanups?.add(f) }
 
-    /** The Stop button. */
+    /** The Stop button: stops every run going on. */
     fun stop() {
-        stopped = true
         Dbg.log("budget", "Stop pressed")
-        for (f in cleanups) try { f() } catch (_: Exception) {}
-        cleanups.clear()
+        for (r in runs) {
+            r.stopped = true
+            for (f in r.cleanups) try { f() } catch (_: Exception) {}
+            r.cleanups.clear()
+        }
         Routes.manualJoin.value = null
     }
 

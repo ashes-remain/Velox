@@ -63,7 +63,14 @@ public partial class App : Application
             if (a.ExceptionObject is Exception ex) Report(ex, true);
             if (a.IsTerminating) Environment.Exit(1);
         };
-        TaskScheduler.UnobservedTaskException += (_, a) => { Report(a.Exception, false); a.SetObserved(); };
+        TaskScheduler.UnobservedTaskException += (_, a) =>
+        {
+            a.SetObserved();
+            // Dropped connections (a link closing mid-wait) are normal: just a line in the debug log.
+            bool net = a.Exception.Flatten().InnerExceptions.All(x => x is System.Net.Sockets.SocketException or System.IO.IOException or ObjectDisposedException or OperationCanceledException);
+            if (net) Core.Dbg.Log("task", a.Exception.Flatten().InnerExceptions.FirstOrDefault()?.Message ?? "");
+            else Report(a.Exception, false);
+        };
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         base.OnStartup(e);
         try { Core.Node.Start(); }
