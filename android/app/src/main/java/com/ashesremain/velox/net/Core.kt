@@ -176,7 +176,8 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         c.close()
-        peer?.let { if (it.control === this) { it.control = null; it.lostAt = now(); Core.publish() } }
+        // The other side's route is told again on the next connection; until then don't trust the old one.
+        peer?.let { if (it.control === this) { it.control = null; it.peerRoute = null; it.lostAt = now(); Core.publish() } }
     }
 
     fun loop() {
@@ -428,7 +429,8 @@ object Core {
         // A Wi-Fi Direct link that's already open (made in Android's settings, say): its address is on our Wi-Fi
         // Direct adapter's network. Use it right away, and don't close it later (we didn't make it).
         Routes.p2pIp()?.let { mine ->
-            if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && j.optString("plat") == "android") {
+            if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && j.optString("plat") == "android"
+                && !Routes.hosting && !Routes.joinedP2p) {
                 Proto.learn(ip, "direct")
                 p.routeIp = ip; p.routeFactory = null; p.activeRoute = "direct"; p.linkHow = "external"
                 p.add(InfoEvent("Found an open Wi-Fi Direct link with ${p.name}; using it"))

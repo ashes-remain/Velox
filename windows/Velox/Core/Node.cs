@@ -29,7 +29,7 @@ public sealed class ControlConn
         if (Interlocked.Exchange(ref _closed, 1) == 1) return;
         C.Dispose();
         var p = Peer;
-        if (p != null && ReferenceEquals(p.Control, this)) { p.Control = null; Interlocked.Exchange(ref p.LostAt, Proto.NowMs()); Node.Publish(); }
+        if (p != null && ReferenceEquals(p.Control, this)) { p.Control = null; p.PeerRoute = null; Interlocked.Exchange(ref p.LostAt, Proto.NowMs()); Node.Publish(); }
     }
 
     public void Loop()

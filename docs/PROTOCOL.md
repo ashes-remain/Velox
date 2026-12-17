@@ -220,3 +220,20 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - `p2p_failed` / `lohs_failed` / `p2p_joined` with reason "busy…": the other side is testing or setting something up.
 - `race_share {routes, streams, ways}`: after a phone-to-phone test the tester sends its results; the other phone saves them as its own ("them"/"us" swapped in `ways`).
 - Stream counts are saved per device and route: `bs_<device id>_<route>`.
+
+## 20. One pair, one picture (v0.1.10)
+- `route_state {route, manual, mset, how, freq}`: sent whenever a device's route for the pair changes. Both devices show the other's route (`route`), and a pick by hand made on one device (`mset: true`) becomes the pick on the other. Values sent for other reasons (`mset: false`) never override a pick.
+- `note {text, late?}`: every note shown in a chat is mirrored to the other device ("<name>: …"), never forwarded again. Notes made while the other device is away are sent when it's back (`late: true`).
+- `test_line {text}`: a phone running a test streams its log to the other device line by line (the PC already sends `race_progress`).
+- `xfer_streams {xfer, n}`: the sender switched route after the offer and uses `n` streams; the receiver expects that many.
+- Routes are labelled from how the link was made (learned networks win over the usual 192.168.49.x / 137.x addresses).
+- Closing messages (`p2p_end`, `lohs_end`, `route_down`) go over the connection, else straight to the other device's other addresses. A Wi-Fi Direct group or phone hotspot nobody uses closes itself after a minute.
+- A Wi-Fi Direct link that's already open (made in Android's settings) is used as it is and never closed by Velox.
+- Time budgets belong to the run that started them (a test, a route switch) and what it starts, so a transfer beside a test is never cut short.
+
+## 21. Channels (v0.1.10)
+- A device on the router and a hotspot/group at once has one radio: on different channels it hops between them (up to 10× slower). Radar (DFS) channels 52–144 can't host a hotspot or group.
+- Phones create Wi-Fi Direct groups on the router's channel when it's a normal 5 GHz channel (Android 10+), then any 5 GHz, then Android's default.
+- Tests show each device's band and channel, flag a radar router channel, and note "hops" when a link isn't on the router's channel. The PC prefers Wi-Fi Direct over a hopping hotspot even within the 15% rule.
+- Big transfers use 8 streams on 5/6 GHz and switched routes (4 on 2.4 GHz) unless a test found a better number for that device.
+- "Current link" test: measures whatever connects the pair now, ~10 s, sets nothing up (also while a route is set by hand).
