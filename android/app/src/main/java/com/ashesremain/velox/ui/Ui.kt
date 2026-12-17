@@ -545,7 +545,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                         Icon(Icons.Filled.ArrowDropDown, null, tint = TextHi)
                     }
                     DropdownMenu(expanded = pick, onDismissRequest = { pick = false }) {
-                        for (r in listOf("all", "router", "hotspot", "direct")) {
+                        for (r in listOf("all", "current", "router", "hotspot", "direct")) {
                             val why = when {
                                 r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10 or newer"
                                 else -> ""
@@ -556,6 +556,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                                     Column {
                                         Text(routeName(r), fontWeight = FontWeight.SemiBold)
                                         if (why.isNotEmpty()) Text(why, fontSize = 11.sp, color = TextLo)
+                                        else if (r == "current") Text("Whatever connects you now, ~10 s, nothing set up", fontSize = 11.sp, color = TextLo)
                                         else if (r == "direct") Text(if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi", fontSize = 11.sp, color = TextLo)
                                         else if (r == "hotspot" && !pc) Text("One phone opens a private Velox hotspot", fontSize = 11.sp, color = TextLo)
                                     }
@@ -602,7 +603,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
     }
 }
 
-fun routeName(r: String) = when (r) { "all" -> "All routes"; "router" -> "Router"; "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> r }
+fun routeName(r: String) = when (r) { "all" -> "All routes"; "current" -> "Current link"; "router" -> "Router"; "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> r }
 
 @Composable
 fun VCard(content: @Composable ColumnScope.() -> Unit) {
@@ -755,6 +756,24 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("Fixed 4 MB", !autoBuf) { autoBuf = false; Proto.autoBuffers = false; prefs.edit().putBoolean("lab_auto_buf", false).apply() }
                     Pill("System auto", autoBuf) { autoBuf = true; Proto.autoBuffers = true; prefs.edit().putBoolean("lab_auto_buf", true).apply() }
+                }
+            }
+            VCard {
+                Text("Half-finished files", color = TextHi, fontWeight = FontWeight.SemiBold)
+                var half by remember { mutableLongStateOf(0L) }
+                var cleaned by remember { mutableStateOf("") }
+                LaunchedEffect(tick / 5000) { half = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Resume.halfBytes() } }
+                Text("Parts of stopped transfers, kept so they can continue. Removed by themselves after 3 days.", color = TextLo, fontSize = 13.sp)
+                Text(if (half > 0) Platform.size(half) else "None", color = if (half > 0) Yellow else Green, fontSize = 13.sp)
+                if (cleaned.isNotEmpty()) Text(cleaned, color = Green, fontSize = 13.sp)
+                if (half > 0) BigButton("Clean up", Surface2, Modifier.fillMaxWidth()) {
+                    kotlin.concurrent.thread(isDaemon = true) { val n = Resume.cleanAll(); half = Resume.halfBytes(); cleaned = "Freed ${Platform.size(n)}" }
+                }
+            }
+            VCard {
+                Text("Updates", color = TextHi, fontWeight = FontWeight.SemiBold)
+                BigButton("Open Velox releases", Surface2, Modifier.fillMaxWidth()) {
+                    try { act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases"))) } catch (_: Exception) {}
                 }
             }
             Text("Velox ${Proto.VERSION} beta · protocol v1", color = TextLo, fontSize = 12.sp)

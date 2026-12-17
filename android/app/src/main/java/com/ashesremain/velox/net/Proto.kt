@@ -13,7 +13,7 @@ import javax.net.SocketFactory
 object Proto {
     const val DISCOVERY_PORT = 47700
     const val PORT = 47701
-    const val VERSION = "0.1.9"
+    const val VERSION = "0.1.10"
     val MAGIC = byteArrayOf('V'.code.toByte(), 'L'.code.toByte(), 'X'.code.toByte(), '1'.code.toByte())
     const val KIND_CONTROL = 1
     const val KIND_DATA = 2
@@ -67,9 +67,11 @@ object Proto {
     /** Which route an address belongs to: hotspot (PC's or a phone's), Wi-Fi Direct group, or the router network. */
     fun routeOf(ip: String?): String = when {
         ip == null -> "router"
+        // What we know about the link wins (a Wi-Fi Direct group used as a hotspot also uses 192.168.49.x).
+        learned.containsKey(net(ip)) -> learned[net(ip)]!!
         ip.startsWith("192.168.137.") -> "hotspot"
         ip.startsWith("192.168.49.") -> "direct"
-        else -> learned[net(ip)] ?: "router"
+        else -> "router"
     }
 
     fun routeLabel(r: String) = when (r) { "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> "Router" }

@@ -35,7 +35,8 @@ class ResumeEvent(val xfer: String, val title: String, override val time: Long =
     @Volatile var text = ""
     @Volatile var answered = false
 }
-class InfoEvent(val text: String, override val time: Long = now()) : Event()
+/** A note in the chat. [remote]: it happened on the other device and was mirrored here. */
+class InfoEvent(val text: String, override val time: Long = now(), val remote: Boolean = false) : Event()
 class TransferEvent(
     val xfer: String, val mine: Boolean, val title: String, val total: Long, val files: Int,
     override val time: Long = now()
@@ -105,6 +106,18 @@ class Peer(val id: String) {
     @Volatile var routeFactory: SocketFactory? = null
     /** Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart. */
     @Volatile var manualRoute: String? = null
+    /** The route the other device says the pair is on (shared state; both devices show the same). */
+    @Volatile var peerRoute: String? = null
+    /** How the current link was made ("them", "us_group", "external"…): only for labels and closing. */
+    @Volatile var linkHow: String = ""
+    /** Frequency (MHz) of the current fast link, when known. */
+    @Volatile var linkFreq: Int = 0
+    /** Last route state we told the other device, so it's only sent on change. */
+    @Volatile var sentState: String = ""
+    /** The pick by hand as last agreed with the other device (only a change of it is passed on). */
+    @Volatile var sentManual: String? = null
+    /** Notes that happened while the other device was away: sent when it's back. */
+    val pendingNotes = java.util.concurrent.ConcurrentLinkedQueue<String>()
     val events = MutableStateFlow<List<Event>>(emptyList())
     val queue = java.util.concurrent.LinkedBlockingQueue<OutgoingJob>()
     @Volatile var worker: Thread? = null
@@ -123,7 +136,8 @@ class Peer(val id: String) {
     fun factory(): SocketFactory =
         if (routeFactory != null && routeIp != null) routeFactory!! else SocketFactory.getDefault()
 
-    val route: String get() = Proto.routeOf(ip)
+    /** The route in use: the one we set up, else the one the other device reports, else from the address. */
+    val route: String get() = activeRoute ?: peerRoute ?: Proto.routeOf(ip)
 
     /** Paths seen in the last 8 seconds, plus the one in use. */
     val paths: List<String>
@@ -140,6 +154,8 @@ class Peer(val id: String) {
             Dbg.log(name, e.text)
             // During a speed test, setup steps also show in the test's log.
             if (SpeedState.running.value) SpeedState.lines.value = (SpeedState.lines.value + e.text).takeLast(60)
+            // Everything that happens here shows on the other device too (queued while it's away).
+            if (!e.remote) Core.mirror(this, Proto.obj("t" to "note", "text" to e.text, "time" to e.time), e.text)
         }
         synchronized(this) { events.value = events.value + e }
         History.changed(this)
@@ -215,7 +231,8 @@ object Core {
         thread(name = "velox-disc-rx", isDaemon = true) { discoveryRx() }
         thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
         thread(name = "velox-tick", isDaemon = true) {
-            while (true) { Thread.sleep(300); tick.value = now() }
+            var n = 0
+            while (true) { Thread.sleep(300); tick.value = now(); if (++n % 2000 == 0) Resume.sweepDaily() }
         }
         thread(name = "velox-keepalive", isDaemon = true) { keepAlive() }
         Beacon.start(ctx)
@@ -241,7 +258,37 @@ object Core {
     /** Whether this side should dial now. Normally the lower id dials; after 5 s stuck, either side does. */
     fun shouldDial(p: Peer) = p.control == null && !p.dialing && (myId < p.id || now() - p.lostAt > 5000)
 
-    fun publish() {
+    /** Tells each connected device the pair's route state when it changed (both devices always show the same). */
+    private fun shareStates() {
+        for (p in peerMap.values) {
+            val cc = p.control ?: continue
+            val st = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
+            if (st == p.sentState) continue
+            p.sentState = st
+            val mset = p.manualRoute != p.sentManual
+            p.sentManual = p.manualRoute
+            cc.send(Proto.obj("t" to "route_state", "route" to (p.activeRoute ?: ""), "manual" to (p.manualRoute ?: ""), "mset" to mset, "how" to p.linkHow, "freq" to p.linkFreq))
+        }
+    }
+
+    /** The other device's route state: show the same; a pick by hand applies to the pair. */
+    private fun onRouteState(p: Peer, j: JSONObject) {
+        p.peerRoute = j.optString("route").ifEmpty { null }
+        // Only a pick the other device just made changes ours (never an old value sent for another reason).
+        if (j.optBoolean("mset")) {
+            val manual = j.optString("manual").ifEmpty { null }
+            if (manual != p.manualRoute) { p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
+            p.sentManual = manual
+        }
+        if (j.optInt("freq") > 0 && p.activeRoute == null) p.linkFreq = j.optInt("freq")
+        // Our echo must not bounce back: record it as already known.
+        p.sentState = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
+        publishOnly()
+    }
+
+    fun publish() { publishOnly(); try { shareStates() } catch (_: Exception) {} }
+
+    private fun publishOnly() {
         // Hide Bluetooth placeholders once the real device (same id prefix) is known.
         val real = peerMap.values.filter { !it.id.startsWith("bt-") }
         val list = peerMap.values.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
@@ -378,6 +425,16 @@ object Core {
         val wasOnline = p.online
         p.name = j.optString("name", p.name)
         p.plat = j.optString("plat", p.plat)
+        // A Wi-Fi Direct link that's already open (made in Android's settings, say): its address is on our Wi-Fi
+        // Direct adapter's network. Use it right away, and don't close it later (we didn't make it).
+        Routes.p2pIp()?.let { mine ->
+            if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && j.optString("plat") == "android") {
+                Proto.learn(ip, "direct")
+                p.routeIp = ip; p.routeFactory = null; p.activeRoute = "direct"; p.linkHow = "external"
+                p.add(InfoEvent("Found an open Wi-Fi Direct link with ${p.name}; using it"))
+                publish()
+            }
+        }
         val r = Proto.routeOf(ip)
         p.addrs[r] = ip
         p.seen[r] = now()
@@ -403,6 +460,28 @@ object Core {
     }
 
     /** Delivers one message on a short-lived connection (used during the route race). */
+    /**
+     * Sends something that must arrive (like "close the link"): over the connection, else straight to the other
+     * device's router address, else its address on the link we're leaving.
+     */
+    /** Mirrored notes and test lines go out in order, never from the screen's thread. */
+    private val mirrorOut = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Sends [j] to [p] in the background; if it can't go now and [keep] is set, it's sent when [p] is back. */
+    fun mirror(p: Peer, j: JSONObject, keep: String? = null) {
+        mirrorOut.execute {
+            if (!send(p, j) && keep != null) { p.pendingNotes.add(keep); while (p.pendingNotes.size > 50) p.pendingNotes.poll() }
+        }
+    }
+
+    fun sendAny(p: Peer, j: JSONObject): Boolean {
+        if (send(p, j)) return true
+        for (ip in listOfNotNull(p.addrs["router"], p.routeIp, p.addrs["hotspot"]).distinct())
+            if (oneShot(ip, j, if (ip == p.routeIp) p.factory() else SocketFactory.getDefault())) return true
+        Dbg.log("net", "couldn't deliver ${j.optString("t")} to ${p.name}")
+        return false
+    }
+
     fun oneShot(ip: String, j: JSONObject, factory: SocketFactory = SocketFactory.getDefault()): Boolean = try {
         val c = Proto.connect(ip, Proto.KIND_CONTROL, null, factory, 4000)
         Proto.writeFrame(c.out, hello(true))
@@ -459,7 +538,12 @@ object Core {
                 publish()
                 History.changed(p)
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
-                thread(isDaemon = true) { Thread.sleep(500); flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p) }
+                thread(isDaemon = true) {
+                    Thread.sleep(500); flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+                    // Catch up: what happened here while the other device was away, and the current route state.
+                    while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
+                    p.sentState = ""; publish()
+                }
             }
             return
         }
@@ -490,7 +574,7 @@ object Core {
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
-                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
+                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.linkHow = "us"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
             "p2p_join" -> thread(isDaemon = true) { PhoneSwitch.onJoinRequest(p, j) }
             "resume_offer" -> Resume.onOffer(p, j)
             "resume_info" -> Resume.onInfo(p, j)
@@ -510,7 +594,11 @@ object Core {
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)
             "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
-            "race_progress" -> SpeedState.line(j.optString("text"))
+            "race_progress" -> SpeedState.line(j.optString("text"), mirror = false)
+            "test_line" -> SpeedState.remoteLine(p, j.optString("text"))
+            "note" -> p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
+            "route_state" -> onRouteState(p, j)
+            "xfer_streams" -> Receiver.setStreams(j.optString("xfer"), j.optInt("n"))
             "race_result" -> SpeedState.onRaceResult(p, j)
             "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
             // Auto-switch (the Windows app decides and sets the route up)
@@ -518,7 +606,7 @@ object Core {
             "route_active" -> RouteSwitch.onActive(p, j)
             "route_none" -> pending["route:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)
-            "test_progress" -> SpeedState.line(j.optString("text"))
+            "test_progress" -> SpeedState.line(j.optString("text"), mirror = false)
         }
     }
 

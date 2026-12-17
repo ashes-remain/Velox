@@ -81,16 +81,24 @@ object Routes {
             SpeedState.line("Creating Wi-Fi Direct group…")
             removeGroupAndWait(m, c)
             val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            // Our own name first (Android 10+), then Android's default group (some phones refuse a custom one).
+            // On the router's channel when it's a normal 5 GHz one (then this phone doesn't hop between the router
+            // and the group: up to 10× faster). Then just 5 GHz, then Android's default group (some phones refuse
+            // a custom one).
+            val rf = Platform.linkInfo().optInt("freq")
+            val onRouter = Build.VERSION.SDK_INT >= 29 && rf in 5150..5895 && !PhoneSwitch.isDfs(rf)
             var why = ""
-            for (attempt in 0..1) {
+            for (attempt in (if (onRouter) -1 else 0)..1) {
                 if (Budget.over()) break
                 val f = CompletableFuture<Int>()
                 val l = object : WifiP2pManager.ActionListener {
                     override fun onSuccess() { f.complete(-1) }
                     override fun onFailure(reason: Int) { f.complete(reason) }
                 }
-                if (attempt == 0 && Build.VERSION.SDK_INT >= 29) {
+                if (attempt == -1) {
+                    val (n, pw) = myCreds()
+                    Dbg.log("p2p", "group on the router's channel ($rf MHz)")
+                    m.createGroup(c, WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw).setGroupOperatingFrequency(rf).build(), l)
+                } else if (attempt == 0 && Build.VERSION.SDK_INT >= 29) {
                     val (n, pw) = myCreds()
                     val b = WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw)
                     if (wm.is5GHzBandSupported) b.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
@@ -123,11 +131,29 @@ object Routes {
                 val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq)
                 mine = j
                 out(JSONObject(j.toString()))
+                watchIdle(m, c)
                 return
             }
             Thread.sleep(400)
         }
         out(Proto.obj("t" to "p2p_failed", "reason" to "group did not come up in time"))
+    }
+
+    @Volatile private var idleWatch: Thread? = null
+
+    /** A group nobody uses closes itself after a minute (so it never lingers and slows the router link). */
+    private fun watchIdle(m: WifiP2pManager, c: WifiP2pManager.Channel) {
+        if (idleWatch?.isAlive == true) return
+        idleWatch = kotlin.concurrent.thread(isDaemon = true) {
+            var idleSince = now()
+            while (hosting) {
+                Thread.sleep(5000)
+                val g = groupInfo(m, c) ?: break
+                val used = g.clientList.isNotEmpty() || Core.peers.value.any { it.activeRoute != null && it.routeIp != null } || SpeedState.running.value
+                if (used) idleSince = now()
+                else if (now() - idleSince > 60_000) { Dbg.log("p2p", "group idle for a minute; closing it"); removeP2p(); break }
+            }
+        }
     }
 
     /** Removes the current group and waits until Android confirms (so the next step doesn't collide). */
@@ -315,19 +341,21 @@ object Routes {
         alreadyOn(ssid, pc)?.let { return it }
         val before = wifiNets().map { Proto.net(it.ip) }.toSet()
         val prefs = Core.ctx.prefs()
-        val fails = prefs.getInt("join_fails", 0)
+        // Only Android's own "couldn't join" counts (not our time limits or a cancelled prompt). New key: old
+        // counts from v0.1.9 (which counted our own time-outs) start again from zero.
+        val fails = prefs.getInt("join_fails2", 0)
         if (Build.VERSION.SDK_INT >= 29 && fails >= 2) {
             if (!allowManual) throw IllegalStateException("this phone needs you to join by hand: test this route on its own")
             return waitManualJoin(ssid, pass, pc, before)
         }
         try {
             val j = joinWifiSpecifier(ssid, pass, before)
-            prefs.edit().putInt("join_fails", 0).apply()
+            prefs.edit().putInt("join_fails2", 0).apply()
             return j
         } catch (e: Exception) {
             if (Budget.stopped) throw e
             if (Build.VERSION.SDK_INT >= 29) {
-                prefs.edit().putInt("join_fails", fails + 1).apply()
+                if (e is JoinRefused) prefs.edit().putInt("join_fails2", fails + 1).apply()
                 Dbg.log("join", "Android's join screen failed (${e.message}); failures: ${fails + 1}")
                 if (allowManual && !Budget.over()) return waitManualJoin(ssid, pass, pc, before)
             }
@@ -346,17 +374,29 @@ object Routes {
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .setNetworkSpecifier(spec).build()
             val f = CompletableFuture<Network>()
+            val wantMs = Budget.cap(45_000).coerceAtLeast(1000)
+            var askedAt = now()
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) { f.complete(network) }
-                override fun onUnavailable() { f.completeExceptionally(IllegalStateException("Android couldn't join $ssid")) }
+                // Android also calls this when our own time limit runs out: only an early one is a real refusal.
+                override fun onUnavailable() {
+                    val early = now() - askedAt < wantMs - 1500
+                    f.completeExceptionally(if (early) JoinRefused("Android couldn't join $ssid") else IllegalStateException("Android didn't join $ssid in time"))
+                }
                 override fun onLost(network: Network) { RouteSwitch.lost(); PhoneHotspot.lost() }
             }
-            val wait = Budget.cap(45_000).coerceAtLeast(1000)
+            val wait = wantMs
+            askedAt = now()
             cm.requestNetwork(req, cb, wait.toInt())
             val leave: () -> Unit = { try { cm.unregisterNetworkCallback(cb) } catch (_: Exception) {} }
             Budget.onStop(leave)
             SpeedState.line("Joining $ssid… (approve Android's prompt if it shows)")
-            val got: Network? = try { Budget.await(f, wait + 1000) } catch (e: Exception) { leave(); throw IllegalStateException(e.message ?: "Could not join $ssid") }
+            val got: Network? = try { Budget.await(f, wait + 1000) } catch (e: Exception) {
+                leave()
+                val c = if (e is JoinRefused) e else e.cause
+                if (c is JoinRefused) throw c
+                throw IllegalStateException(c?.message ?: e.message ?: "Could not join $ssid")
+            }
             val net = got ?: run { leave(); throw IllegalStateException(if (Budget.stopped) "stopped" else "Android didn't join $ssid in time") }
             // Wait for an address on it, then read the host's address from the network itself.
             var lp = cm.getLinkProperties(net)
@@ -520,3 +560,6 @@ object RouteSwitch {
         p.control?.let { if (Proto.routeOf(it.remoteIp) != "router") it.close() }
     }
 }
+
+/** Android itself refused to join a network (its join screen failed): the only failure that counts. */
+class JoinRefused(msg: String) : Exception(msg)

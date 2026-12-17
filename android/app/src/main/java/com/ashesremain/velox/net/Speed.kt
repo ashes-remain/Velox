@@ -195,7 +195,19 @@ object SpeedState {
     val race = MutableStateFlow<JSONObject?>(null)
     val endurance = MutableStateFlow<List<Double>>(emptyList())
 
-    fun line(s: String) { lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s) }
+    /** The device the running test is with: its log streams there live, line by line. */
+    @Volatile var peer: Peer? = null
+
+    fun line(s: String, mirror: Boolean = true) {
+        lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s)
+        val p = peer
+        if (mirror && p != null && running.value) Core.mirror(p, Proto.obj("t" to "test_line", "text" to s))
+    }
+
+    /** A line from the other device's test, shown here as it happens. */
+    fun remoteLine(p: Peer, s: String) {
+        lines.value = (lines.value + "${p.name}: $s").takeLast(60); Dbg.log("test", "${p.name}: $s")
+    }
 
     private fun historyFile() = File(Core.ctx.filesDir, "speed_history.jsonl")
 
@@ -245,6 +257,7 @@ object SpeedState {
 
     fun startTest(p: Peer, route: String) {
         if (running.value) return
+        peer = p
         startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
         if (route == "router" && p.plat == "windows") { runFull(p); return }
         race.value = null; result.value = null; lines.value = emptyList()
@@ -281,6 +294,7 @@ object SpeedState {
 
     fun runFull(p: Peer) {
         if (running.value) return
+        peer = p
         running.value = true; result.value = null; lines.value = emptyList()
         thread(isDaemon = true) {
             try {

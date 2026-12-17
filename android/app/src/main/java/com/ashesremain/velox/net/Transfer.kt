@@ -47,7 +47,9 @@ object Tuning {
         var chunk = if (avg < 4L shl 20) 4 shl 20 else 8 shl 20
         // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
         val learned = prefs.getInt("bs_${peerId}_$route", 0)
-        if (total >= 64L shl 20) streams = if (learned > 0) learned else maxOf(streams, 4)
+        // Otherwise 8 on a 5/6 GHz link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
+        val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
+        if (total >= 64L shl 20) streams = if (learned > 0) learned else maxOf(streams, if (fast) 8 else 4)
         val ps = prefs.getInt("lab_streams", 0)
         val pc = prefs.getInt("lab_chunk_mb", 0)
         if (ps > 0) streams = ps
@@ -66,6 +68,8 @@ object Sender {
      * only the missing pieces are sent. If the app restarts meanwhile, the card says Interrupted and Resume still works.
      */
     private val parked = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
+    /** A transfer that's running or paused right now (its files mustn't be cleaned up). */
+    fun busy(xfer: String) = active.containsKey(xfer) || parked.containsKey(xfer)
 
     /** Pause or resume (from the other side). */
     fun setPaused(p: Peer, xfer: String, on: Boolean) {
@@ -199,7 +203,7 @@ object Sender {
     private fun run(p: Peer, job: OutgoingJob) {
         val ev = job.ev
         val xfer = ev.xfer
-        val (streams, picked) = Tuning.pick(job.items, p.route, p.id)
+        var (streams, picked) = Tuning.pick(job.items, p.route, p.id)
         val chunk = if (job.resumeChunk > 0) job.resumeChunk else picked
         ev.streams = streams
         val arr = JSONArray()
@@ -290,6 +294,9 @@ object Sender {
         Core.pending["done:$xfer"] = doneF
         active[xfer] = ev
         Core.activeBulk.incrementAndGet()
+        // The stream count goes with the route actually used (it may have switched after the offer).
+        val n2 = Tuning.pick(job.items, p.route, p.id).first
+        if (n2 != streams) { streams = n2; ev.streams = n2; Core.send(p, Proto.obj("t" to "xfer_streams", "xfer" to xfer, "n" to n2)) }
         ev.status = "Sending"
         ev.startMs = now(); ev.pausedMs = 0; ev.pauseStart = 0
         ev.route = p.route
@@ -436,7 +443,7 @@ class InFile(val index: Int, val final: File, val size: Long, val mtime: Long) {
 }
 
 class Incoming(
-    val peer: Peer, val xfer: String, val streams: Int, val files: Map<Int, InFile>,
+    val peer: Peer, val xfer: String, @Volatile var streams: Int, val files: Map<Int, InFile>,
     val dirs: List<Pair<File, Long>>, val ev: TransferEvent, val renamed: Int, val chunk: Int
 ) {
     val ended = AtomicInteger(0)
@@ -451,6 +458,10 @@ object Receiver {
     private val incoming = ConcurrentHashMap<String, Incoming>()
     /** Paused transfers whose streams have stopped: the card stays, the half-files and record are kept. */
     private val parked = ConcurrentHashMap<String, TransferEvent>()
+    fun busy(xfer: String) = incoming.containsKey(xfer) || parked.containsKey(xfer)
+
+    /** The sender changed the stream count after the offer (its route switched). */
+    fun setStreams(xfer: String, n: Int) { if (n > 0) incoming[xfer]?.let { it.streams = n; it.ev.streams = n } }
 
     fun setPaused(xfer: String, on: Boolean) {
         val ev = incoming[xfer]?.ev ?: parked[xfer] ?: return
@@ -603,8 +614,8 @@ object Receiver {
 
     fun handleData(c: Proto.Conn, pre: JSONObject) {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
-        // The route actually used (a switch can happen after the offer).
-        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = Proto.routeOf(it) }
+        // The route actually used (a switch can happen after the offer): the pair's shared state first.
+        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = inc.peer.activeRoute ?: inc.peer.peerRoute ?: Proto.routeOf(it) }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {

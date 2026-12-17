@@ -130,7 +130,8 @@ object PhoneSwitch {
     private fun useLink(p: Peer, ip: String, route: String, factory: javax.net.SocketFactory?): Boolean {
         Proto.learn(ip, route)
         p.routeFactory = factory; p.routeIp = ip; p.activeRoute = route
-        if (Core.reachable(p)) return true
+        // A freshly made link can need a few seconds before it carries traffic.
+        repeat(4) { if (Core.reachable(p)) return true; if (Budget.over()) return@repeat; Budget.sleep(1000) }
         Dbg.log("route", "$route link to ${p.name} at $ip doesn't answer")
         p.routeIp = null; p.routeFactory = null; p.activeRoute = null
         return false
@@ -180,6 +181,7 @@ object PhoneSwitch {
         if (!useLink(p, gip, "direct", null)) { Routes.leaveP2p(); Core.send(p, Proto.obj("t" to "p2p_end")); throw IllegalStateException("joined, but ${p.name} doesn't answer on it") }
         // Tell the host our address in its group, so it sends to us that way too.
         Routes.ipNear(gip)?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+        p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
         val band = bandText(creds.optInt("freq"))
         if (band.isNotEmpty()) p.add(InfoEvent("Wi-Fi Direct group on $band"))
         return true
@@ -200,6 +202,7 @@ object PhoneSwitch {
             throw IllegalStateException("${p.name} couldn't join this phone's group (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         noRouterHold = false
+        p.linkHow = "us"; p.linkFreq = mine.optInt("freq")
         return true
     }
 
@@ -262,11 +265,14 @@ object PhoneSwitch {
             if (p.activeRoute == "direct") deactivate(p, say = false)
             if (!viaRouter(p)) throw IllegalStateException("setting up a hotspot needs both phones on the same Wi-Fi first (or use Scan ▸ QR)")
             noRouterHold = false
-            val plans = ordered("hotspot", p, listOf("them_group", "us_group", "them_lohs", "us_lohs"))
+            // "All routes": one way only, with all the time (Android's prompt needs a few seconds and your tap).
+            // On its own: every way, each with at least ~20 s.
+            val all = ordered("hotspot", p, listOf("them_group", "us_group", "them_lohs", "us_lohs"))
+            val plans = if (allRace) all.take(1) else all
             var why = ""
             for ((i, plan) in plans.withIndex()) {
                 if (Budget.over()) { if (why.isEmpty()) why = "not in time"; break }
-                val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 9_000)
+                val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 20_000)
                 val ok = try { Budget.step(share) { hotspotPlan(p, plan) } }
                     catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); false }
                 if (ok) {
@@ -293,8 +299,9 @@ object PhoneSwitch {
             try {
                 p.add(InfoEvent("Joining ${creds.optString("ssid")} as Wi-Fi…"))
                 PhoneHotspot.joinAndUse(p, creds, allowManual = !allRace)
-            } catch (e: Exception) { Core.send(p, Proto.obj("t" to "lohs_end")); throw e }
-            p.add(InfoEvent("Now on ${p.name}'s hotspot"))
+            } catch (e: Exception) { Core.sendAny(p, Proto.obj("t" to "lohs_end")); throw e }
+            p.linkHow = plan
+            p.add(InfoEvent("Now on ${p.name}'s hotspot${chanNote(p.linkFreq)}"))
             return true
         }
         p.add(InfoEvent("Opening $what on this phone…"))
@@ -310,7 +317,8 @@ object PhoneSwitch {
             PhoneHotspot.stopHosting()
             throw IllegalStateException("${p.name} couldn't join this phone's hotspot (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
-        p.add(InfoEvent("Now on this phone's hotspot (${p.name} joined)"))
+        p.linkHow = plan; p.linkFreq = mine.optInt("freq")
+        p.add(InfoEvent("Now on this phone's hotspot (${p.name} joined)${chanNote(p.linkFreq)}"))
         return true
     }
 
@@ -321,7 +329,12 @@ object PhoneSwitch {
                 if (say) p.add(InfoEvent("Hotspot closed; back on the router"))
             }
             "direct" -> {
-                val sent = Core.send(p, Proto.obj("t" to "p2p_end"))
+                if (p.linkHow == "external") {
+                    // Not ours (made in Android's settings): just stop using it.
+                    p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.linkFreq = 0
+                    Core.publish(); return
+                }
+                val sent = Core.sendAny(p, Proto.obj("t" to "p2p_end"))
                 if (Routes.joinedP2p) Routes.leaveP2p() else if (Routes.hosting) Routes.removeP2p()
                 if (!sent && p.btNearby) thread(isDaemon = true) { Beacon.endPhoneGroup(p) }
                 p.routeIp = null; p.routeFactory = null; p.activeRoute = null
@@ -330,8 +343,26 @@ object PhoneSwitch {
             }
             else -> return
         }
+        p.linkHow = ""; p.linkFreq = 0
         p.lostAt = 0
         Core.publish()
+    }
+
+    // ---------------- channels ----------------
+    /** Radar-shared 5 GHz channels (52–144): no phone or PC may host a group or hotspot there. */
+    fun isDfs(f: Int) = f in 5250..5730
+    fun chan(f: Int) = when { f >= 5925 -> (f - 5950) / 5; f >= 4900 -> (f - 5000) / 5; f == 2484 -> 14; f > 0 -> (f - 2407) / 5; else -> 0 }
+    private fun chanNote(f: Int) = if (f > 0) " (${bandText(f)})" else ""
+
+    /**
+     * What the channels mean for speed: a device on the router and on a link at once must hop between the two
+     * channels when they differ (that's what slowed tonight's tests by up to 10×).
+     */
+    fun channelVerdict(routerFreq: Int, linkFreq: Int): String = when {
+        routerFreq <= 0 || linkFreq <= 0 -> ""
+        chan(routerFreq) == chan(linkFreq) && (routerFreq >= 4900) == (linkFreq >= 4900) -> "same channel as the router (${chan(linkFreq)}): no hopping"
+        isDfs(routerFreq) -> "router on channel ${chan(routerFreq)} (radar), link on ${chan(linkFreq)}: the radio hops. Set the router to channel 36 for full speed"
+        else -> "router on channel ${chan(routerFreq)}, link on ${chan(linkFreq)}: the radio hops between them"
     }
 
     /** Stop pressed: undo everything a setup may have left, whatever state it was in. */
@@ -435,6 +466,7 @@ object PhoneSwitch {
                 if (route == "direct" && Build.VERSION.SDK_INT < 29) { p.add(InfoEvent("Wi-Fi Direct between phones needs Android 10 or newer")); return }
                 val prev = p.manualRoute
                 p.manualRoute = route
+                Core.publish()   // the other phone's menu shows the pick right away
                 // Picked by hand: up to 60 s, and joining by hand is allowed.
                 val ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }
                 if (ok) p.add(InfoEvent("Route: ${Proto.routeLabel(route)} (manual)"))
@@ -458,7 +490,7 @@ object PhoneSwitch {
 
     private fun linkText(o: JSONObject?): String {
         if (o == null || o.optInt("linkMbps") <= 0) return "not on Wi-Fi"
-        return listOf(o.optString("band"), "${o.optInt("linkMbps")} Mbps link", o.optString("standard")).filter { it.isNotEmpty() }.joinToString(" · ")
+        return listOf(bandText(o.optInt("freq")).ifEmpty { o.optString("band") }, "${o.optInt("linkMbps")} Mbps link", o.optString("standard")).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** Sets one fast route up (≤ 25 s of its 35 s share), measures it, then closes it unless picked by hand. */
@@ -471,11 +503,15 @@ object PhoneSwitch {
         val f = p.factory()
         val rtt = Speed.tcpRttMs(ip, f)
         val (u, d, n) = Speed.measure(ip, route, deep, Proto.routeLabel(route), f, p.id)
-        val note = when {
+        val kind = when {
             route == "hotspot" && way("hotspot", p)?.endsWith("lohs") == true -> "Android's local hotspot"
             route == "hotspot" -> "Wi-Fi Direct group as a hotspot"
             else -> ""
         }
+        val routerFreq = Platform.linkInfo().optInt("freq")
+        val ch = listOf(kind, bandText(p.linkFreq), channelVerdict(routerFreq, p.linkFreq)).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (ch.isNotEmpty()) SpeedState.line("${Proto.routeLabel(route)}: $ch")
+        val note = ch
         routes.put(entry(route, u > 0 || d > 0, u, d, rtt, note, n))
         saveRoute(p, route, u > 0 || d > 0, minOf(u, d))
         if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)
@@ -486,6 +522,7 @@ object PhoneSwitch {
      * Hotspot ≤ 35 s; the rest is for closing links and the result. [route]: "all", "router", "direct" or "hotspot".
      */
     fun runTest(p: Peer, route: String) {
+        if (route == "current") { runCurrent(p); return }
         val deep = route != "all"
         allRace = !deep
         val started = now()
@@ -497,6 +534,8 @@ object PhoneSwitch {
             val theirs = if (p.control != null) Speed.peerLink(p) else null
             SpeedState.line("This phone: ${linkText(mine)}")
             SpeedState.line("${p.name}: ${linkText(theirs)}")
+            val rf = mine.optInt("freq")
+            if (isDfs(rf)) SpeedState.line("Router is on channel ${chan(rf)} (radar): groups and hotspots can't use it, so fast routes will hop. Channel 36 is best.")
             if (route == "all" || route == "router") Budget.step(if (deep) 40_000 else 10_000) {
                 SpeedState.line("Router…")
                 val ip = p.ip
@@ -542,8 +581,10 @@ object PhoneSwitch {
                 if (o.optInt("streams") > 0) { streams.put(o.optString("route"), o.optInt("streams")); prefs().edit().putInt("bs_${p.id}_" + o.optString("route"), o.optInt("streams")).apply() }
             }
             val myLink = mine.optInt("linkMbps"); val theirLink = theirs?.optInt("linkMbps") ?: 0
+            val dfs = isDfs(mine.optInt("freq"))
             val verdict = when {
                 winner.isEmpty() -> ""
+                dfs && winner == "router" -> "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
                 winner == "router" && myLink > 0 && theirLink > 0 && minOf(myLink, theirLink) < 400 ->
                     "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Slowest link: ${if (theirLink <= myLink) p.name else "this phone"} (${minOf(myLink, theirLink)} Mbps)"
                 else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s"
@@ -558,6 +599,27 @@ object PhoneSwitch {
             Core.send(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "ways" to ways))
             SpeedState.onRaceResult(p, res)
         } finally { allRace = false }
+    }
+
+    /** "Current link": measures whatever the two phones are connected by right now (~10 s), sets nothing up. */
+    private fun runCurrent(p: Peer) {
+        val started = now()
+        val ip = p.ip ?: throw IllegalStateException("${p.name} isn't connected")
+        val r = p.route
+        SpeedState.line("Current link: ${Proto.routeLabel(r)} at $ip${chanNote(p.linkFreq)}")
+        val mine = Platform.linkInfo()
+        SpeedState.line("This phone: ${linkText(mine)}")
+        val f = p.factory()
+        val rtt = Speed.tcpRttMs(ip, f)
+        val (u, d, n) = Speed.measure(ip, r, false, Proto.routeLabel(r), f, p.id)
+        val v = if (r != "router") channelVerdict(mine.optInt("freq"), p.linkFreq) else ""
+        if (v.isNotEmpty()) SpeedState.line(v)
+        val routes = JSONArray().put(entry(r, u > 0 || d > 0, u, d, rtt, v, n))
+        if (n > 0 && (u > 0 || d > 0)) prefs().edit().putInt("bs_${p.id}_$r", n).apply()
+        SpeedState.line("Done in ${(now() - started) / 1000} s")
+        SpeedState.onRaceResult(p, Proto.obj("t" to "race_result", "routes" to routes, "winner" to if (u > 0 || d > 0) r else "",
+            "streams" to JSONObject().put(r, n), "secs" to (now() - started) / 1000,
+            "verdict" to if (u > 0 || d > 0) "Current link (${Proto.routeLabel(r)}): ${SpeedState.fmt(minOf(u, d) / 8)} MB/s" else ""))
     }
 
     /** The other phone ran a test with us: keep its results as ours (its "they host" is our "we host"). */
@@ -671,7 +733,7 @@ object PhoneHotspot {
             while (reservation === res) {
                 Thread.sleep(5000)
                 if (Core.peers.value.any { it.activeRoute == "hotspot" } || Core.activeBulk.get() > 0) idleSince = now()
-                else if (now() - idleSince > 150_000) { stopLohs(); onLohsStopped(); break }
+                else if (now() - idleSince > 60_000) { stopLohs(); onLohsStopped(); break }
             }
         }
     }
@@ -720,7 +782,13 @@ object PhoneHotspot {
         joined = jn; joinedPeer = p
         Proto.learn(host, "hotspot")
         p.routeFactory = jn.factory; p.routeIp = host; p.activeRoute = "hotspot"
-        Dbg.log("hotspot", "using ${p.name} at $host (us ${jn.myIp})")
+        // The channel we joined it on (for the channel check).
+        p.linkFreq = try {
+            val cm = Core.ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            (if (Build.VERSION.SDK_INT >= 29) jn.network?.let { (cm.getNetworkCapabilities(it)?.transportInfo as? android.net.wifi.WifiInfo)?.frequency } else null)
+                ?: Platform.linkInfo().optInt("freq")
+        } catch (_: Exception) { 0 }
+        Dbg.log("hotspot", "using ${p.name} at $host (us ${jn.myIp}, ${p.linkFreq} MHz)")
     }
 
     /** The other phone opened a hotspot and asks us to join it (we host nothing). */
@@ -755,7 +823,7 @@ object PhoneHotspot {
 
     /** Closes the hotspot link with [p] (either role). */
     fun end(p: Peer, tell: Boolean = true) {
-        if (tell) Core.send(p, Proto.obj("t" to "lohs_end"))
+        if (tell) Core.sendAny(p, Proto.obj("t" to "lohs_end"))
         if (joined != null) leaveJoined(p)
         if (hosting || hostingGroup) stopHosting()
         if (p.activeRoute == "hotspot") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }

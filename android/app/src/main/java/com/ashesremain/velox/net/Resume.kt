@@ -25,8 +25,42 @@ object Resume {
     }
     private fun read(f: File): JSONObject? = try { if (f.exists()) JSONObject(f.readText()) else null } catch (_: Exception) { null }
 
+    /** Half-finished received files: their total size on disk (shown in Settings). */
+    fun halfBytes(): Long {
+        var n = 0L
+        try {
+            for (f in dir().listFiles() ?: emptyArray()) {
+                if (!f.name.startsWith("in_")) continue
+                val a = read(f)?.optJSONArray("files") ?: continue
+                for (k in 0 until a.length()) { val o = a.getJSONObject(k); if (!o.optBoolean("complete")) n += File(o.optString("final") + ".velox-part").length() }
+            }
+        } catch (_: Exception) {}
+        return n
+    }
+
+    /** Settings → Clean up: removes every half-finished file and record not in use right now. */
+    fun cleanAll(): Long {
+        val before = halfBytes()
+        try {
+            for (f in dir().listFiles() ?: emptyArray()) {
+                val x = f.name.substringAfter('_').removeSuffix(".json")
+                if (Sender.busy(x) || Receiver.busy(x)) continue
+                val j = read(f)
+                if (f.name.startsWith("in_") && j != null) deleteParts(j)
+                f.delete()
+            }
+        } catch (_: Exception) {}
+        return before - halfBytes()
+    }
+
+    @Volatile private var lastSweep = 0L
+
+    /** Daily while running (not only at start): drop what's older than 3 days. */
+    fun sweepDaily() { if (now() - lastSweep > 86_400_000L) { lastSweep = now(); load() } }
+
     /** Startup: drop records (and half-files) older than 3 days. */
     fun load() {
+        lastSweep = now()
         try {
             for (f in dir().listFiles() ?: emptyArray()) {
                 val j = read(f) ?: continue
