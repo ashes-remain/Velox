@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560">
+  <rect width="1280" height="560" rx="28" fill="#0E0E11"/>
+  <text x="640" y="62" text-anchor="middle" font-family="Inter" font-weight="800" font-size="32" fill="#FFFFFF">Velox races every route and picks the fastest</text>
+  <text x="640" y="96" text-anchor="middle" font-family="Inter" font-weight="500" font-size="20" fill="#9A958C">Speed test in under 90 s · remembered for each pair of devices · Auto switches for big transfers</text>
+
+  <!-- phone -->
+  <g transform="translate(110,180)">
+    <rect width="150" height="250" rx="26" fill="#1B1B20" stroke="#3A3A42" stroke-width="3"/>
+    <rect x="16" y="28" width="118" height="180" rx="10" fill="#26231A"/>
+    <circle cx="75" cy="228" r="8" fill="#3A3A42"/>
+    <polygon points="83,70 55,120 72,120 64,160 96,108 78,108 88,70" fill="#FFD21A"/>
+    <text x="75" y="290" text-anchor="middle" font-family="Inter" font-weight="700" font-size="24" fill="#FFFFFF">Android</text>
+  </g>
+  <!-- pc -->
+  <g transform="translate(960,200)">
+    <rect width="220" height="150" rx="14" fill="#1B1B20" stroke="#3A3A42" stroke-width="3"/>
+    <rect x="14" y="14" width="192" height="114" rx="6" fill="#26231A"/>
+    <rect x="95" y="150" width="30" height="34" fill="#3A3A42"/>
+    <rect x="60" y="182" width="100" height="12" rx="6" fill="#3A3A42"/>
+    <polygon points="118,36 90,86 107,86 99,124 131,74 113,74 123,36" fill="#FFD21A"/>
+    <text x="110" y="232" text-anchor="middle" font-family="Inter" font-weight="700" font-size="24" fill="#FFFFFF">Windows</text>
+  </g>
+
+  <!-- router route (top, via router) -->
+  <path d="M260,230 C420,150 560,140 610,150" fill="none" stroke="#8A8579" stroke-width="5"/>
+  <path d="M670,150 C720,140 860,150 960,240" fill="none" stroke="#8A8579" stroke-width="5"/>
+  <g transform="translate(600,120)">
+    <rect width="80" height="44" rx="10" fill="#2A2A31" stroke="#8A8579" stroke-width="3"/>
+    <circle cx="22" cy="22" r="5" fill="#8BE37A"/><circle cx="40" cy="22" r="5" fill="#8BE37A"/><circle cx="58" cy="22" r="5" fill="#8BE37A"/>
+  </g>
+  <text x="640" y="196" text-anchor="middle" font-family="Inter" font-weight="700" font-size="22" fill="#C9C4B9">Router</text>
+
+  <!-- wifi direct (middle, highlighted) -->
+  <line x1="262" y1="290" x2="958" y2="290" stroke="#FFD21A" stroke-width="9" stroke-linecap="round"/>
+  <g transform="translate(640,290)">
+    <rect x="-150" y="-30" width="300" height="60" rx="30" fill="#0E0E11" stroke="#FFD21A" stroke-width="4"/>
+    <polygon points="-92,-17 -110,6 -99,6 -104,22 -84,-2 -95,-2 -88,-17" fill="#FFD21A"/>
+    <text x="14" y="9" text-anchor="middle" font-family="Inter" font-weight="800" font-size="25" fill="#FFD21A">Wi-Fi Direct</text>
+  </g>
+
+  <!-- pc hotspot (bottom) -->
+  <path d="M260,360 C420,430 820,430 960,330" fill="none" stroke="#F08A24" stroke-width="5" stroke-dasharray="14 10"/>
+  <text x="640" y="452" text-anchor="middle" font-family="Inter" font-weight="700" font-size="22" fill="#F08A24">PC hotspot</text>
+
+  <!-- bluetooth -->
+  <path d="M185,485 L185,515 L1070,515 L1070,445" fill="none" stroke="#4C8DFF" stroke-width="3" stroke-dasharray="4 8" stroke-linecap="round"/>
+  <rect x="400" y="497" width="480" height="36" rx="18" fill="#0E0E11"/>
+  <text x="640" y="522" text-anchor="middle" font-family="Inter" font-weight="600" font-size="20" fill="#4C8DFF">Bluetooth beacon: they find each other first</text>
+</svg>

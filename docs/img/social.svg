@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B0B0D"/><stop offset="1" stop-color="#17120A"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD21A"/><stop offset="1" stop-color="#E5322B"/>
+    </linearGradient>
+    <linearGradient id="streak" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#E5322B" stop-opacity="0"/><stop offset="1" stop-color="#E5322B" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="streak2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFD21A" stop-opacity="0"/><stop offset="1" stop-color="#FFD21A" stop-opacity="0.45"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <g transform="translate(0,90)">
+  <!-- speed streaks -->
+  <g>
+    <rect x="880" y="104" width="320" height="5" rx="2.5" fill="url(#streak)"/>
+    <rect x="930" y="134" width="270" height="3" rx="1.5" fill="url(#streak2)"/>
+    <rect x="900" y="164" width="300" height="4" rx="2" fill="url(#streak)"/>
+    <rect x="960" y="192" width="240" height="3" rx="1.5" fill="url(#streak2)"/>
+  </g>
+  <!-- bluetooth-style rings -->
+  <g fill="none" stroke="#FFD21A" stroke-opacity="0.16" stroke-width="3">
+    <circle cx="200" cy="200" r="92"/><circle cx="200" cy="200" r="122"/><circle cx="200" cy="200" r="150"/>
+  </g>
+  <!-- bolt -->
+  <polygon points="232,62 128,222 198,222 168,338 288,160 214,160 252,62" fill="url(#bolt)"/>
+  <text x="360" y="205" font-family="Inter" font-weight="900" font-size="132" fill="#FFFFFF" letter-spacing="6">VELOX</text>
+  <text x="364" y="262" font-family="Inter" font-style="italic" font-weight="600" font-size="34" fill="#FFD21A">“If you have Bluetooth, Velox will find you.”</text>
+  <text x="364" y="314" font-family="Inter" font-weight="500" font-size="25" fill="#BDB8AE">Fast cross-platform file transfer  ·  Windows  ·  Android  ·  iOS planned</text>
+  </g>
+  <g font-family="Inter" font-weight="600" font-size="24" fill="#FFFFFF">
+    <rect x="96" y="500" width="1088" height="64" rx="32" fill="#1C1A14" stroke="#3A342A" stroke-width="2"/>
+    <text x="640" y="541" text-anchor="middle">Wi-Fi Direct  ·  Hotspot  ·  Router  ·  Resume anywhere  ·  Keeps every file's date</text>
+  </g>
+</svg>

@@ -1,3 +1,15 @@
+<p align="center">
+  <img src="docs/img/banner.png" alt="Velox: If you have Bluetooth, Velox will find you." width="100%">
+</p>
+
+<p align="center">
+  <a href="https://github.com/ashes-remain/Velox/releases"><img src="https://img.shields.io/github/v/release/ashes-remain/Velox?include_prereleases&label=release&color=FFD21A&labelColor=0B0B0D" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-8%2B-3DDC84?logo=android&logoColor=white&labelColor=0B0B0D" alt="Android 8+">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?labelColor=0B0B0D" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/iOS-planned-8A8579?logo=apple&logoColor=white&labelColor=0B0B0D" alt="iOS planned">
+  <a href="https://github.com/ashes-remain/Velox/releases"><img src="https://img.shields.io/github/downloads/ashes-remain/Velox/total?color=E5322B&labelColor=0B0B0D" alt="Downloads"></a>
+</p>
+
 # ⚡ Velox
 
 ### *"If you have Bluetooth, Velox will find you."*
@@ -33,6 +45,8 @@ Most transfer apps use one connection and hope for the best. Velox treats the co
 | **Router** | Both devices on the same Wi-Fi or wired network. Works everywhere. |
 | **Wi-Fi Direct** | The phone creates its own fast network, on your router's channel so neither radio has to hop. The PC joins it automatically — no pairing, no prompts. |
 | **PC hotspot** | The PC starts Windows Mobile Hotspot and the phone joins it, while the PC keeps its internet. |
+
+<p align="center"><img src="docs/img/routes.png" alt="Velox races the router, Wi-Fi Direct and the PC hotspot and picks the fastest; a Bluetooth beacon lets the devices find each other first." width="100%"></p>
 
 A built-in **speed test** races every route in under 90 seconds and remembers the results for each pair of devices. For big transfers, **Auto** switches to the fastest route by itself, keeps the link open while it's fast, and returns to the router when you're done.
 
