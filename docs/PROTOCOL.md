@@ -266,3 +266,11 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - `hello.ver`: a different version on the other device shows a banner.
 - Measuring: a warm-up second before counting, several knocks before calling a link dead (the reason is logged), and 8 streams measured again at the end of deep tests.
 - Hotspot joins never block on an empty scan; the scan's details are logged; if a side connection carries nothing, the whole app is sent through it for the test (second way); joining by hand opens Android's Wi-Fi panel.
+
+## 27. Choosing routes, link health (v0.1.14)
+- The fastest measured route wins; close results (within 10%) go to Wi-Fi Direct. The old "prefer the hotspot by 15%" rule is gone.
+- The hotspot has to earn its place per pair: Auto uses it only if its last attempt with that device (test or switch) worked. A failed switch benches it until a test succeeds.
+- `route_join.manual`: only a route picked by hand may open Android's Wi-Fi panel (when the phone can't see the hotspot); Auto never interrupts.
+- Before sending on a switched route, the sender knocks for up to 10 s; if the link really doesn't answer, both devices go back to the router together (`route_close`).
+- Open links are checked every 10 s; two misses in a row end them on both devices. A Wi-Fi Direct group counts as in use when any device reaches us through it (PCs join as ordinary Wi-Fi and aren't listed as group members).
+- Streams: quick tests always measure 8 and never change the learned count; deep tests alternate 8 and 16 (8 → 16 → 8 → 16) and keep 16 only if it wins on average by more than 10%. Learned counts restart (`bs2_` keys).
