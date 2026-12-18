@@ -46,7 +46,7 @@ object Tuning {
         }
         var chunk = if (avg < 4L shl 20) 4 shl 20 else 8 shl 20
         // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
-        val learned = prefs.getInt("bs_${peerId}_$route", 0)
+        val learned = prefs.getInt("bs2_${peerId}_$route", 0)
         // Otherwise 8 on a 5/6 GHz link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
         // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
@@ -189,7 +189,11 @@ object Sender {
                 p.worker = thread(name = "velox-send-${p.id.take(6)}", isDaemon = true) {
                     while (true) {
                         val job = p.queue.poll(60, TimeUnit.SECONDS) ?: break
-                        try { if (!job.ev.finished) run(p, job) } catch (e: Exception) { if (!job.ev.cancelled) fail(job.ev, e.message ?: e.toString()) }
+                        try { if (!job.ev.finished) run(p, job) } catch (e: Throwable) {
+                            // Logged with the exact line (so "Collect both logs" shows it); the card says what happened.
+                            Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000))
+                            if (!job.ev.cancelled) fail(job.ev, e.message ?: e.toString())
+                        }
                         finally { jobs.remove(job.ev.xfer); History.touch() }
                     }
                 }
@@ -287,9 +291,12 @@ object Sender {
         if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left)
         if (ev.finished) return
         // On a switched route, check the other side really answers there; if not, use the router.
-        if (p.route != "router" && !Core.reachable(p)) {
-            ev.detail = "the ${Proto.routeLabel(p.route)} link was gone; using the router"
-            if (p.plat == "android") PhoneSwitch.deactivate(p, say = false) else { p.routeIp = null; p.activeRoute = null }
+        // A fresh link can need a few seconds (Windows settling in): knock for up to 10 s before giving up, and
+        // if it's really gone, both devices go back to the router together (never one on it and one off).
+        if (p.route != "router" && !Core.reachable(p, 10_000)) {
+            ev.detail = "the ${Proto.routeLabel(p.route)} link didn't answer; using the router"
+            if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
+            else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
             Core.awaitControl(p, 15_000)
         }
         val doneF = CompletableFuture<JSONObject>()

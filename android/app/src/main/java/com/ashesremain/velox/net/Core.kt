@@ -695,8 +695,15 @@ object Core {
     }
 
     /** A 2 s check that the other side answers on its current address. */
-    fun reachable(p: Peer): Boolean {
-        val ip = p.ip ?: return false
-        return try { p.factory().createSocket().use { it.connect(InetSocketAddress(ip, Proto.PORT), 2000); true } } catch (_: Exception) { false }
+    /** True if Velox on the other device answers on the address we'd send to; knocks for up to [withinMs]. */
+    fun reachable(p: Peer, withinMs: Long = 2000): Boolean {
+        val until = now() + withinMs
+        while (true) {
+            val ip = p.ip ?: return false
+            val ok = try { p.factory().createSocket().use { it.connect(InetSocketAddress(ip, Proto.PORT), 2000); true } } catch (_: Exception) { false }
+            if (ok) return true
+            if (now() >= until) { Dbg.log("net", "no answer from ${p.name} at $ip"); return false }
+            Thread.sleep(700)
+        }
     }
 }

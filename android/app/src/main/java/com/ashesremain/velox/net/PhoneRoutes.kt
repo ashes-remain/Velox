@@ -414,10 +414,18 @@ object PhoneSwitch {
         watching = true
         thread(isDaemon = true, name = "route-watch") {
             try {
+                var n = 0; var misses = 0
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
-                    if (p.manualRoute != null || Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); continue }
+                    if (p.manualRoute != null || Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); misses = 0; continue }
                     // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
+                    // Every 10 s it's checked: if it really died, both phones go back to the router together.
+                    if (++n % 10 != 0) continue
+                    if (Core.reachable(p, 3000)) { misses = 0; continue }
+                    if (++misses >= 2) {
+                        p.add(InfoEvent("The ${Proto.routeLabel(p.activeRoute ?: "direct")} link stopped answering; back on the router"))
+                        deactivate(p, say = false); break
+                    }
                 }
             } finally { watching = false }
         }
@@ -447,14 +455,16 @@ object PhoneSwitch {
             if (r == "direct" && Build.VERSION.SDK_INT < 29) continue
             val d = rs.optJSONObject(r) ?: continue
             if (!d.optBoolean("everOk")) continue
+            // The hotspot has to earn its place: only if its last attempt with this phone worked.
+            if (r == "hotspot" && !d.optBoolean("ok")) { Dbg.log("route", "hotspot benched for ${p.name} (its last attempt failed)"); continue }
             val good = d.optBoolean("ok") && d.optDouble("score") >= SLOW && now() - d.optLong("at") < FAST_FRESH
             val score = if (good) d.optDouble("score") else maxOf(d.optDouble("lastOk", 0.0), d.optDouble("score", 0.0))
             if (score > 0) cands += Cand(r, score, good)
         }
         if (cands.isEmpty()) return false
         val top = cands.maxOf { it.score }
-        // Wi-Fi Direct keeps both phones on their Wi-Fi: take it when it's within 15% of the fastest.
-        val pick = cands.firstOrNull { it.route == "direct" && it.score >= top * 0.85 } ?: cands.maxByOrNull { it.score }!!
+        // The fastest wins; close results (within 10%) go to Wi-Fi Direct (both phones keep their Wi-Fi).
+        val pick = cands.firstOrNull { it.route == "direct" && it.score * 1.10 >= top } ?: cands.maxByOrNull { it.score }!!
         val router = routerNow(p)
         val routerSecs = if (router <= 0) Double.MAX_VALUE else bytes * 8.0 / (router * 1e6)
         val fastSecs = bytes * 8.0 / (pick.score * 1e6) + (COST[pick.route] ?: 12.0)
@@ -655,7 +665,7 @@ object PhoneSwitch {
                 if (!o.optBoolean("ok")) continue
                 val sc = minOf(o.optDouble("up"), o.optDouble("down"))
                 if (sc > best) { best = sc; winner = o.optString("route") }
-                if (o.optInt("streams") > 0) { streams.put(o.optString("route"), o.optInt("streams")); prefs().edit().putInt("bs_${p.id}_" + o.optString("route"), o.optInt("streams")).apply() }
+                if (o.optInt("streams") > 0) { streams.put(o.optString("route"), o.optInt("streams")); prefs().edit().putInt("bs2_${p.id}_" + o.optString("route"), o.optInt("streams")).apply() }
             }
             val myLink = mine.optInt("linkMbps"); val theirLink = theirs?.optInt("linkMbps") ?: 0
             val dfs = isDfs(mine.optInt("freq"))
@@ -693,7 +703,7 @@ object PhoneSwitch {
         val v = if (r != "router") channelVerdict(mine.optInt("freq"), p.linkFreq) else ""
         if (v.isNotEmpty()) SpeedState.line(v)
         val routes = JSONArray().put(entry(r, u > 0 || d > 0, u, d, rtt, v, n))
-        if (n > 0 && (u > 0 || d > 0)) prefs().edit().putInt("bs_${p.id}_$r", n).apply()
+        if (n > 0 && (u > 0 || d > 0)) prefs().edit().putInt("bs2_${p.id}_$r", n).apply()
         SpeedState.line("Done in ${(now() - started) / 1000} s")
         SpeedState.onRaceResult(p, Proto.obj("t" to "race_result", "routes" to routes, "winner" to if (u > 0 || d > 0) r else "",
             "streams" to JSONObject().put(r, n), "secs" to (now() - started) / 1000,
@@ -711,7 +721,7 @@ object PhoneSwitch {
             if (o.optString("note").contains("recently")) continue
             if (r == "router") { if (ok) saveRouter(p, sc) } else saveRoute(p, r, ok, if (ok) sc else 0.0)
         }
-        j.optJSONObject("streams")?.let { st -> val e = prefs().edit(); for (k in st.keys()) e.putInt("bs_${p.id}_$k", st.optInt(k)); e.apply() }
+        j.optJSONObject("streams")?.let { st -> val e = prefs().edit(); for (k in st.keys()) e.putInt("bs2_${p.id}_$k", st.optInt(k)); e.apply() }
         j.optJSONObject("ways")?.let { w -> for (k in w.keys()) remember(k, p, flip(w.optString(k))) }
         Dbg.log("route", "saved ${p.name}'s test results")
     }

@@ -22,7 +22,22 @@ import com.ashesremain.velox.net.Core
 class VeloxApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // Crash catcher: an error in a background job is logged and Velox stays open; anything that still crashes
+        // is saved to a file and shows up in the debug log ("Collect both logs") on the next start.
+        val crashFile = java.io.File(filesDir, "crash.txt")
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try { crashFile.appendText("${java.util.Date()} [${t.name}] ${android.util.Log.getStackTraceString(e)}\n") } catch (_: Throwable) {}
+            try { com.ashesremain.velox.net.Dbg.log("crash", "${t.name}: $e") } catch (_: Throwable) {}
+            if (t === android.os.Looper.getMainLooper().thread) prev?.uncaughtException(t, e)
+        }
         Core.start(this)
+        try {
+            if (crashFile.exists()) {
+                com.ashesremain.velox.net.Dbg.log("crash", "saved from before:\n" + crashFile.readText().takeLast(6000))
+                crashFile.renameTo(java.io.File(filesDir, "crash-old.txt"))
+            }
+        } catch (_: Exception) {}
     }
 }
 
@@ -53,9 +68,12 @@ class VeloxService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, VeloxService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val n: Notification = NotificationCompat.Builder(this, "velox")
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            // The bolt, not an upload arrow: nothing is being sent (arrows show only on real transfers).
+            .setSmallIcon(com.ashesremain.velox.R.drawable.ic_stat_velox)
             .setContentTitle("Velox is ready")
-            .setContentText("Visible to devices on this network")
+            .setContentText("Visible to nearby devices")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setSilent(true)
             .setContentIntent(open)
             .addAction(0, "Stop", stop)
             .setOngoing(true)

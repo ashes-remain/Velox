@@ -17,7 +17,7 @@ public static class Tuning
         int streams = total < (8L << 20) ? 1 : avg < (4L << 20) ? 2 : 4;
         int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
         // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
-        int learned = Settings.GetInt($"bs_{peerId}_{route}");
+        int learned = Settings.GetInt($"bs2_{peerId}_{route}");
         // Otherwise 8 on 5/6 GHz or a direct link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         bool fast = route != "router" || (Wlan.Current()?.Channel ?? 36) > 14;
         // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
@@ -388,9 +388,17 @@ public static class Sender
         RouteSwitch.Prepare(p, ev.Total - skipped, sending: true);
         if (ev.Finished) return;
         // On a switched route, check the phone really answers there; if not, use the router.
-        if (p.Route != "router" && !Reachable(p))
+        // A fresh link can need a few seconds: knock for up to 10 s before giving up.
+        bool reach = false;
+        for (long until = Proto.NowMs() + 10_000; ;)
         {
-            ev.Detail = $"the {Proto.RouteLabel(p.Route)} link was gone; using the router";
+            if (p.Route == "router" || Reachable(p)) { reach = true; break; }
+            if (Proto.NowMs() >= until) break;
+            Thread.Sleep(700);
+        }
+        if (!reach)
+        {
+            ev.Detail = $"the {Proto.RouteLabel(p.Route)} link didn't answer; using the router";
             if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
             Node.AwaitControl(p, 15_000);
         }

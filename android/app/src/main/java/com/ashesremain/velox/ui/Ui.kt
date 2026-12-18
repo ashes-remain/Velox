@@ -391,9 +391,15 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) Thread {
-            p.add(InfoEvent("Reading folder…"))
-            val items = Platform.fromTree(uri)
-            Sender.enqueue(p, items.first().path + " (${items.count { !it.dir }} files)", items)
+            try {
+                p.add(InfoEvent("Reading folder…"))
+                val items = Platform.fromTree(uri)
+                if (items.none { !it.dir }) p.add(InfoEvent("That folder has no files Velox can read"))
+                else Sender.enqueue(p, items.first().path + " (${items.count { !it.dir }} files)", items)
+            } catch (e: Throwable) {
+                Dbg.log("send", "folder: " + android.util.Log.getStackTraceString(e).take(3000))
+                p.add(InfoEvent("Couldn't send the folder: ${e.message ?: e.javaClass.simpleName}"))
+            }
         }.start()
     }
     val listState = rememberLazyListState()
@@ -534,7 +540,12 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             ) {
                 Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SmallAction("Continue", Icons.Filled.PlayArrow) { Thread { Resume.answer(p, e, true) }.start() }
+                    SmallAction("Continue", Icons.Filled.PlayArrow) { Thread {
+                        try { Resume.answer(p, e, true) } catch (x: Throwable) {
+                            Dbg.log("resume", android.util.Log.getStackTraceString(x).take(3000))
+                            p.add(InfoEvent("Couldn't continue: ${x.message ?: x.javaClass.simpleName}"))
+                        }
+                    }.start() }
                     SmallAction("Discard", Icons.Filled.Close) { Thread { Resume.answer(p, e, false) }.start() }
                 }
             }

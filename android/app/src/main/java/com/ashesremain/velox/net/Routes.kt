@@ -159,7 +159,13 @@ object Routes {
             while (hosting) {
                 Thread.sleep(5000)
                 val g = groupInfo(m, c) ?: break
-                val used = g.clientList.isNotEmpty() || Core.peers.value.any { it.activeRoute != null && it.routeIp != null } || SpeedState.running.value
+                // "In use" counts any device on it, including a PC that joined as ordinary Wi-Fi (Android doesn't list
+                // those as group members): a device we route to, the other side saying it's on Wi-Fi Direct, or a
+                // connection from the group's network.
+                val net = p2pIp()?.let { Proto.net(it) }
+                val used = g.clientList.isNotEmpty() || SpeedState.running.value ||
+                    Core.peers.value.any { it.activeRoute == "direct" || it.peerRoute == "direct" || (it.activeRoute != null && it.routeIp != null) ||
+                        (net != null && it.control?.remoteIp?.let { r -> Proto.net(r) == net } == true) }
                 if (used) idleSince = now()
                 else if (now() - idleSince > 60_000) { Dbg.log("p2p", "group idle for a minute; closing it"); removeP2p(); break }
             }
@@ -362,8 +368,17 @@ object Routes {
             if (!allowManual) throw IllegalStateException("this phone needs you to join by hand: test this route on its own")
             return waitManualJoin(ssid, pass, pc, before)
         }
+        // Picked by hand (or a test of this route alone): if this phone can't see the network, go straight to
+        // Android's Wi-Fi panel (system scans always see it; some phones never refresh the list for apps).
+        var pre: android.net.wifi.ScanResult? = null
+        var scanned = false
+        if (Build.VERSION.SDK_INT >= 29 && allowManual) {
+            val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            pre = findInScan(ssid, wm); scanned = true
+            if (pre == null) { Dbg.log("join", "can't see $ssid: opening the Wi-Fi panel to join it by hand"); return waitManualJoin(ssid, pass, pc, before) }
+        }
         try {
-            val j = joinWifiSpecifier(ssid, pass, before)
+            val j = joinWifiSpecifier(ssid, pass, before, pre, scanned)
             prefs.edit().putInt("join_fails2", 0).apply()
             return j
         } catch (e: Exception) {
@@ -433,7 +448,7 @@ object Routes {
         return null
     }
 
-    private fun joinWifiSpecifier(ssid: String, pass: String, before: Set<String>): Joined {
+    private fun joinWifiSpecifier(ssid: String, pass: String, before: Set<String>, pre: android.net.wifi.ScanResult? = null, scanned: Boolean = false): Joined {
         val ctx = Core.ctx
         val cm = cm()
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -452,7 +467,7 @@ object Routes {
             // that one (its radio address and its real security type). Asking too early, or for WPA2 when it's WPA3,
             // leaves Android's prompt spinning on "Searching for device…" even though the network is right there.
             // An empty scan never blocks: Android may still find it (we just can't pin the exact one).
-            val seen = findInScan(ssid, wm)
+            val seen = if (scanned) pre else findInScan(ssid, wm)
             val sb = WifiNetworkSpecifier.Builder().setSsid(ssid)
             if (seen == null) {
                 Dbg.log("wifi", "can't see $ssid in a scan; asking Android anyway")
@@ -620,7 +635,8 @@ object RouteSwitch {
                 val own = !Budget.active
                 if (own) Budget.start(j.optLong("ms", 60_000))
                 Budget.handle()?.let { runOf[s] = it }
-                val jn = try { Routes.joinWifi(ssid, j.getString("pass")) } finally { runOf.remove(s); if (own) Budget.finish() }
+                // Only a route picked by hand may ask you to join through the Wi-Fi panel (Auto never interrupts you).
+                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManual = j.optBoolean("manual")) } finally { runOf.remove(s); if (own) Budget.finish() }
                 if (s.isNotEmpty() && cancelled == s) {
                     // The PC moved on while we were joining: don't adopt a switch nobody leads any more.
                     jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return

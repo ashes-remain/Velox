@@ -477,8 +477,10 @@ public static class Race
     {
         // Measured the way transfers run: 8 streams (more if a test proved more), a few seconds each way, so the
         // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
-        int saved = Settings.GetInt($"bs_{p.Id}_{route}", 0);
-        int first = Math.Max(8, saved);
+        int saved = Settings.GetInt($"bs2_{p.Id}_{route}", 0);
+        // Always 8 streams in a quick test (old "best" counts were often noise). A few seconds each way, so the
+        // result is the steady speed. A link that gives nothing is dead and skipped.
+        int first = 8;
         int secs0 = route == "router" ? 3 : 4;
         // Warm-up, not counted: a new link starts slow (Wi-Fi rate, Windows settling in, TCP ramp-up).
         if (route != "router" && Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
@@ -487,23 +489,26 @@ public static class Race
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
         Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
-        double bestScore = Math.Min(u0, d0), bu = u0, bd = d0; int bs = first;
-        if (!deep) return (bu, bd, bs);
-        // Deep test only: see whether other counts do better on this device.
-        foreach (var n in new[] { 4, 2, 16 })
+        double bu = u0, bd = d0; int bs = first;
+        // A quick test never changes the learned count (only a deep test can).
+        if (!deep) return (bu, bd, Math.Max(first, saved));
+        // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time hits both alike. 16 is kept only if
+        // it wins on average by more than 10%.
+        var r8 = new List<(double u, double d)> { (u0, d0) }; var r16 = new List<(double u, double d)>();
+        foreach (var n in new[] { 16, 8, 16 })
         {
-            if (n == first || Budget.Left() < 7000) continue;
+            if (Budget.Left() < 7000) break;
             double u = Speed.Upload(ip, 3, n), d = Speed.Download(ip, 3, n);
             Progress(p, $"{Label(route)} · {n} streams: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
-            double sc = Math.Min(u, d);
-            if (sc > bestScore * 1.05) { bestScore = sc; bu = u; bd = d; bs = n; }
+            (n == 8 ? r8 : r16).Add((u, d));
         }
-        // 8 again at the end, so it's compared fairly (the first run can still carry some warm-up).
-        if (Budget.Left() > 7000)
+        double u8 = r8.Average(x => x.u), d8 = r8.Average(x => x.d);
+        bu = u8; bd = d8; bs = 8;
+        if (r16.Count > 0)
         {
-            double u = Speed.Upload(ip, 3, first), d = Speed.Download(ip, 3, first);
-            Progress(p, $"{Label(route)} · {first} streams (again): up {Fmt.MB(u)} / down {Fmt.MB(d)}");
-            if (Math.Min(u, d) > bestScore) { bestScore = Math.Min(u, d); bu = u; bd = d; bs = first; }
+            double u16 = r16.Average(x => x.u), d16 = r16.Average(x => x.d);
+            Progress(p, $"{Label(route)} · on average: 8 streams {Fmt.MB(Math.Min(u8, d8))}, 16 streams {Fmt.MB(Math.Min(u16, d16))}");
+            if (Math.Min(u16, d16) > Math.Min(u8, d8) * 1.10) { bu = u16; bd = d16; bs = 16; }
         }
         return (bu, bd, bs);
     }
@@ -631,7 +636,7 @@ public static class Race
                 if (Proto.I(o, "streams") > 0)
                 {
                     streams[Proto.S(o, "route")] = Proto.I(o, "streams");
-                    Settings.SetInt($"bs_{p.Id}_{Proto.S(o, "route")}", Proto.I(o, "streams"));
+                    Settings.SetInt($"bs2_{p.Id}_{Proto.S(o, "route")}", Proto.I(o, "streams"));
                 }
             }
             var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", winner), ("streams", streams),
@@ -786,7 +791,7 @@ public static class Race
         var (up, down, n) = Measure(p, r, ip, false);
         Progress(p, $"{Label(r)}: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
         bool ok = up > 0 || down > 0;
-        if (ok && n > 0) Settings.SetInt($"bs_{p.Id}_{r}", n);
+        if (ok && n > 0) Settings.SetInt($"bs2_{p.Id}_{r}", n);
         var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
         var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
             ("secs", (Proto.NowMs() - started) / 1000));
@@ -938,6 +943,8 @@ public static class RouteSwitch
     static readonly object Lock = new();
     static string? _ssid, _restore;
     static long _lastBusy;
+    static long _lastHealth;
+    static int _misses;
     static bool _btHold;
 
     public static bool Enabled => Settings.GetBool("auto_route", true);
@@ -953,10 +960,8 @@ public static class RouteSwitch
         double hot = Score("hotspot"), dir = Score("direct");
         if (dir <= 0) return "hotspot";
         if (hot <= 0) return all["hotspot"] is JsonObject ? "direct" : "hotspot";
-        bool hops = all["hotspot"] is JsonObject h && Proto.B(h, "hops");
-        // Keeping the PC's internet is worth 15%, unless the hotspot can't share the router's channel.
-        if (Policy == "keep" && !hops) return hot >= dir * 0.85 ? "hotspot" : "direct";
-        return dir > hot ? "direct" : "hotspot";
+        // The faster one; close results go to Wi-Fi Direct (router's channel, joined at once).
+        return hot > dir * 1.10 ? "hotspot" : "direct";
     }
 
     static void Say(Peer p, string s) { p.Add(new InfoItem(s)); Node.Say(s); }
@@ -1030,6 +1035,9 @@ public static class RouteSwitch
         {
             if (all[route] is not JsonObject o || !Proto.B(o, "everOk")) continue;
             if (route == "direct" && !Wlan.HasWifi()) continue;
+            // The hotspot has to earn its place: only if its last attempt with this device worked (a test or a
+            // switch). One failed switch benches it until a test succeeds again (some phones can't find it).
+            if (route == "hotspot" && !Proto.B(o, "ok")) { Dbg.Log("route", $"hotspot benched for {p.Name} (its last attempt failed)"); continue; }
             bool fresh = Proto.NowMs() - Proto.L(o, "at") < DirectFreshMs;
             bool good = Proto.B(o, "ok") && Proto.D(o, "score") >= SlowMbps && fresh;
             double score = good ? Proto.D(o, "score") : Math.Max(Proto.D(o, "lastOk"), Proto.D(o, "score"));
@@ -1050,11 +1058,12 @@ public static class RouteSwitch
         double routerSecs = Secs(router);
         var timed = cands.Select(c => (c, t: Secs(c.Score) + SwitchCost[c.Route])).OrderBy(x => x.t).ToList();
         var best = timed[0];
-        if (Policy == "keep" && best.c.Route == "direct")
+        // The fastest measured route wins (no "prefer the hotspot" rule any more). Close results (within 10%) go
+        // to Wi-Fi Direct: on the router's channel, and Windows joins it at once.
+        if (best.c.Route == "hotspot")
         {
-            var hot = timed.FirstOrDefault(x => x.c.Route == "hotspot");
-            bool hops = Load("rs_" + p.Id)["hotspot"] is JsonObject h && Proto.B(h, "hops");
-            if (hot.c != null && !hops && hot.c.Score >= best.c.Score * 0.85) best = hot;
+            var dir = timed.FirstOrDefault(x => x.c.Route == "direct");
+            if (dir.c != null && best.c.Score <= dir.c.Score * 1.10) best = dir;
         }
         if (best.t + 5 >= routerSecs)
         {
@@ -1155,7 +1164,7 @@ public static class RouteSwitch
             var sid = Guid.NewGuid().ToString("N")[..8];
             var t = Node.Expect("routeconn:" + p.Id);
             if (!Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "hotspot"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"),
-                    ("sid", sid), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
+                    ("sid", sid), ("manual", p.ManualRoute != null), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
             { Node.Pending.TryRemove("routeconn:" + p.Id, out _); continue; }
             var r = Node.Await("routeconn:" + p.Id, t, 75_000);
             var ip = r == null ? "" : Proto.S(r, "ip");
@@ -1243,7 +1252,18 @@ public static class RouteSwitch
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle) { Busy(p); continue; }
             // Like Feem and SHAREit: an open fast link stays open while Velox runs (the next file needs no setup).
-            // "Back to router" or closing Velox ends it; a link that dies falls back to the router by itself.
+            // "Back to router" or closing Velox ends it. Every 10 s it's checked; if it really died (twice in a row),
+            // both devices go back to the router together.
+            if (Proto.NowMs() - _lastHealth < 10_000 || Race.Running) continue;
+            _lastHealth = Proto.NowMs();
+            if (Sender.Reachable(p)) { _misses = 0; continue; }
+            if (++_misses >= 2)
+            {
+                _misses = 0;
+                Say(p, $"The {Race.Label(p.ActiveRoute ?? "direct")} link stopped answering; back on the router");
+                Deactivate(p);
+                return;
+            }
         }
     }, "route-watch");
 

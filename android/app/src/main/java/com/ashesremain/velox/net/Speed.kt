@@ -48,10 +48,11 @@ object Speed {
      */
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
         var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 8
-        val saved = Core.ctx.prefs().getInt("bs_${peerId}_$route", 0)
+        val saved = Core.ctx.prefs().getInt("bs2_${peerId}_$route", 0)
         // Measured the way transfers run: 8 streams (more if a test proved more), for a few seconds each way, so the
         // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
-        val first = maxOf(8, saved)
+        // Measured the way transfers run: always 8 streams in a quick test (old "best" counts were often noise).
+        val first = 8
         val secs0 = if (route == "router") 3 else 4
         // A new link starts slow (Wi-Fi rate, TCP ramp-up): a warm-up second first, not counted. Before calling a
         // link dead, knock a few times and log exactly why it doesn't answer.
@@ -69,20 +70,25 @@ object Speed {
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
         SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-        best = minOf(u0, d0); up = u0; down = d0; bestN = first
-        if (!deep) return Triple(up, down, bestN)
-        // Deep test only: see whether other counts do better on this device.
-        for (n in listOf(4, 2, 16)) {
-            if (n == first || Budget.left() < 7000) continue
+        up = u0; down = d0; bestN = first
+        // A quick test never changes the learned count (only a deep test can).
+        if (!deep) return Triple(up, down, maxOf(first, saved))
+        // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time (a phone warming up, a weaker signal)
+        // hits both alike. 16 is kept only if it wins on average by more than 10%.
+        val r8 = mutableListOf(u0 to d0); val r16 = mutableListOf<Pair<Double, Double>>()
+        for (n in listOf(16, 8, 16)) {
+            if (Budget.left() < 7000) break
             val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
             SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            if (minOf(u, d) > best * 1.05) { best = minOf(u, d); up = u; down = d; bestN = n }
+            (if (n == 8) r8 else r16) += u to d
         }
-        // 8 again at the end, so it's compared fairly (the first run can still carry some warm-up).
-        if (Budget.left() >= 7000) {
-            val u = upload(ip, 3, first, factory); val d = download(ip, 3, first, factory)
-            SpeedState.line("$label · $first streams (again): up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = first }
+        fun avg(l: List<Pair<Double, Double>>) = l.map { it.first }.average() to l.map { it.second }.average()
+        val (u8, d8) = avg(r8)
+        up = u8; down = d8; bestN = 8
+        if (r16.isNotEmpty()) {
+            val (u16, d16) = avg(r16)
+            SpeedState.line("$label · on average: 8 streams ${SpeedState.mb(minOf(u8, d8))}, 16 streams ${SpeedState.mb(minOf(u16, d16))}")
+            if (minOf(u16, d16) > minOf(u8, d8) * 1.10) { up = u16; down = d16; bestN = 16 }
         }
         return Triple(up, down, bestN)
     }
@@ -263,7 +269,7 @@ object SpeedState {
         // Remember the best stream counts the PC measured per route (used by automatic tuning).
         j.optJSONObject("streams")?.let { st ->
             val e = Core.ctx.prefs().edit()
-            for (k in st.keys()) e.putInt("bs_${p.id}_$k", st.optInt(k))
+            for (k in st.keys()) e.putInt("bs2_${p.id}_$k", st.optInt(k))
             e.apply()
         }
         val w = j.optString("winner")
