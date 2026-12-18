@@ -274,3 +274,10 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Before sending on a switched route, the sender knocks for up to 10 s; if the link really doesn't answer, both devices go back to the router together (`route_close`).
 - Open links are checked every 10 s; two misses in a row end them on both devices. A Wi-Fi Direct group counts as in use when any device reaches us through it (PCs join as ordinary Wi-Fi and aren't listed as group members).
 - Streams: quick tests always measure 8 and never change the learned count; deep tests alternate 8 and 16 (8 → 16 → 8 → 16) and keep 16 only if it wins on average by more than 10%. Learned counts restart (`bs2_` keys).
+
+## 28. Clear chat, switching mid-transfer, PC cleanup (v0.1.15)
+- `clear_chat {speeds}`: clears the chat on the other device too (received files stay). `speeds: true` also forgets the speed results and learned settings with that device. If the other device is away, the request waits and is sent on its next hello.
+- `route_want {bytes, force}`: `force` names a route the user agreed to move a running transfer to; the PC switches to it right away (no "is it worth it" check) and answers `route_active` or `route_none`.
+- Moving a running transfer: only on the router, only when it's slower than 40 MB/s, only if another route measured at least 25% faster in the last 7 days, and only with more than 30 s left. The device that started the transfer asks once (Switch / Keep). Switch = pause, set up the route, continue (the usual pause/resume path).
+- Results tables carry `hist`: up to 2 earlier results per route (Mbit/s, within 30 days), shown as "before: …".
+- PC Wi-Fi profiles: named `Velox · <group name>`; recorded in `wlan-owned.json` before they're created. At startup a profile is deleted only if it's in the record, has the mark and holds the recorded network; a missing one just leaves the record. Join uses the Wi-Fi API with the profile in memory; netsh with a short-lived file (in the user's own app data, named with Velox's process id and start time) is the fallback.

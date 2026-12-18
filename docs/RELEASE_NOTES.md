@@ -1,36 +1,35 @@
-**Velox 0.1.14 beta: no crashes, smarter routes**
+**Velox 0.1.15 beta: cleaner, safer, and it asks before switching**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
 - Windows 10/11 (64-bit): download the `.exe` and run it (SmartScreen: "More info" → "Run anyway").
 
 **Done (in this build)**
-- **Crash catcher (phone):** an error in a background job no longer closes Velox; the card says what went wrong. Anything that still crashes is saved and shows up in **Collect both logs** after the next start.
-- **Folders:** safer reading; an empty or unreadable folder shows a message.
-- **Routes:**
-  - The fastest measured route wins (the old "prefer the hotspot" rule is gone); close results go to Wi-Fi Direct.
-  - The hotspot has to earn its place per device: after a failed switch it's benched until a test succeeds with it again.
-  - A route picked by hand opens Android's Wi-Fi panel when the phone can't see the hotspot (tap it once); Auto never interrupts you.
-- **Links:**
-  - A fresh link gets 10 s to answer before Velox gives up, and then both devices go back to the router together.
-  - Open links are checked every 10 s.
-  - A Wi-Fi Direct group no longer closes itself while a PC is using it.
-- **Streams:** quick tests always use 8; deep tests alternate 8 and 16 and keep 16 only if it wins clearly (by more than 10%). Old learned counts start over.
-- **Notification:** a Velox bolt instead of the upload arrow (arrows only during real transfers).
+- **Crash fixes (phone):**
+  - Velox's background service now runs as a "connected device" instead of "data sync". Android 15 and newer limit data-sync services to 6 hours a day and can close the app when time runs out; this was the most likely cause of the crashes.
+  - Errors in transfer streams, retries and the screen's clock are caught and logged, so they can't close the app or freeze the screen.
+- **Move a slow transfer to a faster link:** if a transfer is on the router, slower than 40 MB/s, has more than about 30 s left, and Wi-Fi Direct or the hotspot measured at least 25% faster in the last week, the device that started it asks: **Switch** or **Keep**. Switch pauses the transfer for a few seconds and continues on the new link. At 40 MB/s or more it never interrupts, and no answer means it keeps going.
+- **Clear chat:** in each chat's menu (⋮ on the phone, ⋯ on the PC). Clears it on both devices; received files stay. A checkbox also forgets the speed results with that device. If the other device is away, it clears its copy when it's back.
+- **Speed history:** each route keeps its last 3 results (30 days at most), shown as "before: …" under the latest one.
+- **PC Wi-Fi cleanup:**
+  - Velox's Wi-Fi Direct profiles are now named `Velox · DIRECT-…` and recorded before they're created.
+  - At start, leftovers from a crash or power cut are removed, but only if they pass all three checks (in Velox's record, carry the Velox name, hold the recorded network). Your own profiles are never touched.
+  - Old-style `DIRECT-…` profiles from earlier versions: Settings asks once whether to remove them.
+- **Joining Wi-Fi Direct on the PC:** the password now stays in memory (Windows' Wi-Fi API, no file, no netsh). If that doesn't work, the fallback file lives in your own app-data folder for about a second and is never written to a log.
 
 **Planned (not built yet)**
-- Moving a transfer that already fell back to the router onto the fast link once it's ready.
-- PC startup cleanup: remove leftover Wi-Fi profiles that Velox made (checked three ways, never yours) and abandoned temporary files.
-- Joining Wi-Fi Direct from the PC without a temporary file where Windows allows it.
+- Capability-based route picker for v0.2: both devices share which bands and channels they support, Velox predicts the best Wi-Fi Direct channel, checks it after creating the group (one rebuild at most), and learns per device pair.
+- Bluetooth beacon (v0.2).
 
 **Known limitations**
 - Some phones (the Redmagic 11 Pro, for example) don't refresh Wi-Fi scans for apps, so they can't join the PC hotspot by themselves. Auto uses Wi-Fi Direct with them; a hotspot picked by hand opens Android's Wi-Fi panel.
 - A PC on Wi-Fi only (no cable) is off the router while a Wi-Fi Direct link is open (one adapter, one network). It goes back afterwards.
-- If Velox on the PC crashes or is force-closed during a link, an unused Wi-Fi profile can stay behind. Harmless: Windows still returns to your Wi-Fi.
 - Wi-Fi Direct is fastest when the router uses a non-radar channel (36–48 or 149+). On 52–144 the phone may not be able to share the router's channel.
+- The switch prompt uses speeds measured before (speed tests or big transfers). With no recent result for that device it doesn't ask.
+- The cause of the earlier phone crashes isn't proven yet; if Velox still closes, **Collect both logs** after reopening shows the saved error.
 
 **Test checklist**
-1. RM11: send a folder with Wi-Fi Direct open. If anything goes wrong, Velox stays open: send me **Collect both logs**.
-2. RM11 → PC with Auto: Wi-Fi Direct (the hotspot is benched after one failure). Samsung A15 → PC: the hotspot if it's the fastest.
-3. Leave a Wi-Fi Direct link idle for 5 minutes, then send again: it's still open.
-4. Deep Wi-Fi Direct test: watch the 8 / 16 / 8 / 16 turns and the average line.
+1. RM11: send a folder with Wi-Fi Direct open, then press Continue on an interrupted card. Velox should stay open.
+2. After an All routes test, turn off **Automatic route switch** in the PC's Settings and send a big file (a few GB) from the PC: if it runs under 40 MB/s on the router, the PC asks to switch. Try both Switch and Keep.
+3. Clear chat on the phone with the PC on, then with the PC off (it clears when it's back).
+4. PC: open Settings and look for the old Wi-Fi Direct profiles line; after a Wi-Fi Direct link, check Windows' Wi-Fi list shows `Velox · DIRECT-…` while connected and nothing after.
