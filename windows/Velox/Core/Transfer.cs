@@ -729,7 +729,7 @@ public static class Receiver
             Active[xfer] = inc;
             Interlocked.Increment(ref Node.ActiveBulk);
             inc.Ev.Status = "Receiving"; inc.Ev.StartMs = Proto.NowMs(); inc.Ev.Streams = inc.Streams;
-            inc.Ev.Route = p.ActiveRoute ?? p.PeerRoute ?? Proto.RouteOf(cc.C.RemoteIp);
+            inc.Ev.Route = cc.C.RemoteIp == p.RouteIp ? p.Route : Proto.RouteOf(cc.C.RemoteIp);
             inc.Ev.Paths = inc.Files.Values.OrderBy(f => f.Index).Take(500).Select(f => f.Final).ToList();
             if (count > 1 && j["files"] is JsonArray fa && fa.Count > 0)
             {
@@ -768,7 +768,7 @@ public static class Receiver
         var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
         var hdr = new byte[20];
         // The route actually used (a switch can happen after the offer).
-        if (c.RemoteIp.Length > 0) inc.Ev.Route = inc.Peer.ActiveRoute ?? inc.Peer.PeerRoute ?? Proto.RouteOf(c.RemoteIp);
+        if (c.RemoteIp.Length > 0) inc.Ev.Route = c.RemoteIp == inc.Peer.RouteIp ? inc.Peer.Route : Proto.RouteOf(c.RemoteIp);
         try
         {
             while (true)

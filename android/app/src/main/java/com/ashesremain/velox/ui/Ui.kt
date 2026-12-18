@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.composed
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -101,6 +102,8 @@ fun VeloxUi(act: MainActivity) {
             Beacon.redirect.value = null
         }
         BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
+        // Which chat is open, so its messages don't count as unseen.
+        LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId }
         Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
             if (setup) { Setup(act) { act.finishSetup(); setup = false }; return@Box }
             when (val s = screen) {
@@ -202,7 +205,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 Text("Ready to receive as ${Core.myName}", color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 val band = link.optString("band")
                 Text(
-                    if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band · ${link.optInt("linkMbps")} Mbps link" else "Not on Wi-Fi: nearby devices still show up over Bluetooth",
+                    if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band · ${SpeedState.link(link.optInt("linkMbps"))}" else "Not on Wi-Fi: nearby devices still show up over Bluetooth",
                     color = TextLo, fontSize = 12.sp
                 )
                 val bts by Beacon.status.collectAsState()
@@ -260,8 +263,21 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
     ) {
         DeviceGlyph(p.plat, p.online)
         Spacer(Modifier.width(14.dp))
+        val unseen = p.unread > 0 || p.unreadStopped
         Column(Modifier.weight(1f)) {
-            Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.name, color = TextHi, fontWeight = if (unseen) FontWeight.ExtraBold else FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (unseen) {
+                    // Unseen messages and files: yellow circle, black number (red when a transfer stopped).
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).clip(RoundedCornerShape(11.dp))
+                        .background(if (p.unreadStopped) Red else Yellow).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(if (p.unread > 99) "99+" else if (p.unread > 0) "${p.unread}" else "!", color = if (p.unreadStopped) Color.White else Color.Black,
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             Text(
                 when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
@@ -270,7 +286,8 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is ResumeEvent -> "Continue ${last.title}?"
                     null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
                 },
-                color = TextLo, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                color = if (unseen) TextHi else TextLo, fontWeight = if (unseen) FontWeight.Bold else FontWeight.Normal,
+                fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (p.online || p.btNearby) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 PathIcons(p.paths)
@@ -373,12 +390,26 @@ fun VChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 
 private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
+/** Long-press copies the text (with a short "Copied" note where Android doesn't show its own). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.copyOnLongPress(text: String): Modifier = composed {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    combinedClickable(onClick = {}, onLongClick = {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox", text))
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+    })
+}
+
 @Composable
 fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
             Column(
                 Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) (if (e.pending) Color(0xFF6B2A27) else Red) else Surface1)
+                    .copyOnLongPress(e.text)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(e.text, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
@@ -391,7 +422,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
                 }
             }
         }
-        is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(4.dp))
+        is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResumeEvent -> {
             Core.tick.collectAsState().value
             Column(
@@ -466,7 +497,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             Text(
                 buildString {
                     append("${(pct * 100).toInt()}%")
-                    if (e.startMs > 0) append(" · ${SpeedState.fmt(speed / 8)} MB/s · ${SpeedState.fmt(speed)} Mbps")
+                    if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
                     if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
                 },
@@ -595,8 +626,8 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
             race?.let { RaceCard(it) }
             result?.let { ResultCard(it) }
             if (endurance.isNotEmpty()) VCard {
-                Text("Endurance (Mbps per second)", color = TextHi, fontWeight = FontWeight.SemiBold)
-                Text(endurance.joinToString("  ") { SpeedState.fmt(it) }, color = TextLo, fontSize = 12.sp)
+                Text("Endurance (MB/s, each second)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text(endurance.joinToString("  ") { SpeedState.fmt(it / 8) }, color = TextLo, fontSize = 12.sp)
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -642,8 +673,8 @@ fun ResultCard(r: JSONObject) {
             if (up?.has(s) != true && down?.has(s) != true) continue
             Row(Modifier.fillMaxWidth()) {
                 Text(s, color = TextHi, modifier = Modifier.weight(1f))
-                Text(if (up?.has(s) == true) "${SpeedState.fmt(up.optDouble(s))} Mbps" else "…", color = Yellow, modifier = Modifier.weight(1f))
-                Text(if (down?.has(s) == true) "${SpeedState.fmt(down.optDouble(s))} Mbps" else "…", color = Yellow, modifier = Modifier.weight(1f))
+                Text(if (up?.has(s) == true) SpeedState.mb(up.optDouble(s)) else "…", color = Yellow, modifier = Modifier.weight(1f))
+                Text(if (down?.has(s) == true) SpeedState.mb(down.optDouble(s)) else "…", color = Yellow, modifier = Modifier.weight(1f))
             }
         }
         if (r.has("diskWrite")) Text(
@@ -660,7 +691,7 @@ fun ResultCard(r: JSONObject) {
 fun LinkLine(who: String, l: JSONObject) {
     if (l.length() == 0) { Text("$who: not on Wi-Fi (wired or unknown)", color = TextLo, fontSize = 13.sp); return }
     Text(
-        "$who: ${l.optString("standard", "Wi-Fi")} · ${l.optString("band")} · link ${l.optInt("linkMbps")} Mbps",
+        "$who: ${l.optString("standard", "Wi-Fi")} · ${l.optString("band")} · ${SpeedState.link(l.optInt("linkMbps"))}",
         color = TextLo, fontSize = 13.sp
     )
 }
@@ -685,7 +716,7 @@ fun RaceCard(r: JSONObject) {
                 Column(Modifier.weight(1f)) {
                     Text(SpeedState.label(route) + if (route == winner) "  ·  FASTEST" else "", color = if (route == winner) Yellow else TextHi, fontWeight = FontWeight.SemiBold)
                     Text(
-                        if (o.optBoolean("ok")) "up ${SpeedState.fmt(o.optDouble("up"))} · down ${SpeedState.fmt(o.optDouble("down"))} Mbps" +
+                        if (o.optBoolean("ok")) "up ${SpeedState.mb(o.optDouble("up"))} · down ${SpeedState.mb(o.optDouble("down"))}" +
                                 (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "")
                         else "Not available: ${o.optString("note")}",
                         color = TextLo, fontSize = 12.sp

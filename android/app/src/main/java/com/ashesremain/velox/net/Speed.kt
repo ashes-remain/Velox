@@ -55,14 +55,14 @@ object Speed {
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
-        SpeedState.line("$label · $first streams: up ${SpeedState.fmt(u0)} / down ${SpeedState.fmt(d0)} Mbps")
+        SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         if (!deep && saved > 0) return Triple(u0, d0, saved)
         best = minOf(u0, d0); up = u0; down = d0; bestN = first
         for (n in if (deep) listOf(1, 2, 8) else listOf(8)) {
             if (Budget.left() < 5000) break
             val secs = if (deep) 3 else 2
             val u = upload(ip, secs, n, factory); val d = download(ip, secs, n, factory)
-            SpeedState.line("$label · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.fmt(u)} / down ${SpeedState.fmt(d)} Mbps")
+            SpeedState.line("$label · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
             if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
         }
         return Triple(up, down, bestN)
@@ -329,7 +329,7 @@ object SpeedState {
                 result.value = r
                 save(r)
                 line("Done.")
-                p.add(InfoEvent("Speed test: best ${fmt(best(r))} Mbps"))
+                p.add(InfoEvent("Speed test: best ${mb(best(r))}"))
             } catch (e: Exception) {
                 line("Speed test failed: ${e.message}")
             } finally { running.value = false }
@@ -345,7 +345,7 @@ object SpeedState {
                 line("60-second download with 4 streams…")
                 val avg = Speed.download(ip, 60, 4, p.factory()) { s -> endurance.value = endurance.value + s }
                 val e = endurance.value
-                line("Average ${fmt(avg)} Mbps · min ${fmt(e.minOrNull() ?: 0.0)} · max ${fmt(e.maxOrNull() ?: 0.0)}")
+                line("Average ${mb(avg)} · min ${mb(e.minOrNull() ?: 0.0)} · max ${mb(e.maxOrNull() ?: 0.0)}")
                 save(Proto.obj("kind" to "endurance", "peer" to p.name, "at" to now(), "avg" to avg, "samples" to JSONArray(e)))
             } catch (ex: Exception) { line("Failed: ${ex.message}") } finally { running.value = false }
         }
@@ -365,12 +365,16 @@ object SpeedState {
         return when {
             disk in 1.0..net -> "Bottleneck: this phone's storage"
             link > 0 && net < link * 0.35 -> "Bottleneck: network path (interference, router hop, or CPU)"
-            link > 0 -> "Bottleneck: Wi-Fi link (reported ${link} Mbps)"
-            else -> "Network: ${fmt(net)} Mbps"
+            link > 0 -> "Bottleneck: Wi-Fi link (${link(link)})"
+            else -> "Network: ${mb(net)}"
         }
     }
 
     fun fmt(d: Double) = if (d >= 100) "%.0f".format(d) else "%.1f".format(d)
+    /** Everything on screen is in megabytes per second (speeds are measured in megabits). */
+    fun mb(mbps: Double) = "${fmt(mbps / 8)} MB/s"
+    /** A Wi-Fi link rate as the most it could carry, in MB/s. */
+    fun link(mbps: Int) = "link up to ${fmt(mbps / 8.0)} MB/s"
 }
 
 fun Context.prefs() = getSharedPreferences("velox", Context.MODE_PRIVATE)

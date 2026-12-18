@@ -1,0 +1,199 @@
+package com.ashesremain.velox.net
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.ashesremain.velox.MainActivity
+import com.ashesremain.velox.VeloxService
+import java.util.WeakHashMap
+
+/**
+ * What tells you something happened while you weren't looking: badges and bold names in the device list,
+ * a silent notification per device (with the count, red-tinted when a transfer stopped), and one live progress
+ * notification with Pause / Resume while anything is sending or receiving. Never a sound or vibration.
+ */
+object Alerts {
+    private const val CH_NEW = "velox_new"
+    private const val CH_PROGRESS = "velox_progress"
+    private const val ID_PROGRESS = 8
+    private const val ID_ASK = 9
+    private const val CH_ASK = "velox_ask"
+    private const val RED = 0xFFE5322B.toInt()
+    private const val YELLOW = 0xFFFFD21A.toInt()
+
+    /** The app is on screen. */
+    @Volatile var foreground = false
+    /** The device whose chat is open (null: the list or another screen). */
+    @Volatile var openChat: String? = null
+
+    private val seen = WeakHashMap<Event, Int>()
+    private var primed = false
+    private var progressShown = false
+    private var lastProgress = 0L
+
+    private val ctx get() = Core.ctx
+    private fun nm() = NotificationManagerCompat.from(ctx)
+
+    fun channels() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val m = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        m.createNotificationChannel(NotificationChannel(CH_NEW, "New files and messages", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            setSound(null, null); enableVibration(false); setShowBadge(true)
+            description = "Silent: something arrived or a transfer stopped"
+        })
+        m.createNotificationChannel(NotificationChannel(CH_PROGRESS, "Transfers in progress", NotificationManager.IMPORTANCE_LOW).apply {
+            setSound(null, null); enableVibration(false); setShowBadge(false)
+        })
+        // Pops up on screen (still silent): Velox needs a tap to connect.
+        m.createNotificationChannel(NotificationChannel(CH_ASK, "Needs a tap to connect", NotificationManager.IMPORTANCE_HIGH).apply {
+            setSound(null, null); enableVibration(false); setShowBadge(false)
+        })
+    }
+
+    private fun looking(p: Peer) = foreground && openChat == p.id
+
+    /** Called about every 600 ms: notices new messages and transfers, keeps the progress notification current. */
+    @Synchronized
+    fun tick() {
+        try {
+            val peers = Core.peers.value
+            for (p in peers) for (e in p.events.value) {
+                val st = seen[e] ?: 0
+                if (!primed) { seen[e] = 2; continue }   // history from before this run: nothing to announce
+                when (e) {
+                    is TextEvent -> if (!e.mine && st == 0) { seen[e] = 2; arrived(p, e.text) } else if (st == 0) seen[e] = 2
+                    is TransferEvent -> {
+                        if (st == 0 && e.startMs > 0 && !e.finished) seen[e] = 1
+                        if ((seen[e] ?: 0) < 2 && e.finished) {
+                            seen[e] = 2
+                            if (e.ok && !e.mine && !e.status.startsWith("Already")) arrived(p, "sent ${e.title} (${Platform.size(e.total)})")
+                            else if (!e.ok && !e.cancelled && e.startMs > 0) stopped(p, e)
+                        }
+                    }
+                    else -> if (st == 0) seen[e] = 2
+                }
+            }
+            primed = true
+            openChat?.let { id -> if (foreground) peers.firstOrNull { it.id == id }?.let { clear(it) } }
+            progress(peers)
+        } catch (e: Exception) { Dbg.log("alerts", e.message ?: "error") }
+    }
+
+    private fun arrived(p: Peer, what: String) {
+        if (looking(p)) return
+        p.unread++
+        Core.publish()
+        notifyPeer(p, what, false)
+    }
+
+    private fun stopped(p: Peer, e: TransferEvent) {
+        if (looking(p)) return
+        p.unreadStopped = true
+        Core.publish()
+        val pct = if (e.total > 0) (e.shown() * 100 / e.total).toInt() else 0
+        notifyPeer(p, "${if (e.mine) "Sending" else "Receiving"} ${e.title} stopped at $pct%", true)
+    }
+
+    /** You opened this device's chat: its badge, bold and notification go. */
+    fun clear(p: Peer) {
+        if (p.unread == 0 && !p.unreadStopped) return
+        p.unread = 0; p.unreadStopped = false
+        try { nm().cancel(p.id, 1) } catch (_: Exception) {}
+        Core.publish()
+    }
+
+    private fun openIntent(p: Peer?): PendingIntent {
+        val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (p != null) i.putExtra("peer", p.id)
+        return PendingIntent.getActivity(ctx, p?.id?.hashCode() ?: 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun notifyPeer(p: Peer, text: String, red: Boolean) {
+        try {
+            val n = NotificationCompat.Builder(ctx, CH_NEW)
+                .setSmallIcon(if (red) android.R.drawable.stat_notify_error else android.R.drawable.stat_sys_download_done)
+                .setContentTitle(if (red) "⚠ ${p.name}" else p.name)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setColor(if (red) RED else YELLOW)
+                .setNumber(p.unread.coerceAtLeast(if (red) 1 else 0))
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(openIntent(p))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            nm().notify(p.id, 1, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    /** One notification for everything sending or receiving: a live bar with Pause / Resume. */
+    private fun progress(peers: List<Peer>) {
+        val live = peers.flatMap { p -> p.events.value.filterIsInstance<TransferEvent>().filter { it.startMs > 0 && !it.finished }.map { p to it } }
+        if (live.isEmpty()) {
+            if (progressShown) { try { nm().cancel(ID_PROGRESS) } catch (_: Exception) {}; progressShown = false }
+            return
+        }
+        if (now() - lastProgress < 1000) return
+        lastProgress = now()
+        val total = live.sumOf { it.second.total }.coerceAtLeast(1)
+        val done = live.sumOf { it.second.shown() }
+        val pct = (done * 100 / total).toInt().coerceIn(0, 100)
+        val allPaused = live.all { it.second.paused }
+        val speed = live.sumOf { if (it.second.paused) 0.0 else it.second.mbps() }
+        val title = if (live.size == 1) live[0].second.title else "${live.size} transfers"
+        val who = live.map { it.first.name }.distinct().joinToString(", ")
+        val line = if (allPaused) "Paused · $pct% · $who" else "$pct% · ${SpeedState.mb(speed)} · $who"
+        val action = PendingIntent.getService(ctx, 3, Intent(ctx, VeloxService::class.java).setAction(if (allPaused) "resume_all" else "pause_all"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        try {
+            val b = NotificationCompat.Builder(ctx, CH_PROGRESS)
+                .setSmallIcon(if (live.all { it.second.mine }) android.R.drawable.stat_sys_upload else android.R.drawable.stat_sys_download)
+                .setContentTitle(title)
+                .setContentText(line)
+                .setProgress(100, pct, false)
+                .setOngoing(true)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setColor(YELLOW)
+                .setContentIntent(openIntent(if (live.size == 1) live[0].first else null))
+                .addAction(0, if (allPaused) "Resume" else "Pause", action)
+            // Android 16: may show as a chip in the status bar that fills as it goes.
+            b.extras.putBoolean("android.requestPromotedOngoing", true)
+            nm().notify(ID_PROGRESS, b.build())
+            progressShown = true
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    /** Velox must be on screen for Android's join prompt: a silent pop-up that opens it. */
+    fun askToOpen(title: String, text: String) {
+        try {
+            val n = NotificationCompat.Builder(ctx, CH_ASK)
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setContentTitle(title).setContentText(text)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true).setColor(YELLOW)   // not "silent": that would stop it popping up; the channel has no sound
+                .setContentIntent(openIntent(null))
+                .setTimeoutAfter(25_000)
+                .build()
+            nm().notify(ID_ASK, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    fun doneAsking() { try { nm().cancel(ID_ASK) } catch (_: Exception) {} }
+
+    /** Pause / Resume from the notification: every running transfer at once. */
+    fun pauseAll(on: Boolean) {
+        for (p in Core.peers.value) for (e in p.events.value.filterIsInstance<TransferEvent>()) {
+            if (e.finished || e.startMs == 0L || e.paused == on) continue
+            kotlin.concurrent.thread(isDaemon = true) { if (e.mine) Sender.userPause(p, e, on) else Receiver.userPause(p, e, on) }
+        }
+        lastProgress = 0
+    }
+}

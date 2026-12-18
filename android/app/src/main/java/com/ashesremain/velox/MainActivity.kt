@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.ashesremain.velox.net.Alerts
 import com.ashesremain.velox.net.Core
 import com.ashesremain.velox.ui.VeloxUi
 
@@ -20,7 +21,12 @@ class MainActivity : ComponentActivity() {
     val resumes = androidx.compose.runtime.mutableIntStateOf(0)
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumes.intValue++ }
 
-    override fun onResume() { super.onResume(); resumes.intValue++ }
+    override fun onResume() { super.onResume(); resumes.intValue++; Alerts.foreground = true }
+    override fun onPause() { Alerts.foreground = false; super.onPause() }
+
+    /** A notification was tapped: open that device's chat. */
+    private fun openFrom(i: Intent?) { i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openFrom(intent) }
 
     fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
@@ -37,6 +43,7 @@ class MainActivity : ComponentActivity() {
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
         if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }
+        openFrom(intent)
     }
 
     fun requestRuntime() {

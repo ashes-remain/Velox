@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.1.10";
+    public const string Version = "0.1.11";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
@@ -73,6 +73,8 @@ public static class Proto
     {
         var s = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         Tune(s);
+        // On a network this PC reaches by both cable and Wi-Fi, go out through the faster one.
+        if (Lan.BestLocalFor(ip) is { } local) try { s.Bind(new IPEndPoint(IPAddress.Parse(local), 0)); } catch { }
         var ar = s.BeginConnect(IPAddress.Parse(ip), Port, null, null);
         if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) { s.Close(); throw new IOException($"Timed out connecting to {ip}"); }
         s.EndConnect(ar);
@@ -166,5 +168,72 @@ public sealed class Conn : IDisposable
     public void Dispose()
     {
         try { Sock.Close(); } catch { }
+    }
+}
+
+/// <summary>
+/// This PC's addresses with their adapters' speeds. A PC on the same network by cable and by Wi-Fi uses the faster
+/// one (a 100 Mbps cable is only ~12 MB/s; Wi-Fi can be several times that).
+/// </summary>
+public static class Lan
+{
+    public sealed record Addr(string Ip, string Net, long Mbps, bool Wired, string Name);
+
+    static (long at, List<Addr> list) _cache = (0, new());
+
+    public static List<Addr> All()
+    {
+        if (Proto.NowMs() - _cache.at < 5000) return _cache.list;
+        var list = new List<Addr>();
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+                var t = ni.NetworkInterfaceType;
+                bool wired = t == System.Net.NetworkInformation.NetworkInterfaceType.Ethernet || t == System.Net.NetworkInformation.NetworkInterfaceType.GigabitEthernet;
+                bool wifi = t == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211;
+                if (!wired && !wifi) continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var a = ua.Address.ToString();
+                    if (a.StartsWith("169.254.")) continue;
+                    list.Add(new Addr(a, Proto.Net(a), ni.Speed / 1_000_000, wired, ni.Name));
+                }
+            }
+        }
+        catch { }
+        _cache = (Proto.NowMs(), list);
+        return list;
+    }
+
+    /// <summary>The faster local address on the network of <paramref name="remote"/>, only when there's a choice.</summary>
+    public static string? BestLocalFor(string remote)
+    {
+        var same = All().Where(a => a.Net == Proto.Net(remote)).ToList();
+        if (same.Count < 2) return null;
+        return same.OrderByDescending(a => a.Mbps).First().Ip;
+    }
+
+    /// <summary>For discovery: each address with its speed, so phones can pick the fastest.</summary>
+    public static System.Text.Json.Nodes.JsonArray ForPeers()
+    {
+        var arr = new System.Text.Json.Nodes.JsonArray();
+        foreach (var a in All()) arr.Add(Proto.Obj(("ip", a.Ip), ("mbps", a.Mbps), ("wired", a.Wired)));
+        return arr;
+    }
+
+    /// <summary>A line for the test log when this PC is on one network both ways.</summary>
+    public static string? Choice()
+    {
+        foreach (var g in All().GroupBy(a => a.Net).Where(g => g.Count() > 1 && g.Any(a => a.Wired) && g.Any(a => !a.Wired)))
+        {
+            var c = g.First(a => a.Wired); var w = g.First(a => !a.Wired);
+            var best = c.Mbps >= w.Mbps ? c : w;
+            return $"This PC is on the router by cable ({Fmt.MB(c.Mbps)} max) and Wi-Fi ({Fmt.MB(w.Mbps)} max): using {(best.Wired ? "the cable" : "Wi-Fi")}";
+        }
+        var only = All().FirstOrDefault(a => a.Wired && a.Mbps > 0 && a.Mbps <= 100);
+        return only != null ? $"This PC's cable runs at only {Fmt.MB(only.Mbps)} max (a 100 Mbps link): a Cat5e/Cat6 cable on a gigabit port gives ~110 MB/s" : null;
     }
 }

@@ -116,6 +116,10 @@ class Peer(val id: String) {
     @Volatile var sentState: String = ""
     /** The pick by hand as last agreed with the other device (only a change of it is passed on). */
     @Volatile var sentManual: String? = null
+    /** Messages and transfers from this device you haven't seen (a batch counts once). */
+    @Volatile var unread = 0
+    /** A transfer with this device stopped and you haven't looked yet (red badge). */
+    @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
     val pendingNotes = java.util.concurrent.ConcurrentLinkedQueue<String>()
     val events = MutableStateFlow<List<Event>>(emptyList())
@@ -136,8 +140,11 @@ class Peer(val id: String) {
     fun factory(): SocketFactory =
         if (routeFactory != null && routeIp != null) routeFactory!! else SocketFactory.getDefault()
 
-    /** The route in use: the one we set up, else the one the other device reports, else from the address. */
-    val route: String get() = activeRoute ?: peerRoute ?: Proto.routeOf(ip)
+    /**
+     * The route the bytes really take: named from the address we send to (an agreed route whose address isn't
+     * in use yet shows as what it is, usually Router).
+     */
+    val route: String get() = routeIp?.let { activeRoute ?: Proto.routeOf(it) } ?: Proto.routeOf(ip)
 
     /** Paths seen in the last 8 seconds, plus the one in use. */
     val paths: List<String>
@@ -233,7 +240,11 @@ object Core {
         thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
         thread(name = "velox-tick", isDaemon = true) {
             var n = 0
-            while (true) { Thread.sleep(300); tick.value = now(); if (++n % 2000 == 0) Resume.sweepDaily() }
+            while (true) {
+                Thread.sleep(300); tick.value = now()
+                if (++n % 2000 == 0) Resume.sweepDaily()
+                if (n % 2 == 0) Alerts.tick()
+            }
         }
         thread(name = "velox-keepalive", isDaemon = true) { keepAlive() }
         Beacon.start(ctx)

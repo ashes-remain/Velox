@@ -153,7 +153,7 @@ public sealed class TransferItem : EventItem
         get
         {
             if (StartMs == 0) return Finished && Ok && Skipped >= Total ? "100%" : "";
-            var s = $"{(int)Percent}% · {Fmt.N(Mbps / 8)} MB/s · {Fmt.N(Mbps)} Mbps";
+            var s = $"{(int)Percent}% · {Fmt.MB(Mbps)}";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
             if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
             return s;
@@ -191,6 +191,12 @@ public sealed class Peer : Notify
     /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
     public volatile string? ManualRoute;
     public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
+    /// <summary>Messages and transfers from this device you haven't seen (a batch counts once).</summary>
+    public int Unread { get; set; }
+    /// <summary>A transfer with this device stopped and you haven't looked yet (red badge).</summary>
+    public bool UnreadStopped { get; set; }
+    public bool HasUnread => Unread > 0 || UnreadStopped;
+    public string BadgeText => Unread > 99 ? "99+" : Unread > 0 ? Unread.ToString() : "!";
     /// <summary>The route the other device says the pair is on (both devices show the same).</summary>
     public volatile string? PeerRoute;
     /// <summary>How the current link was made (for labels), and its frequency in MHz when known.</summary>
@@ -210,7 +216,8 @@ public sealed class Peer : Notify
     /// <summary>The address to use now: switched route, live control connection, then discovery.</summary>
     public string? Ip => RouteIp ?? (Control?.C.RemoteIp is { Length: > 0 } r ? r : null)
         ?? (Addrs.TryGetValue("router", out var a) ? a : Addrs.TryGetValue("hotspot", out a) ? a : Addrs.TryGetValue("direct", out a) ? a : null);
-    public string Route => ActiveRoute ?? PeerRoute ?? Proto.RouteOf(Ip);
+    /// <summary>The route the bytes really take: named from the address we send to.</summary>
+    public string Route => RouteIp != null ? ActiveRoute ?? Proto.RouteOf(RouteIp) : Proto.RouteOf(Ip);
     public string[] Paths
     {
         get
@@ -282,6 +289,10 @@ public sealed record Src(string Path, long Size, long Mtime, long Ctime, bool Di
 public static class Fmt
 {
     public static string N(double d) => d >= 100 ? d.ToString("0") : d.ToString("0.0");
+    /// <summary>Everything on screen is in megabytes per second (speeds are measured in megabits).</summary>
+    public static string MB(double mbps) => $"{N(mbps / 8)} MB/s";
+    /// <summary>A Wi-Fi or cable link rate as the most it could carry.</summary>
+    public static string Link(double mbps) => $"link up to {N(mbps / 8)} MB/s";
     public static string Size(long b) => b switch
     {
         >= 1L << 30 => $"{b / 1073741824.0:0.00} GB",

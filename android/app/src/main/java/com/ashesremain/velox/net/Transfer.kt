@@ -615,7 +615,7 @@ object Receiver {
     fun handleData(c: Proto.Conn, pre: JSONObject) {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
         // The route actually used (a switch can happen after the offer): the pair's shared state first.
-        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = inc.peer.activeRoute ?: inc.peer.peerRoute ?: Proto.routeOf(it) }
+        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = if (it == inc.peer.routeIp) inc.peer.route else Proto.routeOf(it) }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {

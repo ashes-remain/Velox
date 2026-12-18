@@ -29,6 +29,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Velox.MainWindow.SetAppId();
         // One Velox per user: a second launch brings the first window forward and exits.
         _single = new Mutex(true, @"Local\Velox.SingleInstance", out bool first);
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Show");

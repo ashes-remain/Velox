@@ -248,7 +248,7 @@ public static class Node
                 while (true)
                 {
                     var j = Proto.Obj(("app", "velox"), ("v", 1), ("id", MyId), ("name", MyName), ("plat", "windows"),
-                        ("port", Proto.Port), ("paths", MyPaths()));
+                        ("port", Proto.Port), ("paths", MyPaths()), ("addrs", Lan.ForPeers()));
                     var b = Encoding.UTF8.GetBytes(j.ToJsonString());
                     foreach (var a in BroadcastAddrs())
                         try { u.Send(b, b.Length, new IPEndPoint(a, Proto.DiscoveryPort)); } catch { }

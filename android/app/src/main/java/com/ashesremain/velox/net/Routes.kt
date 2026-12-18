@@ -72,10 +72,17 @@ object Routes {
             if (joinedP2p) leaveP2p()
             if (PhoneHotspot.hosting) PhoneHotspot.stopHost()
             val (m, c) = ensure()
-            // Already hosting and the group is up: hand out the same one.
+            // Already hosting and the group is up: hand out the same one, unless it sits on another channel than the
+            // router's and nobody is on it (then make it again on the router's channel).
+            val rf0 = Platform.linkInfo().optInt("freq")
             mine?.let { cur ->
                 val g = groupInfo(m, c)
-                if (hosting && g != null && g.isGroupOwner) { Dbg.log("p2p", "reusing group ${cur.optString("ssid")}"); out(JSONObject(cur.toString())); return }
+                if (hosting && g != null && g.isGroupOwner) {
+                    val gf = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
+                    val wrong = Build.VERSION.SDK_INT >= 29 && rf0 in 5150..5895 && !PhoneSwitch.isDfs(rf0) && gf > 0 && gf != rf0 && g.clientList.isEmpty()
+                    if (!wrong) { Dbg.log("p2p", "reusing group ${cur.optString("ssid")} ($gf MHz)"); out(JSONObject(cur.toString())); return }
+                    Dbg.log("p2p", "group is on $gf MHz, router on $rf0 MHz: making it again on the router's channel")
+                }
             }
             p2pBusy = true
             SpeedState.line("Creating Wi-Fi Direct group…")
@@ -84,8 +91,9 @@ object Routes {
             // On the router's channel when it's a normal 5 GHz one (then this phone doesn't hop between the router
             // and the group: up to 10× faster). Then just 5 GHz, then Android's default group (some phones refuse
             // a custom one).
-            val rf = Platform.linkInfo().optInt("freq")
+            val rf = rf0
             val onRouter = Build.VERSION.SDK_INT >= 29 && rf in 5150..5895 && !PhoneSwitch.isDfs(rf)
+            Dbg.log("p2p", "router link on ${if (rf > 0) "$rf MHz" else "no Wi-Fi"}; ${if (onRouter) "trying its channel first" else "can't use its channel"}")
             var why = ""
             for (attempt in (if (onRouter) -1 else 0)..1) {
                 if (Budget.over()) break
@@ -105,7 +113,7 @@ object Routes {
                     m.createGroup(c, b.build(), l)
                 } else m.createGroup(c, l)
                 val r = Budget.await(f, 8000) ?: 99
-                if (r == -1) { hosting = true; report(out, m, c); return }
+                if (r == -1) { hosting = true; report(out, m, c, if (attempt == -1) rf else 0); return }
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
                 Budget.sleep(1500)
@@ -115,7 +123,7 @@ object Routes {
         finally { p2pBusy = false }
     }
 
-    private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel) {
+    private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel, asked: Int = 0) {
         val until = now() + Budget.cap(10_000)
         while (now() < until && !Budget.stopped) {
             val g = groupInfo(m, c)
@@ -127,6 +135,7 @@ object Routes {
                 val gi = try { inf.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
                 val ip = gi?.groupOwnerAddress?.hostAddress?.takeIf { gi.isGroupOwner } ?: waitP2pIp(3000) ?: "192.168.49.1"
                 Proto.learn(ip, "direct")
+                if (asked > 0 && freq > 0 && freq != asked) Dbg.log("p2p", "asked for $asked MHz, Android put the group on $freq MHz")
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
                 val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq)
                 mine = j
@@ -368,6 +377,16 @@ object Routes {
         val cm = cm()
         val wm = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         if (Build.VERSION.SDK_INT >= 29) {
+            // Android shows its "connect to device" prompt only to the app on screen. If Velox is in the background
+            // (you're holding the other phone), ask you to tap first, then ask Android.
+            if (!Alerts.foreground) {
+                Dbg.log("wifi", "not on screen: asking to tap before joining $ssid")
+                Alerts.askToOpen("Tap to connect", "Velox needs to be on screen to join $ssid")
+                val until = now() + Budget.cap(20_000)
+                while (!Alerts.foreground && now() < until && !Budget.stopped) Thread.sleep(200)
+                Alerts.doneAsking()
+                if (Alerts.foreground) Thread.sleep(500) else Dbg.log("wifi", "still in the background; Android may not show its prompt")
+            }
             val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -448,7 +467,7 @@ object Routes {
             val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
                 "streams" to bestN, "keptWifi" to kept, "freq" to Platform.linkInfo().optInt("freq"))
-            SpeedState.line("Hotspot: up ${SpeedState.fmt(up)} / down ${SpeedState.fmt(down)} Mbps (best with $bestN streams)")
+            SpeedState.line("Hotspot: up ${SpeedState.mb(up)} / down ${SpeedState.mb(down)} (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()))
@@ -521,6 +540,15 @@ object RouteSwitch {
     fun onActive(p: Peer, j: JSONObject) {
         val r = j.optString("route")
         p.activeRoute = r
+        if (r == "direct") {
+            // Send to the PC's address on the group, never its router address: a PC on a cable stays reachable
+            // there, and files would crawl through the router (seen: "via Wi-Fi Direct · 192.168.1.228", 10 MB/s).
+            val mine = Routes.p2pIp()
+            val ip = j.optString("ip").ifEmpty { null }
+                ?: p.control?.remoteIp?.takeIf { mine != null && Proto.net(it) == Proto.net(mine) }
+            if (ip != null) { Proto.learn(ip, "direct"); p.routeIp = ip; p.routeFactory = null; p.linkHow = "us" }
+            Dbg.log("route", "PC on Wi-Fi Direct at ${ip ?: "unknown address"}")
+        }
         p.add(InfoEvent("Now on ${Proto.routeLabel(r)}"))
         Core.pending["route:" + p.id]?.complete(j)
         Core.publish()

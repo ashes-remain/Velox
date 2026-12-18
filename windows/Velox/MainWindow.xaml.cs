@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SetupAlerts();
         PeerList.ItemsSource = Node.Peers;
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
@@ -53,6 +54,7 @@ public partial class MainWindow : Window
         {
             n++;
             if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
+            if (n % 2 == 0) TickAlerts();
             // The open chat always shows its latest items (and the newest one is scrolled into view).
             if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
             if (_peer != null && _peer.Events.Count != shownCount)
@@ -76,7 +78,7 @@ public partial class MainWindow : Window
                 ReadyText.Text = $"Ready to receive as {Node.MyName}";
                 var li = Wlan.LinkInfo();
                 LinkText.Text = li.Count > 0
-                    ? $"{Proto.S(li, "standard")} · {Proto.S(li, "band")} · {Proto.I(li, "linkMbps")} Mbps link"
+                    ? $"{Proto.S(li, "standard")} · {Proto.S(li, "band")} · {Fmt.Link(Proto.I(li, "linkMbps"))}"
                     : "Wired or no Wi-Fi link";
             }
         };
@@ -176,6 +178,7 @@ public partial class MainWindow : Window
         ShowRouteMode();
         RefreshBars();
         ScrollToEnd();
+        ClearOpenChat();
         _peer.Events.CollectionChanged -= OnEventsChanged;
         _peer.Events.CollectionChanged += OnEventsChanged;
     }
@@ -274,6 +277,49 @@ public partial class MainWindow : Window
         else MessageBox.Show(this, "These files were moved or deleted.", "Velox");
     }
 
+    // ---------------- copy ----------------
+
+    /// <summary>One click on a message (or a card's name) shows Copy right there; right-click does the same.</summary>
+    void OnCopyClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.ContextMenu is { } cm)
+        {
+            cm.PlacementTarget = fe;
+            cm.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            cm.DataContext = fe.DataContext;
+            cm.IsOpen = true;
+            e.Handled = true;
+        }
+    }
+
+    void OnCopyMenu(object sender, RoutedEventArgs e)
+    {
+        var item = (sender as FrameworkElement)?.DataContext;
+        string? text = item switch
+        {
+            TextItem t => t.Text,
+            InfoItem i => i.Text,
+            TransferItem x => x.Title,
+            _ => null
+        };
+        if (string.IsNullOrEmpty(text)) return;
+        for (int i = 0; i < 5; i++)
+        {
+            try { Clipboard.SetText(text); break; }
+            catch { Thread.Sleep(50); }   // the clipboard can be busy for a moment
+        }
+        ShowCopied();
+    }
+
+    /// <summary>A small "Copied" tick that fades by itself.</summary>
+    void ShowCopied()
+    {
+        var tip = new ToolTip { Content = "Copied ✓", Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse, IsOpen = true };
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        t.Tick += (_, _) => { t.Stop(); tip.IsOpen = false; };
+        t.Start();
+    }
+
     void OnPauseItem(object sender, RoutedEventArgs e)
     {
         var it = ItemOf(sender); var p = _peer; if (it == null || p == null) return;
@@ -338,6 +384,7 @@ public partial class MainWindow : Window
     void SetTesting(bool on)
     {
         _testing = on;
+        if (on) _testStarted = Proto.NowMs();
         EnduranceItem.IsEnabled = !on;
         // While a test runs the button stops it (every test ends within 90 s anyway).
         TestBtn.Content = on ? "Stop" : "Test";
@@ -401,7 +448,7 @@ public partial class MainWindow : Window
                 var route = Proto.S(o, "route");
                 var name = Race.Label(route) + (route == winner ? "  ·  FASTEST" : "");
                 AddSpeedLine(Proto.B(o, "ok")
-                    ? $"{name}: up {Fmt.N(Proto.D(o, "up"))} · down {Fmt.N(Proto.D(o, "down"))} Mbps{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    ? $"{name}: up {Fmt.MB(Proto.D(o, "up"))} · down {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: not available ({Proto.S(o, "note")})");
             }
         AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
@@ -427,14 +474,14 @@ public partial class MainWindow : Window
                 r["rttMs"] = rtt;
                 L($"Latency: {(rtt >= 0 ? $"{rtt:0.0} ms" : "n/a")}");
                 var my = Wlan.LinkInfo(); r["myLink"] = my;
-                L(my.Count > 0 ? $"This PC: {Proto.S(my, "standard")} · {Proto.S(my, "band")} · link {Proto.I(my, "linkMbps")} Mbps" : "This PC: wired or no Wi-Fi link");
+                L(my.Count > 0 ? $"This PC: {Proto.S(my, "standard")} · {Proto.S(my, "band")} · {Fmt.Link(Proto.I(my, "linkMbps"))}" : "This PC: wired or no Wi-Fi link");
                 var t = Node.Expect("linkinfo:" + p.Id);
                 Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
                 var pl = Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] as JsonObject;
                 if (pl != null)
                 {
                     r["peerLink"] = pl.DeepClone();
-                    L($"{p.Name}: {Proto.S(pl, "standard", "Wi-Fi")} · {Proto.S(pl, "band")} · link {Proto.I(pl, "linkMbps")} Mbps");
+                    L($"{p.Name}: {Proto.S(pl, "standard", "Wi-Fi")} · {Proto.S(pl, "band")} · {Fmt.Link(Proto.I(pl, "linkMbps"))}");
                 }
                 var up = new JsonObject(); var down = new JsonObject();
                 double best = 0;
@@ -443,7 +490,7 @@ public partial class MainWindow : Window
                     double u = Speed.Upload(ip, 3, s); up[s.ToString()] = u;
                     double d = Speed.Download(ip, 3, s); down[s.ToString()] = d;
                     best = Math.Max(best, Math.Max(u, d));
-                    L($"{s} stream{(s > 1 ? "s" : "")}: upload {Fmt.N(u)} · download {Fmt.N(d)} Mbps");
+                    L($"{s} stream{(s > 1 ? "s" : "")}: upload {Fmt.MB(u)} · download {Fmt.MB(d)}");
                 }
                 r["up"] = up; r["down"] = down;
                 RouteSwitch.SaveRace(p, Proto.Obj(("route", p.Route), ("ok", best > 0),
@@ -454,12 +501,12 @@ public partial class MainWindow : Window
                 int link = new[] { Proto.I(my, "linkMbps"), pl != null ? Proto.I(pl, "linkMbps") : 0 }.Where(x => x > 0).DefaultIfEmpty(0).Min();
                 string verdict = w > 0 && w * 8 < best ? "Bottleneck: this PC's disk"
                     : link > 0 && best < link * 0.35 ? "Bottleneck: network path (interference, router hop, or CPU)"
-                    : link > 0 ? $"Bottleneck: Wi-Fi link ({link} Mbps reported)"
-                    : $"Best: {Fmt.N(best)} Mbps";
+                    : link > 0 ? $"Bottleneck: Wi-Fi link ({Fmt.Link(link)})"
+                    : $"Best: {Fmt.MB(best)}";
                 r["verdict"] = verdict;
                 L(verdict);
                 Speed.Save(r);
-                p.Add(new InfoItem($"Speed test: best {Fmt.N(best)} Mbps"));
+                p.Add(new InfoItem($"Speed test: best {Fmt.MB(best)}"));
             }
             catch (Exception ex) { L("Speed test failed: " + ex.Message); }
             finally { Ui.Run(() => SetTesting(false)); }
@@ -475,10 +522,10 @@ public partial class MainWindow : Window
         {
             var samples = new List<double>();
             Ui.Run(() => AddSpeedLine("60-second download with 4 streams…"));
-            double avg = Speed.Download(ip, 60, 4, s => { lock (samples) samples.Add(s); Ui.Run(() => AddSpeedLine($"{s:0} Mbps")); });
+            double avg = Speed.Download(ip, 60, 4, s => { lock (samples) samples.Add(s); Ui.Run(() => AddSpeedLine(Fmt.MB(s))); });
             Ui.Run(() =>
             {
-                AddSpeedLine($"Average {Fmt.N(avg)} Mbps · min {Fmt.N(samples.DefaultIfEmpty(0).Min())} · max {Fmt.N(samples.DefaultIfEmpty(0).Max())}");
+                AddSpeedLine($"Average {Fmt.MB(avg)} · min {Fmt.MB(samples.DefaultIfEmpty(0).Min())} · max {Fmt.MB(samples.DefaultIfEmpty(0).Max())}");
                 SetTesting(false);
             });
             var arr = new JsonArray(); foreach (var s in samples) arr.Add(s);

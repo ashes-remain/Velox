@@ -11,7 +11,11 @@
 
         <DataTemplate DataType="{x:Type core:TextItem}">
             <Border x:Name="bubble" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
-                    Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                    Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    MouseLeftButtonUp="OnCopyClick" Cursor="Hand" ToolTip="Click to copy">
+                <Border.ContextMenu>
+                    <ContextMenu><MenuItem Header="Copy" Click="OnCopyMenu"/></ContextMenu>
+                </Border.ContextMenu>
                 <StackPanel>
                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"/>
                     <DockPanel Margin="0,2,0,0">
@@ -46,7 +50,12 @@
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type core:InfoItem}">
-            <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextLo}" FontSize="12" Margin="4,6" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextLo}" FontSize="12" Margin="4,6" HorizontalAlignment="Center" TextWrapping="Wrap"
+                       MouseLeftButtonUp="OnCopyClick" Background="Transparent">
+                <TextBlock.ContextMenu>
+                    <ContextMenu><MenuItem Header="Copy" Click="OnCopyMenu"/></ContextMenu>
+                </TextBlock.ContextMenu>
+            </TextBlock>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type core:TransferItem}">
@@ -56,7 +65,12 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="7,4" Margin="8,0,0,0"
                                 Style="{StaticResource Btn}" Click="OnRemoveItem" ToolTip="Remove (stops it if it's running)"/>
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   MouseLeftButtonUp="OnCopyClick" Background="Transparent" Cursor="Hand" ToolTip="Click to copy the name">
+                            <TextBlock.ContextMenu>
+                                <ContextMenu><MenuItem Header="Copy name" Click="OnCopyMenu"/></ContextMenu>
+                            </TextBlock.ContextMenu>
+                        </TextBlock>
                     </DockPanel>
                     <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource TextLo}" Margin="0,2,0,8" TextWrapping="Wrap"/>
                     <ProgressBar x:Name="bar" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="6" Background="{StaticResource Line}"
@@ -168,8 +182,17 @@
                                              Visibility="{Binding Online, Converter={StaticResource Vis}}"/>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}" TextTrimming="CharacterEllipsis"/>
-                                    <TextBlock Text="{Binding LastLine}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
+                                    <DockPanel>
+                                        <!-- Unseen messages and files: yellow circle, black number (red when a transfer stopped). -->
+                                        <Border x:Name="badge" DockPanel.Dock="Right" MinWidth="20" Height="20" CornerRadius="10" Padding="6,0" Margin="6,0,0,0"
+                                                Background="{StaticResource Yellow}" VerticalAlignment="Center"
+                                                Visibility="{Binding HasUnread, Converter={StaticResource Vis}}">
+                                            <TextBlock x:Name="badgeText" Text="{Binding BadgeText}" FontSize="11" FontWeight="Bold" Foreground="Black"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <TextBlock x:Name="pname" Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="pline" Text="{Binding LastLine}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Visible, Converter={StaticResource Vis}}">
                                         <Path Visibility="{Binding HasRouter, Converter={StaticResource Vis}}" Stroke="{StaticResource TextHi}" StrokeThickness="1.4"
                                               Data="M1,8 H15 V13 H1 Z M4,8 L3,2 M12,8 L13,2 M4,10.5 H5 M7,10.5 H8" Width="16" Height="14" Stretch="None" Margin="0,0,8,0" ToolTip="Router"/>
@@ -186,6 +209,17 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding HasUnread}" Value="True">
+                                    <Setter TargetName="pname" Property="FontWeight" Value="Bold"/>
+                                    <Setter TargetName="pline" Property="FontWeight" Value="Bold"/>
+                                    <Setter TargetName="pline" Property="Foreground" Value="{StaticResource TextHi}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding UnreadStopped}" Value="True">
+                                    <Setter TargetName="badge" Property="Background" Value="{StaticResource Red}"/>
+                                    <Setter TargetName="badgeText" Property="Foreground" Value="White"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>

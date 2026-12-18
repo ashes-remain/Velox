@@ -490,7 +490,7 @@ object PhoneSwitch {
 
     private fun linkText(o: JSONObject?): String {
         if (o == null || o.optInt("linkMbps") <= 0) return "not on Wi-Fi"
-        return listOf(bandText(o.optInt("freq")).ifEmpty { o.optString("band") }, "${o.optInt("linkMbps")} Mbps link", o.optString("standard")).filter { it.isNotEmpty() }.joinToString(" · ")
+        return listOf(bandText(o.optInt("freq")).ifEmpty { o.optString("band") }, SpeedState.link(o.optInt("linkMbps")), o.optString("standard")).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** Sets one fast route up (≤ 25 s of its 35 s share), measures it, then closes it unless picked by hand. */
@@ -586,7 +586,7 @@ object PhoneSwitch {
                 winner.isEmpty() -> ""
                 dfs && winner == "router" -> "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
                 winner == "router" && myLink > 0 && theirLink > 0 && minOf(myLink, theirLink) < 400 ->
-                    "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Slowest link: ${if (theirLink <= myLink) p.name else "this phone"} (${minOf(myLink, theirLink)} Mbps)"
+                    "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Slowest link: ${if (theirLink <= myLink) p.name else "this phone"} (${SpeedState.link(minOf(myLink, theirLink))})"
                 else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s"
             }
             val ways = JSONObject()

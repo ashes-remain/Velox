@@ -199,6 +199,19 @@ public static class Wlan
         Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
     }
 
+    /// <summary>This PC's address on a network (by its first three numbers), if any.</summary>
+    public static string? LocalIpIn(string net)
+    {
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork && Proto.Net(ua.Address.ToString()) == net) return ua.Address.ToString();
+        }
+        catch { }
+        return null;
+    }
+
     /// <summary>Every adapter's IPv4 addresses, for the debug log.</summary>
     public static string Addresses()
     {
@@ -307,10 +320,42 @@ public static class Hotspot
         }
         catch { }
         await mgr.ConfigureAccessPointAsync(cfg);
+        // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
+        if (await WifiRadioOn(say)) await Task.Delay(1500);
         var r = await mgr.StartTetheringAsync();
+        if (r.Status == TetheringOperationStatus.WiFiDeviceOff && await WifiRadioOn(say, force: true))
+        {
+            await Task.Delay(2500);
+            r = await mgr.StartTetheringAsync();
+        }
         return r.Status == TetheringOperationStatus.Success
             ? new(null, ssid, pass, false)
             : new($"Mobile Hotspot did not start ({r.Status}). {r.AdditionalErrorMessage}".Trim(), ssid, pass, false);
+    }
+
+    /// <summary>Turns the Wi-Fi radio on if it's off. True if it was off and is now on.</summary>
+    public static async Task<bool> WifiRadioOn(Action<string>? say = null, bool force = false)
+    {
+        try
+        {
+            var access = await Windows.Devices.Radios.Radio.RequestAccessAsync();
+            if (access != Windows.Devices.Radios.RadioAccessStatus.Allowed) { Dbg.Log("hotspot", $"radio access: {access}"); return false; }
+            foreach (var radio in await Windows.Devices.Radios.Radio.GetRadiosAsync())
+            {
+                if (radio.Kind != Windows.Devices.Radios.RadioKind.WiFi) continue;
+                if (radio.State == Windows.Devices.Radios.RadioState.On && !force) return false;
+                if (radio.State != Windows.Devices.Radios.RadioState.On)
+                {
+                    say?.Invoke("Turning this PC's Wi-Fi on…");
+                    var res = await radio.SetStateAsync(Windows.Devices.Radios.RadioState.On);
+                    Dbg.Log("hotspot", $"Wi-Fi radio on: {res}");
+                    return res == Windows.Devices.Radios.RadioAccessStatus.Allowed;
+                }
+                return force;
+            }
+        }
+        catch (Exception e) { Dbg.Log("hotspot", "radio: " + e.Message); }
+        return false;
     }
 
     public static async Task StopAsync()
@@ -382,7 +427,7 @@ public static class Race
             if (ip == null) return Entry(route, false, note: "no address on the link");
             double rtt = Speed.TcpRttMs(ip);
             var (up, down, n) = Measure(real, route, ip, deep);
-            Node.Say($"{Label(route)}: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+            Node.Say($"{Label(route)}: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
             return Entry(route, up > 0 || down > 0, up, down, rtt, "set up over Bluetooth", n);
         }
         finally
@@ -413,7 +458,7 @@ public static class Race
         double u0 = Speed.Upload(ip, 2, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, 2, first);
-        Progress(p, $"{Label(route)} · {first} streams: up {Fmt.N(u0)} / down {Fmt.N(d0)} Mbps");
+        Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
         if (!deep && saved > 0) return (u0, d0, saved);
         double bestScore = Math.Min(u0, d0), bu = u0, bd = d0; int bs = first;
         foreach (var n in deep ? new[] { 1, 2, 8 } : new[] { 8 })
@@ -421,7 +466,7 @@ public static class Race
             if (Budget.Left() < 5000) break;
             int secs = deep ? 3 : 2;
             double u = Speed.Upload(ip, secs, n), d = Speed.Download(ip, secs, n);
-            Progress(p, $"{Label(route)} · {n} stream{(n > 1 ? "s" : "")}: up {Fmt.N(u)} / down {Fmt.N(d)} Mbps");
+            Progress(p, $"{Label(route)} · {n} stream{(n > 1 ? "s" : "")}: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
             double sc = Math.Min(u, d);
             if (sc > bestScore) { bestScore = sc; bu = u; bd = d; bs = n; }
         }
@@ -465,7 +510,7 @@ public static class Race
                     var ip = p.Control.C.RemoteIp;
                     double rtt = Speed.TcpRttMs(ip);
                     var (up, down, n) = Measure(p, "hotspot", ip, deep);
-                    Progress(p, $"Hotspot: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+                    Progress(p, $"Hotspot: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
                     routes.Add(Entry("hotspot", up > 0 || down > 0, up, down, rtt, Band(PhoneFreq(p)), n));
                 }
                 if (want.Contains("direct"))
@@ -500,7 +545,7 @@ public static class Race
                     double rtt = Speed.TcpRttMs(ip);
                     var (up, down, n) = Measure(p, "router", ip, deep);
                     routes.Add(Entry("router", up > 0 || down > 0, up, down, rtt, Wlan.Current()?.Profile ?? "", n));
-                    Progress(p, $"Router: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+                    Progress(p, $"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
                 }
                 else routes.Add(Entry("router", false, note: "not connected through a router"));
                 return 0;
@@ -586,7 +631,7 @@ public static class Race
             int mine = Proto.I(my, "linkMbps"), theirs = pl != null ? Proto.I(pl, "linkMbps") : 0;
             if (winner == "router" && mine > 0 && theirs > 0)
             {
-                var slow = mine <= theirs ? $"this PC's Wi-Fi link ({mine} Mbps)" : $"{p.Name}'s Wi-Fi link ({theirs} Mbps)";
+                var slow = mine <= theirs ? $"this PC's Wi-Fi link ({Fmt.Link(mine)})" : $"{p.Name}'s Wi-Fi link ({Fmt.Link(theirs)})";
                 return best < Math.Min(mine, theirs) * 0.35
                     ? "Bottleneck: the router hop (both devices share one channel) or a busy network"
                     : "Bottleneck: " + slow;
@@ -637,9 +682,10 @@ public static class Race
         {
             var my = Wlan.LinkInfo();
             int ch = Proto.I(my, "channel");
-            Progress(p, $"This PC: {(ch > 0 ? (ch <= 14 ? "2.4 GHz" : "5 GHz") + $", channel {ch}" : "no Wi-Fi")} · {Proto.I(my, "linkMbps")} Mbps link · {Proto.S(my, "standard")}");
+            Progress(p, $"This PC: {(ch > 0 ? (ch <= 14 ? "2.4 GHz" : "5 GHz") + $", channel {ch}" : "no Wi-Fi")} · {Fmt.Link(Proto.I(my, "linkMbps"))} · {Proto.S(my, "standard")}");
             int pf = PhoneFreq(p);
             if (pf > 0) Progress(p, $"{p.Name}: {Band(pf)}");
+            if (Lan.Choice() is { } lc) Progress(p, lc);
             if (IsDfs(ch)) Progress(p, $"The router is on channel {ch} (radar): hotspots and groups can't use it, so they land elsewhere and the devices hop. Channel 36 is best.");
             Dbg.Log("test", $"adapters: {Wlan.Addresses()}");
         }
@@ -657,7 +703,7 @@ public static class Race
         ChannelLines(p);
         double rtt = Speed.TcpRttMs(ip);
         var (up, down, n) = Measure(p, r, ip, false);
-        Progress(p, $"{Label(r)}: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+        Progress(p, $"{Label(r)}: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
         bool ok = up > 0 || down > 0;
         if (ok && n > 0) Settings.SetInt($"bs_{p.Id}_{r}", n);
         var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
@@ -703,7 +749,7 @@ public static class Race
             Budget.Sleep(800);
             double rtt = Speed.TcpRttMs(gip);
             var (up, down, n) = Measure(p, "direct", gip, deep);
-            Progress(p, $"Wi-Fi Direct: up {Fmt.N(up)} / down {Fmt.N(down)} Mbps (best with {n} streams)");
+            Progress(p, $"Wi-Fi Direct: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
             return Entry("direct", up > 0 || down > 0, up, down, rtt, Band(freq), n);
         }
         finally
@@ -745,7 +791,7 @@ public static class Race
             var r = Node.Await("hot:" + p.Id, t, 150_000);
             if (r == null) return Entry("hotspot", false, note: Budget.Over ? "not in time" : "phone did not report back");
             if (!Proto.B(r, "ok")) return Entry("hotspot", false, note: Proto.S(r, "reason", "failed"));
-            Progress(p, $"Hotspot: up {Fmt.N(Proto.D(r, "up"))} / down {Fmt.N(Proto.D(r, "down"))} Mbps");
+            Progress(p, $"Hotspot: up {Fmt.MB(Proto.D(r, "up"))} / down {Fmt.MB(Proto.D(r, "down"))}");
             var notes = new List<string>();
             if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
             // This PC keeps the router and serves the hotspot on one radio: different channels make it hop.
@@ -1022,11 +1068,14 @@ public static class RouteSwitch
             return false;
         }
         Thread.Sleep(1000);
+        var myDirect = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(gip))?.Ip ?? Wlan.LocalIpIn(Proto.Net(gip));
         p.RouteIp = gip; p.ActiveRoute = "direct"; p.LinkHow = "them"; p.LinkFreq = Proto.I(r, "freq"); _btHold = false;
         Node.Dial(p, gip);
         var end = Proto.NowMs() + 10_000;
         while (Proto.NowMs() < end && p.Control?.C.RemoteIp != gip) Thread.Sleep(200);
-        Node.Send(p, Proto.Obj(("t", "route_active"), ("route", "direct")));
+        // The phone must send to this PC's address on the group (a PC on a cable stays reachable on the router too).
+        Node.Send(p, Proto.Obj(("t", "route_active"), ("route", "direct"), ("ip", myDirect ?? "")));
+        Dbg.Log("direct", $"on the group as {myDirect}; phone at {gip}");
         Say(p, "Now on Wi-Fi Direct");
         Node.Publish();
         Watch(p);
