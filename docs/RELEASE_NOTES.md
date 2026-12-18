@@ -1,27 +1,33 @@
-**Velox 0.1.10 beta: both devices, one picture**
+**Velox 0.1.11 beta: you'll know when something happens**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
 - Windows 10/11 (64-bit): download the `.exe` and run it (SmartScreen: "More info" → "Run anyway").
 
 **What changed**
-- **Both devices agree.** The route, how it was made and a pick by hand show the same on both; changing it on one changes the other at once. Every note in the chat shows on both devices, and a phone's speed test log streams to the other device live. Missed notes arrive when the device is back.
-- **Channels.** Tests show each device's band and channel, warn when the router is on a radar channel (52–144), and say when a link hops between channels. Phones make Wi-Fi Direct groups on the router's channel when they can. The PC prefers Wi-Fi Direct when its hotspot can't share the router's channel.
-- **Current link** test (~10 s): measures whatever connects you now, nothing set up. Works while a route is set by hand.
-- An already-open Wi-Fi Direct link (made in Android's settings) is used as it is.
-- **8 streams** by default on 5/6 GHz; the count follows the route actually used.
-- Hotspot setup gets enough time for Android's prompt (≥ 20 s per way; All routes tries the remembered way only). Only Android's own join failure counts toward "join by hand" (old counts reset).
-- New links get a few seconds to start carrying traffic. Unused groups and hotspots close after a minute; "close it" always gets through.
-- PC: screen updates live (no tab switching), no double cards, waiting messages send, "Continue?" closes on both, no crash from the status line, quieter logs, Wi-Fi Direct waits up to 30 s for an address, more detail in the debug log.
-- A test no longer cuts short a transfer running beside it.
-- **Settings → Half-finished files**: size and Clean up (also cleaned daily after 3 days). **Settings → Open Velox releases**.
+- **MB/s everywhere**: transfer cards, speed tests, the test log, results and the debug log. Wi-Fi link rates show as "link up to … MB/s". No more megabits.
+- **Badges**: a device that sent you something gets a yellow circle with a black count, and its name and last line turn bold until you open the chat. Red when a transfer stopped. Phone and PC.
+- **PC taskbar** (never a sound):
+  - A file starting to arrive: a couple of flashes, then back to normal.
+  - Delivered, or a message: one flash, then the button stays orange, with the count on the icon.
+  - A transfer stopped: the button turns red.
+  - While sending or receiving: a green progress bar fills the Velox button (yellow when paused).
+  - Hover the Velox button: Pause / Resume all.
+  - A silent Windows notification for each; clicking it opens that chat.
+- **Phones**: a silent notification for each arrival (red-tinted when a transfer stopped), and a live progress notification with Pause / Resume. On Android 16 it may show as a chip in the status bar.
+- **Copy**: click a message on the PC (or right-click) → Copy. On phones, long-press. Card names can be copied too.
+- **Dark window frame** on the PC (Windows 10 and 11). On Windows 11 the title bar matches Velox's own dark color.
+- **Fixed**: with a PC on a cable, Wi-Fi Direct now really carries the files. Before, it said "via Wi-Fi Direct" while the bytes crawled through the cable at ~12 MB/s.
+- A PC on the router by both cable and Wi-Fi uses the faster one. The test says which, and flags a slow 100 Mbps cable.
+- The PC turns its Wi-Fi radio on by itself before starting its hotspot (no more "WiFiDeviceOff").
+- If a phone needs to join a network while Velox is in the background, it pops up "Tap to connect". Android only shows its join prompt to the app on screen.
+- A Wi-Fi Direct group left on another channel than the router's is made again on the router's channel when nobody is using it. The debug log says what Android did.
 
 **Test checklist**
-1. Pick a route by hand on one phone: the other phone's menu shows the same within a second.
-2. Run a test on the Red Magic with the Samsung: the Samsung's screen shows the log live.
-3. PC ↔ Red Magic: All routes. Check the channel lines; Wi-Fi Direct should reach full speed with the router on 36.
-4. Current link while on Wi-Fi Direct (set by hand): a result in ~10 s.
-5. Send a big file to the PC: one card on each side, the right route name, 8 streams.
-6. Make a Wi-Fi Direct link in Android's settings, then open Velox: it uses it.
-7. Settings → Half-finished files → Clean up.
-8. Anything odd: More → Copy debug log, and paste it.
+1. All-in-one PC (cable) ↔ Red Magic: send a big file on Wi-Fi Direct. The header should show a Wi-Fi Direct address (not 192.168.1.x), at ~45 MB/s.
+2. With Velox minimised on the PC, send a message, then a file. Check the flash, orange, count and notification. Open the chat: all cleared.
+3. Stop a transfer halfway: red button and red badge.
+4. Hover the Velox taskbar button during a transfer: Pause all, then Resume all.
+5. Click a message on the PC → Copy. Long-press one on a phone.
+6. OnePlus in the background, test from the Red Magic: "Tap to connect" pops up on the OnePlus.
+7. Anything odd: More → Copy debug log, and paste it.

@@ -237,3 +237,10 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Tests show each device's band and channel, flag a radar router channel, and note "hops" when a link isn't on the router's channel. The PC prefers Wi-Fi Direct over a hopping hotspot even within the 15% rule.
 - Big transfers use 8 streams on 5/6 GHz and switched routes (4 on 2.4 GHz) unless a test found a better number for that device.
 - "Current link" test: measures whatever connects the pair now, ~10 s, sets nothing up (also while a route is set by hand).
+
+## 22. Addresses after a switch, and the faster wire (v0.1.11)
+- `route_active {route: "direct", ip}`: the PC tells the phone its own address on the Wi-Fi Direct group; the phone sends there (never to the PC's router address, which a PC on a cable keeps). Route names come from the address actually used.
+- Discovery from a PC carries `addrs: [{ip, mbps, wired}]`. A PC on one network by cable and Wi-Fi sends through the faster adapter, and the test log says which (and flags a 100 Mbps cable).
+
+## 23. Alerts (v0.1.11)
+- Nothing new on the wire: each device notices messages and transfers arriving and shows unseen counts per device. A batch counts once. A stopped transfer shows red. Opening the chat clears it.
