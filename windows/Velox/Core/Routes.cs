@@ -257,6 +257,19 @@ public static class Hotspot
     static NetworkOperatorTetheringManager? _mgr;
     static (string ssid, string pass)? _orig;
     static bool _reused;
+    /// <summary>The hotspot Velox started is on (not one you turned on yourself).</summary>
+    public static bool OursOn { get { try { return _mgr != null && !_reused && _mgr.TetheringOperationalState == TetheringOperationalState.On; } catch { return false; } } }
+    /// <summary>Windows' Mobile Hotspot is on (started by anyone).</summary>
+    public static bool AnyOn()
+    {
+        try
+        {
+            var prof = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+            if (prof == null) return false;
+            return NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof).TetheringOperationalState == TetheringOperationalState.On;
+        }
+        catch { return false; }
+    }
 
     public record Result(string? Error, string Ssid, string Pass, bool Reused);
 
@@ -307,6 +320,12 @@ public static class Hotspot
         {
             // Already on (turned on by hand): use it as it is and leave it on afterwards.
             _reused = true; _orig = null;
+            try
+            {
+                if (cur.Band == TetheringWiFiBand.TwoPointFourGigahertz)
+                    say?.Invoke("Your Mobile Hotspot is set to 2.4 GHz: switch it to 5 GHz in Windows Settings → Mobile hotspot for about 3× the speed.");
+            }
+            catch { }
             return new(null, cur.Ssid, cur.Passphrase, true);
         }
         _reused = false;
@@ -385,6 +404,7 @@ public static class Hotspot
 public static class Race
 {
     static int _running;
+    public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
 
@@ -458,6 +478,9 @@ public static class Race
         int saved = Settings.GetInt($"bs_{p.Id}_{route}", 0);
         int first = Math.Max(8, saved);
         int secs0 = route == "router" ? 3 : 4;
+        // Warm-up, not counted: a new link starts slow (Wi-Fi rate, Windows settling in, TCP ramp-up).
+        if (route != "router" && Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
+        { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double u0 = Speed.Upload(ip, secs0, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
@@ -472,6 +495,13 @@ public static class Race
             Progress(p, $"{Label(route)} · {n} streams: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
             double sc = Math.Min(u, d);
             if (sc > bestScore * 1.05) { bestScore = sc; bu = u; bd = d; bs = n; }
+        }
+        // 8 again at the end, so it's compared fairly (the first run can still carry some warm-up).
+        if (Budget.Left() > 7000)
+        {
+            double u = Speed.Upload(ip, 3, first), d = Speed.Download(ip, 3, first);
+            Progress(p, $"{Label(route)} · {first} streams (again): up {Fmt.MB(u)} / down {Fmt.MB(d)}");
+            if (Math.Min(u, d) > bestScore) { bestScore = Math.Min(u, d); bu = u; bd = d; bs = first; }
         }
         return (bu, bd, bs);
     }
@@ -501,6 +531,13 @@ public static class Race
         try
         {
             if (p.Plat != "android") { Progress(p, "Hotspot and Wi-Fi Direct tests are between this PC and an Android phone."); return; }
+            if (Node.ActiveBulk > 0) { Progress(p, "A transfer is running; test again when it ends."); return; }
+            if (p.ManualRoute != null && p.ActiveRoute != null)
+            {
+                Progress(p, $"A route is set by hand ({Label(p.ActiveRoute)}). Test it with \"Current link\", or set the route to Auto first.");
+                return;
+            }
+            CleanSlate(p, want.Contains("direct"));
             bool viaRouter = p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router" && p.ActiveRoute == null;
             if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot" && p.ActiveRoute == null)
             {
@@ -616,6 +653,7 @@ public static class Race
                 saved["kind"] = "race"; saved["peer"] = p.Name; saved["at"] = Proto.NowMs();
                 Speed.Save(saved);
                 Finished?.Invoke(result);
+                Node.Send(p, RouteSwitch.TableMsg(p));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
                     routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
             }
@@ -697,6 +735,38 @@ public static class Race
             Dbg.Log("test", $"adapters: {Wlan.Addresses()}");
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Every test starts clean on both devices: an open fast link is closed, a hotspot Velox left on is stopped, and
+    /// the phone drops its leftovers (side connections, unused groups). Then it waits (up to 10 s) for the normal
+    /// router connection, so a short gap never sends the test into Bluetooth mode.
+    /// </summary>
+    static void CleanSlate(Peer p, bool direct)
+    {
+        var closed = new List<string>();
+        try
+        {
+            if (p.ActiveRoute != null && p.ManualRoute == null) { closed.Add(Label(p.ActiveRoute) + " link"); RouteSwitch.Deactivate(p); }
+            if (Hotspot.OursOn) { Hotspot.StopAsync().Wait(6000); closed.Add("PC hotspot"); }
+            else if (direct && Hotspot.AnyOn())
+                Progress(p, "Your Windows Mobile Hotspot is on: it shares this PC's one Wi-Fi radio and slows Wi-Fi Direct. Turn it off for full speed.");
+            if (p.Control != null)
+            {
+                var t = Node.Expect("clean:" + p.Id);
+                if (Node.Send(p, Proto.Obj(("t", "clean_slate"))))
+                {
+                    var r = Node.Await("clean:" + p.Id, t, 6000);
+                    if (r?["closed"] is JsonArray a) foreach (var x in a) if (x != null) closed.Add($"{p.Name}: {x.GetValue<string>()}");
+                }
+                else Node.Pending.TryRemove("clean:" + p.Id, out _);
+            }
+        }
+        catch (Exception e) { Dbg.Log("test", "clean: " + e.Message); }
+        if (closed.Count > 0) Progress(p, "Closed leftovers first: " + string.Join(", ", closed));
+        // Back on the router before deciding anything (never Bluetooth mode just because of a short gap).
+        long until = Proto.NowMs() + 10_000;
+        while (Proto.NowMs() < until && !(p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router")) Thread.Sleep(300);
     }
 
     /// <summary>"Current link": measures whatever connects the two devices now (~10 s); sets nothing up.</summary>
@@ -1118,7 +1188,7 @@ public static class RouteSwitch
     static bool ActivateDirect(Peer p)
     {
         if (!Wlan.HasWifi()) return false;
-        Say(p, "Switching to Wi-Fi Direct (the PC goes offline until it's done)…");
+        Say(p, Lan.All().Any(a => a.Wired) ? "Switching to Wi-Fi Direct (this PC keeps its internet over the cable)…" : "Switching to Wi-Fi Direct (the PC is offline from the internet while it's on)…");
         var t = Node.Expect("p2p:" + p.Id);
         if (!Node.Send(p, Proto.Obj(("t", "p2p_create")))) return false;
         var r = Node.Await("p2p:" + p.Id, t, 45_000);
@@ -1168,10 +1238,8 @@ public static class RouteSwitch
             Thread.Sleep(1000);
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle) { Busy(p); continue; }
-            if (p.ManualRoute != null) { Busy(p); continue; }   // manual: held until changed
-            // Wi-Fi Direct takes the PC offline: back after 15 s. A hotspot made over Bluetooth costs nothing: 2 min.
-            long limit = _btHold && p.ActiveRoute == "hotspot" ? 120_000 : 15_000;
-            if (Proto.NowMs() - Interlocked.Read(ref _lastBusy) > limit) { Deactivate(p); return; }
+            // Like Feem and SHAREit: an open fast link stays open while Velox runs (the next file needs no setup).
+            // "Back to router" or closing Velox ends it; a link that dies falls back to the router by itself.
         }
     }, "route-watch");
 
@@ -1186,7 +1254,6 @@ public static class RouteSwitch
         {
             p.ManualRoute = null;
             Say(p, "Route: Auto");
-            if (p.ActiveRoute != null && HasRouter(p)) Deactivate(p);
             Node.Publish();
             return;
         }
@@ -1226,6 +1293,28 @@ public static class RouteSwitch
         foreach (var route in new[] { "hotspot", "direct" })
             if (all[route] is JsonObject o) list.Add((route, Proto.D(o, "score"), Proto.B(o, "ok"), Proto.L(o, "at")));
         return list;
+    }
+
+    /// <summary>A result older than this is shown greyed and never counts as "best".</summary>
+    public const long FreshMs = 24 * 3600_000L;
+
+    /// <summary>
+    /// The one results table both devices show: the latest result per route, with its time. "Best" comes from
+    /// this same table on both, so they always agree.
+    /// </summary>
+    public static JsonObject TableMsg(Peer p)
+    {
+        var arr = new JsonArray();
+        foreach (var (route, mbps, ok, at) in Summary(p))
+            arr.Add(Proto.Obj(("route", route), ("mbps", mbps), ("ok", ok), ("at", at)));
+        return Proto.Obj(("t", "results_table"), ("routes", arr));
+    }
+
+    /// <summary>The best fresh route in the table, or null.</summary>
+    public static (string route, double mbps)? BestOf(Peer p)
+    {
+        var best = Summary(p).Where(x => x.ok && x.mbps > 0 && Proto.NowMs() - x.at < FreshMs).OrderByDescending(x => x.mbps).FirstOrDefault();
+        return best.route == null ? null : (best.route, best.mbps);
     }
 
     public static bool HasRouter(Peer p) => p.Addrs.ContainsKey("router") && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000;

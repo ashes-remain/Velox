@@ -225,7 +225,17 @@ public static class Lan
     }
 
     /// <summary>A line for the test log when this PC is on one network both ways.</summary>
+    static bool _choiceShown;
+    /// <summary>Once per session (it doesn't change between tests).</summary>
     public static string? Choice()
+    {
+        if (_choiceShown) return null;
+        var c = ChoiceText();
+        if (c != null) _choiceShown = true;
+        return c;
+    }
+
+    static string? ChoiceText()
     {
         foreach (var g in All().GroupBy(a => a.Net).Where(g => g.Count() > 1 && g.Any(a => a.Wired) && g.Any(a => !a.Wired)))
         {

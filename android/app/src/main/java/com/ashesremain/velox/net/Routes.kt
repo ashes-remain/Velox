@@ -330,6 +330,10 @@ object Routes {
     private fun waitManualJoin(ssid: String, pass: String, pc: Boolean, before: Set<String>): Joined {
         manualJoin.value = ssid to pass
         Dbg.log("join", "asking to join $ssid by hand")
+        // Android's small Wi-Fi panel over the app: it scans fresh (apps can't), so the network shows at once.
+        if (Build.VERSION.SDK_INT >= 29 && Alerts.foreground) try {
+            Core.ctx.startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_WIFI).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { Dbg.log("join", "Wi-Fi panel: ${e.message}") }
         try {
             val until = now() + Budget.cap(90_000)
             while (now() < until && !Budget.stopped) {
@@ -373,6 +377,32 @@ object Routes {
         }
     }
 
+    @Volatile private var boundTo: Network? = null
+
+    /**
+     * Finds a way to reach [ip] over a joined network: through the network itself, or (second way) by sending all of
+     * Velox through it for a while, when a side connection gets an address but carries nothing. Null: neither works.
+     */
+    fun reachVia(jn: Joined, ip: String): SocketFactory? {
+        var why = Speed.probe(ip, jn.factory)
+        var n = 1
+        while (why != null && n < 4 && !Budget.over()) { Budget.sleep(1000); why = Speed.probe(ip, jn.factory); n++ }
+        if (why == null) return jn.factory
+        Dbg.log("join", "no answer from $ip over the side connection ($why); trying the whole app on it")
+        val net = jn.network ?: return null
+        return try {
+            if (cm().bindProcessToNetwork(net)) {
+                boundTo = net
+                val why2 = Speed.probe(ip)
+                if (why2 == null) { Dbg.log("join", "works with the whole app on it"); SocketFactory.getDefault() }
+                else { Dbg.log("join", "still no answer ($why2)"); unbind(); null }
+            } else null
+        } catch (e: Exception) { Dbg.log("join", "bind: ${e.message}"); unbind(); null }
+    }
+
+    /** Back to the normal network for the whole app (after the second way). */
+    fun unbind() { if (boundTo != null) { try { cm().bindProcessToNetwork(null) } catch (_: Exception) {}; boundTo = null } }
+
     /** True once this phone has joined [ssid] through Android's prompt (no prompt needed any more). */
     fun approved(ssid: String) = Core.ctx.prefs().getBoolean("hs_ok_$ssid", false)
 
@@ -381,13 +411,25 @@ object Routes {
     private fun findInScan(ssid: String, wm: WifiManager): android.net.wifi.ScanResult? {
         fun look() = try { wm.scanResults.filter { (if (Build.VERSION.SDK_INT >= 33) it.wifiSsid?.toString()?.trim('"') else it.SSID) == ssid }.maxByOrNull { it.level } } catch (_: SecurityException) { null }
         look()?.let { return it }
-        val until = now() + Budget.cap(10_000)
-        var asked = 0L
+        val until = now() + Budget.cap(6_000)
+        var asked = 0L; var allowed = 0; var refused = 0
         while (now() < until && !Budget.stopped) {
-            if (now() - asked > 3500) { asked = now(); try { wm.startScan() } catch (_: Exception) {} }
-            Thread.sleep(500)
+            if (now() - asked > 2500) {
+                asked = now()
+                if (try { wm.startScan() } catch (_: Exception) { false }) allowed++ else refused++
+            }
+            Thread.sleep(400)
             look()?.let { return it }
         }
+        // What the scan saw, so the log names the cause (Android rationing scans, Location off, old results).
+        try {
+            val all = wm.scanResults
+            val newest = all.maxOfOrNull { it.timestamp } ?: 0L
+            val ageS = if (newest > 0) (android.os.SystemClock.elapsedRealtime() * 1000 - newest) / 1_000_000 else -1
+            val lm = Core.ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager
+            val loc = if (Build.VERSION.SDK_INT >= 28) lm.isLocationEnabled else true
+            Dbg.log("wifi", "scan: Android allowed $allowed, refused $refused; ${all.size} networks, newest ${ageS}s old; Location ${if (loc) "on" else "OFF"}; on screen: ${Alerts.foreground}")
+        } catch (e: Exception) { Dbg.log("wifi", "scan details: ${e.message}") }
         return null
     }
 
@@ -409,17 +451,19 @@ object Routes {
             // Look first, then ask: wait until this phone actually sees the network, then ask Android for exactly
             // that one (its radio address and its real security type). Asking too early, or for WPA2 when it's WPA3,
             // leaves Android's prompt spinning on "Searching for device…" even though the network is right there.
+            // An empty scan never blocks: Android may still find it (we just can't pin the exact one).
             val seen = findInScan(ssid, wm)
-            if (seen == null) {
-                Dbg.log("wifi", "can't see $ssid in a scan")
-                throw NotSeen("this phone can't see $ssid")
-            }
-            val caps = seen.capabilities ?: ""
-            val sae = caps.contains("SAE") && !caps.contains("PSK")
-            Dbg.log("wifi", "sees $ssid: ${seen.BSSID} · ${seen.frequency} MHz · $caps · ${seen.level} dBm")
             val sb = WifiNetworkSpecifier.Builder().setSsid(ssid)
-            try { sb.setBssid(android.net.MacAddress.fromString(seen.BSSID)) } catch (_: Exception) {}
-            if (sae) sb.setWpa3Passphrase(pass) else sb.setWpa2Passphrase(pass)
+            if (seen == null) {
+                Dbg.log("wifi", "can't see $ssid in a scan; asking Android anyway")
+                sb.setWpa2Passphrase(pass)
+            } else {
+                val caps = seen.capabilities ?: ""
+                val sae = caps.contains("SAE") && !caps.contains("PSK")
+                Dbg.log("wifi", "sees $ssid: ${seen.BSSID} · ${seen.frequency} MHz · $caps · ${seen.level} dBm")
+                try { sb.setBssid(android.net.MacAddress.fromString(seen.BSSID)) } catch (_: Exception) {}
+                if (sae) sb.setWpa3Passphrase(pass) else sb.setWpa2Passphrase(pass)
+            }
             val spec = sb.build()
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -449,7 +493,13 @@ object Routes {
                 if (c is JoinRefused) throw c
                 throw IllegalStateException(c?.message ?: e.message ?: "Could not join $ssid")
             }
-            val net = got ?: run { leave(); throw IllegalStateException(if (Budget.stopped) "stopped" else "Android didn't join $ssid in time") }
+            val net = got ?: run {
+                leave()
+                if (Budget.stopped) throw IllegalStateException("stopped")
+                // Never seen and never joined: the hotspot probably isn't on the air (the host restarts it).
+                if (seen == null) throw NotSeen("this phone can't see $ssid")
+                throw IllegalStateException("Android didn't join $ssid in time")
+            }
             // Wait for an address on it, then read the host's address from the network itself.
             var lp = cm.getLinkProperties(net)
             val until = now() + 4000
@@ -494,7 +544,7 @@ object Routes {
             RouteSwitch.leaveLeftovers()
             joined = joinWifi(ssid, pass, pc = true, allowManual = deep)
             joined.gateway?.takeIf { it.startsWith("192.168.137.") }?.let { ip = it }
-            val factory = joined.factory
+            val factory = reachVia(joined, ip) ?: throw IllegalStateException("joined, but the PC doesn't answer on $ip")
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
             val (up, down, bestN) = Speed.measure(ip, "hotspot", deep, "Hotspot", factory, p.id)
@@ -503,12 +553,13 @@ object Routes {
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
                 "streams" to bestN, "keptWifi" to kept, "freq" to Platform.linkInfo().optInt("freq"))
             SpeedState.line("Hotspot: up ${SpeedState.mb(up)} / down ${SpeedState.mb(down)} (best with $bestN streams)")
-            if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
+            if (Core.oneShot(ip, result, factory)) { unbind(); joined.leave(); return }
         } catch (e: Exception) {
             val hint = if (e !is NotSeen && !approved(ssid)) " · Android needs your OK once: route menu → Approve hotspot" else ""
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()) + hint, "notseen" to (e is NotSeen))
             SpeedState.line("Hotspot route failed: ${result.optString("reason")}")
         } finally { if (own) Budget.finish() }
+        unbind()
         joined?.leave()
         // Fall back to the router connection to report.
         if (Core.awaitControl(p, 15_000)) Core.send(p, result)
@@ -575,11 +626,11 @@ object RouteSwitch {
                     jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return
                 }
                 joined = jn; peer = p
-                p.routeFactory = jn.factory
                 p.routeIp = jn.gateway?.takeIf { it.startsWith("192.168.137.") } ?: ip.ifEmpty { "192.168.137.1" }
+                p.routeFactory = Routes.reachVia(jn, p.routeIp!!) ?: throw IllegalStateException("joined, but the PC doesn't answer")
                 p.activeRoute = "hotspot"
                 // Move the control connection onto the hotspot.
-                val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, jn.factory)
+                val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, p.routeFactory ?: jn.factory)
                 val cc = ControlConn(c, outgoing = true)
                 cc.send(Core.hello())
                 kotlin.concurrent.thread(isDaemon = true) { cc.loop() }
@@ -627,6 +678,7 @@ object RouteSwitch {
     }
 
     /** Leftovers from the race or an earlier switch, before a new hotspot test. */
+    fun hasLeftover() = joined != null
     fun leaveLeftovers() { joined?.leave(); joined = null; peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
 
     /** Called when a transfer ends. The PC decides when to go back; nothing to do here yet. */
@@ -642,6 +694,7 @@ object RouteSwitch {
     fun lost() { peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
 
     private fun clear(p: Peer) {
+        Routes.unbind()
         joined?.leave(); joined = null
         p.routeIp = null; p.routeFactory = null; p.activeRoute = null
         p.control?.let { if (Proto.routeOf(it.remoteIp) != "router") it.close() }

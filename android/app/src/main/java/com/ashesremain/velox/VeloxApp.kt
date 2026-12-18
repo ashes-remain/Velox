@@ -37,7 +37,14 @@ class VeloxService : Service() {
     @SuppressLint("WakelockTimeout")
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == "stop") {
+            // Closing Velox closes its links properly: everything goes back to how it was.
+            kotlin.concurrent.thread(isDaemon = true) {
+                try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
+                stopSelf()
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(

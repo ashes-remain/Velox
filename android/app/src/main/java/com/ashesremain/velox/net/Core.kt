@@ -35,6 +35,31 @@ class ResumeEvent(val xfer: String, val title: String, override val time: Long =
     @Volatile var text = ""
     @Volatile var answered = false
 }
+/**
+ * A speed test's results, kept in the chat on both devices: a short summary, and the whole log behind a tap.
+ */
+class ResultEvent(val title: String, val lines: List<String>, val log: List<String>, override val time: Long = now()) : Event() {
+    companion object {
+        /** Builds the card from a race result and the log as it was shown. */
+        fun from(j: JSONObject, log: List<String>): ResultEvent {
+            val w = j.optString("winner")
+            val out = mutableListOf<String>()
+            val rs = j.optJSONArray("routes")
+            if (rs != null) for (i in 0 until rs.length()) {
+                val o = rs.getJSONObject(i)
+                val r = o.optString("route"); val name = Proto.routeLabel(r) + if (r == w) " ⭐" else ""
+                out += if (o.optBoolean("ok"))
+                    "$name: up ${SpeedState.mb(o.optDouble("up"))} · down ${SpeedState.mb(o.optDouble("down"))}" +
+                        (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
+                        (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+                else "$name: not available (${o.optString("note")})"
+            }
+            j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
+            if (j.optLong("secs") > 0) out += "Took ${j.optLong("secs")} s"
+            return ResultEvent(if (w.isNotEmpty()) "Speed test · ${Proto.routeLabel(w)} fastest" else "Speed test · no working route", out, log.takeLast(200))
+        }
+    }
+}
 /** A note in the chat. [remote]: it happened on the other device and was mirrored here. */
 class InfoEvent(val text: String, override val time: Long = now(), val remote: Boolean = false) : Event()
 class TransferEvent(
@@ -118,6 +143,8 @@ class Peer(val id: String) {
     @Volatile var sentManual: String? = null
     /** Messages and transfers from this device you haven't seen (a batch counts once). */
     @Volatile var unread = 0
+    /** The Velox version the other device runs (from its hello). */
+    @Volatile var version = ""
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
     @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
@@ -543,6 +570,7 @@ object Core {
             val p = peerFor(j.getString("id"))
             p.name = j.optString("name", p.name)
             p.plat = j.optString("plat", p.plat)
+            p.version = j.optString("ver", p.version)
             cc.peer = p
             if (!j.optBoolean("once")) {
                 val old = p.control
@@ -626,6 +654,12 @@ object Core {
             "route_state" -> onRouteState(p, j)
             "xfer_streams" -> Receiver.setStreams(j.optString("xfer"), j.optInt("n"))
             "race_result" -> SpeedState.onRaceResult(p, j)
+            "results_table" -> SpeedState.onTable(p, j)
+            "log_req" -> cc.send(Proto.obj("t" to "log_resp", "text" to Dbg.text()))
+            "log_resp" -> pending["log:" + p.id]?.complete(j)
+            "clean_done" -> pending["clean:" + p.id]?.complete(j)
+            "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
+            "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
             "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
             // Auto-switch (the Windows app decides and sets the route up)
             "route_join" -> thread(isDaemon = true) { RouteSwitch.join(p, j) }

@@ -73,6 +73,7 @@ object History {
         is ResumeEvent -> null
         is TextEvent -> JSONObject().put("k", "text").put("mine", e.mine).put("text", e.text).put("time", e.time).put("pending", e.pending)
         is InfoEvent -> JSONObject().put("k", "info").put("text", e.text).put("time", e.time)
+        is ResultEvent -> JSONObject().put("k", "result").put("title", e.title).put("lines", JSONArray(e.lines)).put("log", JSONArray(e.log)).put("time", e.time)
         is TransferEvent -> JSONObject().put("k", "xfer").put("xfer", e.xfer).put("mine", e.mine).put("title", e.title)
             .put("total", e.total).put("files", e.files).put("time", e.time).put("done", e.shown())
             .put("status", e.status).put("finished", e.finished).put("ok", e.ok)
@@ -84,6 +85,9 @@ object History {
     private fun fromJson(j: JSONObject): Event? = when (j.optString("k")) {
         "text" -> TextEvent(j.optBoolean("mine"), j.optString("text"), j.optLong("time")).apply { pending = j.optBoolean("pending") }
         "info" -> InfoEvent(j.optString("text"), j.optLong("time"))
+        "result" -> ResultEvent(j.optString("title"),
+            j.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+            j.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(), j.optLong("time"))
         "xfer" -> TransferEvent(j.optString("xfer"), j.optBoolean("mine"), j.optString("title"),
             j.optLong("total"), j.optInt("files"), j.optLong("time")).apply {
             done.set(j.optLong("done")); confirmed.set(j.optLong("done"))

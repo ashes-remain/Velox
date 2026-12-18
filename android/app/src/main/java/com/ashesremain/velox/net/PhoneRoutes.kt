@@ -57,6 +57,38 @@ object PhoneSwitch {
 
     fun saveDirect(p: Peer, ok: Boolean, mbps: Double) = saveRoute(p, "direct", ok, mbps)
 
+    /**
+     * A test is about to start: drop every leftover (a side connection to a PC hotspot, links with other devices,
+     * a hotspot or group nobody uses), so the test measures the route alone. Returns what was closed.
+     */
+    fun cleanSlate(p: Peer): List<String> {
+        val closed = mutableListOf<String>()
+        try {
+            if (RouteSwitch.hasLeftover()) { RouteSwitch.leaveLeftovers(); closed += "PC hotspot connection" }
+            for (q in Core.peers.value) if (q.plat != "windows" && q.activeRoute != null && q.manualRoute == null) {
+                closed += "${label(q.activeRoute!!)} link with ${q.name}"; deactivate(q, say = false)
+            }
+            if (PhoneHotspot.hosting) { PhoneHotspot.stopHosting(); closed += "phone hotspot" }
+            val directInUse = Core.peers.value.any { it.activeRoute == "direct" && it.routeIp != null }
+            if (Routes.hosting && !directInUse) { Routes.removeP2p(); closed += "Wi-Fi Direct group" }
+            if (Routes.joinedP2p && !directInUse) { Routes.leaveP2p(); closed += "joined Wi-Fi Direct group" }
+        } catch (e: Exception) { Dbg.log("test", "clean: ${e.message}") }
+        if (closed.isNotEmpty()) SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
+        return closed
+    }
+
+    /** This phone's latest result per route with another phone (the same table the other phone builds). */
+    fun table(p: Peer): JSONArray {
+        val out = JSONArray()
+        val r = load(routerKey(p))
+        if (r.has("score")) out.put(JSONObject().put("route", "router").put("mbps", r.optDouble("score")).put("ok", true).put("at", r.optLong("at")))
+        val all = load("rs_${p.id}")
+        for (k in listOf("direct", "hotspot")) all.optJSONObject(k)?.let {
+            out.put(JSONObject().put("route", k).put("mbps", it.optDouble("score")).put("ok", it.optBoolean("ok")).put("at", it.optLong("at")))
+        }
+        return out
+    }
+
     private fun failedRecently(p: Peer, route: String) = now() - prefs().getLong("rf_${p.id}_$route", 0) < RECENT_FAIL
 
     // ---- the way that works for this pair ----
@@ -98,7 +130,9 @@ object PhoneSwitch {
 
     /** Another phone asks us to host or join: refused while we test, or while we set something up ourselves. */
     fun refuse(p: Peer): Boolean {
-        if (SpeedState.running.value) return true
+        // A test is running: only the device it's with may set things up (it leads the test). Earlier this
+        // turned the PC down in a test the phone itself had asked the PC to run.
+        if (SpeedState.running.value && SpeedState.peer?.id != p.id) return true
         val w = setupWith ?: return false
         return !(w == p.id && Core.myId > p.id)   // both started at once with each other: the higher id gives way
     }
@@ -383,7 +417,7 @@ object PhoneSwitch {
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
                     if (p.manualRoute != null || Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); continue }
-                    if (now() - lastBusy > if (noRouterHold) 300_000 else 15_000) { deactivate(p); break }
+                    // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
                 }
             } finally { watching = false }
         }
@@ -448,7 +482,27 @@ object PhoneSwitch {
      * "Approve hotspot": joins the hotspot once with plenty of time, so you can tap Connect on Android's prompt.
      * Android remembers that approval; from then on Velox joins it by itself, without a prompt. Then back to Auto.
      */
+    /** Velox is closing: every open link goes back to how it was (PCs are told to close theirs). */
+    fun closeAll() {
+        for (q in Core.peers.value) {
+            if (q.activeRoute == null) continue
+            if (q.plat == "windows") Core.sendAny(q, Proto.obj("t" to "route_close")) else deactivate(q, say = false)
+        }
+        RouteSwitch.leaveLeftovers()
+        Routes.unbind()
+        if (PhoneHotspot.hosting) PhoneHotspot.stopHosting()
+        if (Routes.hosting) Routes.removeP2p()
+    }
+
+    /** A test runs here or on the other device: routes stay as they are until it ends. */
+    fun testBusy(p: Peer): Boolean {
+        val busy = SpeedState.running.value || (SpeedState.remote.value != null && now() - SpeedState.remoteAt < 30_000)
+        if (busy) p.add(InfoEvent("A speed test is running: change the route when it ends"))
+        return busy
+    }
+
     fun approveHotspot(p: Peer) {
+        if (testBusy(p)) return
         p.add(InfoEvent("Approving the hotspot: tap Connect on Android's pop-up when it shows (only needed once)"))
         val before = p.manualRoute
         setManual(p, "hotspot")
@@ -461,6 +515,7 @@ object PhoneSwitch {
     }
 
     fun setManual(p: Peer, route: String) {
+        if (testBusy(p)) return
         if (p.plat == "windows") {
             // The PC decides and sets it up; we only ask (over the link, or Bluetooth when there is none).
             p.manualRoute = route.takeIf { it != "auto" }
@@ -539,6 +594,12 @@ object PhoneSwitch {
      */
     fun runTest(p: Peer, route: String) {
         if (route == "current") { runCurrent(p); return }
+        cleanSlate(p)
+        // The other phone drops its leftovers too.
+        val cf = java.util.concurrent.CompletableFuture<JSONObject>()
+        Core.pending["clean:" + p.id] = cf
+        if (Core.send(p, Proto.obj("t" to "clean_slate"))) try { cf.get(6, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+        Core.pending.remove("clean:" + p.id)
         val deep = route != "all"
         allRace = !deep
         val started = now()
@@ -612,7 +673,8 @@ object PhoneSwitch {
                 "links" to JSONObject().put("mine", mine).put("theirs", theirs ?: JSONObject()))
             SpeedState.line("Done in ${(now() - started) / 1000} s")
             // Both phones keep the results (the sender decides the route, whichever phone ran the test).
-            Core.send(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "ways" to ways))
+            Core.send(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "ways" to ways,
+                "winner" to winner, "verdict" to verdict, "secs" to (now() - started) / 1000))
             SpeedState.onRaceResult(p, res)
         } finally { allRace = false }
     }
@@ -642,6 +704,7 @@ object PhoneSwitch {
     fun onRaceShare(p: Peer, j: JSONObject) {
         if (SpeedState.remote.value == p.id) SpeedState.remote.value = null
         val routes = j.optJSONArray("routes") ?: return
+        p.add(ResultEvent.from(j, SpeedState.lines.value))
         for (i in 0 until routes.length()) {
             val o = routes.getJSONObject(i)
             val r = o.optString("route"); val ok = o.optBoolean("ok"); val sc = minOf(o.optDouble("up"), o.optDouble("down"))

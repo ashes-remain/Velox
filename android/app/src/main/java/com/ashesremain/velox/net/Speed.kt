@@ -53,6 +53,18 @@ object Speed {
         // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
         val first = maxOf(8, saved)
         val secs0 = if (route == "router") 3 else 4
+        // A new link starts slow (Wi-Fi rate, TCP ramp-up): a warm-up second first, not counted. Before calling a
+        // link dead, knock a few times and log exactly why it doesn't answer.
+        if (route != "router") {
+            var why = probe(ip, factory)
+            var tries = 1
+            while (why != null && tries < 4 && !Budget.over()) { Budget.sleep(1000); why = probe(ip, factory); tries++ }
+            if (why != null) {
+                Dbg.log("test", "$label: no answer from $ip after $tries tries: $why")
+                if (Budget.active) { SpeedState.line("$label: no data gets through ($why); skipping"); return Triple(0.0, 0.0, first) }
+            }
+            upload(ip, 1, first, factory)
+        }
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
@@ -65,6 +77,12 @@ object Speed {
             val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
             SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
             if (minOf(u, d) > best * 1.05) { best = minOf(u, d); up = u; down = d; bestN = n }
+        }
+        // 8 again at the end, so it's compared fairly (the first run can still carry some warm-up).
+        if (Budget.left() >= 7000) {
+            val u = upload(ip, 3, first, factory); val d = download(ip, 3, first, factory)
+            SpeedState.line("$label · $first streams (again): up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
+            if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = first }
         }
         return Triple(up, down, bestN)
     }
@@ -87,6 +105,12 @@ object Speed {
         try { while (now() < until && !Budget.stopped) Thread.sleep(100) } catch (_: InterruptedException) { return@thread }
         synchronized(socks) { socks.forEach { try { it.close() } catch (_: Exception) {} } }
     }
+
+    /** Null if Velox on [ip] answers; otherwise why not (refused, timed out, no route…). */
+    fun probe(ip: String, factory: SocketFactory = SocketFactory.getDefault()): String? = try {
+        factory.createSocket().use { s -> s.connect(java.net.InetSocketAddress(ip, Proto.PORT), 2500) }
+        null
+    } catch (e: Exception) { e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "") }
 
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
@@ -244,8 +268,24 @@ object SpeedState {
         }
         val w = j.optString("winner")
         line(if (w.isNotEmpty()) "Fastest route: ${label(w)}" else "Race finished: no working route")
-        p.add(InfoEvent(if (w.isNotEmpty()) "Route race: ${label(w)} was fastest" else "Route race finished"))
+        // The results stay in the chat (both devices), with the whole log behind a tap.
+        p.add(ResultEvent.from(j, lines.value))
         running.value = false
+    }
+
+    /** The latest result per route with the PC (its table, so both show the same "best"). */
+    val tables = MutableStateFlow<Map<String, JSONArray>>(emptyMap())
+    fun onTable(p: Peer, j: JSONObject) {
+        val a = j.optJSONArray("routes") ?: return
+        Core.ctx.prefs().edit().putString("tbl_${p.id}", a.toString()).apply()
+        tables.value = tables.value + (p.id to a)
+    }
+
+    /** The results table for [p]: the PC's (shared), or built from this phone's own saved results. */
+    fun table(p: Peer): JSONArray {
+        tables.value[p.id]?.let { return it }
+        Core.ctx.prefs().getString("tbl_${p.id}", null)?.let { return try { JSONArray(it) } catch (_: Exception) { JSONArray() } }
+        return PhoneSwitch.table(p)
     }
 
     fun label(route: String) = when (route) {

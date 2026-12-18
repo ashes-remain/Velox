@@ -16,6 +16,9 @@ import com.ashesremain.velox.net.Alerts
 import com.ashesremain.velox.net.Core
 import com.ashesremain.velox.ui.VeloxUi
 
+/** The update check runs once per app start. */
+private var updateChecked = false
+
 class MainActivity : ComponentActivity() {
     /** Bumped whenever the user comes back to the app, so permission states refresh. */
     val resumes = androidx.compose.runtime.mutableIntStateOf(0)
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Core.start(this)
+        if (!updateChecked) { updateChecked = true; com.ashesremain.velox.net.Logs.checkUpdate() }
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
         if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }

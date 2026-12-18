@@ -466,6 +466,7 @@ public static class Node
             var p0 = PeerFor(Proto.S(j, "id"));
             p0.Name = Proto.S(j, "name", p0.Name);
             p0.Plat = Proto.S(j, "plat", p0.Plat);
+            p0.Version = Proto.S(j, "ver", p0.Version);
             cc.Peer = p0;
             if (!Proto.B(j, "once"))
             {
@@ -491,6 +492,7 @@ public static class Node
                     while (p0.PendingLines.TryPeek(out var l) && Send(p0, Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
                     while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
                     p0.SentState = ""; Publish();
+                    if (p0.Plat == "android") Send(p0, RouteSwitch.TableMsg(p0));
                 }, "reconnected");
                 if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
                 else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
@@ -535,7 +537,18 @@ public static class Node
             case "resume_offer": Resume.OnOffer(p, j); break;
             case "resume_info": Resume.OnInfo(p, j); break;
             case "resume_answer": Resume.OnAnswer(p, j); break;
-            case "route_set": { var r = Proto.S(j, "route"); Bg(() => RouteSwitch.SetManual(p, r), "manual"); } break;
+            case "route_set":
+                {
+                    var r = Proto.S(j, "route");
+                    // No route changes while a test runs: they'd fight the test over the same link.
+                    if (Race.Running) { Send(p, Proto.Obj(("t", "note"), ("text", "A speed test is running: change the route when it ends"))); break; }
+                    Bg(() => RouteSwitch.SetManual(p, r), "manual");
+                }
+                break;
+            case "route_close": Bg(() => { if (!Race.Running) RouteSwitch.Deactivate(p); }, "back-to-router"); break;
+            case "clean_done": Complete("clean:" + p.Id); break;
+            case "log_req": cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); break;
+            case "log_resp": Complete("log:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
             case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;

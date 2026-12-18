@@ -153,6 +153,8 @@ public sealed class TransferItem : EventItem
         get
         {
             if (StartMs == 0) return Finished && Ok && Skipped >= Total ? "100%" : "";
+            // A tiny file is done before a speed means anything: "instant" instead of "0.0 MB/s".
+            if (Finished && Ok && ActiveMs < 1000) return "100% · instant";
             var s = $"{(int)Percent}% · {Fmt.MB(Mbps)}";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
             if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
@@ -193,6 +195,9 @@ public sealed class Peer : Notify
     public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
     /// <summary>Messages and transfers from this device you haven't seen (a batch counts once).</summary>
     public int Unread { get; set; }
+    /// <summary>The Velox version the other device runs (from its hello).</summary>
+    public string Version { get; set; } = "";
+    public bool VersionDiffers => Version.Length > 0 && Version != Proto.Version;
     /// <summary>A transfer with this device stopped and you haven't looked yet (red badge).</summary>
     public bool UnreadStopped { get; set; }
     public bool HasUnread => Unread > 0 || UnreadStopped;

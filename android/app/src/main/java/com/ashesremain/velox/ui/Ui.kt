@@ -202,6 +202,11 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             Icon(Icons.Filled.Bolt, null, tint = Yellow)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
+                val newer by Logs.newer.collectAsState()
+                newer?.let { v ->
+                    Text("Velox $v is out · tap for Releases", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.clickable { openReleases(ctxOf()) }.padding(bottom = 4.dp))
+                }
                 Text("Ready to receive as ${Core.myName}", color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 val band = link.optString("band")
                 Text(
@@ -284,6 +289,7 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is InfoEvent -> last.text
                     is ResumeEvent -> "Continue ${last.title}?"
+                    is ResultEvent -> last.title
                     null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = if (unseen) TextHi else TextLo, fontWeight = if (unseen) FontWeight.Bold else FontWeight.Normal,
@@ -304,6 +310,54 @@ fun ago(t: Long): String {
 }
 
 // ---------------------------------------------------------------- chat
+/** A speed test's results, kept in the chat. Tap for the whole log. */
+@Composable
+fun ResultEventCard(e: ResultEvent) {
+    var open by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1).clickable { open = true }.padding(14.dp)
+    ) {
+        Text(e.title, color = Yellow, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        for (l in e.lines) Text(l, color = TextHi, fontSize = 13.sp)
+        Text(timeFmt.format(Date(e.time)) + if (e.log.isNotEmpty()) " · tap for the full log" else "", color = TextLo, fontSize = 11.sp)
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        title = { Text(e.title) },
+        text = {
+            Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                for (l in e.log.ifEmpty { e.lines }) Text(l, fontSize = 12.sp, modifier = Modifier.copyOnLongPress(l))
+            }
+        }
+    )
+}
+
+/** The latest result per route (the same table on both devices), with its age. Old ones are greyed. */
+@Composable
+fun TableCard(p: Peer) {
+    val tables by SpeedState.tables.collectAsState()
+    val race by SpeedState.race.collectAsState()
+    val t = remember(tables, race) { SpeedState.table(p) }
+    if (t.length() == 0) return
+    val rows = (0 until t.length()).map { t.getJSONObject(it) }
+    fun fresh(o: org.json.JSONObject) = now() - o.optLong("at") < 24 * 3600_000L
+    val best = rows.filter { it.optBoolean("ok") && fresh(it) }.maxByOrNull { it.optDouble("mbps") }
+    VCard {
+        Text("Latest per route", color = TextHi, fontWeight = FontWeight.SemiBold)
+        for (o in rows.sortedByDescending { it.optDouble("mbps") }) {
+            val win = o === best
+            Row(Modifier.fillMaxWidth()) {
+                Text(Proto.routeLabel(o.optString("route")) + if (win) " · best" else "", color = if (win) Yellow else if (fresh(o)) TextHi else TextLo,
+                    fontWeight = if (win) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text((if (o.optBoolean("ok")) SpeedState.mb(o.optDouble("mbps")) else "failed") + " · " + ago(o.optLong("at")),
+                    color = if (win) Yellow else TextLo, fontSize = 13.sp)
+            }
+        }
+        best?.let { Text("Best: ${Proto.routeLabel(it.optString("route"))} at ${SpeedState.mb(it.optDouble("mbps"))}", color = TextLo, fontSize = 12.sp) }
+    }
+}
+
 /** The other device is running a speed test with this one: its log, live, with Stop. Tap for the full log. */
 @Composable
 fun RemoteTestCard(p: Peer, tick: Long, onOpen: () -> Unit) {
@@ -368,6 +422,24 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
         }
         HorizontalDivider(color = Line)
+        // Both devices should run the same Velox (the way they talk changes between versions).
+        if (p.version.isNotEmpty() && p.version != Proto.VERSION) Text(
+            "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: update ${if (Logs.newerThan(Proto.VERSION, p.version)) p.name else "this phone"} · tap for Releases",
+            color = Color(0xFF17140A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Yellow)
+                .clickable { openReleases(ctxOf()) }.padding(10.dp)
+        )
+        // An open fast link stays open (like Feem/SHAREit); this is the way back.
+        if (p.activeRoute != null || (p.plat == "windows" && p.route != "router" && p.online)) Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("On ${Proto.routeLabel(p.route)}: stays open while Velox runs", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                    Thread { if (p.plat == "windows") Core.send(p, Proto.obj("t" to "route_close")) else PhoneSwitch.deactivate(p) }.start()
+                }.padding(6.dp))
+        }
         ManualJoinBanner()
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(events) { e -> EventView(e, tick, p) }
@@ -410,6 +482,15 @@ fun VChip(label: String, icon: ImageVector, onClick: () -> Unit) {
 
 private val timeFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
 
+/** Opens the GitHub Releases page (and nothing more). */
+fun openReleases(ctx: android.content.Context) {
+    try {
+        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases"))
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {}
+}
+fun ctxOf(): android.content.Context = Core.ctx
+
 /** Long-press copies the text (with a short "Copied" note where Android doesn't show its own). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.copyOnLongPress(text: String): Modifier = composed {
@@ -443,6 +524,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
+        is ResultEvent -> ResultEventCard(e)
         is ResumeEvent -> {
             Core.tick.collectAsState().value
             Column(
@@ -515,7 +597,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                buildString {
+                if (e.finished && e.ok && e.startMs > 0 && e.activeMs() < 1000) "100% · instant" else buildString {
                     append("${(pct * 100).toInt()}%")
                     if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
@@ -629,6 +711,13 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox log", Dbg.text()))
                             android.widget.Toast.makeText(act, "Debug log copied: paste it to Claude", android.widget.Toast.LENGTH_SHORT).show()
                         })
+                        DropdownMenuItem(text = { Text("Collect both logs") }, onClick = {
+                            more = false
+                            Thread {
+                                val f = Logs.collectBoth(p)
+                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Both logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
+                            }.start()
+                        })
                         DropdownMenuItem(text = { Text("Export history") }, onClick = {
                             more = false; val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
                         })
@@ -645,6 +734,7 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
             if (lines.isNotEmpty()) VCard { lines.takeLast(12).forEach { Text(it, color = TextLo, fontSize = 13.sp) } }
             race?.let { RaceCard(it) }
             result?.let { ResultCard(it) }
+            TableCard(p)
             if (endurance.isNotEmpty()) VCard {
                 Text("Endurance (MB/s, each second)", color = TextHi, fontWeight = FontWeight.SemiBold)
                 Text(endurance.joinToString("  ") { SpeedState.fmt(it / 8) }, color = TextLo, fontSize = 12.sp)

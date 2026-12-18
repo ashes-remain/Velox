@@ -110,18 +110,20 @@ public partial class MainWindow : Window
         if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; return; }
         var sum = RouteSwitch.Summary(p);
         NoTestText.Visibility = sum.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        double best = sum.Where(x => x.ok).Select(x => x.mbps).DefaultIfEmpty(0).Max();
+        // One table, one answer: "best" is the fastest fresh result, and the line below says the same.
+        bool Fresh((string route, double mbps, bool ok, long at) x) => Proto.NowMs() - x.at < RouteSwitch.FreshMs;
+        double best = sum.Where(x => x.ok && Fresh(x)).Select(x => x.mbps).DefaultIfEmpty(0).Max();
         var res = Application.Current.Resources;
         var bars = new List<RouteBar>();
         foreach (var route in new[] { "hotspot", "direct", "router" })
         {
             var e = sum.FirstOrDefault(x => x.route == route);
             if (e.route == null) continue;
-            bool win = e.ok && e.mbps > 0 && e.mbps >= best;
+            bool win = e.ok && e.mbps > 0 && Fresh(e) && e.mbps >= best;
             bars.Add(new RouteBar
             {
                 Name = Race.Label(route) + (win ? " · best" : ""),
-                Value = e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed",
+                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : ""),
                 Percent = best > 0 && e.ok ? Math.Clamp(e.mbps / best * 100, 2, 100) : 0,
                 NameBrush = (System.Windows.Media.Brush)res[win ? "TextHi" : "TextLo"],
                 ValueBrush = (System.Windows.Media.Brush)res[win ? "Yellow" : e.ok ? "TextLo" : "Red"],
@@ -132,7 +134,8 @@ public partial class MainWindow : Window
         RouteBars.ItemsSource = bars;
         long at = sum.Select(x => x.at).DefaultIfEmpty(0).Max();
         LastTestAge.Text = at > 0 ? Ago(at) : "";
-        VerdictText.Text = Settings.Get("verdict_" + p.Id);
+        var b = RouteSwitch.BestOf(p);
+        VerdictText.Text = b is { } bb ? $"Best: {Race.Label(bb.route)} at {Fmt.N(bb.mbps / 8)} MB/s" : "";
     }
 
     static string Ago(long ms)
@@ -407,7 +410,7 @@ public partial class MainWindow : Window
             "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
             "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
             "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
-            "direct" => Wlan.HasWifi() ? "Deep test of Wi-Fi Direct. The PC goes offline during this test." : "Not available: this PC has no Wi-Fi adapter.",
+            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Deep test of Wi-Fi Direct (this PC keeps its internet over the cable)." : "Deep test of Wi-Fi Direct. The PC goes offline during this test.") : "Not available: this PC has no Wi-Fi adapter.",
             _ => "Quick race over every route (at most 90 s). The winner is saved for automatic switching."
         };
     }
