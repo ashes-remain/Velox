@@ -294,9 +294,11 @@ public partial class MainWindow
     /// Windows draws the title bar light unless asked: dark on Windows 10 (1809+) and 11, and on Windows 11 the
     /// title bar and border take Velox's own background color.
     /// </summary>
-    void DarkFrame()
+    void DarkFrame() => DarkFrameOf(this);
+
+    public static void DarkFrameOf(Window w)
     {
-        var h = new WindowInteropHelper(this).Handle;
+        var h = new WindowInteropHelper(w).Handle;
         if (h == IntPtr.Zero) return;
         int on = 1;
         if (DwmSetWindowAttribute(h, 20, ref on, 4) != 0) DwmSetWindowAttribute(h, 19, ref on, 4);

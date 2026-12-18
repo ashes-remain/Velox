@@ -80,6 +80,17 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Closing Velox closes its links properly: the PC rejoins its Wi-Fi, a hotspot it started stops.
+        try
+        {
+            var t = Task.Run(() =>
+            {
+                foreach (var p in Core.Node.AllPeers()) if (p.ActiveRoute != null) try { Core.RouteSwitch.Deactivate(p); } catch { }
+                if (Core.Hotspot.OursOn) try { Core.Hotspot.StopAsync().Wait(5000); } catch { }
+            });
+            t.Wait(12000);
+        }
+        catch { }
         try { _single?.ReleaseMutex(); } catch { }
         base.OnExit(e);
         // Background threads (server, discovery) must not keep the process alive.

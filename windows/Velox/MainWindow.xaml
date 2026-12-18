@@ -49,6 +49,18 @@
             </Border>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type core:ResultItem}">
+            <Border HorizontalAlignment="Stretch" MaxWidth="520" CornerRadius="16" Padding="14,10" Margin="0,6"
+                    Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    Cursor="Hand" ToolTip="Click for the whole log" MouseLeftButtonUp="OnResultClick">
+                <StackPanel>
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}"/>
+                    <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding TimeText, StringFormat={}{0} · click for the whole log}" FontSize="11" Foreground="{StaticResource TextLo}" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type core:InfoItem}">
             <TextBlock Text="{Binding Text}" Foreground="{StaticResource TextLo}" FontSize="12" Margin="4,6" HorizontalAlignment="Center" TextWrapping="Wrap"
                        MouseLeftButtonUp="OnCopyClick" Background="Transparent">
@@ -125,6 +137,10 @@
                             <TextBlock x:Name="LinkText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                             <TextBlock x:Name="BtText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                         </StackPanel>
+                    </Border>
+                    <Border x:Name="UpdateBar" Visibility="Collapsed" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
+                            CornerRadius="12" Padding="12,8" Margin="0,0,0,10" Cursor="Hand" MouseLeftButtonUp="OnOpenReleases">
+                        <TextBlock x:Name="UpdateText" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
                     </Border>
                     <Border x:Name="PortBanner" Visibility="Collapsed" Background="{StaticResource Yellow}" CornerRadius="12" Padding="12" Margin="0,0,0,10">
                         <TextBlock TextWrapping="Wrap" Foreground="#17140A" FontWeight="SemiBold" FontSize="12"
@@ -257,6 +273,20 @@
                         </StackPanel>
                     </DockPanel>
                 </Border>
+                <StackPanel DockPanel.Dock="Top">
+                    <!-- Both devices should run the same Velox. -->
+                    <Border x:Name="VersionBar" Visibility="Collapsed" Margin="20,8,20,0" Padding="12,8" CornerRadius="10" Background="{StaticResource Yellow}"
+                            Cursor="Hand" MouseLeftButtonUp="OnOpenReleases">
+                        <TextBlock x:Name="VersionText" Foreground="Black" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                    </Border>
+                    <!-- An open fast link stays open while Velox runs (like Feem/SHAREit); this is the way back. -->
+                    <Border x:Name="LinkBar" Visibility="Collapsed" Margin="20,8,20,0" Padding="12,6" CornerRadius="10" Background="{StaticResource Surface1}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Back to router" Style="{StaticResource Btn}" Click="OnBackToRouter"/>
+                            <TextBlock x:Name="LinkBarText" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
                 <Border DockPanel.Dock="Bottom" Margin="20,8,20,16" Padding="8" CornerRadius="14" BorderBrush="#3A3A42" BorderThickness="1" Background="{StaticResource Side}">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
@@ -303,6 +333,7 @@
                                     <ContextMenu>
                                         <MenuItem x:Name="EnduranceItem" Header="60 s endurance" Click="OnEndurance"/>
                                         <MenuItem Header="Copy debug log" Click="OnCopyLog"/>
+                                        <MenuItem Header="Collect both logs" Click="OnBothLogs"/>
                                         <MenuItem Header="Export history" Click="OnExport"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>

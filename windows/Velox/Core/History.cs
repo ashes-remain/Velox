@@ -95,6 +95,8 @@ public static class History
     {
         TextItem t => Proto.Obj(("k", "text"), ("mine", t.Mine), ("text", t.Text), ("time", Ms(t.Time)), ("pending", t.Pending)),
         InfoItem i => Proto.Obj(("k", "info"), ("text", i.Text), ("time", Ms(i.Time))),
+        ResultItem r => Proto.Obj(("k", "result"), ("title", r.Title), ("lines", new JsonArray(r.Lines.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())),
+            ("log", new JsonArray(r.Log.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())), ("time", Ms(r.Time))),
         TransferItem x => Proto.Obj(("k", "xfer"), ("xfer", x.Xfer), ("mine", x.Mine), ("title", x.Title), ("total", x.Total),
             ("files", x.Files), ("time", Ms(x.Time)), ("done", x.Shown), ("status", x.Status), ("finished", x.Finished),
             ("ok", x.Ok), ("start", x.StartMs), ("activeMs", x.ActiveMs), ("detail", x.Detail), ("streams", x.Streams),
@@ -109,6 +111,10 @@ public static class History
         {
             case "text": return new TextItem(Proto.B(j, "mine"), Proto.S(j, "text")) { Time = time, Pending = Proto.B(j, "pending") };
             case "info": return new InfoItem(Proto.S(j, "text")) { Time = time };
+            case "result":
+                return new ResultItem(Proto.S(j, "title"),
+                    j["lines"] is JsonArray la ? la.Select(x => x?.GetValue<string>() ?? "").ToList() : new List<string>(),
+                    j["log"] is JsonArray lg ? lg.Select(x => x?.GetValue<string>() ?? "").ToList() : new List<string>()) { Time = time };
             case "xfer":
                 var x = new TransferItem(Proto.S(j, "xfer"), Proto.B(j, "mine"), Proto.S(j, "title"), Proto.L(j, "total"), Proto.I(j, "files"))
                 { Time = time };

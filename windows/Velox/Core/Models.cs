@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -49,6 +50,36 @@ public sealed class TextItem : EventItem
     public bool Pending { get => _pending; set { _pending = value; On(); On(nameof(TimeLine)); } }
     public string TimeLine => TimeText + (Pending ? "  ·  waiting to send" : "");
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+}
+
+/// <summary>A speed test's results, kept in the chat on both devices; the whole log behind a click.</summary>
+public sealed class ResultItem : EventItem
+{
+    public ResultItem(string title, List<string> lines, List<string> log) { Title = title; Lines = lines; Log = log; }
+    public string Title { get; }
+    public List<string> Lines { get; }
+    public List<string> Log { get; }
+    public string Body => string.Join("\n", Lines);
+
+    public static ResultItem From(JsonObject r, IEnumerable<string> log)
+    {
+        var w = Proto.S(r, "winner");
+        var lines = new List<string>();
+        if (r["routes"] is JsonArray arr)
+            foreach (var n in arr)
+            {
+                var o = n!.AsObject();
+                var route = Proto.S(o, "route");
+                var name = Race.Label(route) + (route == w ? " ⭐" : "");
+                lines.Add(Proto.B(o, "ok")
+                    ? $"{name}: up {Fmt.MB(Proto.D(o, "up"))} · down {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    : $"{name}: not available ({Proto.S(o, "note")})");
+            }
+        if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
+        if (Proto.L(r, "secs") > 0) lines.Add($"Took {Proto.L(r, "secs")} s");
+        var title = w.Length > 0 ? $"Speed test · {Race.Label(w)} fastest" : "Speed test · no working route";
+        return new ResultItem(title, lines, log.TakeLast(200).ToList());
+    }
 }
 
 public sealed class InfoItem : EventItem

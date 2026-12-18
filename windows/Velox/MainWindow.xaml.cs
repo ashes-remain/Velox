@@ -20,10 +20,18 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         SetupAlerts();
+        Velox.Core.Logs.CheckUpdate();
+        // One firewall rule for every Velox version: Windows asks once for admin permission.
+        if (Settings.Get("fw_asked") != "1") { Settings.Set("fw_asked", "1"); Task.Run(() => Velox.Core.Logs.EnsureFirewallRule(ask: true)); }
         PeerList.ItemsSource = Node.Peers;
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
-        Race.Finished += r => Ui.Run(() => { ShowRace(r); RefreshBars(); });
+        Race.Finished += r => Ui.Run(() =>
+        {
+            ShowRace(r); RefreshBars();
+            // The results stay in that device's chat, with the whole log behind a click.
+            Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList()));
+        });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -47,6 +55,7 @@ public partial class MainWindow : Window
             if (_peer == null) return;
             PeerStatus.Text = _peer.StatusText;
             if (RouteModePick.IsEnabled) ShowRouteMode();
+            ShowBars();
         });
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         int n = 0, shownCount = -1;
@@ -55,6 +64,7 @@ public partial class MainWindow : Window
             n++;
             if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
             if (n % 2 == 0) TickAlerts();
+            if (n % 10 == 0) { ShowBars(); ShowUpdate(); }
             // The open chat always shows its latest items (and the newest one is scrolled into view).
             if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
             if (_peer != null && _peer.Events.Count != shownCount)
@@ -160,7 +170,8 @@ public partial class MainWindow : Window
         if (_settingMode || _peer == null || RouteModePick.SelectedItem is not ComboBoxItem it) return;
         var p = _peer; var route = (string)it.Tag;
         if ((p.ManualRoute ?? "auto") == route) return;
-        if (route == "direct" && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) until you change the route back. Continue?",
+        if (Race.Running || _testing) { AddSpeedLine("A speed test is running: change the route when it ends."); ShowRouteMode(); return; }
+        if (route == "direct" && !Lan.All().Any(a => a.Wired) && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) until you change the route back. Continue?",
                 "Velox", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) { ShowRouteMode(); return; }
         RouteModePick.IsEnabled = false;
         Task.Run(() => { try { RouteSwitch.SetManual(p, route); } finally { Ui.Run(() => { RouteModePick.IsEnabled = true; ShowRouteMode(); }); } });
@@ -182,6 +193,7 @@ public partial class MainWindow : Window
         RefreshBars();
         ScrollToEnd();
         ClearOpenChat();
+        ShowBars();
         _peer.Events.CollectionChanged -= OnEventsChanged;
         _peer.Events.CollectionChanged += OnEventsChanged;
     }
@@ -392,6 +404,77 @@ public partial class MainWindow : Window
         // While a test runs the button stops it (every test ends within 90 s anyway).
         TestBtn.Content = on ? "Stop" : "Test";
         TestBtn.IsEnabled = true;
+    }
+
+    // ---------------- results card, link bar, versions, logs ----------------
+
+    void OnResultClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ResultItem r) return;
+        var box = new TextBox
+        {
+            Text = string.Join("\n", r.Log.Count > 0 ? r.Log : r.Lines), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new System.Windows.Media.FontFamily("Consolas"), FontSize = 12,
+            Background = (System.Windows.Media.Brush)Application.Current.Resources["Bg"], Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextHi"],
+            BorderThickness = new Thickness(0), Padding = new Thickness(12)
+        };
+        var w = new Window { Title = r.Title, Owner = this, Width = 640, Height = 560, Content = box, Background = box.Background };
+        w.SourceInitialized += (_, _) => DarkFrameOf(w);
+        w.Show();
+    }
+
+    /// <summary>The bars under the chat header: a version mismatch, and an open fast link with "Back to router".</summary>
+    void ShowBars()
+    {
+        var p = _peer;
+        if (p == null) { VersionBar.Visibility = LinkBar.Visibility = Visibility.Collapsed; return; }
+        if (p.VersionDiffers)
+        {
+            bool phoneOld = Velox.Core.Logs.NewerThan(Proto.Version, p.Version);
+            VersionText.Text = $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: update {(phoneOld ? p.Name : "this PC")} · click for Releases";
+            VersionBar.Visibility = Visibility.Visible;
+        }
+        else VersionBar.Visibility = Visibility.Collapsed;
+        if (p.ActiveRoute != null)
+        {
+            bool wired = Lan.All().Any(a => a.Wired);
+            LinkBarText.Text = $"On {Race.Label(p.ActiveRoute)}: stays open while Velox runs" +
+                (p.ActiveRoute == "direct" && !wired ? " · this PC is offline from the internet until you go back" : "");
+            LinkBar.Visibility = Visibility.Visible;
+        }
+        else LinkBar.Visibility = Visibility.Collapsed;
+    }
+
+    void OnBackToRouter(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null) return;
+        if (Race.Running) { AddSpeedLine("A speed test is running: go back to the router when it ends."); return; }
+        Task.Run(() => RouteSwitch.Deactivate(p));
+    }
+
+    void OnOpenReleases(object sender, RoutedEventArgs e) => Velox.Core.Logs.OpenReleases();
+
+    void ShowUpdate()
+    {
+        var v = Velox.Core.Logs.Newer;
+        UpdateBar.Visibility = v != null ? Visibility.Visible : Visibility.Collapsed;
+        if (v != null) UpdateText.Text = $"Velox {v} is out · click for Releases";
+    }
+
+    void OnBothLogs(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null) return;
+        AddSpeedLine($"Collecting this PC's and {p.Name}'s logs…");
+        Task.Run(() =>
+        {
+            var f = Velox.Core.Logs.CollectBoth(p, out var text);
+            Ui.Run(() =>
+            {
+                try { Clipboard.SetText(text); } catch { }
+                AddSpeedLine(f != null ? $"Both logs saved and copied: {f}" : "Both logs copied (couldn't save the file).");
+                if (f != null) try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f}\"") { UseShellExecute = true }); } catch { }
+            });
+        });
     }
 
     void OnCopyLog(object sender, RoutedEventArgs e)

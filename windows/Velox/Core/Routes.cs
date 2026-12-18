@@ -404,6 +404,8 @@ public static class Hotspot
 public static class Race
 {
     static int _running;
+    /// <summary>The device the last test was with (for the results card in its chat).</summary>
+    public static Peer? LastPeer;
     public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
@@ -615,6 +617,7 @@ public static class Race
         finally
         {
             if (own) Budget.Finish();
+            LastPeer = p;
             string winner = "";
             double best = 0;
             var streams = new JsonObject();
@@ -772,6 +775,7 @@ public static class Race
     /// <summary>"Current link": measures whatever connects the two devices now (~10 s); sets nothing up.</summary>
     static void Current(Peer p)
     {
+        LastPeer = p;
         var started = Proto.NowMs();
         var ip = p.Ip;
         if (ip == null || p.Control == null) { Progress(p, $"{p.Name} isn't connected."); return; }
