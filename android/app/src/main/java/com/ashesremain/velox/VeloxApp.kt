@@ -78,7 +78,9 @@ class VeloxService : Service() {
             .addAction(0, "Stop", stop)
             .setOngoing(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+        // "Connected device", not "data sync": Android 15+ stops data-sync services after 6 hours a day and
+        // ends the app if they don't stop in time. Velox stays open for nearby devices, so it's a connected device.
+        val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
         try { ServiceCompat.startForeground(this, 7, n, type) } catch (_: Exception) {}
         Core.start(this)
         try { Alerts.channels() } catch (_: Exception) {}
@@ -91,6 +93,13 @@ class VeloxService : Service() {
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "velox:run").apply { acquire() }
         }
         return START_STICKY
+    }
+
+    /** Android asked a time-limited service to stop: stop properly (never let Android end the app for it). */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        com.ashesremain.velox.net.Dbg.log("service", "Android asked the service to stop (type $fgsType)")
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        stopSelf()
     }
 
     override fun onDestroy() {

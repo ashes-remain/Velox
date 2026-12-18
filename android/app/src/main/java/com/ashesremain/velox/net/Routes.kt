@@ -607,6 +607,18 @@ object RouteSwitch {
         return true
     }
 
+    /** A running transfer's switch the user agreed to: asks the PC to move to [route] now. True if it's up. */
+    fun force(p: Peer, route: String): Boolean {
+        val f = CompletableFuture<JSONObject>()
+        Core.pending["route:" + p.id] = f
+        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to 0L, "force" to route))) { Core.pending.remove("route:" + p.id); return false }
+        val r = try { f.get(90, TimeUnit.SECONDS) } catch (_: Exception) { null }
+        Core.pending.remove("route:" + p.id)
+        if (r?.optString("t") != "route_active") return false
+        Core.awaitControl(p, 10_000)
+        return true
+    }
+
     /** The switch the PC is leading right now (its id); a cancelled one is never adopted. */
     @Volatile private var sid = ""
     @Volatile private var cancelled = ""

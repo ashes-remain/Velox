@@ -17,6 +17,9 @@ public static class History
 
     public static void Changed(Peer p) { if (_loaded) Dirty[p.Id] = 0; }
 
+    /// <summary>Clear chat: the saved copy goes too (the chat itself is emptied by the caller).</summary>
+    public static void Clear(Peer p) { try { File.Delete(Path.Combine(Dir, p.Id + ".json")); } catch { } }
+
     public static void Touch()
     {
         if (!_loaded) return;

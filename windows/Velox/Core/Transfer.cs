@@ -139,6 +139,7 @@ public static class Sender
     /// missing pieces are sent. After a restart the card says Interrupted and Resume still works.
     /// </summary>
     static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Parked = new();
+    public static bool IsParked(string xfer) => Parked.ContainsKey(xfer);
     /// <summary>A transfer that's running or paused (its records mustn't be cleaned up).</summary>
     public static bool Busy(string xfer) => ActiveOut.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
@@ -415,6 +416,7 @@ public static class Sender
         ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
         ev.Route = p.Route;
         RouteSwitch.Busy(p);
+        if (ev.Route == "router") MidSwitch.Watch(p, ev);
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
         string? err = null;
         var pausedStop = new StrongBox<bool>(false);

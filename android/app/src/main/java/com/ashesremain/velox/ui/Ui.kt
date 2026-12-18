@@ -289,6 +289,7 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is InfoEvent -> last.text
                     is ResumeEvent -> "Continue ${last.title}?"
+                    is SwitchEvent -> last.text
                     is ResultEvent -> last.title
                     null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
                 },
@@ -352,6 +353,11 @@ fun TableCard(p: Peer) {
                     fontWeight = if (win) FontWeight.Bold else FontWeight.Normal, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Text((if (o.optBoolean("ok")) SpeedState.mb(o.optDouble("mbps")) else "failed") + " · " + ago(o.optLong("at")),
                     color = if (win) Yellow else TextLo, fontSize = 13.sp)
+            }
+            // The tiny history: the earlier results (up to 2, within 30 days), so one bad test can't hide a good route.
+            o.optJSONArray("hist")?.takeIf { it.length() > 0 }?.let { h ->
+                Text("before: " + (0 until h.length()).joinToString(" · ") { SpeedState.fmt(h.optDouble(it) / 8) } + " MB/s",
+                    color = TextLo, fontSize = 11.sp)
             }
         }
         best?.let { Text("Best: ${Proto.routeLabel(it.optString("route"))} at ${SpeedState.mb(it.optDouble("mbps"))}", color = TextLo, fontSize = 12.sp) }
@@ -426,6 +432,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             }
             RoutePicker(p)
             RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, onClick = onTest)
+            ChatMenu(p)
         }
         HorizontalDivider(color = Line)
         // Both devices should run the same Velox (the way they talk changes between versions).
@@ -531,6 +538,17 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResultEvent -> ResultEventCard(e)
+        is SwitchEvent -> Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
+                .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallAction("Switch", Icons.Filled.PlayArrow) { Thread { try { MidSwitch.answer(p, e, true) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
+                SmallAction("Keep", Icons.Filled.Close) { Thread { MidSwitch.answer(p, e, false) }.start() }
+            }
+        }
         is ResumeEvent -> {
             Core.tick.collectAsState().value
             Column(
@@ -562,7 +580,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
     var confirm by remember { mutableStateOf(false) }
     // Check the saved files now and then: a record stays, even if the files were moved.
     val gone = remember(e.finished, t / 5000) {
-        e.finished && e.ok && e.paths.isNotEmpty() && Platform.exists(e.paths[0]).not() && !java.io.File(e.folder).exists()
+        try { val ps = e.paths; e.finished && e.ok && ps.isNotEmpty() && Platform.exists(ps[0]).not() && !java.io.File(e.folder).exists() } catch (_: Throwable) { false }
     }
     fun say(m: String?) { e.note = m ?: ""; if (m != null) Toast.makeText(ctx, m, Toast.LENGTH_SHORT).show() }
     val target = if (e.files == 1 || e.folder.isEmpty()) e.paths.firstOrNull() else null
@@ -633,7 +651,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                     SmallAction("Share", Icons.AutoMirrored.Filled.Send) { say(Platform.share(ctx, e.paths)) }
                 }
                 // Pause / Resume while it runs or is paused; Resume on an interrupted card with something kept.
-                val kept = remember(e.finished, t / 3000) { e.finished && !e.ok && Resume.canContinue(e.xfer) }
+                val kept = remember(e.finished, t / 3000) { try { e.finished && !e.ok && Resume.canContinue(e.xfer) } catch (_: Throwable) { false } }
                 val canResume = kept && !e.cancelled && !e.status.startsWith("Cancel")
                 if (!e.finished && (e.startMs > 0 || e.paused)) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
                     val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
@@ -1098,4 +1116,34 @@ fun ManualJoinBanner() {
         }
         Text("Cancel", color = Color(0xFF17140A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { Routes.manualJoin.value = null })
     }
+}
+
+/** The chat's ⋮ menu: Clear chat (on both devices; received files stay). */
+@Composable
+fun ChatMenu(p: Peer) {
+    var more by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf(false) }
+    var speeds by remember { mutableStateOf(false) }
+    Box {
+        RoundButton(Icons.Filled.MoreVert, "More") { more = true }
+        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+            DropdownMenuItem(text = { Text("Clear chat…") }, onClick = { more = false; speeds = false; ask = true })
+        }
+    }
+    if (ask) AlertDialog(
+        onDismissRequest = { ask = false },
+        containerColor = Surface1,
+        title = { Text("Clear chat with ${p.name}?", color = TextHi) },
+        text = {
+            Column {
+                Text("Clears it on both devices. Files you received stay where they are. This can't be undone.", color = TextLo)
+                Row(Modifier.padding(top = 10.dp).clickable { speeds = !speeds }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = speeds, onCheckedChange = { speeds = it })
+                    Text("Also forget speed results with this device", color = TextHi, fontSize = 14.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { ask = false; val s = speeds; kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, s) } }) { Text("Clear", color = Red) } },
+        dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel", color = TextHi) } }
+    )
 }

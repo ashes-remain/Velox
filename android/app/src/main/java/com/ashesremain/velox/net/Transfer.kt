@@ -70,6 +70,7 @@ object Sender {
      * only the missing pieces are sent. If the app restarts meanwhile, the card says Interrupted and Resume still works.
      */
     private val parked = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
+    fun isParked(xfer: String) = parked.containsKey(xfer)
     /** A transfer that's running or paused right now (its files mustn't be cleaned up). */
     fun busy(xfer: String) = active.containsKey(xfer) || parked.containsKey(xfer)
 
@@ -309,6 +310,7 @@ object Sender {
         ev.status = "Sending"
         ev.startMs = now(); ev.pausedMs = 0; ev.pauseStart = 0
         ev.route = p.route
+        if (ev.route == "router") MidSwitch.watch(p, ev)
         val readers = ConcurrentHashMap<Int, Reader>()
         val error = AtomicBoolean(false)
         val pausedStop = AtomicBoolean(false)
@@ -320,7 +322,9 @@ object Sender {
                 thread(isDaemon = true) {
                     try {
                         stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error, pausedStop)
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        // Any error (not just exceptions) stops this transfer cleanly instead of losing a stream.
+                        if (e !is java.io.IOException) Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000))
                         if (error.compareAndSet(false, true)) errMsg = e.message ?: e.toString()
                     }
                 }
@@ -346,7 +350,7 @@ object Sender {
                     ev.done.set(0); ev.confirmed.set(-1); ev.startMs = 0; ev.status = "Retrying over the router…"
                     ev.detail = "${Proto.routeLabel(ev.route)} failed ($errMsg)"
                     Thread.sleep(2000)
-                    thread(isDaemon = true) { try { run(p, job) } catch (e: Exception) { fail(ev, e.message ?: e.toString()) } }
+                    thread(isDaemon = true) { try { run(p, job) } catch (e: Throwable) { Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000)); fail(ev, e.message ?: e.toString()) } }
                     return
                 }
                 // Keep the record: the receiver keeps its half-file, and both get "Continue?" next time.

@@ -41,15 +41,28 @@ object PhoneSwitch {
     private fun load(key: String) = try { JSONObject(prefs().getString(key, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     private fun routerKey(p: Peer) = "rt_${p.id}_${Beacon.wifiSsid().ifEmpty { "none" }}"
 
+    /** A tiny speed history per route: the last 3 good results (speed and date), nothing older than 30 days. */
+    const val HIST_DAYS = 30
+    fun hist(prev: JSONObject?, ok: Boolean, mbps: Double): JSONArray {
+        val out = JSONArray()
+        val keep = ArrayList<JSONObject>()
+        prev?.optJSONArray("hist")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (now() - it.optLong("at") < HIST_DAYS * 86400_000L) keep += it } }
+        if (ok && mbps > 0) keep += JSONObject().put("m", mbps).put("at", now())
+        keep.takeLast(3).forEach { out.put(it) }
+        return out
+    }
+
     fun saveRouter(p: Peer, mbps: Double) =
-        prefs().edit().putString(routerKey(p), JSONObject().put("score", mbps).put("at", now()).toString()).apply()
+        prefs().edit().putString(routerKey(p), JSONObject().put("score", mbps).put("at", now())
+            .put("hist", hist(load(routerKey(p)), true, mbps)).toString()).apply()
 
     fun saveRoute(p: Peer, route: String, ok: Boolean, mbps: Double) {
         val all = load("rs_${p.id}")
         val prev = all.optJSONObject(route)
         all.put(route, JSONObject().put("ok", ok).put("score", mbps).put("at", now())
             .put("everOk", ok || prev?.optBoolean("everOk") == true)
-            .put("lastOk", if (ok) mbps else prev?.optDouble("lastOk", 0.0) ?: 0.0))
+            .put("lastOk", if (ok) mbps else prev?.optDouble("lastOk", 0.0) ?: 0.0)
+            .put("hist", hist(prev, ok, mbps)))
         val e = prefs().edit().putString("rs_${p.id}", all.toString())
         if (ok) e.remove("rf_${p.id}_$route") else e.putLong("rf_${p.id}_$route", now())
         e.apply()
@@ -81,12 +94,29 @@ object PhoneSwitch {
     fun table(p: Peer): JSONArray {
         val out = JSONArray()
         val r = load(routerKey(p))
-        if (r.has("score")) out.put(JSONObject().put("route", "router").put("mbps", r.optDouble("score")).put("ok", true).put("at", r.optLong("at")))
+        if (r.has("score")) out.put(JSONObject().put("route", "router").put("mbps", r.optDouble("score")).put("ok", true).put("at", r.optLong("at")).put("hist", earlier(r)))
         val all = load("rs_${p.id}")
         for (k in listOf("direct", "hotspot")) all.optJSONObject(k)?.let {
-            out.put(JSONObject().put("route", k).put("mbps", it.optDouble("score")).put("ok", it.optBoolean("ok")).put("at", it.optLong("at")))
+            out.put(JSONObject().put("route", k).put("mbps", it.optDouble("score")).put("ok", it.optBoolean("ok")).put("at", it.optLong("at")).put("hist", earlier(it)))
         }
         return out
+    }
+
+    /** The earlier results (not the latest), in Mbit/s, for the "before:" hint. */
+    private fun earlier(o: JSONObject): JSONArray {
+        val a = o.optJSONArray("hist") ?: return JSONArray()
+        val out = JSONArray()
+        val n = a.length() - (if (o.optBoolean("ok", true)) 1 else 0)
+        for (i in 0 until n.coerceAtLeast(0)) a.optJSONObject(i)?.let { if (now() - it.optLong("at") < HIST_DAYS * 86400_000L) out.put(it.optDouble("m")) }
+        return out
+    }
+
+    /** Forgets every speed result and learned setting with this device (Clear chat's checkbox). */
+    fun forget(p: Peer) {
+        val e = prefs().edit()
+        for (k in prefs().all.keys) if (k.contains(p.id) && listOf("rs_", "rt_", "bs2_", "bs_", "way_", "rf_", "tbl_").any { k.startsWith(it) }) e.remove(k)
+        e.apply()
+        Dbg.log("route", "forgot speed results with ${p.name}")
     }
 
     private fun failedRecently(p: Peer, route: String) = now() - prefs().getLong("rf_${p.id}_$route", 0) < RECENT_FAIL

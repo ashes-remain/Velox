@@ -58,6 +58,13 @@ public static class Settings
     public static bool GetBool(string k, bool def) => _j[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : def;
     public static void SetBool(string k, bool v) { _j[k] = v; Save(); }
     public static string DataDir => Dir;
+    public static void RemoveWhere(Func<string, bool> f)
+    {
+        var keys = _j.Select(kv => kv.Key).Where(f).ToList();
+        if (keys.Count == 0) return;
+        foreach (var k in keys) _j.Remove(k);
+        Save();
+    }
 }
 
 public static class Node
@@ -353,6 +360,20 @@ public static class Node
 
     public static bool Send(Peer p, JsonObject j) => p.Control?.Send(j) ?? false;
 
+    /// <summary>
+    /// Clear chat: the chat with [p] on both devices (received files stay). [speeds]: also forget the speed
+    /// results with it. If the phone is away, it clears its copy when it's back.
+    /// </summary>
+    public static void ClearChat(Peer p, bool speeds, bool fromPeer)
+    {
+        Ui.Run(() => { p.Events.Clear(); p.Unread = 0; p.UnreadStopped = false; p.RaiseAll(); });
+        History.Clear(p);
+        if (speeds) RouteSwitch.Forget(p);
+        if (!fromPeer && !Send(p, Proto.Obj(("t", "clear_chat"), ("speeds", speeds)))) Settings.Set("clr_" + p.Id, speeds ? "speeds" : "chat");
+        p.Add(new InfoItem(fromPeer ? $"{p.Name} cleared this chat on both devices" : "Chat cleared on both devices", remote: true));
+        Publish();
+    }
+
     static readonly System.Collections.Concurrent.BlockingCollection<(Peer p, JsonObject j, string? keep)> MirrorQ = new();
     static Thread? _mirror;
 
@@ -487,7 +508,11 @@ public static class Node
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
                 Bg(() =>
                 {
-                    Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+                    Thread.Sleep(500);
+                    // A chat cleared here while the phone was away: it clears its copy now.
+                    var clr = Settings.Get("clr_" + p0.Id);
+                    if (clr.Length > 0 && Send(p0, Proto.Obj(("t", "clear_chat"), ("speeds", clr == "speeds")))) Settings.Set("clr_" + p0.Id, "");
+                    FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
                     // Catch up: the test log first (in order), then notes, then the route state.
                     while (p0.PendingLines.TryPeek(out var l) && Send(p0, Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
                     while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
@@ -532,7 +557,7 @@ public static class Node
                 Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
                 Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
                 break;
-            case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes")), "route"); break;
+            case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes"), Proto.S(j, "force")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
             case "resume_offer": Resume.OnOffer(p, j); break;
             case "resume_info": Resume.OnInfo(p, j); break;
@@ -546,6 +571,7 @@ public static class Node
                 }
                 break;
             case "route_close": Bg(() => { if (!Race.Running) RouteSwitch.Deactivate(p); }, "back-to-router"); break;
+            case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
             case "clean_done": Complete("clean:" + p.Id); break;
             case "log_req": cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); break;
             case "log_resp": Complete("log:" + p.Id); break;

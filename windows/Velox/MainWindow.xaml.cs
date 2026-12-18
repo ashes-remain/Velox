@@ -22,6 +22,8 @@ public partial class MainWindow : Window
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();
         // One firewall rule for every Velox version: Windows asks once for admin permission.
+        // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
+        Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
         if (Settings.Get("fw_asked") != "1") { Settings.Set("fw_asked", "1"); Task.Run(() => Velox.Core.Logs.EnsureFirewallRule(ask: true)); }
         PeerList.ItemsSource = Node.Peers;
         SpeedLines.ItemsSource = _speed;
@@ -133,7 +135,8 @@ public partial class MainWindow : Window
             bars.Add(new RouteBar
             {
                 Name = Race.Label(route) + (win ? " · best" : ""),
-                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : ""),
+                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : "")
+                    + (RouteSwitch.Earlier(p, route) is { Count: > 0 } h ? $"  (before: {string.Join(" · ", h.Select(x => Fmt.N(x / 8)))})" : ""),
                 Percent = best > 0 && e.ok ? Math.Clamp(e.mbps / best * 100, 2, 100) : 0,
                 NameBrush = (System.Windows.Media.Brush)res[win ? "TextHi" : "TextLo"],
                 ValueBrush = (System.Windows.Media.Brush)res[win ? "Yellow" : e.ok ? "TextLo" : "Red"],
@@ -369,6 +372,16 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, true));
     }
 
+    void OnSwitchYes(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, true));
+    }
+
+    void OnSwitchNo(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, false));
+    }
+
     void OnResumeNo(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, false));
@@ -499,6 +512,35 @@ public partial class MainWindow : Window
     }
 
     void OnMore(object sender, RoutedEventArgs e) { MoreBtn.ContextMenu.PlacementTarget = MoreBtn; MoreBtn.ContextMenu.IsOpen = true; }
+
+    void OnChatMore(object sender, RoutedEventArgs e) { ChatMoreBtn.ContextMenu.PlacementTarget = ChatMoreBtn; ChatMoreBtn.ContextMenu.IsOpen = true; }
+
+    /// <summary>Clear chat: on both devices; received files stay. A checkbox also forgets the speed results.</summary>
+    void OnClearChat(object sender, RoutedEventArgs e)
+    {
+        var p = _peer; if (p == null) return;
+        var res = Application.Current.Resources;
+        var w = new Window
+        {
+            Title = "Clear chat", Owner = this, Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = (System.Windows.Media.Brush)res["Bg"],
+        };
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        sp.Children.Add(new TextBlock { Text = $"Clear chat with {p.Name}?", FontSize = 16, FontWeight = FontWeights.Bold, Foreground = (System.Windows.Media.Brush)res["TextHi"] });
+        sp.Children.Add(new TextBlock { Text = "Clears it on both devices. Files you received stay where they are. This can't be undone.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 10), Foreground = (System.Windows.Media.Brush)res["TextLo"] });
+        var cb = new CheckBox { Content = "Also forget speed results with this device", Foreground = (System.Windows.Media.Brush)res["TextHi"] };
+        sp.Children.Add(cb);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var cancel = new Button { Content = "Cancel", Style = (Style)res["Btn"], Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "Clear", Style = (Style)res["RedBtn"] };
+        cancel.Click += (_, _) => w.Close();
+        ok.Click += (_, _) => { bool sp2 = cb.IsChecked == true; w.Close(); Task.Run(() => Node.ClearChat(p, sp2, fromPeer: false)); RefreshBars(); };
+        row.Children.Add(cancel); row.Children.Add(ok);
+        sp.Children.Add(row);
+        w.Content = sp;
+        DarkFrameOf(w);
+        w.ShowDialog();
+    }
 
     void OnTest(object sender, RoutedEventArgs e)
     {
@@ -674,6 +716,28 @@ public class SettingsWindow : Window
         clean.Click += (_, _) => { long n = Resume.CleanAll(); ShowHalf(); halfText.Text = $"Freed {Fmt.Size(n)}. " + halfText.Text; };
         ShowHalf();
         sp.Children.Add(halfText); sp.Children.Add(clean);
+
+        // Old link profiles (from before v0.1.15): Velox can't prove it made them, so it asks once.
+        if (!Settings.GetBool("old_direct_done", false))
+        {
+            var old = Wlan.OldLooking();
+            if (old.Count > 0)
+            {
+                sp.Children.Add(Label("Old Wi-Fi Direct profiles"));
+                var oldText = new TextBlock
+                {
+                    Text = $"Found {old.Count} Wi-Fi profile{(old.Count == 1 ? "" : "s")} that look{(old.Count == 1 ? "s" : "")} like old Velox links: {string.Join(", ", old.Take(5))}{(old.Count > 5 ? "…" : "")}. Velox can't prove it made them, so it asks. Remove them?",
+                    TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
+                };
+                var row = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+                var rm = new Button { Content = "Remove", Style = (Style)Application.Current.Resources["Btn"], Margin = new Thickness(0, 0, 8, 0) };
+                var keep = new Button { Content = "Keep them", Style = (Style)Application.Current.Resources["Btn"] };
+                rm.Click += (_, _) => { int n = Wlan.RemoveOld(old); Settings.SetBool("old_direct_done", true); oldText.Text = $"Removed {n} of {old.Count}."; row.Visibility = Visibility.Collapsed; };
+                keep.Click += (_, _) => { Settings.SetBool("old_direct_done", true); oldText.Text = "Kept. Velox won't ask again."; row.Visibility = Visibility.Collapsed; };
+                row.Children.Add(rm); row.Children.Add(keep);
+                sp.Children.Add(oldText); sp.Children.Add(row);
+            }
+        }
 
         sp.Children.Add(Label("Updates"));
         var rel = new Button { Content = "Open Velox releases", Style = (Style)Application.Current.Resources["Btn"], HorizontalAlignment = HorizontalAlignment.Left };

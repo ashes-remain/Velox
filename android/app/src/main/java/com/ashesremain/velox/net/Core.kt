@@ -271,8 +271,11 @@ object Core {
             var n = 0
             while (true) {
                 Thread.sleep(300); tick.value = now()
-                if (++n % 2000 == 0) Resume.sweepDaily()
-                if (n % 2 == 0) Alerts.tick()
+                // One bad round never stops the clock the whole screen runs on.
+                try {
+                    if (++n % 2000 == 0) Resume.sweepDaily()
+                    if (n % 2 == 0) Alerts.tick()
+                } catch (e: Throwable) { Dbg.log("tick", android.util.Log.getStackTraceString(e).take(1500)) }
             }
         }
         thread(name = "velox-keepalive", isDaemon = true) { keepAlive() }
@@ -591,7 +594,12 @@ object Core {
                 History.changed(p)
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
                 thread(isDaemon = true) {
-                    Thread.sleep(500); flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+                    Thread.sleep(500)
+                    // A chat cleared here while the other device was away: it clears its copy now.
+                    ctx.prefs().getString("clr_${p.id}", null)?.let { k ->
+                        if (send(p, Proto.obj("t" to "clear_chat", "speeds" to (k == "speeds")))) ctx.prefs().edit().remove("clr_${p.id}").apply()
+                    }
+                    flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
                     // Catch up: the test log first (in order), then notes, then the current route state.
                     while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, Proto.obj("t" to "test_line", "text" to l))) break; p.pendingLines.poll() }
                     while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
@@ -660,6 +668,7 @@ object Core {
             "clean_done" -> pending["clean:" + p.id]?.complete(j)
             "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
             "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
+            "clear_chat" -> thread(isDaemon = true) { clearChat(p, j.optBoolean("speeds"), fromPeer = true) }
             "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
             // Auto-switch (the Windows app decides and sets the route up)
             "route_join" -> thread(isDaemon = true) { RouteSwitch.join(p, j) }
@@ -689,6 +698,23 @@ object Core {
     }
 
     /** Takes an item out of the chat (the files it points at are not touched). */
+    /**
+     * Clear chat: this device's chat with [p] on both devices (received files stay). [speeds]: also forget the
+     * speed results with it. If the other device is away, it clears its copy when it's back.
+     */
+    fun clearChat(p: Peer, speeds: Boolean, fromPeer: Boolean = false) {
+        History.clear(p)
+        p.unread = 0; p.unreadStopped = false
+        if (speeds) {
+            PhoneSwitch.forget(p)
+            SpeedState.tables.value = SpeedState.tables.value - p.id
+        }
+        if (!fromPeer && !send(p, Proto.obj("t" to "clear_chat", "speeds" to speeds)))
+            ctx.prefs().edit().putString("clr_${p.id}", if (speeds) "speeds" else "chat").apply()
+        p.add(InfoEvent(if (fromPeer) "${p.name} cleared this chat on both devices" else "Chat cleared on both devices", remote = true))
+        publish()
+    }
+
     fun remove(p: Peer, e: Event) {
         synchronized(p) { p.events.value = p.events.value.filter { it !== e } }
         History.changed(p)

@@ -146,11 +146,54 @@ public static class Wlan
         return p.ExitCode;
     }
 
-    public static bool Join(string ssid, string pass)
+    // ---------- Wi-Fi profiles Velox makes (and only those get cleaned up) ----------
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanSetProfile(IntPtr h, ref Guid g, int flags, string xml, string? security, bool overwrite, IntPtr res, out int reason);
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanDeleteProfile(IntPtr h, ref Guid g, string name, IntPtr res);
+    [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanGetProfile(IntPtr h, ref Guid g, string name, IntPtr res, out IntPtr xml, ref int flags, out int access);
+    [DllImport("wlanapi.dll")] static extern int WlanGetProfileList(IntPtr h, ref Guid g, IntPtr res, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern int WlanConnect(IntPtr h, ref Guid g, ref ConnParams p, IntPtr res);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ConnParams { public int Mode; [MarshalAs(UnmanagedType.LPWStr)] public string Profile; public IntPtr Ssid; public IntPtr Bssids; public int BssType; public int Flags; }
+    const int NotFound = 1168;
+
+    /// <summary>
+    /// Velox's own profiles are named "Velox · DIRECT-xx" (a name nobody types by hand); the network inside is the
+    /// phone's group. A user's own "DIRECT-…" profile never carries this mark.
+    /// </summary>
+    public const string Mark = "Velox · ";
+    public static string ProfileName(string ssid) => Mark + ssid;
+    static bool IsGroupProfile(string? name) => !string.IsNullOrEmpty(name) && (name.StartsWith("DIRECT-") || name.StartsWith(Mark));
+
+    /// <summary>Runs [f] with an open WLAN handle and every Wi-Fi adapter (connected ones first).</summary>
+    static T WithWlan<T>(Func<IntPtr, List<Guid>, T> f, T fail)
     {
-        var xml = $@"<?xml version=""1.0""?>
+        IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
+        try
+        {
+            if (WlanOpenHandle(2, IntPtr.Zero, out _, out h) != 0) return fail;
+            if (WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return fail;
+            var on = new List<Guid>(); var off = new List<Guid>();
+            int count = Marshal.ReadInt32(list);
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr item = list + 8 + i * InfoSize;
+                var g = Marshal.PtrToStructure<Guid>(item);
+                (Marshal.ReadInt32(item + 16 + 512) == 1 ? on : off).Add(g);
+            }
+            on.AddRange(off);
+            return on.Count == 0 ? fail : f(h, on);
+        }
+        catch (Exception e) { Dbg.Log("wlan", e.Message); return fail; }
+        finally
+        {
+            if (list != IntPtr.Zero) WlanFreeMemory(list);
+            if (h != IntPtr.Zero) WlanCloseHandle(h, IntPtr.Zero);
+        }
+    }
+
+    static string ProfileXml(string name, string ssid, string pass) => $@"<?xml version=""1.0""?>
 <WLANProfile xmlns=""http://www.microsoft.com/networking/WLAN/profile/v1"">
-  <name>{SecurityElement.Escape(ssid)}</name>
+  <name>{SecurityElement.Escape(name)}</name>
   <SSIDConfig><SSID><name>{SecurityElement.Escape(ssid)}</name></SSID></SSIDConfig>
   <connectionType>ESS</connectionType>
   <connectionMode>manual</connectionMode>
@@ -159,36 +202,138 @@ public static class Wlan
     <sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{SecurityElement.Escape(pass)}</keyMaterial></sharedKey>
   </security></MSM>
 </WLANProfile>";
-        var f = Path.Combine(Path.GetTempPath(), "velox-wlan.xml");
-        File.WriteAllText(f, xml);
+
+    /// <summary>
+    /// Joins the phone's group. The ownership record is saved first, so a crash at any point leaves nothing
+    /// untracked. First choice: the password stays in memory (the Windows Wi-Fi API takes the profile directly,
+    /// no file, no netsh, no scan needed). Fallback: netsh with a short-lived file only this user can read.
+    /// </summary>
+    public static bool Join(string ssid, string pass)
+    {
+        var prof = ProfileName(ssid);
+        Owned.Add(prof, ssid);
+        var xml = ProfileXml(prof, ssid, pass);
+        var why = "";
+        bool ok = WithWlan((h, ifs) =>
+        {
+            var g = ifs[0];
+            int r = WlanSetProfile(h, ref g, 2, xml, null, true, IntPtr.Zero, out _);   // 2: this user only
+            if (r != 0) r = WlanSetProfile(h, ref g, 0, xml, null, true, IntPtr.Zero, out _);
+            if (r != 0) { why = $"profile error {r}"; return false; }
+            var cp = new ConnParams { Mode = 0, Profile = prof, BssType = 1 };
+            r = WlanConnect(h, ref g, ref cp, IntPtr.Zero);
+            if (r != 0) { why = $"connect error {r}"; return false; }
+            return true;
+        }, false);
+        if (ok) { Dbg.Log("direct", "joining in memory (no file)"); return true; }
+        Dbg.Log("direct", $"in-memory join didn't work ({(why.Length > 0 ? why : "no Wi-Fi API")}); using netsh");
+        return FileJoin(prof, ssid, xml);
+    }
+
+    /// <summary>Velox's own temp folder (inside the user's local app data: readable only by this user).</summary>
+    static string TempDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Velox", "wlan-tmp");
+    static string Me()
+    {
+        using var me = Process.GetCurrentProcess();
+        return $"{me.Id}-{me.StartTime.ToUniversalTime().Ticks}";
+    }
+
+    static bool FileJoin(string prof, string ssid, string xml)
+    {
+        string f = "";
         try
         {
-            if (Netsh($"wlan add profile filename=\"{f}\" user=current") != 0) return false;
-            return Netsh($"wlan connect name=\"{ssid}\" ssid=\"{ssid}\"") == 0;
+            Directory.CreateDirectory(TempDir);
+            // Random name + who made it (process id and start time), so the startup sweep never touches a live one.
+            f = Path.Combine(TempDir, $"join-{Me()}-{Guid.NewGuid():N}.xml");
+            int r;
+            // Held open while netsh reads it (it can't be deleted meanwhile); if netsh can't read it that way, retry closed.
+            using (var fs = new FileStream(f, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+            {
+                var b = System.Text.Encoding.UTF8.GetBytes(xml);
+                fs.Write(b, 0, b.Length); fs.Flush(true);
+                r = Netsh($"wlan add profile filename=\"{f}\" user=current");
+            }
+            if (r != 0) r = Netsh($"wlan add profile filename=\"{f}\" user=current");
+            if (r != 0) { Dbg.Log("direct", "netsh could not add the profile"); return false; }
+            return Netsh($"wlan connect name=\"{prof}\" ssid=\"{ssid}\"") == 0;
         }
-        finally { try { File.Delete(f); } catch { } }
+        catch (Exception e) { Dbg.Log("direct", "file join: " + e.GetType().Name); return false; }
+        finally { try { if (f.Length > 0) File.Delete(f); } catch { } }
     }
 
     /// <summary>
-    /// The PC's normal Wi-Fi, remembered while it's on one (never a Wi-Fi Direct group), so it can always go back.
+    /// The PC's normal Wi-Fi, remembered while it's on one (never a group), so it can always go back.
     /// </summary>
     public static string? Home()
     {
         var cur = Current()?.Profile;
-        if (!string.IsNullOrEmpty(cur) && !cur.StartsWith("DIRECT-")) { if (Settings.Get("home_wifi") != cur) Settings.Set("home_wifi", cur); return cur; }
+        if (!string.IsNullOrEmpty(cur) && !IsGroupProfile(cur)) { if (Settings.Get("home_wifi") != cur) Settings.Set("home_wifi", cur); return cur; }
         var h = Settings.Get("home_wifi");
         return h.Length > 0 ? h : null;
     }
 
+    /// <summary>Deletes one of Velox's profiles (by name, on every adapter). True if it's gone.</summary>
+    static bool DeleteProfile(string prof)
+    {
+        bool gone = WithWlan((h, ifs) =>
+        {
+            bool all = true;
+            foreach (var g0 in ifs) { var g = g0; int r = WlanDeleteProfile(h, ref g, prof, IntPtr.Zero); if (r != 0 && r != NotFound) all = false; }
+            return all;
+        }, false);
+        if (!gone) gone = Netsh($"wlan delete profile name=\"{prof}\"") == 0 || !ProfileExists(prof, out _);
+        return gone;
+    }
+
+    /// <summary>Whether a profile exists, and its XML. Null result = couldn't tell.</summary>
+    static bool? ProfileExistsOrUnknown(string prof, out string xml)
+    {
+        string x = "";
+        var res = WithWlan<bool?>((h, ifs) =>
+        {
+            bool unknown = false;
+            foreach (var g0 in ifs)
+            {
+                var g = g0; int flags = 0;
+                int r = WlanGetProfile(h, ref g, prof, IntPtr.Zero, out var p, ref flags, out _);
+                if (r == 0) { try { x = Marshal.PtrToStringUni(p) ?? ""; } finally { WlanFreeMemory(p); } return true; }
+                if (r != NotFound) unknown = true;
+            }
+            return unknown ? null : false;
+        }, null);
+        xml = x;
+        return res;
+    }
+    static bool ProfileExists(string prof, out string xml) => ProfileExistsOrUnknown(prof, out xml) == true;
+
+    static string SsidIn(string xml)
+    {
+        try
+        {
+            var d = System.Xml.Linq.XDocument.Parse(xml);
+            return d.Descendants().FirstOrDefault(e => e.Name.LocalName == "SSID")?.Elements().FirstOrDefault(e => e.Name.LocalName == "name")?.Value ?? "";
+        }
+        catch { return ""; }
+    }
+
+    static bool Reconnect(string home)
+    {
+        bool asked = WithWlan((h, ifs) => { var g = ifs[0]; var cp = new ConnParams { Mode = 0, Profile = home, BssType = 1 }; return WlanConnect(h, ref g, ref cp, IntPtr.Zero) == 0; }, false);
+        if (!asked) Netsh($"wlan connect name=\"{home}\"");
+        return asked;
+    }
+
     public static void Leave(string ssid, string? restoreProfile)
     {
-        Netsh($"wlan delete profile name=\"{ssid}\"");
-        var home = !string.IsNullOrEmpty(restoreProfile) && !restoreProfile.StartsWith("DIRECT-") ? restoreProfile : Settings.Get("home_wifi");
+        var prof = ProfileName(ssid);
+        if (DeleteProfile(prof)) Owned.Remove(prof);
+        var home = !string.IsNullOrEmpty(restoreProfile) && !IsGroupProfile(restoreProfile) ? restoreProfile : Settings.Get("home_wifi");
         if (string.IsNullOrEmpty(home)) return;
         // Reconnect, check, and try again if Windows didn't go back by itself.
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            Netsh($"wlan connect name=\"{home}\"");
+            Reconnect(home);
             var end = Proto.NowMs() + 10_000;
             while (Proto.NowMs() < end)
             {
@@ -198,6 +343,66 @@ public static class Wlan
         }
         Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
     }
+
+    /// <summary>
+    /// At startup: cleans up after a crash, a forced close or a power cut. Deletes only profiles that pass all
+    /// three checks (in Velox's record, carry the Velox mark, hold the recorded network), and temp files whose
+    /// Velox is no longer running.
+    /// </summary>
+    public static void Sweep()
+    {
+        try
+        {
+            if (Directory.Exists(TempDir))
+                foreach (var f in Directory.GetFiles(TempDir, "join-*.xml"))
+                {
+                    var parts = Path.GetFileNameWithoutExtension(f).Split('-');
+                    if (parts.Length >= 3 && int.TryParse(parts[1], out var pid) && long.TryParse(parts[2], out var ticks) && Alive(pid, ticks)) continue;
+                    try { File.Delete(f); Dbg.Log("wlan", "removed an abandoned temp file"); } catch { }
+                }
+        }
+        catch { }
+        foreach (var (prof, ssid) in Owned.All())
+        {
+            if (Current()?.Profile == prof) { Dbg.Log("wlan", $"still on a leftover link ({ssid}); going home first"); Leave(ssid, null); continue; }
+            var ex = ProfileExistsOrUnknown(prof, out var xml);
+            if (ex == null) { Dbg.Log("wlan", $"couldn't check {prof}; trying again next start"); continue; }
+            if (ex == false) { Owned.Remove(prof); continue; }                       // already gone: cleaned
+            if (!prof.StartsWith(Mark) || SsidIn(xml) != ssid) { Owned.Remove(prof); Dbg.Log("wlan", $"{prof} no longer looks like Velox's; left alone"); continue; }
+            if (DeleteProfile(prof)) { Owned.Remove(prof); Dbg.Log("wlan", $"removed leftover profile {prof}"); }
+            else Dbg.Log("wlan", $"couldn't remove {prof}; trying again next start");
+        }
+    }
+
+    static bool Alive(int pid, long ticks)
+    {
+        try { using var p = Process.GetProcessById(pid); return p.StartTime.ToUniversalTime().Ticks == ticks; }
+        catch { return false; }
+    }
+
+    /// <summary>Profiles named like old Velox links ("DIRECT-…", no mark): Velox can't prove it made them, so it asks.</summary>
+    public static List<string> OldLooking() => WithWlan((h, ifs) =>
+    {
+        var names = new HashSet<string>();
+        foreach (var g0 in ifs)
+        {
+            var g = g0;
+            if (WlanGetProfileList(h, ref g, IntPtr.Zero, out var list) != 0) continue;
+            try
+            {
+                int n = Marshal.ReadInt32(list);
+                for (int i = 0; i < n; i++)
+                {
+                    var name = Marshal.PtrToStringUni(list + 8 + i * 516) ?? "";
+                    if (name.StartsWith("DIRECT-")) names.Add(name);
+                }
+            }
+            finally { WlanFreeMemory(list); }
+        }
+        return names.ToList();
+    }, new List<string>());
+
+    public static int RemoveOld(List<string> names) => names.Count(DeleteProfile);
 
     /// <summary>This PC's address on a network (by its first three numbers), if any.</summary>
     public static string? LocalIpIn(string net)
@@ -988,11 +1193,38 @@ public static class RouteSwitch
         double lastOk = ok ? score : prev != null ? Proto.D(prev, "lastOk") : 0;
         // "hops": the hotspot was on another channel than the router, so this PC's radio hopped between them.
         bool hops = Proto.S(o, "note").Contains("hops");
-        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk), ("hops", hops));
+        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk), ("hops", hops), ("hist", Hist(prev, ok, score)));
         Settings.Set(key, all.ToJsonString());
     }
 
-    static void SaveRouter(Peer p, double mbps) => Settings.Set(RouterKey(p), Proto.Obj(("score", mbps), ("at", Proto.NowMs())).ToJsonString());
+    static void SaveRouter(Peer p, double mbps) => Settings.Set(RouterKey(p), Proto.Obj(("score", mbps), ("at", Proto.NowMs()), ("hist", Hist(Load(RouterKey(p)), true, mbps))).ToJsonString());
+
+    /// <summary>A tiny speed history per route: the last 3 good results (speed and date), nothing older than 30 days.</summary>
+    const long HistMs = 30L * 86400_000;
+    static JsonArray Hist(JsonObject? prev, bool ok, double mbps)
+    {
+        var keep = new List<JsonObject>();
+        if (prev?["hist"] is JsonArray a)
+            foreach (var o in a.OfType<JsonObject>()) if (Proto.NowMs() - Proto.L(o, "at") < HistMs) keep.Add((JsonObject)o.DeepClone());
+        if (ok && mbps > 0) keep.Add(Proto.Obj(("m", mbps), ("at", Proto.NowMs())));
+        var out1 = new JsonArray();
+        foreach (var o in keep.Skip(Math.Max(0, keep.Count - 3))) out1.Add(o);
+        return out1;
+    }
+
+    /// <summary>The earlier results for a route (not the latest), in Mbit/s, for the "before:" hint.</summary>
+    public static List<double> Earlier(Peer p, string route)
+    {
+        var o = route == "router" ? Load(RouterKey(p)) : Load("rs_" + p.Id)[route] as JsonObject;
+        if (o?["hist"] is not JsonArray a) return new();
+        var list = a.OfType<JsonObject>().Where(x => Proto.NowMs() - Proto.L(x, "at") < HistMs).Select(x => Proto.D(x, "m")).ToList();
+        bool latestIn = route == "router" || Proto.B(o, "ok");
+        if (latestIn && list.Count > 0) list.RemoveAt(list.Count - 1);
+        return list;
+    }
+
+    /// <summary>Forgets every speed result and learned setting with this phone (Clear chat's checkbox).</summary>
+    public static void Forget(Peer p) => Settings.RemoveWhere(k => k.Contains(p.Id) && new[] { "rs_", "rt_", "bs2_", "bs_", "tbl_" }.Any(k.StartsWith));
 
     /// <summary>Every finished transfer is also a measurement of the route it used.</summary>
     public static void Record(Peer p, string route, long bytes, long ms)
@@ -1094,9 +1326,27 @@ public static class RouteSwitch
         }
     }
 
-    /// <summary>The phone is about to send a job and asks whether to switch.</summary>
-    public static void OnWant(Peer p, long bytes)
+    /// <summary>Moves to [route] now (a running transfer's switch the user agreed to). True if it's up.</summary>
+    public static bool SwitchNow(Peer p, string route, bool sending)
     {
+        if (p.ActiveRoute == route) return true;
+        lock (Lock)
+        {
+            if (p.ActiveRoute != null) Deactivate(p);
+            double score = Summary(p).FirstOrDefault(x => x.route == route).mbps;
+            return Activate(p, new Cand(route, score, false), sending);
+        }
+    }
+
+    /// <summary>The phone is about to send a job and asks whether to switch ([force]: the user agreed to this route).</summary>
+    public static void OnWant(Peer p, long bytes, string force = "")
+    {
+        if (force.Length > 0)
+        {
+            bool up = SwitchNow(p, force, sending: false);
+            Node.Send(p, up && p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none")));
+            return;
+        }
         if (p.ManualRoute != null)
         {
             Busy(p);
@@ -1330,7 +1580,7 @@ public static class RouteSwitch
     {
         var arr = new JsonArray();
         foreach (var (route, mbps, ok, at) in Summary(p))
-            arr.Add(Proto.Obj(("route", route), ("mbps", mbps), ("ok", ok), ("at", at)));
+            arr.Add(Proto.Obj(("route", route), ("mbps", mbps), ("ok", ok), ("at", at), ("hist", new JsonArray(Earlier(p, route).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()))));
         return Proto.Obj(("t", "results_table"), ("routes", arr));
     }
 
@@ -1363,5 +1613,60 @@ public static class RouteSwitch
             Node.Publish();
             Node.Bg(() => { Thread.Sleep(2500); Node.AwaitControl(p, 20_000); }, "reconnect");
         }
+    }
+}
+
+/// <summary>
+/// Velox's record of the Wi-Fi profiles it made. Written before a profile is created (atomically: temp file +
+/// rename), so a crash at any moment can't leave a profile Velox doesn't know about.
+/// </summary>
+public static class Owned
+{
+    static readonly object L = new();
+    static string FilePath => Path.Combine(Settings.DataDir, "wlan-owned.json");
+
+    static JsonArray Read()
+    {
+        try { if (File.Exists(FilePath)) return JsonNode.Parse(File.ReadAllText(FilePath)) as JsonArray ?? new(); } catch { }
+        return new();
+    }
+
+    static void Write(JsonArray a)
+    {
+        try
+        {
+            Directory.CreateDirectory(Settings.DataDir);
+            var tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, a.ToJsonString());
+            File.Move(tmp, FilePath, overwrite: true);
+        }
+        catch (Exception e) { Dbg.Log("wlan", "record: " + e.Message); }
+    }
+
+    public static void Add(string profile, string ssid)
+    {
+        lock (L)
+        {
+            var a = Read();
+            if (a.OfType<JsonObject>().Any(o => Proto.S(o, "profile") == profile)) return;
+            a.Add(Proto.Obj(("profile", profile), ("ssid", ssid), ("at", Proto.NowMs())));
+            Write(a);
+        }
+    }
+
+    public static void Remove(string profile)
+    {
+        lock (L)
+        {
+            var a = Read();
+            var keep = new JsonArray();
+            foreach (var o in a.OfType<JsonObject>()) if (Proto.S(o, "profile") != profile) keep.Add(o.DeepClone());
+            if (keep.Count != a.Count) Write(keep);
+        }
+    }
+
+    public static List<(string profile, string ssid)> All()
+    {
+        lock (L) return Read().OfType<JsonObject>().Select(o => (Proto.S(o, "profile"), Proto.S(o, "ssid"))).Where(x => x.Item1.Length > 0).ToList();
     }
 }
