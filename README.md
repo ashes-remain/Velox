@@ -21,6 +21,15 @@ Pick files, tap send. Velox measures the routes between your two devices, sets u
 
 > **Status: public beta (v0.1.x).** Available now for **Android 8+** and **Windows 10/11** (64-bit). **iOS is planned.** Download the latest build from [Releases](https://github.com/ashes-remain/Velox/releases).
 
+<p align="center">
+  <img src="docs/img/shot-devices.jpg" alt="Velox on Android: nearby devices, found over the router and Bluetooth" width="32%">
+  &nbsp;
+  <img src="docs/img/shot-transfer.jpg" alt="A 1.6 GB file delivered at 53.7 MB/s over Wi-Fi Direct" width="32%">
+</p>
+<p align="center">
+  <img src="docs/img/shot-pc.png" alt="Velox on Windows: devices on the left, speed test on the right" width="90%">
+</p>
+
 ---
 
 ## 📡 Velox will find you
