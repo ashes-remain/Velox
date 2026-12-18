@@ -362,6 +362,8 @@ object Sender {
             val r = try { doneF.get(180, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("ok" to false, "error" to "No final report") }
             if (ev.finished) return
             ev.endMs = now(); ev.ok = r.optBoolean("ok")
+            // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
+            if (ev.ok && r.optLong("active") > 0) { ev.startMs = ev.endMs - r.optLong("active"); ev.pausedMs = 0; ev.pauseStart = 0 }
             if (ev.ok) Resume.deleteOut(xfer)
             if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
             PhoneSwitch.busy()
@@ -370,6 +372,7 @@ object Sender {
             if (ev.ok) {
                 val parts = mutableListOf<String>()
                 parts += "dates ${r.optInt("datesOk")}/${r.optInt("datesOk") + r.optInt("datesFailed")} kept"
+                if (r.optLong("setup") >= 3000) parts += "${SpeedState.fmt(r.optLong("setup") / 1000.0)} s to set up the link first"
                 if (r.optInt("renamed") > 0) parts += "${r.optInt("renamed")} renamed"
                 if (ev.detail.isNotEmpty()) parts += ev.detail
                 ev.detail = parts.joinToString(" · ")
@@ -465,6 +468,9 @@ class Incoming(
     val datesFailed = AtomicInteger(0)
     val pendingFiles = AtomicInteger(files.values.count { it.size > 0 })
     val scan = ConcurrentLinkedQueue<String>()
+    /** The clock starts at the first byte, not at the offer (setting up a route isn't transfer time). */
+    val gotData = AtomicBoolean(false)
+    @Volatile var setupMs = 0L
 }
 
 object Receiver {
@@ -654,6 +660,11 @@ object Receiver {
                 val bb = ByteBuffer.wrap(buf, 0, len)
                 var pos = off
                 while (bb.hasRemaining()) pos += ch.write(bb, pos)
+                if (inc.gotData.compareAndSet(false, true)) {
+                    val t = now()
+                    if (inc.ev.startMs > 0) inc.setupMs = t - inc.ev.startMs
+                    inc.ev.startMs = t; inc.ev.pausedMs = 0; inc.ev.pauseStart = 0
+                }
                 inc.ev.done.addAndGet(len.toLong())
                 f.doneChunks.add(off / inc.chunk)
                 if (f.remaining.addAndGet(-len.toLong()) == 0L) finishFile(inc, f)
@@ -714,10 +725,11 @@ object Receiver {
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")
+        if (inc.setupMs >= 3000) parts += "${SpeedState.fmt(inc.setupMs / 1000.0)} s to set up the link first"
         if (ev.detail.isNotEmpty()) parts += ev.detail
         ev.detail = parts.joinToString(" · ")
         Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to ok, "files" to inc.files.size,
-            "bytes" to ev.done.get(), "ms" to (ev.endMs - ev.startMs), "datesOk" to dOk, "datesFailed" to dFail,
+            "bytes" to ev.done.get(), "ms" to (ev.endMs - ev.startMs), "active" to ev.activeMs(), "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,
             "renamed" to inc.renamed, "error" to if (ok) null else "incomplete"))
     }
 

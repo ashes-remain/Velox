@@ -65,19 +65,21 @@ public sealed class ResultItem : EventItem
     {
         var w = Proto.S(r, "winner");
         var lines = new List<string>();
+        bool one = r["routes"] is JsonArray ra && ra.Count == 1;
         if (r["routes"] is JsonArray arr)
             foreach (var n in arr)
             {
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
-                var name = Race.Label(route) + (route == w ? " ⭐" : "");
+                var name = Race.Label(route) + (route == w && !one ? " ⭐" : "");
                 lines.Add(Proto.B(o, "ok")
                     ? $"{name}: up {Fmt.MB(Proto.D(o, "up"))} · down {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: not available ({Proto.S(o, "note")})");
             }
         if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) lines.Add($"Took {Proto.L(r, "secs")} s");
-        var title = w.Length > 0 ? $"Speed test · {Race.Label(w)} fastest" : "Speed test · no working route";
+        // A test of one route alone has nothing to beat: no "fastest", no star.
+        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
         return new ResultItem(title, lines, log.TakeLast(200).ToList());
     }
 }

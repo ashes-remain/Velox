@@ -559,6 +559,7 @@ public static class Node
                 break;
             case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes"), Proto.S(j, "force")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
+            case "route_wait": RouteSwitch.OnUserWait(p, Proto.S(j, "sid")); break;
             case "resume_offer": Resume.OnOffer(p, j); break;
             case "resume_info": Resume.OnInfo(p, j); break;
             case "resume_answer": Resume.OnAnswer(p, j); break;

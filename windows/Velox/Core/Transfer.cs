@@ -472,6 +472,8 @@ public static class Sender
             var r = Node.Await("done:" + xfer, doneT, 180_000) ?? Proto.Obj(("ok", false), ("error", "No final report"));
             if (ev.Finished) return;
             ev.EndMs = Proto.NowMs(); ev.Ok = Proto.B(r, "ok");
+            // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
+            if (ev.Ok && Proto.L(r, "active") > 0) { ev.StartMs = ev.EndMs - Proto.L(r, "active"); ev.PausedMs = 0; ev.PauseStart = 0; }
             if (ev.Ok) { Interlocked.Exchange(ref ev.Confirmed, ev.Total); Resume.DeleteOut(xfer); }
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
@@ -479,6 +481,7 @@ public static class Sender
             if (ev.Ok)
             {
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
+                if (Proto.L(r, "setup") >= 3000) parts.Add($"{Fmt.N(Proto.L(r, "setup") / 1000.0)} s to set up the link first");
                 if (Proto.I(r, "renamed") > 0) parts.Add($"{Proto.I(r, "renamed")} renamed");
                 if (ev.Detail.Length > 0) parts.Add(ev.Detail);
                 ev.Detail = string.Join(" · ", parts);
@@ -580,6 +583,9 @@ public sealed class Incoming
     public List<(string path, long mtime, long ctime)> Dirs = new();
     public TransferItem Ev = null!;
     public int Renamed, Ended, Finished, DatesOk, DatesFailed, PendingFiles;
+    /// <summary>1 once data arrived: the clock starts at the first byte, not at the offer (route setup isn't transfer time).</summary>
+    public int GotData;
+    public long SetupMs;
 }
 
 public static class Receiver
@@ -804,6 +810,12 @@ public static class Receiver
                 if (Crc32.HashToUInt32(buf.AsSpan(0, len)) != sum) throw new IOException("checksum mismatch");
                 if (!inc.Files.TryGetValue((int)idx, out var f)) throw new IOException($"unknown file {idx}");
                 RandomAccess.Write(f.Handle!, buf.AsSpan(0, len), off);
+                if (Interlocked.CompareExchange(ref inc.GotData, 1, 0) == 0)
+                {
+                    long now = Proto.NowMs();
+                    if (inc.Ev.StartMs > 0) inc.SetupMs = now - inc.Ev.StartMs;
+                    inc.Ev.StartMs = now; inc.Ev.PausedMs = 0; inc.Ev.PauseStart = 0;
+                }
                 Interlocked.Add(ref inc.Ev.Done, len);
                 f.DoneChunks[off / inc.Chunk] = 0;
                 if (Interlocked.Add(ref f.Remaining, -len) == 0) FinishFile(inc, f);
@@ -866,11 +878,12 @@ public static class Receiver
         RouteSwitch.Idle(inc.Peer);
         ev.Status = ok ? "Received" : "Failed: incomplete";
         var parts = new List<string> { $"dates {inc.DatesOk}/{inc.DatesOk + inc.DatesFailed} kept" };
+        if (inc.SetupMs >= 3000) parts.Add($"{Fmt.N(inc.SetupMs / 1000.0)} s to set up the link first");
         if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
         if (ev.Detail.Length > 0) parts.Add(ev.Detail);
         ev.Detail = string.Join(" · ", parts);
         Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", ok), ("files", inc.Files.Count),
-            ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("datesOk", inc.DatesOk),
+            ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("active", ev.ActiveMs), ("setup", inc.SetupMs), ("datesOk", inc.DatesOk),
             ("datesFailed", inc.DatesFailed), ("renamed", inc.Renamed), ("error", ok ? null : "incomplete")));
     }
 

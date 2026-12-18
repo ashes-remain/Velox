@@ -43,25 +43,48 @@ public static class Speed
     }
 
     // ---------- client side (Mbit/s) ----------
+    /// <summary>How long to wait for the phone's count after sending stops: queued data on a slow link takes seconds.</summary>
+    static int DrainMs() => (int)Math.Clamp(Budget.Left() - 2000, 4000, 20000);
+
     public static double Upload(string ip, int secs, int streams)
     {
-        long bytes = 0, maxUs = 0;
+        long bytes = 0, maxUs = 0, sent = 0, sentUs = 0;
+        int drain = DrainMs();
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
-            using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)), 3000);
-            // A write to a link that died must not block (that made tests hang for minutes).
-            c.Sock.SendTimeout = 4000;
-            var end = Stopwatch.GetTimestamp() + secs * Stopwatch.Frequency;
-            while (Stopwatch.GetTimestamp() < end) c.Out.Write(Payload);
-            c.Out.Flush();
-            c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send);
-            c.Sock.ReceiveTimeout = 4000;
-            long b = Proto.ReadInt64(c.In), us = Proto.ReadInt64(c.In);
-            Interlocked.Add(ref bytes, b);
-            lock (Payload) if (us > maxUs) maxUs = us;
+            long w = 0, t0 = 0;
+            try
+            {
+                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)), 3000);
+                // A write to a link that died must not block (that made tests hang for minutes).
+                c.Sock.SendTimeout = 4000;
+                t0 = Stopwatch.GetTimestamp();
+                var end = t0 + secs * Stopwatch.Frequency;
+                while (Stopwatch.GetTimestamp() < end) { c.Out.Write(Payload); w += Payload.Length; }
+                c.Out.Flush();
+                c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send);
+                c.Sock.ReceiveTimeout = drain;
+                long b = Proto.ReadInt64(c.In), us = Proto.ReadInt64(c.In);
+                Interlocked.Add(ref bytes, b);
+                lock (Payload) if (us > maxUs) maxUs = us;
+            }
+            catch
+            {
+                // The phone's count didn't come back: what we sent still says the link works (slow, not dead).
+                // Minus what socket buffers hold (~8 MB a stream): a dead link that only filled them counts as 0.
+                long real = w - (8L << 20);
+                if (real > 0 && t0 > 0)
+                {
+                    Interlocked.Add(ref sent, real);
+                    long us = (Stopwatch.GetTimestamp() - t0) * 1_000_000 / Stopwatch.Frequency;
+                    lock (Payload) if (us > sentUs) sentUs = us;
+                }
+            }
         })).ToList();
         ts.ForEach(t => t.Join());
-        return maxUs <= 0 ? 0 : bytes * 8.0 / maxUs;
+        if (maxUs > 0) return bytes * 8.0 / maxUs;
+        if (sentUs > 0 && sent > 0) { Dbg.Log("test", "upload: the phone's count didn't come back; counting what was sent"); return sent * 8.0 / sentUs; }
+        return 0;
     }
 
     public static double Download(string ip, int secs, int streams, Action<double>? sampler = null)
@@ -69,19 +92,27 @@ public static class Speed
         long bytes = 0, maxUs = 0;
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
-            using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)), 3000);
-            c.Sock.ReceiveTimeout = 4000;
-            var buf = new byte[1 << 20];
             long first = 0;
-            while (true)
+            try
             {
-                int n = c.In.Read(buf, 0, buf.Length);
-                if (n <= 0) break;
-                if (first == 0) first = Stopwatch.GetTimestamp();
-                Interlocked.Add(ref bytes, n);
+                using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)), 3000);
+                c.Sock.ReceiveTimeout = 4000;
+                var buf = new byte[1 << 20];
+                while (true)
+                {
+                    int n = c.In.Read(buf, 0, buf.Length);
+                    if (n <= 0) break;
+                    if (first == 0) first = Stopwatch.GetTimestamp();
+                    Interlocked.Add(ref bytes, n);
+                }
             }
-            long us = first == 0 ? 0 : (Stopwatch.GetTimestamp() - first) * 1_000_000 / Stopwatch.Frequency;
-            lock (Payload) if (us > maxUs) maxUs = us;
+            catch { }
+            finally
+            {
+                // Counted even when the stream ends badly: what arrived, arrived.
+                long us = first == 0 ? 0 : (Stopwatch.GetTimestamp() - first) * 1_000_000 / Stopwatch.Frequency;
+                lock (Payload) if (us > maxUs) maxUs = us;
+            }
         })).ToList();
         if (sampler != null)
             Start(() =>

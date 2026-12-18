@@ -333,23 +333,69 @@ object Routes {
     }
 
     /** Waits for the user to join [ssid] in Wi-Fi settings: a Wi-Fi network that wasn't there before is the one. */
+    /**
+     * Set while a route switch (Auto or picked by hand) asks the user to join through the Wi-Fi pop-up: called once
+     * the pop-up is up, so the PC waits for the answer instead of its usual time limit. Null: a speed test.
+     */
+    @Volatile var patientHook: (() -> Unit)? = null
+    @Volatile private var panelAt = 0L
+
+    fun screenOn(): Boolean = try {
+        (Core.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+    } catch (_: Exception) { true }
+
+    fun canOverlay(): Boolean = Build.VERSION.SDK_INT < 23 || try { android.provider.Settings.canDrawOverlays(Core.ctx) } catch (_: Exception) { false }
+
+    /** The Wi-Fi pop-up (Android 10+) or, on Android 8–9, the Wi-Fi settings page. */
+    fun wifiPanelIntent(): android.content.Intent =
+        android.content.Intent(if (Build.VERSION.SDK_INT >= 29) android.provider.Settings.Panel.ACTION_WIFI else android.provider.Settings.ACTION_WIFI_SETTINGS)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Velox came back to the screen while waiting: if nothing was joined, the pop-up was closed (a "no"). */
+    fun onAppResumed() {
+        if (manualJoin.value == null || panelAt == 0L || now() - panelAt < 1500) return
+        val waitingFor = manualJoin.value
+        kotlin.concurrent.thread(isDaemon = true) {
+            Thread.sleep(3000)   // a network that was just picked may still be connecting
+            if (manualJoin.value == waitingFor && waitingFor != null && wifiNets().none { it.ip.startsWith("192.168.137.") || it.ip.startsWith("192.168.49.") }) {
+                Dbg.log("join", "the Wi-Fi pop-up was closed without joining")
+                manualJoin.value = null
+            }
+        }
+    }
+
     private fun waitManualJoin(ssid: String, pass: String, pc: Boolean, before: Set<String>): Joined {
+        val patient = patientHook
+        // Nobody can answer a pop-up in a pocket: with the screen off, a route switch goes on without it right away.
+        if (patient != null && !screenOn()) { Dbg.log("join", "screen is off: not asking; the next route goes ahead"); throw UserSkipped("the phone's screen is off") }
         manualJoin.value = ssid to pass
         Dbg.log("join", "asking to join $ssid by hand")
-        // Android's small Wi-Fi panel over the app: it scans fresh (apps can't), so the network shows at once.
-        if (Build.VERSION.SDK_INT >= 29 && Alerts.foreground) try {
-            Core.ctx.startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_WIFI).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) { Dbg.log("join", "Wi-Fi panel: ${e.message}") }
+        // Android's small Wi-Fi pop-up: it scans fresh (apps can't), so the network shows at once. Over Velox, or
+        // over any app when "Display over other apps" is allowed; a banner opens it with one tap either way.
+        panelAt = 0L
+        if (Alerts.foreground || canOverlay()) try {
+            Core.ctx.startActivity(wifiPanelIntent()); panelAt = now()
+        } catch (e: Exception) { Dbg.log("join", "Wi-Fi pop-up: ${e.message}") }
+        Alerts.askToJoin(ssid, pc)
+        patient?.invoke()
         try {
-            val until = now() + Budget.cap(90_000)
+            // A route switch waits for the answer (no countdown; 3 minutes only as a hidden safety net); a test keeps its time limit.
+            val until = now() + if (patient != null) 180_000 else Budget.cap(90_000)
+            var darkSince = 0L
             while (now() < until && !Budget.stopped) {
                 alreadyOn(ssid, pc)?.let { Thread.sleep(800); return it }
                 wifiNets().firstOrNull { Proto.net(it.ip) !in before }?.let { Thread.sleep(800); return bound(it, "joined by hand") }
-                if (manualJoin.value == null) break // dismissed
+                if (manualJoin.value == null) throw UserSkipped("the Wi-Fi pop-up was closed")
+                if (patient != null) {
+                    if (screenOn()) darkSince = 0L
+                    else if (darkSince == 0L) darkSince = now()
+                    else if (now() - darkSince > 5000) throw UserSkipped("the phone's screen went off")
+                }
                 Thread.sleep(700)
             }
+            if (patient != null && !Budget.stopped) throw UserSkipped("no answer for 3 minutes")
             throw IllegalStateException("$ssid wasn't joined in time")
-        } finally { manualJoin.value = null }
+        } finally { manualJoin.value = null; panelAt = 0L; Alerts.doneJoining() }
     }
 
     /**
@@ -599,7 +645,7 @@ object RouteSwitch {
         val f = CompletableFuture<JSONObject>()
         Core.pending["route:" + p.id] = f
         if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes))) { Core.pending.remove("route:" + p.id); return false }
-        val r = try { f.get(90, TimeUnit.SECONDS) } catch (_: Exception) { null }
+        val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
         Core.pending.remove("route:" + p.id)
         if (r?.optString("t") != "route_active") return false
         // Give the new control connection a moment.
@@ -612,7 +658,7 @@ object RouteSwitch {
         val f = CompletableFuture<JSONObject>()
         Core.pending["route:" + p.id] = f
         if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to 0L, "force" to route))) { Core.pending.remove("route:" + p.id); return false }
-        val r = try { f.get(90, TimeUnit.SECONDS) } catch (_: Exception) { null }
+        val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
         Core.pending.remove("route:" + p.id)
         if (r?.optString("t") != "route_active") return false
         Core.awaitControl(p, 10_000)
@@ -647,8 +693,10 @@ object RouteSwitch {
                 val own = !Budget.active
                 if (own) Budget.start(j.optLong("ms", 60_000))
                 Budget.handle()?.let { runOf[s] = it }
-                // Only a route picked by hand may ask you to join through the Wi-Fi panel (Auto never interrupts you).
-                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManual = j.optBoolean("manual")) } finally { runOf.remove(s); if (own) Budget.finish() }
+                // Auto may ask too (agreed in v0.1.16): if this phone can't see the hotspot, the Wi-Fi pop-up shows and
+                // the PC waits for the answer. Closing it, or the screen being off, moves on to the next route at once.
+                Routes.patientHook = { Core.send(p, Proto.obj("t" to "route_wait", "sid" to s)) }
+                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManual = true) } finally { Routes.patientHook = null; runOf.remove(s); if (own) Budget.finish() }
                 if (s.isNotEmpty() && cancelled == s) {
                     // The PC moved on while we were joining: don't adopt a switch nobody leads any more.
                     jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return
@@ -669,9 +717,10 @@ object RouteSwitch {
         } catch (e: Exception) {
             if (s.isNotEmpty() && cancelled == s) { clear(p); return }
             val hint = if (route == "hotspot" && e !is NotSeen && !Routes.approved(j.optString("ssid"))) " · Android needs your OK once: route menu → Approve hotspot" else ""
-            p.add(InfoEvent("Route switch failed (${e.message})$hint; staying on the router"))
+            if (e is UserSkipped) p.add(InfoEvent("Not joining the hotspot (${e.message}); going on without it"))
+            else p.add(InfoEvent("Route switch failed (${e.message})$hint; staying on the router"))
             clear(p)
-            Core.send(p, Proto.obj("t" to "route_failed", "reason" to (e.message ?: "join failed"), "sid" to s, "notseen" to (e is NotSeen)))
+            Core.send(p, Proto.obj("t" to "route_failed", "reason" to (e.message ?: "join failed"), "sid" to s, "notseen" to (e is NotSeen), "declined" to (e is UserSkipped)))
         }
     }
 
@@ -734,3 +783,5 @@ class JoinRefused(msg: String) : Exception(msg)
 
 /** The network to join isn't on the air (as far as this phone can see): the host should restart it. */
 class NotSeen(msg: String) : Exception(msg)
+/** The user said no to the Wi-Fi pop-up (closed it, put the phone away): not a failure of the route. */
+class UserSkipped(msg: String) : Exception(msg)

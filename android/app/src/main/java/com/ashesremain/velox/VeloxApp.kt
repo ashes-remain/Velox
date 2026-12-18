@@ -61,6 +61,7 @@ class VeloxService : Service() {
             return START_NOT_STICKY
         }
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
+        if (intent?.action == "join_skip") { com.ashesremain.velox.net.Routes.manualJoin.value = null; return START_STICKY }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
             NotificationChannel("velox", "Velox", NotificationManager.IMPORTANCE_LOW)

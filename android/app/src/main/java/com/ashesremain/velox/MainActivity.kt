@@ -24,7 +24,7 @@ class MainActivity : ComponentActivity() {
     val resumes = androidx.compose.runtime.mutableIntStateOf(0)
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumes.intValue++ }
 
-    override fun onResume() { super.onResume(); resumes.intValue++; Alerts.foreground = true }
+    override fun onResume() { super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed() }
     override fun onPause() { Alerts.foreground = false; super.onPause() }
 
     /** A notification was tapped: open that device's chat. */
@@ -83,6 +83,13 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         } catch (_: Exception) {}
+    }
+
+    /** "Display over other apps": lets Velox open the Wi-Fi pop-up while you're in another app. */
+    fun overlayOk(): Boolean = com.ashesremain.velox.net.Routes.canOverlay()
+
+    fun openOverlay() {
+        try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
     }
 
     fun batteryFree(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)

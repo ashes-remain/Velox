@@ -45,9 +45,10 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             val w = j.optString("winner")
             val out = mutableListOf<String>()
             val rs = j.optJSONArray("routes")
+            val one = (rs?.length() ?: 0) == 1
             if (rs != null) for (i in 0 until rs.length()) {
                 val o = rs.getJSONObject(i)
-                val r = o.optString("route"); val name = Proto.routeLabel(r) + if (r == w) " ⭐" else ""
+                val r = o.optString("route"); val name = Proto.routeLabel(r) + if (r == w && !one) " ⭐" else ""
                 out += if (o.optBoolean("ok"))
                     "$name: up ${SpeedState.mb(o.optDouble("up"))} · down ${SpeedState.mb(o.optDouble("down"))}" +
                         (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
@@ -56,7 +57,8 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             }
             j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${j.optLong("secs")} s"
-            return ResultEvent(if (w.isNotEmpty()) "Speed test · ${Proto.routeLabel(w)} fastest" else "Speed test · no working route", out, log.takeLast(200))
+            // A test of one route alone has nothing to beat: no "fastest", no star.
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(200))
         }
     }
 }

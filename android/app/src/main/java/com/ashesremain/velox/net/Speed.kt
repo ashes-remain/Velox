@@ -118,30 +118,51 @@ object Speed {
         null
     } catch (e: Exception) { e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "") }
 
+    /**
+     * How long to wait for the other side's count after sending stops. On a slow link the data still queued in the
+     * sockets takes seconds to arrive (seen: a 2.4 GHz hotspot reported as "no data" because 4 s wasn't enough).
+     */
+    private const val QUEUED = 8L shl 20
+    private fun drainMs(): Long = (Budget.left() - 2000).coerceIn(4_000, 20_000)
+
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        // If the other side's count never comes back, what we sent (and for how long) still says the link works.
+        val sent = AtomicLong(0); val sentMicros = AtomicLong(0)
         val socks = mutableListOf<java.net.Socket>()
-        val dog = watchdog(socks, secs * 1000L + 4000)
+        val drain = drainMs()
+        val dog = watchdog(socks, secs * 1000L + drain + 2000)
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
+                var w = 0L; var t0 = 0L
                 try {
                     val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory, 3000)
                     synchronized(socks) { socks += c.socket }
-                    val end = System.nanoTime() + secs * 1_000_000_000L
-                    while (System.nanoTime() < end) c.out.write(payload)
+                    t0 = System.nanoTime()
+                    val end = t0 + secs * 1_000_000_000L
+                    while (System.nanoTime() < end) { c.out.write(payload); w += payload.size }
                     c.out.flush()
                     c.socket.shutdownOutput()
-                    c.socket.soTimeout = 4_000
+                    c.socket.soTimeout = drain.toInt()
                     val b = c.inp.readLong(); val us = c.inp.readLong()
                     bytes.addAndGet(b)
                     synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
                     c.close()
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                    // Minus what socket buffers hold (~8 MB a stream): a dead link that only filled them counts as 0.
+                    val real = w - QUEUED
+                    if (real > 0 && t0 > 0) { sent.addAndGet(real); val us = (System.nanoTime() - t0) / 1000; synchronized(sentMicros) { if (us > sentMicros.get()) sentMicros.set(us) } }
+                }
             }
         }
         ts.forEach { it.join() }
         dog.interrupt()
-        return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
+        if (maxMicros.get() > 0) return bytes.get() * 8.0 / maxMicros.get()
+        if (sentMicros.get() > 0 && sent.get() > 0) {
+            Dbg.log("test", "upload: the other side's count didn't come back; counting what was sent")
+            return sent.get() * 8.0 / sentMicros.get()
+        }
+        return 0.0
     }
 
     fun download(
@@ -150,25 +171,28 @@ object Speed {
     ): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
         val socks = mutableListOf<java.net.Socket>()
-        val dog = watchdog(socks, secs * 1000L + 4000)
+        val dog = watchdog(socks, secs * 1000L + drainMs() + 2000)
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
+                var first = 0L
                 try {
                     val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory, 3000)
                     synchronized(socks) { socks += c.socket }
                     c.socket.soTimeout = 4_000
                     val buf = ByteArray(1 shl 20)
-                    var first = 0L
                     while (true) {
                         val n = c.inp.read(buf)
                         if (n < 0) break
                         if (first == 0L) first = System.nanoTime()
                         bytes.addAndGet(n.toLong())
                     }
+                    c.close()
+                } catch (_: Exception) {
+                } finally {
+                    // Counted even when the stream ends badly: what arrived, arrived.
                     val us = if (first == 0L) 0 else (System.nanoTime() - first) / 1000
                     synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
-                    c.close()
-                } catch (_: Exception) {}
+                }
             }
         }
         if (sampler != null) {
@@ -273,7 +297,8 @@ object SpeedState {
             e.apply()
         }
         val w = j.optString("winner")
-        line(if (w.isNotEmpty()) "Fastest route: ${label(w)}" else "Race finished: no working route")
+        val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
+        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
         // The results stay in the chat (both devices), with the whole log behind a tap.
         p.add(ResultEvent.from(j, lines.value))
         running.value = false
@@ -344,7 +369,8 @@ object SpeedState {
             }
             if (p.control == null) line("Connecting to ${p.name}…")
             if (!Core.awaitControl(p, 20_000)) { line("Could not reach ${p.name}. Is Velox open on it?"); running.value = false; return@thread }
-            if (p.route != "router") line("No shared router: the PC will test each route by setting it up over Bluetooth. The connection drops between tests and comes back.")
+            // An open Wi-Fi Direct or hotspot link isn't "no router": the test closes it first and uses the router.
+            if (p.route != "router" && p.activeRoute == null) line("No shared router: the PC will test each route by setting it up over Bluetooth. The connection drops between tests and comes back.")
             line(if (route == "all") "Asking ${p.name} to test every route…" else "Asking ${p.name} to test ${label(route)}…")
             if (!Core.send(p, Proto.obj("t" to "race_start", "routes" to if (route == "all") JSONArray(listOf("router", "hotspot", "direct")) else JSONArray(listOf(route)),
                     "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }

@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.ashesremain.velox.MainActivity
+import com.ashesremain.velox.R
 import com.ashesremain.velox.VeloxService
 import java.util.WeakHashMap
 
@@ -187,6 +188,29 @@ object Alerts {
     }
 
     fun doneAsking() { try { nm().cancel(ID_ASK) } catch (_: Exception) {} }
+
+    private const val ID_JOIN = 11
+
+    /** Banner over any app: tap opens the Wi-Fi pop-up to join [ssid]; swiping it away is a "no". No countdown. */
+    fun askToJoin(ssid: String, pc: Boolean) {
+        try {
+            val open = PendingIntent.getActivity(ctx, 11, Routes.wifiPanelIntent(), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val skip = PendingIntent.getService(ctx, 12, Intent(ctx, VeloxService::class.java).setAction("join_skip"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = NotificationCompat.Builder(ctx, CH_ASK)
+                .setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle(if (pc) "⚡ Tap to join the PC's hotspot" else "⚡ Tap to join the faster link")
+                .setContentText("Faster transfer: pick $ssid in the Wi-Fi list")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true).setColor(YELLOW)
+                .setContentIntent(open).setDeleteIntent(skip)
+                .build()
+            nm().notify(ID_JOIN, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    fun doneJoining() { try { nm().cancel(ID_JOIN) } catch (_: Exception) {} }
 
     /** Pause / Resume from the notification: every running transfer at once. */
     fun pauseAll(on: Boolean) {

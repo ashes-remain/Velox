@@ -903,6 +903,9 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                 val free = remember(tick / 2000) { act.batteryFree() }
                 if (!free) BigButton("Stop battery saver from pausing Velox", Surface2, Modifier.fillMaxWidth()) { act.openBattery() }
                 else Text("Battery optimization: off for Velox", color = Green, fontSize = 13.sp)
+                val over = remember(tick / 2000) { act.overlayOk() }
+                if (!over) BigButton("Allow the Wi-Fi pop-up over other apps", Surface2, Modifier.fillMaxWidth()) { act.openOverlay() }
+                else Text("Wi-Fi pop-up over other apps: allowed", color = Green, fontSize = 13.sp)
             }
             VCard {
                 Text("Automatic route switch", color = TextHi, fontWeight = FontWeight.SemiBold)
@@ -969,6 +972,7 @@ fun Setup(act: MainActivity, onDone: () -> Unit) {
     val bt = remember(r) { act.btOk() }
     val files = remember(r) { Platform.hasAllFiles() }
     val battery = remember(r) { act.batteryFree() }
+    val overlay = remember(r) { act.overlayOk() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Bolt, null, tint = Yellow, modifier = Modifier.size(34.dp))
@@ -981,13 +985,15 @@ fun Setup(act: MainActivity, onDone: () -> Unit) {
         SetupRow("Bluetooth", "For the device beacon (coming in v0.2)", bt) { act.requestRuntime() }
         SetupRow("All-files access", "Save to Download/Velox and keep original dates", files) { act.openAllFilesAccess() }
         SetupRow("No battery limits", "Stop Android pausing transfers", battery) { act.openBattery() }
+        SetupRow("Display over other apps", "Show the Wi-Fi pop-up while you're in another app", overlay) { act.openOverlay() }
         Spacer(Modifier.height(4.dp))
-        val all = nearby && notif && bt && files && battery
+        val all = nearby && notif && bt && files && battery && overlay
         if (!all) BigButton("Grant everything", Red, Modifier.fillMaxWidth()) {
             when {
                 !nearby || !notif || !bt -> act.requestRuntime()
                 !files -> act.openAllFilesAccess()
-                else -> act.openBattery()
+                !battery -> act.openBattery()
+                else -> act.openOverlay()
             }
         }
         BigButton(if (all) "Start" else "Continue anyway", if (all) Yellow else Surface2, Modifier.fillMaxWidth(), dark = all, onClick = onDone)

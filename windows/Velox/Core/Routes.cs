@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -535,7 +536,9 @@ public static class Hotspot
         }
         _reused = false;
         _orig = (cur.Ssid, cur.Passphrase);
-        var cfg = new NetworkOperatorTetheringAccessPointConfiguration { Ssid = ssid, Passphrase = pass };
+        // Change only the name and password: the band and every other setting stay as you set them in Windows.
+        var cfg = cur;
+        cfg.Ssid = ssid; cfg.Passphrase = pass;
         try
         {
             if (ApiInformation.IsMethodPresent("Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration", "IsBandSupported")
@@ -547,14 +550,33 @@ public static class Hotspot
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
         var r = await mgr.StartTetheringAsync();
-        if (r.Status == TetheringOperationStatus.WiFiDeviceOff && await WifiRadioOn(say, force: true))
+        // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group (the adapter is still
+        // busy): wait and try again, twice.
+        for (int i = 0; i < 2 && r.Status == TetheringOperationStatus.WiFiDeviceOff; i++)
         {
-            await Task.Delay(2500);
+            await WifiRadioOn(say, force: true);
+            await Task.Delay(i == 0 ? 2500 : 5000);
             r = await mgr.StartTetheringAsync();
         }
         return r.Status == TetheringOperationStatus.Success
             ? new(null, ssid, pass, false)
-            : new($"Mobile Hotspot did not start ({r.Status}). {r.AdditionalErrorMessage}".Trim(), ssid, pass, false);
+            : new(StartError(r), ssid, pass, false);
+    }
+
+    /// <summary>Why Mobile Hotspot didn't start, in plain words.</summary>
+    static string StartError(NetworkOperatorTetheringOperationResult r)
+    {
+        var why = r.Status switch
+        {
+            TetheringOperationStatus.WiFiDeviceOff => "Windows says this PC's Wi-Fi is off or busy. Turn Wi-Fi on in Quick Settings and try again",
+            TetheringOperationStatus.MobileBroadbandDeviceOff => "the connection Windows shares is off",
+            TetheringOperationStatus.OperationInProgress => "Windows is still changing the hotspot; try again in a few seconds",
+            TetheringOperationStatus.BluetoothDeviceOff => "Mobile hotspot is set to share over Bluetooth; switch it to Wi-Fi in Windows Settings",
+            _ => $"Windows said {r.Status}"
+        };
+        var extra = string.IsNullOrWhiteSpace(r.AdditionalErrorMessage) ? "" : $" ({r.AdditionalErrorMessage.Trim()})";
+        // A band this Wi-Fi card can't host (5 GHz on many cards when its Wi-Fi isn't connected) fails the same way.
+        return $"Mobile Hotspot did not start: {why}{extra}. If Mobile hotspot's Network band is set to 5 GHz, this PC's Wi-Fi may not host 5 GHz: connect its Wi-Fi to your 5 GHz router, or set the band to Any available.";
     }
 
     /// <summary>Turns the Wi-Fi radio on if it's off. True if it was off and is now on.</summary>
@@ -592,7 +614,9 @@ public static class Hotspot
         {
             try
             {
-                var cfg = new NetworkOperatorTetheringAccessPointConfiguration { Ssid = o.ssid, Passphrase = o.pass };
+                // Back to your name and password; everything else (the band too) is left as it is.
+                var cfg = mgr.GetCurrentAccessPointConfiguration();
+                cfg.Ssid = o.ssid; cfg.Passphrase = o.pass;
                 await mgr.ConfigureAccessPointAsync(cfg);
             }
             catch { }
@@ -859,7 +883,8 @@ public static class Race
             _btMode = false;
             if (routes.Count > 0)
             {
-                var verdict = Verdict(p, winner, best);
+                // One route alone has nothing to beat: compare it with what the other routes measured before.
+                var verdict = routes.Count == 1 ? OneRouteVerdict(p, winner, best) : Verdict(p, winner, best);
                 if (verdict.Length > 0) { result["verdict"] = verdict; Progress(p, verdict); Settings.Set("verdict_" + p.Id, verdict); }
                 Node.Send(p, (JsonObject)result.DeepClone());
                 var saved = (JsonObject)result.DeepClone();
@@ -872,6 +897,17 @@ public static class Race
             }
             Interlocked.Exchange(ref _running, 0);
         }
+    }
+
+    static string OneRouteVerdict(Peer p, string route, double best)
+    {
+        if (route == "") return "";
+        var other = RouteSwitch.Summary(p).Where(x => x.route != route && x.ok && x.mbps > 0 && Proto.NowMs() - x.at < 7L * 86400_000)
+            .OrderByDescending(x => x.mbps).FirstOrDefault();
+        if (other.route == null) return "";
+        return other.mbps > best * 1.05
+            ? $"{Label(other.route)} is still faster: {Fmt.N(other.mbps / 8)} MB/s (measured {RouteSwitch.AgoText(other.at)})"
+            : $"Faster than {Label(other.route)} ({Fmt.N(other.mbps / 8)} MB/s, measured {RouteSwitch.AgoText(other.at)})";
     }
 
     /// <summary>Short bottleneck verdict for the best route, from both sides' Wi-Fi links.</summary>
@@ -1070,7 +1106,17 @@ public static class Race
         catch (Exception e) { Dbg.Log("hotspot", "restart: " + e.Message); return false; }
     }
 
+    /// <summary>The hotspot leg of a test; when it doesn't work, the test log always says why.</summary>
     static JsonObject HotspotRoute(Peer p, bool deep)
+    {
+        var e = HotspotRouteRun(p, deep);
+        if (!Proto.B(e, "ok")) Progress(p, $"Hotspot: didn't work ({Proto.S(e, "note", "no reason given")})");
+        else if (Proto.I(e, "freq") is > 0 and < 3000 || Proto.S(e, "note").Contains("2.4 GHz"))
+            Progress(p, "Hotspot is on 2.4 GHz (slow). In Windows Settings → Mobile hotspot → Edit, pick 5 GHz; if Windows refuses, connect this PC's Wi-Fi to your 5 GHz router first.");
+        return e;
+    }
+
+    static JsonObject HotspotRouteRun(Peer p, bool deep)
     {
         var (ssid, pass) = Hotspot.Credentials();
         string? err;
@@ -1198,6 +1244,12 @@ public static class RouteSwitch
     }
 
     static void SaveRouter(Peer p, double mbps) => Settings.Set(RouterKey(p), Proto.Obj(("score", mbps), ("at", Proto.NowMs()), ("hist", Hist(Load(RouterKey(p)), true, mbps))).ToJsonString());
+
+    public static string AgoText(long at)
+    {
+        var m = (Proto.NowMs() - at) / 60000;
+        return m < 1 ? "just now" : m < 60 ? $"{m} min ago" : m < 1440 ? $"{m / 60} h ago" : $"{m / 1440} d ago";
+    }
 
     /// <summary>A tiny speed history per route: the last 3 good results (speed and date), nothing older than 30 days.</summary>
     const long HistMs = 30L * 86400_000;
@@ -1373,7 +1425,9 @@ public static class RouteSwitch
         finally { if (own) Budget.Finish(); }
         if (!up)
         {
-            SaveRace(p, Proto.Obj(("route", c.Route), ("ok", false)));
+            // Only a real failure benches a route; a "no" to the Wi-Fi pop-up doesn't.
+            if (!_softFail) SaveRace(p, Proto.Obj(("route", c.Route), ("ok", false)));
+            _softFail = false;
             return false;
         }
         if (c.Trial)
@@ -1393,8 +1447,40 @@ public static class RouteSwitch
         return true;
     }
 
+    /// <summary>The phone is showing the Wi-Fi pop-up for this switch: wait for the user (no countdown).</summary>
+    static readonly ConcurrentDictionary<string, (string sid, long since)> UserWait = new();
+    public static void OnUserWait(Peer p, string sid) { UserWait[p.Id] = (sid, Proto.NowMs()); Dbg.Log("route", "the phone is asking you to join (Wi-Fi pop-up); waiting for your answer"); }
+    /// <summary>Set when the last hotspot try ended because the user said no: not a failure of the route.</summary>
+    [ThreadStatic] static bool _softFail;
+
+    /// <summary>
+    /// Waits for the phone's join. Normally within the switch's time limit; while the phone shows the Wi-Fi pop-up,
+    /// as long as the user takes (3 minutes at most, a hidden safety net), unless Stop is pressed.
+    /// </summary>
+    static JsonObject? AwaitJoin(Peer p, TaskCompletionSource<JsonObject> t, string sid)
+    {
+        var key = "routeconn:" + p.Id;
+        long hardEnd = Proto.NowMs() + 75_000;
+        try
+        {
+            while (true)
+            {
+                if (t.Task.Wait(500)) return t.Task.IsCompletedSuccessfully ? t.Task.Result : null;
+                if (Budget.Stopped) return null;
+                if (UserWait.TryGetValue(p.Id, out var w) && w.sid == sid)
+                {
+                    if (Proto.NowMs() - w.since > 190_000) return null;
+                    continue;
+                }
+                if (Budget.Left() <= 0 || Proto.NowMs() > hardEnd) return null;
+            }
+        }
+        finally { Node.Pending.TryRemove(key, out _); UserWait.TryRemove(p.Id, out _); }
+    }
+
     static bool ActivateHotspot(Peer p)
     {
+        _softFail = false;
         Say(p, "Switching to the PC hotspot (the PC keeps its internet)…");
         var (ssid, pass) = Hotspot.Credentials();
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
@@ -1416,7 +1502,7 @@ public static class RouteSwitch
             if (!Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "hotspot"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"),
                     ("sid", sid), ("manual", p.ManualRoute != null), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
             { Node.Pending.TryRemove("routeconn:" + p.Id, out _); continue; }
-            var r = Node.Await("routeconn:" + p.Id, t, 75_000);
+            var r = AwaitJoin(p, t, sid);
             var ip = r == null ? "" : Proto.S(r, "ip");
             if (ip.Length > 0)
             {
@@ -1435,6 +1521,14 @@ public static class RouteSwitch
                 t2.Task.Wait(4000);
                 Node.Pending.TryRemove("routeconn:" + p.Id, out _);
                 Say(p, "The phone didn't join in time");
+                break;
+            }
+            if (Proto.B(r, "declined"))
+            {
+                // The user closed the Wi-Fi pop-up (or the phone's screen is off): go on at once, no second try,
+                // and it doesn't count against the hotspot.
+                Say(p, $"Not using the hotspot ({Proto.S(r, "reason")}); going on without it");
+                _softFail = true;
                 break;
             }
             Say(p, $"The phone could not join ({Proto.S(r, "reason")})");
