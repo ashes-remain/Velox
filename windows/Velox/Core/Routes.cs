@@ -769,7 +769,7 @@ public static class Race
     }
 
     /// <summary>Stops and starts the hotspot again (the phone couldn't see it on the air).</summary>
-    static bool RestartHotspot(Peer p, ref string ssid, ref string pass)
+    internal static bool RestartHotspot(Peer p, ref string ssid, ref string pass)
     {
         try
         {
@@ -1069,7 +1069,7 @@ public static class RouteSwitch
         Thread.Sleep(2000);
         // This PC leads the switch: the phone only follows. Each try has an id; a try this PC gives up on is
         // cancelled on the phone, and the PC waits for its last word before doing anything else (no two plans at once).
-        string ssid = hr.Ssid, pass = hr.Pass;
+        ssid = hr.Ssid; pass = hr.Pass;
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (attempt > 0)
@@ -1108,7 +1108,7 @@ public static class RouteSwitch
             if (Proto.B(r, "notseen") && attempt == 0 && Budget.Left() > 20_000)
             {
                 Say(p, "The phone can't see the hotspot; restarting it…");
-                if (!RestartHotspot(p, ref ssid, ref pass)) break;
+                if (!Race.RestartHotspot(p, ref ssid, ref pass)) break;
             }
         }
         Hotspot.StopAsync().GetAwaiter().GetResult();

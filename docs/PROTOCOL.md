@@ -244,3 +244,15 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 
 ## 23. Alerts (v0.1.11)
 - Nothing new on the wire: each device notices messages and transfers arriving and shows unseen counts per device. A batch counts once. A stopped transfer shows red. Opening the chat clears it.
+
+## 24. One leader per switch (v0.1.12)
+- Whoever starts a switch (a pick by hand, a transfer, a test) leads it, retries included; the other device only follows.
+- `route_join {…, sid}` carries a switch id. `route_cancel {sid}`: the leader gave up; the follower stops, and leaves the network if it joined late (never adopts a cancelled switch). The leader waits for the follower's last word before trying anything else, and tries again only with ≥15 s left.
+- `route_failed {reason, sid, notseen}` / `hotspot_result {…, notseen}`: `notseen` means the phone scanned and couldn't see the hotspot; the PC restarts it once.
+- Phones join a hotspot only after seeing it in a scan, asking Android for that exact network (radio address and security type). Once you've tapped Connect on Android's prompt (route menu → Approve hotspot), Android joins it by itself.
+
+## 25. Tests (v0.1.12)
+- Order: Router → Wi-Fi Direct → Hotspot (the hotspot may use what's left).
+- Each route is measured with 8 streams (more if a test proved more), 3–4 s each way; deep tests also try 4, 2 and 16.
+- Test log lines go to the other device live (`race_progress` from the PC, `test_line` from phones); lines that can't be delivered are kept and sent in order on reconnect. `test_stop` stops a phone's test from the other phone.
+- Big transfers use 8 streams (4 on 2.4 GHz), more only if a test proved more is faster.
