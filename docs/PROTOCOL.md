@@ -281,3 +281,12 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Moving a running transfer: only on the router, only when it's slower than 40 MB/s, only if another route measured at least 25% faster in the last 7 days, and only with more than 30 s left. The device that started the transfer asks once (Switch / Keep). Switch = pause, set up the route, continue (the usual pause/resume path).
 - Results tables carry `hist`: up to 2 earlier results per route (Mbit/s, within 30 days), shown as "before: …".
 - PC Wi-Fi profiles: named `Velox · <group name>`; recorded in `wlan-owned.json` before they're created. At startup a profile is deleted only if it's in the record, has the mark and holds the recorded network; a missing one just leaves the record. Join uses the Wi-Fi API with the profile in memory; netsh with a short-lived file (in the user's own app data, named with Velox's process id and start time) is the fallback.
+
+## 29. The Wi-Fi pop-up in Auto, slow links, one speed (v0.1.16)
+- `route_join` (hotspot) always lets the phone ask the user: if it can't see the hotspot, it opens Android's Wi-Fi pop-up (over Velox, or over any app with "Display over other apps") and posts a banner that opens it.
+- `route_wait {sid}`: phone → PC when the pop-up is up. The PC then waits for the answer instead of its usual limit (3 minutes at most, a hidden safety net); Stop still works.
+- `route_failed.declined`: the user closed the pop-up, the screen was off, or no answer in 3 minutes. The PC goes on without the hotspot at once, doesn't try again, and doesn't count it against the hotspot (only real failures bench a route).
+- Screen off when the switch starts: no pop-up, no wait (`declined`).
+- Measuring: after sending stops, the sender waits up to 20 s for the receiver's count (queued data on a slow link takes time); if it never comes, it counts what it sent minus ~8 MB of socket buffers per stream. Downloads count what arrived even when a stream ends badly.
+- `done.active` / `done.setup`: the receiver's clock starts at the first byte of data; its active time becomes both devices' speed, and route setup time is shown on its own.
+- One-route tests: the card says "Speed test · <route>" (no "fastest") and compares with the other routes' earlier results.
