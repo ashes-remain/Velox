@@ -206,6 +206,8 @@ public sealed class Peer : Notify
     public volatile string? SentManual;
     /// <summary>Notes that happened while the other device was away: sent when it's back.</summary>
     public readonly System.Collections.Concurrent.ConcurrentQueue<string> PendingNotes = new();
+    /// <summary>Test log lines the other device hasn't got yet.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<string> PendingLines = new();
     public long LastSeen;
     /// <summary>When the control connection was last lost (or the peer first seen).</summary>
     public long LostAt = Proto.NowMs();

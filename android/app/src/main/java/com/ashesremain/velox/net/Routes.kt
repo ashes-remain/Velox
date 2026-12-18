@@ -79,7 +79,8 @@ object Routes {
                 val g = groupInfo(m, c)
                 if (hosting && g != null && g.isGroupOwner) {
                     val gf = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
-                    val wrong = Build.VERSION.SDK_INT >= 29 && rf0 in 5150..5895 && !PhoneSwitch.isDfs(rf0) && gf > 0 && gf != rf0 && g.clientList.isEmpty()
+                    val wrong = Build.VERSION.SDK_INT >= 29 && rf0 in 5150..5895 && !PhoneSwitch.isDfs(rf0) && gf > 0 && gf != rf0 &&
+                        (g.clientList.isEmpty() || Core.peers.value.none { it.activeRoute == "direct" && it.routeIp != null })
                     if (!wrong) { Dbg.log("p2p", "reusing group ${cur.optString("ssid")} ($gf MHz)"); out(JSONObject(cur.toString())); return }
                     Dbg.log("p2p", "group is on $gf MHz, router on $rf0 MHz: making it again on the router's channel")
                 }
@@ -362,7 +363,7 @@ object Routes {
             prefs.edit().putInt("join_fails2", 0).apply()
             return j
         } catch (e: Exception) {
-            if (Budget.stopped) throw e
+            if (Budget.stopped || e is NotSeen) throw e
             if (Build.VERSION.SDK_INT >= 29) {
                 if (e is JoinRefused) prefs.edit().putInt("join_fails2", fails + 1).apply()
                 Dbg.log("join", "Android's join screen failed (${e.message}); failures: ${fails + 1}")
@@ -370,6 +371,24 @@ object Routes {
             }
             throw e
         }
+    }
+
+    /** True once this phone has joined [ssid] through Android's prompt (no prompt needed any more). */
+    fun approved(ssid: String) = Core.ctx.prefs().getBoolean("hs_ok_$ssid", false)
+
+    /** Scans until [ssid] shows up (up to ~10 s, within the time left). Null if it never does. */
+    @Suppress("DEPRECATION")
+    private fun findInScan(ssid: String, wm: WifiManager): android.net.wifi.ScanResult? {
+        fun look() = try { wm.scanResults.filter { (if (Build.VERSION.SDK_INT >= 33) it.wifiSsid?.toString()?.trim('"') else it.SSID) == ssid }.maxByOrNull { it.level } } catch (_: SecurityException) { null }
+        look()?.let { return it }
+        val until = now() + Budget.cap(10_000)
+        var asked = 0L
+        while (now() < until && !Budget.stopped) {
+            if (now() - asked > 3500) { asked = now(); try { wm.startScan() } catch (_: Exception) {} }
+            Thread.sleep(500)
+            look()?.let { return it }
+        }
+        return null
     }
 
     private fun joinWifiSpecifier(ssid: String, pass: String, before: Set<String>): Joined {
@@ -387,7 +406,21 @@ object Routes {
                 Alerts.doneAsking()
                 if (Alerts.foreground) Thread.sleep(500) else Dbg.log("wifi", "still in the background; Android may not show its prompt")
             }
-            val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
+            // Look first, then ask: wait until this phone actually sees the network, then ask Android for exactly
+            // that one (its radio address and its real security type). Asking too early, or for WPA2 when it's WPA3,
+            // leaves Android's prompt spinning on "Searching for device…" even though the network is right there.
+            val seen = findInScan(ssid, wm)
+            if (seen == null) {
+                Dbg.log("wifi", "can't see $ssid in a scan")
+                throw NotSeen("this phone can't see $ssid")
+            }
+            val caps = seen.capabilities ?: ""
+            val sae = caps.contains("SAE") && !caps.contains("PSK")
+            Dbg.log("wifi", "sees $ssid: ${seen.BSSID} · ${seen.frequency} MHz · $caps · ${seen.level} dBm")
+            val sb = WifiNetworkSpecifier.Builder().setSsid(ssid)
+            try { sb.setBssid(android.net.MacAddress.fromString(seen.BSSID)) } catch (_: Exception) {}
+            if (sae) sb.setWpa3Passphrase(pass) else sb.setWpa2Passphrase(pass)
+            val spec = sb.build()
             val req = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
@@ -423,6 +456,8 @@ object Routes {
             while (v4(lp) == null && now() < until) { Thread.sleep(200); lp = cm.getLinkProperties(net) }
             val gw = gatewayOf(lp); val my = v4(lp)
             Dbg.log("join", "joined $ssid: us $my, host $gw")
+            // Android remembers the approval from now on: next time it joins without asking.
+            Core.ctx.prefs().edit().putBoolean("hs_ok_$ssid", true).apply()
             return Joined(net.socketFactory, net, gw, my, leave)
         } else {
             val prev = wm.connectionInfo?.networkId ?: -1
@@ -470,7 +505,8 @@ object Routes {
             SpeedState.line("Hotspot: up ${SpeedState.mb(up)} / down ${SpeedState.mb(down)} (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { joined.leave(); return }
         } catch (e: Exception) {
-            result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()))
+            val hint = if (e !is NotSeen && !approved(ssid)) " · Android needs your OK once: route menu → Approve hotspot" else ""
+            result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()) + hint, "notseen" to (e is NotSeen))
             SpeedState.line("Hotspot route failed: ${result.optString("reason")}")
         } finally { if (own) Budget.finish() }
         joined?.leave()
@@ -505,18 +541,39 @@ object RouteSwitch {
         return true
     }
 
-    /** The PC asks this phone to join a route it set up. */
+    /** The switch the PC is leading right now (its id); a cancelled one is never adopted. */
+    @Volatile private var sid = ""
+    @Volatile private var cancelled = ""
+
+    /** The PC (the leader) gave up on a switch: stop it here and never adopt it. */
+    fun cancel(p: Peer, j: JSONObject) {
+        val s = j.optString("sid")
+        cancelled = s
+        Dbg.log("route", "PC cancelled switch $s")
+        if (s == sid) Budget.stopRun(runOf[s])
+    }
+    private val runOf = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+    /** The PC asks this phone to join a route it set up. The PC leads: this phone only follows. */
     fun join(p: Peer, j: JSONObject) {
         val route = j.optString("route")
         val ip = j.optString("ip")
+        val s = j.optString("sid")
+        sid = s
         try {
             if (route == "hotspot") {
+                val ssid = j.getString("ssid")
                 p.add(InfoEvent("Switching to the PC hotspot for a faster transfer…"))
-                // Drop anything left over from an earlier switch, then join (one retry).
+                // Drop anything left over from an earlier switch, then join.
                 joined?.leave(); joined = null
                 val own = !Budget.active
                 if (own) Budget.start(j.optLong("ms", 60_000))
-                val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass")) } finally { if (own) Budget.finish() }
+                Budget.handle()?.let { runOf[s] = it }
+                val jn = try { Routes.joinWifi(ssid, j.getString("pass")) } finally { runOf.remove(s); if (own) Budget.finish() }
+                if (s.isNotEmpty() && cancelled == s) {
+                    // The PC moved on while we were joining: don't adopt a switch nobody leads any more.
+                    jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return
+                }
                 joined = jn; peer = p
                 p.routeFactory = jn.factory
                 p.routeIp = jn.gateway?.takeIf { it.startsWith("192.168.137.") } ?: ip.ifEmpty { "192.168.137.1" }
@@ -531,9 +588,11 @@ object RouteSwitch {
                 p.activeRoute = "direct"; peer = p
             }
         } catch (e: Exception) {
-            p.add(InfoEvent("Route switch failed (${e.message}); staying on the router"))
+            if (s.isNotEmpty() && cancelled == s) { clear(p); return }
+            val hint = if (route == "hotspot" && e !is NotSeen && !Routes.approved(j.optString("ssid"))) " · Android needs your OK once: route menu → Approve hotspot" else ""
+            p.add(InfoEvent("Route switch failed (${e.message})$hint; staying on the router"))
             clear(p)
-            Core.send(p, Proto.obj("t" to "route_failed", "reason" to (e.message ?: "join failed")))
+            Core.send(p, Proto.obj("t" to "route_failed", "reason" to (e.message ?: "join failed"), "sid" to s, "notseen" to (e is NotSeen)))
         }
     }
 
@@ -591,3 +650,6 @@ object RouteSwitch {
 
 /** Android itself refused to join a network (its join screen failed): the only failure that counts. */
 class JoinRefused(msg: String) : Exception(msg)
+
+/** The network to join isn't on the air (as far as this phone can see): the host should restart it. */
+class NotSeen(msg: String) : Exception(msg)

@@ -411,7 +411,7 @@ public static class Race
     // Shares of the 90 s: router 10, hotspot 35, Wi-Fi Direct 40, 5 left to clean up and report.
     static JsonObject Leg(string route, bool deep, Func<JsonObject> f)
     {
-        try { return Budget.Step(deep ? 80_000 : route == "direct" ? 40_000 : 35_000, f); }
+        try { return Budget.Step(deep ? 80_000 : route == "direct" ? 40_000 : Math.Max(35_000, Budget.Left() - 3000), f); }
         catch (OutOfTimeException) when (!Budget.Stopped) { return Entry(route, false, note: "not in time"); }
     }
 
@@ -437,12 +437,14 @@ public static class Race
             Thread.Sleep(1500);
         }
     }
-    public static readonly string[] All = { "router", "hotspot", "direct" };
+    public static readonly string[] All = { "router", "direct", "hotspot" };
 
     static void Progress(Peer p, string s)
     {
         Node.Say(s);
-        Node.Send(p, Proto.Obj(("t", "race_progress"), ("text", s)));
+        // The phone shows the same log live; lines it can't get right now (the PC is switching networks) are kept
+        // and sent in order when it's back, so both logs end up the same.
+        if (!p.PendingLines.IsEmpty || !Node.Send(p, Proto.Obj(("t", "race_progress"), ("text", s)))) p.PendingLines.Enqueue(s);
     }
 
     static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0) =>
@@ -451,24 +453,25 @@ public static class Race
     /// <summary>Measures a route. Returns (up, down, best stream count), in Mbit/s.</summary>
     public static (double up, double down, int streams) Measure(Peer p, string route, string ip, bool deep)
     {
-        // Quick look first: with this device's known best stream count, one 2 s run each way. A link that gives
-        // nothing is dead and isn't measured any further.
+        // Measured the way transfers run: 8 streams (more if a test proved more), a few seconds each way, so the
+        // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
         int saved = Settings.GetInt($"bs_{p.Id}_{route}", 0);
-        int first = !deep && saved > 0 ? saved : 4;
-        double u0 = Speed.Upload(ip, 2, first);
+        int first = Math.Max(8, saved);
+        int secs0 = route == "router" ? 3 : 4;
+        double u0 = Speed.Upload(ip, secs0, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
-        double d0 = Speed.Download(ip, 2, first);
+        double d0 = Speed.Download(ip, secs0, first);
         Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
-        if (!deep && saved > 0) return (u0, d0, saved);
         double bestScore = Math.Min(u0, d0), bu = u0, bd = d0; int bs = first;
-        foreach (var n in deep ? new[] { 1, 2, 8 } : new[] { 8 })
+        if (!deep) return (bu, bd, bs);
+        // Deep test only: see whether other counts do better on this device.
+        foreach (var n in new[] { 4, 2, 16 })
         {
-            if (Budget.Left() < 5000) break;
-            int secs = deep ? 3 : 2;
-            double u = Speed.Upload(ip, secs, n), d = Speed.Download(ip, secs, n);
-            Progress(p, $"{Label(route)} · {n} stream{(n > 1 ? "s" : "")}: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
+            if (n == first || Budget.Left() < 7000) continue;
+            double u = Speed.Upload(ip, 3, n), d = Speed.Download(ip, 3, n);
+            Progress(p, $"{Label(route)} · {n} streams: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
             double sc = Math.Min(u, d);
-            if (sc > bestScore) { bestScore = sc; bu = u; bd = d; bs = n; }
+            if (sc > bestScore * 1.05) { bestScore = sc; bu = u; bd = d; bs = n; }
         }
         return (bu, bd, bs);
     }
@@ -551,20 +554,22 @@ public static class Race
                 return 0;
             });
             Budget.Check();
-            if (want.Contains("hotspot"))
+            // Wi-Fi Direct before the hotspot: it's usually the winner, and the hotspot's leftovers (Windows' sharing,
+            // its virtual adapter) can't jam it. The hotspot goes last and may use the rest of the time.
+            if (want.Contains("direct"))
             {
-                Progress(p, $"Route {++k}/{total}: PC hotspot…");
-                routes.Add(Leg("hotspot", deep, () => HotspotRoute(p, deep)));
+                Progress(p, $"Route {++k}/{total}: Wi-Fi Direct…{(Lan.All().Any(a => a.Wired) ? "" : " (the PC goes offline for a moment)")}");
+                routes.Add(Leg("direct", deep, () => Direct(p, deep)));
                 Budget.Check();
                 Node.AwaitControl(p, 10_000);
             }
-            if (want.Contains("direct"))
+            if (want.Contains("hotspot"))
             {
-                Progress(p, $"Route {++k}/{total}: Wi-Fi Direct… (the PC goes offline for a moment)");
-                // Let the phone settle back on the router after the hotspot test.
-                if (want.Contains("hotspot")) { Node.AwaitControl(p, 10_000); Budget.Sleep(1500); }
+                Progress(p, $"Route {++k}/{total}: PC hotspot…");
+                // Let the phone settle back on the router after Wi-Fi Direct.
+                if (want.Contains("direct")) { Node.AwaitControl(p, 10_000); Budget.Sleep(1000); }
                 Budget.Check();
-                routes.Add(Leg("direct", deep, () => Direct(p, deep)));
+                routes.Add(Leg("hotspot", deep, () => HotspotRoute(p, deep)));
                 Node.AwaitControl(p, 10_000);
             }
         }
@@ -682,7 +687,9 @@ public static class Race
         {
             var my = Wlan.LinkInfo();
             int ch = Proto.I(my, "channel");
-            Progress(p, $"This PC: {(ch > 0 ? (ch <= 14 ? "2.4 GHz" : "5 GHz") + $", channel {ch}" : "no Wi-Fi")} · {Fmt.Link(Proto.I(my, "linkMbps"))} · {Proto.S(my, "standard")}");
+            Progress(p, ch > 0
+                ? $"This PC: {(ch <= 14 ? "2.4 GHz" : "5 GHz")}, channel {ch} · {Fmt.Link(Proto.I(my, "linkMbps"))} · {Proto.S(my, "standard")}"
+                : $"This PC: no Wi-Fi connection{(Lan.All().Any(a => a.Wired) ? " (on a cable)" : "")}");
             int pf = PhoneFreq(p);
             if (pf > 0) Progress(p, $"{p.Name}: {Band(pf)}");
             if (Lan.Choice() is { } lc) Progress(p, lc);
@@ -761,6 +768,24 @@ public static class Race
         }
     }
 
+    /// <summary>Stops and starts the hotspot again (the phone couldn't see it on the air).</summary>
+    static bool RestartHotspot(Peer p, ref string ssid, ref string pass)
+    {
+        try
+        {
+            Hotspot.StopAsync().GetAwaiter().GetResult();
+            Budget.Sleep(1500);
+            var task = Hotspot.StartAsync(ssid, pass, s => Progress(p, s));
+            if (!Budget.WaitTask(task, 20_000)) return false;
+            var hr = task.GetAwaiter().GetResult();
+            if (hr.Error != null) { Progress(p, hr.Error); return false; }
+            ssid = hr.Ssid; pass = hr.Pass;
+            Budget.Sleep(1500);
+            return true;
+        }
+        catch (Exception e) { Dbg.Log("hotspot", "restart: " + e.Message); return false; }
+    }
+
     static JsonObject HotspotRoute(Peer p, bool deep)
     {
         var (ssid, pass) = Hotspot.Credentials();
@@ -783,19 +808,38 @@ public static class Race
         {
             Budget.Sleep(800);
             if (!Node.AwaitControl(p, 10_000)) return Entry("hotspot", false, note: "phone not connected");
-            var t = Node.Expect("hot:" + p.Id);
-            // The phone gets the time that's left, minus a little to report back.
-            Node.Send(p, Proto.Obj(("t", "hotspot_join"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"), ("deep", deep),
-                ("ms", Math.Max(5000, Budget.Cap(80_000) - 3000))));
-            Progress(p, $"Phone is joining {ssid}…");
-            var r = Node.Await("hot:" + p.Id, t, 150_000);
-            if (r == null) return Entry("hotspot", false, note: Budget.Over ? "not in time" : "phone did not report back");
-            if (!Proto.B(r, "ok")) return Entry("hotspot", false, note: Proto.S(r, "reason", "failed"));
+            JsonObject? r = null;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                var t = Node.Expect("hot:" + p.Id);
+                // The phone gets the time that's left, minus a little to report back.
+                Node.Send(p, Proto.Obj(("t", "hotspot_join"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"), ("deep", deep),
+                    ("ms", Math.Max(5000, Budget.Cap(80_000) - 3000))));
+                Progress(p, $"Phone is joining {ssid}…");
+                r = Node.Await("hot:" + p.Id, t, 150_000);
+                if (r == null) return Entry("hotspot", false, note: Budget.Over ? "not in time" : "phone did not report back");
+                // The phone looked and couldn't see the hotspot on the air: restart it once (if there's time).
+                if (!Proto.B(r, "ok") && Proto.B(r, "notseen") && attempt == 0 && Budget.Left() > 15_000)
+                {
+                    Progress(p, "The phone can't see the hotspot; restarting it…");
+                    if (!RestartHotspot(p, ref ssid, ref pass)) break;
+                    continue;
+                }
+                break;
+            }
+            if (r == null || !Proto.B(r, "ok")) return Entry("hotspot", false, note: r == null ? "failed" : Proto.S(r, "reason", "failed"));
             Progress(p, $"Hotspot: up {Fmt.MB(Proto.D(r, "up"))} / down {Fmt.MB(Proto.D(r, "down"))}");
             var notes = new List<string>();
             if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
             // This PC keeps the router and serves the hotspot on one radio: different channels make it hop.
             if (ChannelVerdict(Wlan.Current()?.Channel ?? 0, Proto.I(r, "freq")) is { Length: > 0 } cv) { notes.Add(cv); Progress(p, "Hotspot: " + cv); }
+            // The phone keeps its router link too: on another channel, its one radio hops between the two.
+            int pf = PhoneFreq(p), hf = Proto.I(r, "freq");
+            if (pf > 0 && hf > 0 && Chan(pf) != Chan(hf))
+            {
+                var ph = $"{p.Name} hops between the router (channel {Chan(pf)}) and the hotspot (channel {Chan(hf)})";
+                notes.Add(ph); Progress(p, "Hotspot: " + ph + "; long transfers can be slower than this test");
+            }
             if (Proto.B(r, "keptWifi")) notes.Add("phone kept its Wi-Fi internet");
             return Entry("hotspot", true, Proto.D(r, "up"), Proto.D(r, "down"), Proto.D(r, "rtt", -1), string.Join(" · ", notes), Proto.I(r, "streams"));
         }
@@ -1023,12 +1067,21 @@ public static class RouteSwitch
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
         if (hr.Error != null) { Say(p, hr.Error); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
         Thread.Sleep(2000);
+        // This PC leads the switch: the phone only follows. Each try has an id; a try this PC gives up on is
+        // cancelled on the phone, and the PC waits for its last word before doing anything else (no two plans at once).
+        string ssid = hr.Ssid, pass = hr.Pass;
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (attempt > 0) Say(p, "The phone didn't join; trying once more…");
+            if (attempt > 0)
+            {
+                if (Budget.Left() < 15_000) { Dbg.Log("route", "not enough time for a second try"); break; }
+                Say(p, "The phone didn't join; trying once more…");
+            }
             if (!Node.AwaitControl(p, 15_000)) break;
+            var sid = Guid.NewGuid().ToString("N")[..8];
             var t = Node.Expect("routeconn:" + p.Id);
-            if (!Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "hotspot"), ("ssid", hr.Ssid), ("pass", hr.Pass), ("ip", "192.168.137.1"), ("ms", Math.Max(5000, Budget.Cap(60_000) - 2000)))))
+            if (!Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "hotspot"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"),
+                    ("sid", sid), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
             { Node.Pending.TryRemove("routeconn:" + p.Id, out _); continue; }
             var r = Node.Await("routeconn:" + p.Id, t, 75_000);
             var ip = r == null ? "" : Proto.S(r, "ip");
@@ -1041,7 +1094,22 @@ public static class RouteSwitch
                 Watch(p);
                 return true;
             }
-            if (r != null) Say(p, $"The phone could not join ({Proto.S(r, "reason")})");
+            if (r == null)
+            {
+                // Out of time: tell the phone to stop, and wait (briefly) until it has.
+                var t2 = Node.Expect("routeconn:" + p.Id);
+                Node.Send(p, Proto.Obj(("t", "route_cancel"), ("sid", sid)));
+                t2.Task.Wait(4000);
+                Node.Pending.TryRemove("routeconn:" + p.Id, out _);
+                Say(p, "The phone didn't join in time");
+                break;
+            }
+            Say(p, $"The phone could not join ({Proto.S(r, "reason")})");
+            if (Proto.B(r, "notseen") && attempt == 0 && Budget.Left() > 20_000)
+            {
+                Say(p, "The phone can't see the hotspot; restarting it…");
+                if (!RestartHotspot(p, ref ssid, ref pass)) break;
+            }
         }
         Hotspot.StopAsync().GetAwaiter().GetResult();
         return false;

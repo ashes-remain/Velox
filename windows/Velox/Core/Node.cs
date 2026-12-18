@@ -487,7 +487,8 @@ public static class Node
                 Bg(() =>
                 {
                     Thread.Sleep(500); FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
-                    // Catch up: what happened here while the other device was away, and the route state.
+                    // Catch up: the test log first (in order), then notes, then the route state.
+                    while (p0.PendingLines.TryPeek(out var l) && Send(p0, Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
                     while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
                     p0.SentState = ""; Publish();
                 }, "reconnected");

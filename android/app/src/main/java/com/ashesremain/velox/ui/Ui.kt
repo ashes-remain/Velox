@@ -304,6 +304,25 @@ fun ago(t: Long): String {
 }
 
 // ---------------------------------------------------------------- chat
+/** The other device is running a speed test with this one: its log, live, with Stop. Tap for the full log. */
+@Composable
+fun RemoteTestCard(p: Peer, tick: Long, onOpen: () -> Unit) {
+    val remote by SpeedState.remote.collectAsState()
+    val lines by SpeedState.lines.collectAsState()
+    if (remote != p.id || now() - SpeedState.remoteAt > 30_000) return
+    Column(
+        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(Surface1).clickable { onOpen() }.padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Speed test running on ${p.name}", color = Yellow, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text("Stop", color = Red, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { kotlin.concurrent.thread(isDaemon = true) { SpeedState.stopRemote(p) } }.padding(8.dp))
+        }
+        for (l in lines.takeLast(4)) Text(l, color = TextLo, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @Composable
 fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
     val p = remember(peerId) { Core.peerFor(peerId) }
@@ -353,6 +372,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(events) { e -> EventView(e, tick, p) }
         }
+        RemoteTestCard(p, tick, onTest)
         HorizontalDivider(color = Line)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VChip("Files", Icons.Filled.AttachFile) { pickFiles.launch(arrayOf("*/*")) }
@@ -915,6 +935,16 @@ fun RoutePicker(p: Peer) {
                     onClick = { open = false; if (r != mode) Thread { PhoneSwitch.setManual(p, r) }.start() }
                 )
             }
+            HorizontalDivider(color = Line)
+            DropdownMenuItem(
+                text = {
+                    Column {
+                        Text("Approve hotspot (once)", fontWeight = FontWeight.SemiBold)
+                        Text("Tap Connect on Android's pop-up one time; after that it joins by itself", fontSize = 11.sp, color = TextLo)
+                    }
+                },
+                onClick = { open = false; Thread { PhoneSwitch.approveHotspot(p) }.start() }
+            )
         }
     }
 }

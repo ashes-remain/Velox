@@ -47,23 +47,24 @@ object Speed {
      * otherwise 4 and 8 streams for 1 s, then 2 s with the better. Deep (one route picked): 1, 2, 4, 8 streams, 3 s.
      */
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
-        var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 4
+        var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 8
         val saved = Core.ctx.prefs().getInt("bs_${peerId}_$route", 0)
-        // A quick look first: a link that gives nothing is dead, and isn't measured any further.
-        val first = if (!deep && saved > 0) saved else 4
-        val secs0 = if (deep) 2 else 2
+        // Measured the way transfers run: 8 streams (more if a test proved more), for a few seconds each way, so the
+        // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
+        val first = maxOf(8, saved)
+        val secs0 = if (route == "router") 3 else 4
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
         SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-        if (!deep && saved > 0) return Triple(u0, d0, saved)
         best = minOf(u0, d0); up = u0; down = d0; bestN = first
-        for (n in if (deep) listOf(1, 2, 8) else listOf(8)) {
-            if (Budget.left() < 5000) break
-            val secs = if (deep) 3 else 2
-            val u = upload(ip, secs, n, factory); val d = download(ip, secs, n, factory)
-            SpeedState.line("$label · $n stream${if (n > 1) "s" else ""}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            if (minOf(u, d) > best) { best = minOf(u, d); up = u; down = d; bestN = n }
+        if (!deep) return Triple(up, down, bestN)
+        // Deep test only: see whether other counts do better on this device.
+        for (n in listOf(4, 2, 16)) {
+            if (n == first || Budget.left() < 7000) continue
+            val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
+            SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
+            if (minOf(u, d) > best * 1.05) { best = minOf(u, d); up = u; down = d; bestN = n }
         }
         return Triple(up, down, bestN)
     }
@@ -201,12 +202,27 @@ object SpeedState {
     fun line(s: String, mirror: Boolean = true) {
         lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s)
         val p = peer
-        if (mirror && p != null && running.value) Core.mirror(p, Proto.obj("t" to "test_line", "text" to s))
+        if (mirror && p != null && running.value) Core.mirrorLine(p, s)
     }
 
+    /** The device running a test with us (its log shows here live, in the chat card and the test screen). */
+    val remote = MutableStateFlow<String?>(null)
+    @Volatile var remoteAt = 0L
+
     /** A line from the other device's test, shown here as it happens. */
-    fun remoteLine(p: Peer, s: String) {
-        lines.value = (lines.value + "${p.name}: $s").takeLast(60); Dbg.log("test", "${p.name}: $s")
+    fun remoteLine(p: Peer, s: String, prefix: Boolean = true) {
+        if (!running.value) {
+            if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList() }
+            remoteAt = now()
+        }
+        val t = if (prefix && running.value) "${p.name}: $s" else s
+        lines.value = (lines.value + t).takeLast(60); Dbg.log("test", "${p.name}: $s")
+    }
+
+    /** Stop pressed on the card of a test the other device runs. */
+    fun stopRemote(p: Peer) {
+        Core.send(p, Proto.obj("t" to if (p.plat == "windows") "race_stop" else "test_stop"))
+        line("Asked ${p.name} to stop the test", mirror = false)
     }
 
     private fun historyFile() = File(Core.ctx.filesDir, "speed_history.jsonl")
@@ -217,6 +233,7 @@ object SpeedState {
 
     fun onRaceResult(p: Peer, j: JSONObject) {
         j.put("kind", "race"); j.put("peer", p.name); j.put("at", now())
+        if (remote.value == p.id) remote.value = null
         race.value = j
         save(j)
         // Remember the best stream counts the PC measured per route (used by automatic tuning).

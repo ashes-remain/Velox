@@ -49,7 +49,9 @@ object Tuning {
         val learned = prefs.getInt("bs_${peerId}_$route", 0)
         // Otherwise 8 on a 5/6 GHz link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
-        if (total >= 64L shl 20) streams = if (learned > 0) learned else maxOf(streams, if (fast) 8 else 4)
+        // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
+        // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
+        if (total >= 64L shl 20) streams = maxOf(if (fast) 8 else 4, learned)
         val ps = prefs.getInt("lab_streams", 0)
         val pc = prefs.getInt("lab_chunk_mb", 0)
         if (ps > 0) streams = ps

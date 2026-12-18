@@ -122,6 +122,8 @@ class Peer(val id: String) {
     @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
     val pendingNotes = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    /** Test log lines the other device hasn't got yet (sent in order when it's back). */
+    val pendingLines = java.util.concurrent.ConcurrentLinkedQueue<String>()
     val events = MutableStateFlow<List<Event>>(emptyList())
     val queue = java.util.concurrent.LinkedBlockingQueue<OutgoingJob>()
     @Volatile var worker: Thread? = null
@@ -481,6 +483,15 @@ object Core {
     private val mirrorOut = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /** Sends [j] to [p] in the background; if it can't go now and [keep] is set, it's sent when [p] is back. */
+    /** A test log line for the other device: in order, kept while it can't be delivered. */
+    fun mirrorLine(p: Peer, text: String) {
+        mirrorOut.execute {
+            if (!p.pendingLines.isEmpty() || !send(p, Proto.obj("t" to "test_line", "text" to text))) {
+                p.pendingLines.add(text); while (p.pendingLines.size > 200) p.pendingLines.poll()
+            }
+        }
+    }
+
     fun mirror(p: Peer, j: JSONObject, keep: String? = null) {
         mirrorOut.execute {
             if (!send(p, j) && keep != null) { p.pendingNotes.add(keep); while (p.pendingNotes.size > 50) p.pendingNotes.poll() }
@@ -553,7 +564,8 @@ object Core {
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
                 thread(isDaemon = true) {
                     Thread.sleep(500); flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
-                    // Catch up: what happened here while the other device was away, and the current route state.
+                    // Catch up: the test log first (in order), then notes, then the current route state.
+                    while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, Proto.obj("t" to "test_line", "text" to l))) break; p.pendingLines.poll() }
                     while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
                     p.sentState = ""; publish()
                 }
@@ -607,7 +619,8 @@ object Core {
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)
             "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
-            "race_progress" -> SpeedState.line(j.optString("text"), mirror = false)
+            "race_progress" -> SpeedState.remoteLine(p, j.optString("text"), prefix = false)
+            "test_stop" -> SpeedState.stop(p)
             "test_line" -> SpeedState.remoteLine(p, j.optString("text"))
             "note" -> p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
             "route_state" -> onRouteState(p, j)
@@ -616,6 +629,7 @@ object Core {
             "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
             // Auto-switch (the Windows app decides and sets the route up)
             "route_join" -> thread(isDaemon = true) { RouteSwitch.join(p, j) }
+            "route_cancel" -> RouteSwitch.cancel(p, j)
             "route_active" -> RouteSwitch.onActive(p, j)
             "route_none" -> pending["route:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)

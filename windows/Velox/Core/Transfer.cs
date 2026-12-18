@@ -20,7 +20,9 @@ public static class Tuning
         int learned = Settings.GetInt($"bs_{peerId}_{route}");
         // Otherwise 8 on 5/6 GHz or a direct link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         bool fast = route != "router" || (Wlan.Current()?.Channel ?? 36) > 14;
-        if (total >= (64L << 20)) streams = learned > 0 ? learned : Math.Max(streams, fast ? 8 : 4);
+        // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
+        // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
+        if (total >= (64L << 20)) streams = Math.Max(fast ? 8 : 4, learned);
         int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
         if (ps > 0) streams = ps;
         if (pc > 0) chunk = pc << 20;

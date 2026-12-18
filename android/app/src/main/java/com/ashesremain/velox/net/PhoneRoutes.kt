@@ -444,6 +444,22 @@ object PhoneSwitch {
     private fun label(r: String) = if (r == "hotspot") "the hotspot" else Proto.routeLabel(r)
 
     // ---------------- the route picked by hand ----------------
+    /**
+     * "Approve hotspot": joins the hotspot once with plenty of time, so you can tap Connect on Android's prompt.
+     * Android remembers that approval; from then on Velox joins it by itself, without a prompt. Then back to Auto.
+     */
+    fun approveHotspot(p: Peer) {
+        p.add(InfoEvent("Approving the hotspot: tap Connect on Android's pop-up when it shows (only needed once)"))
+        val before = p.manualRoute
+        setManual(p, "hotspot")
+        val until = now() + 75_000
+        while (now() < until && p.activeRoute != "hotspot") Thread.sleep(500)
+        if (p.activeRoute == "hotspot") p.add(InfoEvent("Hotspot approved: Android joins it by itself from now on"))
+        else p.add(InfoEvent("The hotspot wasn't approved this time; try again and tap Connect on the pop-up"))
+        Thread.sleep(1500)
+        setManual(p, before ?: "auto")
+    }
+
     fun setManual(p: Peer, route: String) {
         if (p.plat == "windows") {
             // The PC decides and sets it up; we only ask (over the link, or Bluetooth when there is none).
@@ -624,6 +640,7 @@ object PhoneSwitch {
 
     /** The other phone ran a test with us: keep its results as ours (its "they host" is our "we host"). */
     fun onRaceShare(p: Peer, j: JSONObject) {
+        if (SpeedState.remote.value == p.id) SpeedState.remote.value = null
         val routes = j.optJSONArray("routes") ?: return
         for (i in 0 until routes.length()) {
             val o = routes.getJSONObject(i)

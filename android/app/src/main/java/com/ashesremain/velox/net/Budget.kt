@@ -53,6 +53,17 @@ object Budget {
     /** Something to undo if the run is stopped (a group, a hotspot, a joined network). */
     fun onStop(f: () -> Unit) { run()?.cleanups?.add(f) }
 
+    /** This thread's run, to stop just that one later (null outside a run). */
+    fun handle(): Any? = run()
+
+    /** Stops one run (a switch the leader gave up on), leaving any others alone. */
+    fun stopRun(h: Any?) {
+        val r = h as? Run ?: return
+        r.stopped = true
+        for (f in r.cleanups) try { f() } catch (_: Exception) {}
+        r.cleanups.clear()
+    }
+
     /** The Stop button: stops every run going on. */
     fun stop() {
         Dbg.log("budget", "Stop pressed")
