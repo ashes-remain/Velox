@@ -256,3 +256,13 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Each route is measured with 8 streams (more if a test proved more), 3–4 s each way; deep tests also try 4, 2 and 16.
 - Test log lines go to the other device live (`race_progress` from the PC, `test_line` from phones); lines that can't be delivered are kept and sent in order on reconnect. `test_stop` stops a phone's test from the other phone.
 - Big transfers use 8 streams (4 on 2.4 GHz), more only if a test proved more is faster.
+
+## 26. Clean tests, open links, shared results (v0.1.13)
+- `clean_slate` → `clean_done {closed: [...]}`: before a test, the other device drops its leftovers (side connections, links with other devices, unused hotspots and groups). The tester does the same, then waits up to 10 s for the router connection before deciding anything.
+- A setup request from the device a test runs with is always followed (it leads the test); requests from other devices are turned down while a test runs. Route changes wait until the test ends.
+- Open fast links stay open while Velox runs; `route_close` (phone → PC) is "Back to router". Closing Velox closes its links.
+- `results_table {routes: [{route, mbps, ok, at}]}`: the PC's latest result per route, sent after each test and on reconnect, so both devices show the same table and the same "best" (results older than 24 h don't count).
+- `log_req` → `log_resp {text}`: "Collect both logs".
+- `hello.ver`: a different version on the other device shows a banner.
+- Measuring: a warm-up second before counting, several knocks before calling a link dead (the reason is logged), and 8 streams measured again at the end of deep tests.
+- Hotspot joins never block on an empty scan; the scan's details are logged; if a side connection carries nothing, the whole app is sent through it for the test (second way); joining by hand opens Android's Wi-Fi panel.
