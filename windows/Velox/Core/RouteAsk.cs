@@ -88,8 +88,8 @@ public static class RouteAsk
         opts.Add(new RouteAskOption("test", "Run a speed test", connected ? "then use the fastest" : "not connected to this phone", connected, star == "test"));
         opts.Add(new RouteAskOption("retry", $"Try {Race.Label(failed)} again", "", true, false));
         opts.Add(new RouteAskOption("cancel", "Cancel", "", true, false));
-        var why = RouteSwitch.LastFail;
-        var text = $"Couldn't set up {Race.Label(failed)}, the route you picked{(why.Length > 0 ? $": {why}" : "")}. Nothing is sent until you choose; what you choose becomes your route.";
+        var fail = RouteSwitch.LastFail;
+        var text = $"Couldn't set up {Race.Label(failed)}, the route you picked{(fail.Length > 0 ? $": {fail}" : "")}. Nothing is sent until you choose; what you choose becomes your route.";
         return (text, opts);
     }
 
