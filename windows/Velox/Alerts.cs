@@ -67,6 +67,10 @@ public partial class MainWindow
                             else if (!x.Ok && !x.Cancelled && x.StartMs > 0) Stopped(p, x);
                         }
                         break;
+                    case RouteAskItem q when box.Value == 0:
+                        box.Value = 2;
+                        Arrived(p, "the route you picked couldn't be set up; choose how to send");
+                        break;
                     default:
                         if (box.Value == 0) box.Value = 2;
                         break;

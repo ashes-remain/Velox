@@ -34,6 +34,7 @@ public static class Speed
         try
         {
             int secs = Math.Clamp(Proto.I(p, "secs", 3), 1, 120);
+            try { c.Sock.SendBufferSize = TestBuf; } catch { }
             var end = Stopwatch.GetTimestamp() + secs * Stopwatch.Frequency;
             while (Stopwatch.GetTimestamp() < end) c.Out.Write(Payload);
             c.Out.Flush();
@@ -44,6 +45,8 @@ public static class Speed
 
     // ---------- client side (Mbit/s) ----------
     /// <summary>How long to wait for the phone's count after sending stops: queued data on a slow link takes seconds.</summary>
+    /// <summary>Send queue per test stream (also on the side that serves downloads).</summary>
+    public const int TestBuf = 1 << 20;
     static int DrainMs() => (int)Math.Clamp(Budget.Left() - 2000, 4000, 20000);
 
     public static double Upload(string ip, int secs, int streams)
@@ -58,6 +61,8 @@ public static class Speed
                 using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)), 3000);
                 // A write to a link that died must not block (that made tests hang for minutes).
                 c.Sock.SendTimeout = 4000;
+                // A small queue per test stream: plenty for full speed, and a slow link drains in a second or two.
+                try { c.Sock.SendBufferSize = TestBuf; } catch { }
                 t0 = Stopwatch.GetTimestamp();
                 var end = t0 + secs * Stopwatch.Frequency;
                 while (Stopwatch.GetTimestamp() < end) { c.Out.Write(Payload); w += Payload.Length; }
@@ -72,7 +77,7 @@ public static class Speed
             {
                 // The phone's count didn't come back: what we sent still says the link works (slow, not dead).
                 // Minus what socket buffers hold (~8 MB a stream): a dead link that only filled them counts as 0.
-                long real = w - (8L << 20);
+                long real = w - TestBuf;
                 if (real > 0 && t0 > 0)
                 {
                     Interlocked.Add(ref sent, real);

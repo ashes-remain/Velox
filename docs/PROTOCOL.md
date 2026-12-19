@@ -290,3 +290,14 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Measuring: after sending stops, the sender waits up to 20 s for the receiver's count (queued data on a slow link takes time); if it never comes, it counts what it sent minus ~8 MB of socket buffers per stream. Downloads count what arrived even when a stream ends badly.
 - `done.active` / `done.setup`: the receiver's clock starts at the first byte of data; its active time becomes both devices' speed, and route setup time is shown on its own.
 - One-route tests: the card says "Speed test · <route>" (no "fastest") and compares with the other routes' earlier results.
+
+## 30. The golden rule for manual routes, honest labels (v0.1.17)
+- **A route picked by hand is obeyed.** Before every transfer (any size) the sender sets it up through any connection there is (router, hotspot, Wi-Fi Direct); Bluetooth only when there is none. No silent fallback, no mid-transfer switch prompt, no auto test while a route is picked.
+- `route_want` from a phone to a PC with a manual route: the PC builds it; if it can't, it replies **`route_ask`** `{failed, text, options:[{key, label, detail, enabled, star}]}`. Keys: the other two routes (`router`/`direct`/`hotspot`), `test`, `retry`, `cancel`. The ⭐ is the suggestion: the current link if it measured ≥35 MB/s; else the fastest recorded route (or the router); with no records, the router, or `test` for a job over 1 GB.
+- The phone shows the question (and a silent heads-up) and answers with `route_want {bytes, force:<key>}`. The PC replies `route_active`, `route_none` (router), another `route_ask` (that choice failed too), or **`route_abort`** (cancel; the phone cancels the transfer).
+- A PC sender, and a phone sending to a phone, ask on their own screen the same way. The choice counts for that transfer only: the next one tries the picked route first.
+- `update_please {ver}`: the newer device tells the older one to update. A PC shows its update bar (opens Releases); a phone posts a silent notification that opens Releases. Between phones the newer one also sends its own installer.
+- `test_stop` stops every measurement on the phone at once (also the hotspot leg the PC asked for).
+- Auto: before a job over 1 GB with no Wi-Fi Direct or hotspot result yet, a sprint test runs first (8 streams, 2 s each way per route).
+- Measuring: test streams use a 1 MB send queue (slow links drain in a second or two); a slow first round (<15 MB/s) ends a deep test with no 16-stream round. A link that gives nothing on its warm-up gets 3 s to settle and one more try.
+- Route labels follow the real network: a phone on a PC's hotspot that reaches the PC at its router address is on the **Hotspot**.

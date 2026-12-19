@@ -228,7 +228,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             item { SectionLabel("Online now") }
             if (online.isEmpty()) item {
                 Text(
-                    "Looking for devices… Open Velox on your PC or another phone on the same Wi-Fi.",
+                    "Looking for devices… Open Velox on your PC or another phone, with Bluetooth on (or on the same Wi-Fi).",
                     color = TextLo, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
                 )
             }
@@ -261,7 +261,9 @@ fun SectionLabel(s: String) = Text(
 @Composable
 fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
     val events by p.events.collectAsState()
-    val last = events.lastOrNull()
+    // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go stale,
+    // so with no messages the line shows the live status instead.
+    val last = events.lastOrNull { it !is InfoEvent }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -290,8 +292,10 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is InfoEvent -> last.text
                     is ResumeEvent -> "Continue ${last.title}?"
                     is SwitchEvent -> last.text
+                    is RouteAskEvent -> "Choose how to send"
                     is ResultEvent -> last.title
-                    null -> if (p.online) (p.ip ?: "") else if (p.btNearby) Beacon.describe(p) else "Last seen ${ago(p.lastSeen)}"
+                    is InfoEvent, null -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
+                        else if (p.btNearby) "Nearby · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = if (unseen) TextHi else TextLo, fontWeight = if (unseen) FontWeight.Bold else FontWeight.Normal,
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -436,12 +440,23 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
         }
         HorizontalDivider(color = Line)
         // Both devices should run the same Velox (the way they talk changes between versions).
-        if (p.version.isNotEmpty() && p.version != Proto.VERSION) Text(
-            "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: update ${if (Logs.newerThan(Proto.VERSION, p.version)) p.name else "this phone"} · tap for Releases",
-            color = Color(0xFF17140A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Yellow)
-                .clickable { openReleases(ctxOf()) }.padding(10.dp)
-        )
+        // The bar names the older device. On the newer one it tells the other to update (a phone gets this
+        // phone's own installer); on the older one it opens Releases.
+        if (p.version.isNotEmpty() && p.version != Proto.VERSION) {
+            val theyOld = Logs.newerThan(Proto.VERSION, p.version)
+            val c = ctxOf()
+            Text(
+                if (!theyOld) "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: update this phone · tap for Releases"
+                else if (p.plat == "android") "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: ${p.name} needs the update · tap to send it Velox ${Proto.VERSION}"
+                else "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: ${p.name} needs the update · tap to tell ${p.name}",
+                color = Color(0xFF17140A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Yellow)
+                    .clickable {
+                        if (!theyOld) openReleases(c)
+                        else Thread { Core.askToUpdate(p) }.start()
+                    }.padding(10.dp)
+            )
+        }
         // An open fast link stays open (like Feem/SHAREit); this is the way back.
         if (p.activeRoute != null || (p.plat == "windows" && p.route != "router" && p.online)) Row(
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Surface1).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -538,6 +553,21 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResultEvent -> ResultEventCard(e)
+        is RouteAskEvent -> Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
+                .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            for (o in e.options) Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (o.star) Color(0xFF3A3110) else Surface2)
+                    .then(if (o.enabled) Modifier.clickable { RouteAsk.answer(e, o.key) } else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                Text((if (o.star) "⭐ " else "") + o.label, color = if (o.enabled) TextHi else TextLo, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (o.detail.isNotEmpty()) Text(o.detail, color = TextLo, fontSize = 12.sp)
+            }
+        }
         is SwitchEvent -> Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
                 .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
@@ -628,7 +658,8 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             Text(
                 if (e.finished && e.ok && e.startMs > 0 && e.activeMs() < 1000) "100% · instant" else buildString {
                     append("${(pct * 100).toInt()}%")
-                    if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
+                    if (!e.finished && e.paused) append(" · Paused at ${Platform.size(shown)}")
+                    else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
                     if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
                 },

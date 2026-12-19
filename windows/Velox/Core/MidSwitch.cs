@@ -56,7 +56,8 @@ public static class MidSwitch
 
     static (string route, double mbps)? Candidate(Peer p, TransferItem ev)
     {
-        if (p.Plat != "android" || p.ManualRoute == "router") return null;
+        // A route picked by hand is never second-guessed (the golden rule).
+        if (p.Plat != "android" || p.ManualRoute != null) return null;
         if (ev.Route.Length > 0 && ev.Route != "router") return null;           // already on a fast link
         double v = ev.Mbps;
         if (v <= 0 || v >= FastEnough) return null;                             // fast enough: never interrupt

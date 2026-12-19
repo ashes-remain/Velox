@@ -25,6 +25,17 @@ import kotlin.random.Random
 @SuppressLint("MissingPermission")
 @Suppress("DEPRECATION")
 object Routes {
+    @Volatile private var pcHsAt = 0L
+    @Volatile private var pcHs = false
+    /** True while this phone's Wi-Fi is a PC's Mobile Hotspot (192.168.137.x): checked at most every 3 s. */
+    fun onPcHotspot(): Boolean {
+        val t = System.currentTimeMillis()
+        if (t - pcHsAt > 3000) { pcHs = try { wifiNetsPublic().any { it.startsWith("192.168.137.") } } catch (_: Exception) { false }; pcHsAt = t }
+        return pcHs
+    }
+    /** A PC reached at its router address while this phone sits on that PC's hotspot: the data rides the hotspot. */
+    fun realRoute(route: String, plat: String) = if (route == "router" && plat == "windows" && onPcHotspot()) "hotspot" else route
+
     private var mgr: WifiP2pManager? = null
     private var ch: WifiP2pManager.Channel? = null
 
@@ -308,6 +319,7 @@ object Routes {
     }
 
     private data class WNet(val net: Network, val ip: String, val gw: String?)
+    private fun wifiNetsPublic(): List<String> = wifiNets().mapNotNull { it.gw }
     private fun wifiNets(): List<WNet> = try {
         cm().allNetworks.mapNotNull { n ->
             val caps = cm().getNetworkCapabilities(n) ?: return@mapNotNull null
@@ -639,18 +651,35 @@ object RouteSwitch {
 
     /** Before a send to a PC: ask whether to switch. Waits for the switch (or a no). True if switched. */
     fun prepare(p: Peer, bytes: Long): Boolean {
-        if (bytes < ASK || p.plat != "windows") return false
-        if (p.activeRoute != null) return false
-        if (!Core.ctx.prefs().getBoolean("auto_route", true)) return false
-        val f = CompletableFuture<JSONObject>()
-        Core.pending["route:" + p.id] = f
-        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes))) { Core.pending.remove("route:" + p.id); return false }
-        val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
-        Core.pending.remove("route:" + p.id)
-        if (r?.optString("t") != "route_active") return false
-        // Give the new control connection a moment.
-        Core.awaitControl(p, 10_000)
-        return true
+        if (p.plat != "windows") return false
+        val manual = p.manualRoute != null
+        // A route picked by hand is set up before every transfer, whatever its size (the golden rule).
+        if (!manual) {
+            if (bytes < ASK) return false
+            if (p.activeRoute != null) return false
+            if (!Core.ctx.prefs().getBoolean("auto_route", true)) return false
+        } else if (p.activeRoute != null && p.activeRoute == p.manualRoute) return true
+        var force = ""
+        repeat(10) {
+            val f = CompletableFuture<JSONObject>()
+            Core.pending["route:" + p.id] = f
+            if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes, "force" to force))) { Core.pending.remove("route:" + p.id); return false }
+            // A speed test or a Wi-Fi pop-up can take a while: up to 4 minutes for the PC's answer.
+            val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
+            Core.pending.remove("route:" + p.id)
+            when (r?.optString("t")) {
+                "route_active" -> { Core.awaitControl(p, 10_000); return true }
+                "route_ask" -> {
+                    // The route you picked can't be set up: the PC sent the choices; nothing is sent until you answer.
+                    val (text, opts) = RouteAsk.fromJson(r)
+                    force = RouteAsk.ask(p, text, opts)
+                    if (force == "cancel") throw RouteCancelled()
+                }
+                "route_abort" -> throw RouteCancelled()
+                else -> return false
+            }
+        }
+        return false
     }
 
     /** A running transfer's switch the user agreed to: asks the PC to move to [route] now. True if it's up. */

@@ -536,39 +536,54 @@ public static class Hotspot
         }
         _reused = false;
         _orig = (cur.Ssid, cur.Passphrase);
-        // Change only the name and password: the band and every other setting stay as you set them in Windows.
+        bool bandApi = ApiInformation.IsMethodPresent("Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration", "IsBandSupported");
+        _origBand = null;
+        try { if (bandApi) _origBand = cur.Band; } catch { }
+        // Change only the name and password (and ask for 5 GHz where the card says it can): the rest stays.
         var cfg = cur;
         cfg.Ssid = ssid; cfg.Passphrase = pass;
-        try
-        {
-            if (ApiInformation.IsMethodPresent("Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration", "IsBandSupported")
-                && cfg.IsBandSupported(TetheringWiFiBand.FiveGigahertz))
-                cfg.Band = TetheringWiFiBand.FiveGigahertz;
-        }
-        catch { }
+        try { if (bandApi && cfg.IsBandSupported(TetheringWiFiBand.FiveGigahertz)) cfg.Band = TetheringWiFiBand.FiveGigahertz; } catch { }
         await mgr.ConfigureAccessPointAsync(cfg);
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
         var r = await mgr.StartTetheringAsync();
-        // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group (the adapter is still
-        // busy): wait and try again, twice.
-        for (int i = 0; i < 2 && r.Status == TetheringOperationStatus.WiFiDeviceOff; i++)
+        // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group: wait and try again.
+        if (r.Status == TetheringOperationStatus.WiFiDeviceOff)
         {
             await WifiRadioOn(say, force: true);
-            await Task.Delay(i == 0 ? 2500 : 5000);
+            await Task.Delay(2500);
             r = await mgr.StartTetheringAsync();
+        }
+        if (r.Status != TetheringOperationStatus.Success)
+        {
+            // Seen on Windows 10: a band set by hand (or asked for) that the card won't host right now fails as
+            // "Wi-Fi off". Let Windows pick the band itself, the way Velox 0.1.15 did; your setting comes back after.
+            say?.Invoke("Windows refused to start the hotspot that way; trying again with the band on Any…");
+            try
+            {
+                if (bandApi) { var f = mgr.GetCurrentAccessPointConfiguration(); f.Ssid = ssid; f.Passphrase = pass; f.Band = TetheringWiFiBand.Auto; await mgr.ConfigureAccessPointAsync(f); }
+                else await mgr.ConfigureAccessPointAsync(new NetworkOperatorTetheringAccessPointConfiguration { Ssid = ssid, Passphrase = pass });
+            }
+            catch (Exception e) { Dbg.Log("hotspot", "band Any: " + e.Message); }
+            await Task.Delay(1500);
+            r = await mgr.StartTetheringAsync();
+            if (r.Status == TetheringOperationStatus.Success) say?.Invoke("Mobile Hotspot started with the band on Any (Windows chose it).");
         }
         return r.Status == TetheringOperationStatus.Success
             ? new(null, ssid, pass, false)
             : new(StartError(r), ssid, pass, false);
     }
 
+    static TetheringWiFiBand? _origBand;
+
     /// <summary>Why Mobile Hotspot didn't start, in plain words.</summary>
     static string StartError(NetworkOperatorTetheringOperationResult r)
     {
         var why = r.Status switch
         {
-            TetheringOperationStatus.WiFiDeviceOff => "Windows says this PC's Wi-Fi is off or busy. Turn Wi-Fi on in Quick Settings and try again",
+            TetheringOperationStatus.WiFiDeviceOff => Wlan.Current() == null
+                ? "Windows says \"Wi-Fi is off\", even with it on: this PC's Wi-Fi isn't connected to any network, and many cards then refuse to host (5 GHz above all). Connect its Wi-Fi to your router, keep the cable, and try again"
+                : "Windows says \"Wi-Fi is off or busy\" (it says that for a band the card won't host right now too)",
             TetheringOperationStatus.MobileBroadbandDeviceOff => "the connection Windows shares is off",
             TetheringOperationStatus.OperationInProgress => "Windows is still changing the hotspot; try again in a few seconds",
             TetheringOperationStatus.BluetoothDeviceOff => "Mobile hotspot is set to share over Bluetooth; switch it to Wi-Fi in Windows Settings",
@@ -576,7 +591,7 @@ public static class Hotspot
         };
         var extra = string.IsNullOrWhiteSpace(r.AdditionalErrorMessage) ? "" : $" ({r.AdditionalErrorMessage.Trim()})";
         // A band this Wi-Fi card can't host (5 GHz on many cards when its Wi-Fi isn't connected) fails the same way.
-        return $"Mobile Hotspot did not start: {why}{extra}. If Mobile hotspot's Network band is set to 5 GHz, this PC's Wi-Fi may not host 5 GHz: connect its Wi-Fi to your 5 GHz router, or set the band to Any available.";
+        return $"Mobile Hotspot did not start: {why}{extra}.";
     }
 
     /// <summary>Turns the Wi-Fi radio on if it's off. True if it was off and is now on.</summary>
@@ -617,6 +632,7 @@ public static class Hotspot
                 // Back to your name and password; everything else (the band too) is left as it is.
                 var cfg = mgr.GetCurrentAccessPointConfiguration();
                 cfg.Ssid = o.ssid; cfg.Passphrase = o.pass;
+                try { if (_origBand is { } b) cfg.Band = b; } catch { }
                 await mgr.ConfigureAccessPointAsync(cfg);
             }
             catch { }
@@ -710,10 +726,16 @@ public static class Race
         // Always 8 streams in a quick test (old "best" counts were often noise). A few seconds each way, so the
         // result is the steady speed. A link that gives nothing is dead and skipped.
         int first = 8;
-        int secs0 = route == "router" ? 3 : 4;
+        int secs0 = _sprint ? 2 : route == "router" ? 3 : 4;
         // Warm-up, not counted: a new link starts slow (Wi-Fi rate, Windows settling in, TCP ramp-up).
         if (route != "router" && Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
-        { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
+        {
+            // A link joined a moment ago often needs a few seconds before data flows: settle, then knock once more.
+            Progress(p, $"{Label(route)}: settling in…");
+            Budget.Sleep(3000);
+            if (Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
+            { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
+        }
         double u0 = Speed.Upload(ip, secs0, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
@@ -721,6 +743,8 @@ public static class Race
         double bu = u0, bd = d0; int bs = first;
         // A quick test never changes the learned count (only a deep test can).
         if (!deep) return (bu, bd, Math.Max(first, saved));
+        // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
+        if (Math.Max(u0, d0) < 120) { Progress(p, $"{Label(route)}: a slow link, so one round is enough"); return (bu, bd, first); }
         // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time hits both alike. 16 is kept only if
         // it wins on average by more than 10%.
         var r8 = new List<(double u, double d)> { (u0, d0) }; var r16 = new List<(double u, double d)>();
@@ -748,12 +772,23 @@ public static class Race
         if (Volatile.Read(ref _running) == 0) return;
         Node.Say("Stopping the test…");
         Budget.Stop();
+        // The phone may be measuring its part (the hotspot leg): it stops at once too.
+        var lp = p ?? LastPeer;
+        if (lp != null) Node.SendAny(lp, Proto.Obj(("t", "test_stop")));
     }
 
     /// <summary>Every test ends within this (agreed: more than 90 s makes the test impractical).</summary>
     public const int LimitMs = 90_000;
 
     public static void Run(Peer p) => Run(p, null, false);
+
+    /// <summary>Auto's own test before a big job: the quick test with short runs (2 s each way per route).</summary>
+    public static void Sprint(Peer p)
+    {
+        _sprint = true;
+        try { Run(p, null, false); } finally { _sprint = false; }
+    }
+    static volatile bool _sprint;
 
     public static void Run(Peer p, List<string>? only, bool deep)
     {
@@ -1364,9 +1399,35 @@ public static class RouteSwitch
     /// <summary>Before this PC sends a job (after duplicates are known). True if a faster route is now active.</summary>
     public static bool Prepare(Peer p, long bytes, bool sending)
     {
+        if (p.ManualRoute != null && p.Plat == "android")
+        {
+            // The golden rule: the route you picked is set up before every transfer, through any connection.
+            bool build = true;
+            for (int asks = 0; ; asks++)
+            {
+                if (build && BuildManual(p, sending)) return p.ActiveRoute != null;
+                if (asks >= 8) throw new OperationCanceledException("the route you picked couldn't be set up");
+                var choice = RouteAsk.AskHere(p, p.ManualRoute ?? "router", bytes);
+                switch (RouteAsk.Apply(p, choice, sending))
+                {
+                    case "up": return true;
+                    case "router": return false;
+                    case "retry": build = true; break;
+                    default: build = false; break;      // that choice failed too: ask again
+                }
+            }
+        }
         if (p.ManualRoute != null) { Busy(p); return p.ActiveRoute != null; }
         if (!Enabled || p.Plat != "android" || bytes < (64L << 20)) return false;
         if (p.ActiveRoute != null) { Busy(p); return true; }
+        // A big job (over 1 GB) and no Wi-Fi Direct or hotspot result yet: a quick sprint test first (8 streams,
+        // a short run per route), so the job goes the fastest way.
+        if (bytes > (1L << 30) && Candidates(p).Count == 0 && p.Control != null && !Race.Running && Node.ActiveBulk == 0)
+        {
+            Say(p, $"{Fmt.Size(bytes)} to send and no speed results yet: a quick test first (about 30 s)…");
+            try { Race.Sprint(p); } catch (Exception e) { Dbg.Log("route", "sprint: " + e.Message); }
+            if (p.ActiveRoute != null) { Busy(p); return true; }
+        }
         lock (Lock)
         {
             if (p.ActiveRoute != null) return true;
@@ -1377,6 +1438,37 @@ public static class RouteSwitch
             return false;
         }
     }
+
+    /// <summary>
+    /// Sets up the route picked by hand, through any connection there is (router, hotspot, Wi-Fi Direct; Bluetooth
+    /// only when there's none). True if it's up ("router": true if the router reaches the phone).
+    /// </summary>
+    public static bool BuildManual(Peer p, bool sending)
+    {
+        var r = p.ManualRoute;
+        if (r == null) return false;
+        if (r == "router")
+        {
+            if (p.ActiveRoute != null) lock (Lock) Deactivate(p);
+            return HasRouter(p);
+        }
+        if (r == "direct" && !Wlan.HasWifi()) return false;
+        if (p.ActiveRoute == r) { Busy(p); return true; }
+        lock (Lock)
+        {
+            if (p.ActiveRoute == r) return true;
+            if (p.ActiveRoute != null) Deactivate(p);
+            if (p.Control != null)
+            {
+                double score = Summary(p).FirstOrDefault(x => x.route == r).mbps;
+                return Activate(p, new Cand(r, score, false), sending);
+            }
+            if (p.BtNearby) return r == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
+            return false;
+        }
+    }
+
+    public static bool HasRouterNow(Peer p) => HasRouter(p);
 
     /// <summary>Moves to [route] now (a running transfer's switch the user agreed to). True if it's up.</summary>
     public static bool SwitchNow(Peer p, string route, bool sending)
@@ -1393,21 +1485,35 @@ public static class RouteSwitch
     /// <summary>The phone is about to send a job and asks whether to switch ([force]: the user agreed to this route).</summary>
     public static void OnWant(Peer p, long bytes, string force = "")
     {
+        JsonObject Reply() => p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none"));
         if (force.Length > 0)
         {
-            bool up = SwitchNow(p, force, sending: false);
-            Node.Send(p, up && p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none")));
+            // The phone's answer to a route_ask (or a mid-transfer switch it agreed to).
+            string r;
+            try { r = RouteAsk.Apply(p, force, sending: false); }
+            catch (OperationCanceledException) { Node.Send(p, Proto.Obj(("t", "route_abort"))); return; }
+            if (r == "retry") { OnWant(p, bytes); return; }                     // the picked route again
+            if (r == "failed" && p.ManualRoute != null) { AskPhone(p, p.ManualRoute, bytes); return; }
+            Node.Send(p, Reply());
             return;
         }
         if (p.ManualRoute != null)
         {
-            Busy(p);
-            Node.Send(p, p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none")));
+            if (BuildManual(p, sending: false)) { Node.Send(p, Reply()); return; }
+            AskPhone(p, p.ManualRoute ?? "router", bytes);
             return;
         }
         if (p.ActiveRoute != null) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute))); return; }
         bool ok = Prepare(p, bytes, sending: false);
         if (!ok) Node.Send(p, Proto.Obj(("t", "route_none")));
+    }
+
+    /// <summary>The phone is sending and its picked route can't be set up: it shows the question and answers.</summary>
+    static void AskPhone(Peer p, string failed, long bytes)
+    {
+        var (text, opts) = RouteAsk.Build(p, failed, bytes);
+        Dbg.Log("route", $"manual {failed} couldn't be set up for {p.Name}'s send; asking on the phone");
+        Node.Send(p, RouteAsk.ToJson(failed, text, opts));
     }
 
     public static void Busy(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
@@ -1636,17 +1742,18 @@ public static class RouteSwitch
         }
         if (route == "direct" && !Wlan.HasWifi()) { Say(p, "Wi-Fi Direct: this PC has no Wi-Fi adapter"); return; }
         if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (manual)"); Node.Publish(); return; }
-        var prev = p.ManualRoute;
         p.ManualRoute = route;
         bool ok;
         lock (Lock)
         {
             if (p.ActiveRoute != null) Deactivate(p);
-            if (HasRouter(p)) ok = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p);
+            // Any working connection can set it up (router, the hotspot, Wi-Fi Direct); Bluetooth only with none.
+            if (HasRouter(p) || p.Control != null) ok = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p);
             else if (p.BtNearby) ok = route == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
-            else { Say(p, "Not reachable: no shared Wi-Fi and not seen over Bluetooth"); ok = false; }
+            else { Say(p, "Not reachable: no connection and not seen over Bluetooth"); ok = false; }
         }
-        if (!ok) { p.ManualRoute = prev; Say(p, $"Could not switch to {Race.Label(route)}; staying as it was."); }
+        // Your pick stays (the golden rule): the next transfer tries it again and asks you if it still can't.
+        if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now. It stays your pick: the next transfer tries again, and asks you if it still can't.");
         else Say(p, $"Route: {Race.Label(route)} (manual)");
         Node.Publish();
     }

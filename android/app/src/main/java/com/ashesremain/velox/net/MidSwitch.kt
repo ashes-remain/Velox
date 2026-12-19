@@ -43,7 +43,8 @@ object MidSwitch {
     }
 
     private fun candidate(p: Peer, ev: TransferEvent): Pair<String, Double>? {
-        if (p.manualRoute == "router") return null
+        // A route picked by hand is never second-guessed (the golden rule).
+        if (p.manualRoute != null) return null
         if (ev.route.isNotEmpty() && ev.route != "router") return null        // already on a fast link
         val v = ev.mbps()
         if (v <= 0 || v >= FAST_ENOUGH) return null                            // fast enough: never interrupt

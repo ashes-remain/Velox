@@ -386,7 +386,14 @@ public static class Sender
         if (have.Count > 0) ev.Detail = $"continued: {Fmt.Size(skipped)} was already there";
         Resume.SaveOut(p, job, chunk);
         // Now that duplicates are known: switch to a faster route if it saves time.
-        RouteSwitch.Prepare(p, ev.Total - skipped, sending: true);
+        // A route picked by hand that can't be set up asks first; Cancel there cancels this transfer.
+        try { RouteSwitch.Prepare(p, ev.Total - skipped, sending: true); }
+        catch (OperationCanceledException)
+        {
+            Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+            MarkCancelled(ev, "Cancelled (the route you picked couldn't be set up)");
+            return;
+        }
         if (ev.Finished) return;
         // On a switched route, check the phone really answers there; if not, use the router.
         // A fresh link can need a few seconds: knock for up to 10 s before giving up.
@@ -396,6 +403,27 @@ public static class Sender
             if (p.Route == "router" || Reachable(p)) { reach = true; break; }
             if (Proto.NowMs() >= until) break;
             Thread.Sleep(700);
+        }
+        if (!reach && p.ManualRoute is "direct" or "hotspot")
+        {
+            // Picked by hand: never a silent fallback. Ask (the other routes, a test, try again, cancel).
+            if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
+            Node.AwaitControl(p, 15_000);
+            try
+            {
+                for (int i = 0; i < 8 && !reach; i++)
+                {
+                    var r = RouteAsk.Apply(p, RouteAsk.AskHere(p, p.ManualRoute ?? "router", ev.Total - skipped), sending: true);
+                    if (r == "retry") r = RouteSwitch.BuildManual(p, true) ? "up" : "failed";
+                    if (r == "router" || (r == "up" && (p.Route == "router" || Reachable(p)))) reach = true;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
+                MarkCancelled(ev, "Cancelled (the route you picked couldn't be set up)");
+                return;
+            }
         }
         if (!reach)
         {

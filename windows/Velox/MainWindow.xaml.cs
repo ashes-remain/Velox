@@ -377,6 +377,15 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, true));
     }
 
+    void OnRouteAsk(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not RouteAskOption o) return;
+        // The option's card is the nearest RouteAskItem up the tree.
+        DependencyObject? d = sender as DependencyObject;
+        while (d != null && !((d as FrameworkElement)?.DataContext is RouteAskItem)) d = System.Windows.Media.VisualTreeHelper.GetParent(d);
+        if ((d as FrameworkElement)?.DataContext is RouteAskItem item) RouteAsk.Answer(item, o.Key);
+    }
+
     void OnSwitchNo(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, false));
@@ -444,7 +453,11 @@ public partial class MainWindow : Window
         if (p.VersionDiffers)
         {
             bool phoneOld = Velox.Core.Logs.NewerThan(Proto.Version, p.Version);
-            VersionText.Text = $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: update {(phoneOld ? p.Name : "this PC")} · click for Releases";
+            // The bar names the older device. Here on the newer one it tells the other to update; on the older
+            // one it opens Releases.
+            VersionText.Text = phoneOld
+                ? $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: {p.Name} needs the update · click to tell {p.Name}"
+                : $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: update this PC · click for Releases";
             VersionBar.Visibility = Visibility.Visible;
         }
         else VersionBar.Visibility = Visibility.Collapsed;
@@ -465,7 +478,18 @@ public partial class MainWindow : Window
         Task.Run(() => RouteSwitch.Deactivate(p));
     }
 
-    void OnOpenReleases(object sender, RoutedEventArgs e) => Velox.Core.Logs.OpenReleases();
+    void OnOpenReleases(object sender, RoutedEventArgs e)
+    {
+        var p = _peer;
+        if (p != null && sender == VersionBar && p.VersionDiffers && Velox.Core.Logs.NewerThan(Proto.Version, p.Version))
+        {
+            // This PC is the newer one: a silent note on the other device opens Releases there.
+            bool sent = Node.Send(p, Proto.Obj(("t", "update_please"), ("ver", Proto.Version)));
+            p.Add(new InfoItem(sent ? $"Asked {p.Name} to update to Velox {Proto.Version}" : $"{p.Name} isn't connected; update it from Releases"));
+            return;
+        }
+        Velox.Core.Logs.OpenReleases();
+    }
 
     void ShowUpdate()
     {

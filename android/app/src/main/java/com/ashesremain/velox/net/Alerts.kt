@@ -146,11 +146,23 @@ object Alerts {
         val done = live.sumOf { it.second.shown() }
         val pct = (done * 100 / total).toInt().coerceIn(0, 100)
         val allPaused = live.all { it.second.paused }
-        val speed = live.sumOf { if (it.second.paused) 0.0 else it.second.mbps() }
+        val gone = live.filter { it.first.control == null }.map { it.first.name }.distinct()
         val title = if (live.size == 1) live[0].second.title else "${live.size} transfers"
         val who = live.map { it.first.name }.distinct().joinToString(", ")
-        val line = if (allPaused) "Paused · $pct% · $who" else "$pct% · ${SpeedState.mb(speed)} · $who"
-        val action = PendingIntent.getService(ctx, 3, Intent(ctx, VeloxService::class.java).setAction(if (allPaused) "resume_all" else "pause_all"),
+        // Nothing moving (paused, or the other device is away): post it once, swipeable, and don't bring it back
+        // until something changes (seen: a swiped "paused" notification came back every second).
+        if (allPaused || gone.size == live.map { it.first.name }.distinct().size) {
+            val line = if (gone.isNotEmpty()) "Waiting for ${gone.joinToString(", ")} · $pct% · continues when it's back" else "Paused · $pct% · $who"
+            val key = "$title|$line"
+            if (key == idleKey) return
+            idleKey = key
+            idle(title, line, live.size == 1, live[0].first)
+            return
+        }
+        idleKey = ""
+        val speed = live.sumOf { if (it.second.paused) 0.0 else it.second.mbps() }
+        val line = "$pct% · ${SpeedState.mb(speed)} · $who"
+        val action = PendingIntent.getService(ctx, 3, Intent(ctx, VeloxService::class.java).setAction("pause_all"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         try {
             val b = NotificationCompat.Builder(ctx, CH_PROGRESS)
@@ -163,12 +175,62 @@ object Alerts {
                 .setOnlyAlertOnce(true)
                 .setColor(YELLOW)
                 .setContentIntent(openIntent(if (live.size == 1) live[0].first else null))
-                .addAction(0, if (allPaused) "Resume" else "Pause", action)
+                .addAction(0, "Pause", action)
             // Android 16: may show as a chip in the status bar that fills as it goes.
             b.extras.putBoolean("android.requestPromotedOngoing", true)
             nm().notify(ID_PROGRESS, b.build())
             progressShown = true
         } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    /** The other device runs a newer Velox: a silent notification that opens Releases here. */
+    fun updatePlease(p: Peer, ver: String) {
+        try {
+            val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val n = NotificationCompat.Builder(ctx, CH_NEW)
+                .setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle("Velox $ver is out")
+                .setContentText("${p.name} runs it and asks this phone to update · tap for Releases")
+                .setAutoCancel(true).setColor(YELLOW).setSilent(true)
+                .setContentIntent(PendingIntent.getActivity(ctx, 14, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                .build()
+            nm().notify(14, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    private var idleKey = ""
+
+    /** A paused or waiting transfer: not ongoing (you can swipe it away), with Resume and Stop. */
+    private fun idle(title: String, line: String, one: Boolean, p: Peer) {
+        fun act(code: Int, a: String) = PendingIntent.getService(ctx, code, Intent(ctx, VeloxService::class.java).setAction(a),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        try {
+            val b = NotificationCompat.Builder(ctx, CH_PROGRESS)
+                .setSmallIcon(android.R.drawable.ic_media_pause)
+                .setContentTitle(title)
+                .setContentText(line)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+                .setOngoing(false)
+                .setSilent(true)
+                .setOnlyAlertOnce(true)
+                .setColor(YELLOW)
+                .setContentIntent(openIntent(if (one) p else null))
+                .addAction(0, "Resume", act(3, "resume_all"))
+                .addAction(0, "Stop", act(4, "cancel_all"))
+            nm().notify(ID_PROGRESS, b.build())
+            progressShown = true
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    /** Stop from the notification: every transfer that isn't finished. */
+    fun cancelAll() {
+        for (p in Core.peers.value) for (e in p.events.value.filterIsInstance<TransferEvent>()) {
+            if (e.finished || e.startMs == 0L) continue
+            kotlin.concurrent.thread(isDaemon = true) { Sender.userCancel(p, e) }
+        }
+        idleKey = ""
+        try { nm().cancel(ID_PROGRESS) } catch (_: Exception) {}
+        progressShown = false
     }
 
     /** Velox must be on screen for Android's join prompt: a silent pop-up that opens it. */
@@ -211,6 +273,26 @@ object Alerts {
     }
 
     fun doneJoining() { try { nm().cancel(ID_JOIN) } catch (_: Exception) {} }
+
+    private const val ID_ROUTE_ASK = 13
+    /** The route picked by hand couldn't be set up: a silent pop-up that opens the chat with the question. */
+    fun routeAsk(p: Peer) {
+        if (looking(p)) return
+        try {
+            val n = NotificationCompat.Builder(ctx, CH_ASK)
+                .setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle("⚡ ${p.name}: choose how to send")
+                .setContentText("The route you picked couldn't be set up. Nothing is sent until you choose.")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true).setColor(YELLOW)
+                .setContentIntent(openIntent(p))
+                .build()
+            nm().notify(ID_ROUTE_ASK, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    fun doneRouteAsk() { try { nm().cancel(ID_ROUTE_ASK) } catch (_: Exception) {} }
 
     /** Pause / Resume from the notification: every running transfer at once. */
     fun pauseAll(on: Boolean) {

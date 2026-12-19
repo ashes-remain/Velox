@@ -175,7 +175,7 @@ class Peer(val id: String) {
      * The route the bytes really take: named from the address we send to (an agreed route whose address isn't
      * in use yet shows as what it is, usually Router).
      */
-    val route: String get() = routeIp?.let { activeRoute ?: Proto.routeOf(it) } ?: Proto.routeOf(ip)
+    val route: String get() = routeIp?.let { activeRoute ?: Proto.routeOf(it) } ?: Routes.realRoute(Proto.routeOf(ip), plat)
 
     /** Paths seen in the last 8 seconds, plus the one in use. */
     val paths: List<String>
@@ -658,7 +658,8 @@ object Core {
             "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> SpeedState.remoteLine(p, j.optString("text"), prefix = false)
-            "test_stop" -> SpeedState.stop(p)
+            // Stops any measuring on this side at once (also the hotspot leg a PC asked for).
+            "test_stop" -> { Budget.stop(); SpeedState.stop(p) }
             "test_line" -> SpeedState.remoteLine(p, j.optString("text"))
             "note" -> p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
             "route_state" -> onRouteState(p, j)
@@ -671,12 +672,19 @@ object Core {
             "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
             "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
             "clear_chat" -> thread(isDaemon = true) { clearChat(p, j.optBoolean("speeds"), fromPeer = true) }
+            "update_please" -> {
+                val v = j.optString("ver")
+                if (Logs.newerThan(v, Proto.VERSION)) {
+                    p.add(InfoEvent("${p.name} runs Velox $v and asks this phone to update", remote = true))
+                    Alerts.updatePlease(p, v)
+                }
+            }
             "race_start" -> cc.send(Proto.obj("t" to "race_progress", "text" to "The route race runs from the Windows app."))
             // Auto-switch (the Windows app decides and sets the route up)
             "route_join" -> thread(isDaemon = true) { RouteSwitch.join(p, j) }
             "route_cancel" -> RouteSwitch.cancel(p, j)
             "route_active" -> RouteSwitch.onActive(p, j)
-            "route_none" -> pending["route:" + p.id]?.complete(j)
+            "route_none", "route_ask", "route_abort" -> pending["route:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)
             "test_progress" -> SpeedState.line(j.optString("text"), mirror = false)
         }
@@ -715,6 +723,19 @@ object Core {
             ctx.prefs().edit().putString("clr_${p.id}", if (speeds) "speeds" else "chat").apply()
         p.add(InfoEvent(if (fromPeer) "${p.name} cleared this chat on both devices" else "Chat cleared on both devices", remote = true))
         publish()
+    }
+
+    /** This device runs the newer Velox: tell [p] to update (another phone also gets this phone's installer). */
+    fun askToUpdate(p: Peer) {
+        val sent = send(p, Proto.obj("t" to "update_please", "ver" to Proto.VERSION))
+        if (!sent) { p.add(InfoEvent("${p.name} isn't connected; update it from Releases")); return }
+        if (p.plat == "android") {
+            try {
+                val f = java.io.File(ctx.applicationInfo.sourceDir)
+                Sender.enqueue(p, "Velox ${Proto.VERSION}.apk", listOf(Src("Velox-${Proto.VERSION}.apk", f.length(), f.lastModified(), false, null, f)))
+                p.add(InfoEvent("Sending ${p.name} Velox ${Proto.VERSION}: open the file there to update"))
+            } catch (e: Exception) { p.add(InfoEvent("Couldn't send the installer (${e.message}); asked ${p.name} to update from Releases")) }
+        } else p.add(InfoEvent("Asked ${p.name} to update to Velox ${Proto.VERSION}"))
     }
 
     fun remove(p: Peer, e: Event) {

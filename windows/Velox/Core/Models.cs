@@ -188,7 +188,7 @@ public sealed class TransferItem : EventItem
             if (StartMs == 0) return Finished && Ok && Skipped >= Total ? "100%" : "";
             // A tiny file is done before a speed means anything: "instant" instead of "0.0 MB/s".
             if (Finished && Ok && ActiveMs < 1000) return "100% · instant";
-            var s = $"{(int)Percent}% · {Fmt.MB(Mbps)}";
+            var s = !Finished && Paused ? $"{(int)Percent}% · Paused at {Fmt.Size(Shown)}" : $"{(int)Percent}% · {Fmt.MB(Mbps)}";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
             if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
             return s;
@@ -257,7 +257,9 @@ public sealed class Peer : Notify
     public string? Ip => RouteIp ?? (Control?.C.RemoteIp is { Length: > 0 } r ? r : null)
         ?? (Addrs.TryGetValue("router", out var a) ? a : Addrs.TryGetValue("hotspot", out a) ? a : Addrs.TryGetValue("direct", out a) ? a : null);
     /// <summary>The route the bytes really take: named from the address we send to.</summary>
-    public string Route => RouteIp != null ? ActiveRoute ?? Proto.RouteOf(RouteIp) : Proto.RouteOf(Ip);
+    // A phone on this PC's hotspot that reaches the PC at its router address still rides the hotspot.
+    public string Route => RouteIp != null ? ActiveRoute ?? Proto.RouteOf(RouteIp)
+        : Control?.C.RemoteIp.StartsWith("192.168.137.") == true ? "hotspot" : Proto.RouteOf(Ip);
     public string[] Paths
     {
         get
@@ -286,17 +288,32 @@ public sealed class Peer : Notify
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)}{(ManualRoute != null ? " (manual)" : "")} · {Ip}" : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
+    public string LastSeenText
+    {
+        get
+        {
+            long t = Interlocked.Read(ref LastSeen);
+            if (t <= 0) return "Offline";
+            long m = (Proto.NowMs() - t) / 60_000;
+            return m < 1 ? "Last seen just now" : m < 60 ? $"Last seen {m} min ago" : m < 1440 ? $"Last seen {m / 60} h ago" : $"Last seen {m / 1440} d ago";
+        }
+    }
     public string LastLine
     {
         get
         {
-            var e = Events.LastOrDefault();
+            // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go
+            // stale, so with no messages the line shows the live status instead.
+            var e = Events.LastOrDefault(x => x is not InfoItem);
             return e switch
             {
                 TextItem t => (t.Mine ? "You: " : "") + t.Text,
                 TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
-                InfoItem i => i.Text,
-                _ => Online ? (Ip ?? "") : BtNearby ? "Nearby · " + Beacon.Describe(this) : "Offline"
+                ResultItem r => r.Title,
+                RouteAskItem => "Choose how to send",
+                SwitchItem s => s.Text,
+                _ => Control != null ? $"Online · {Proto.RouteLabel(Route)}" : Online ? "Online"
+                    : BtNearby ? "Nearby · Bluetooth" : LastSeenText
             };
         }
     }

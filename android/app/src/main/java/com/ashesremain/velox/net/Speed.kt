@@ -36,6 +36,7 @@ object Speed {
     fun serveSource(c: Proto.Conn, params: JSONObject) {
         try {
             val secs = params.optInt("secs", 3).coerceIn(1, 120)
+            try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
             val end = System.nanoTime() + secs * 1_000_000_000L
             while (System.nanoTime() < end) c.out.write(payload)
             c.out.flush()
@@ -64,7 +65,12 @@ object Speed {
                 Dbg.log("test", "$label: no answer from $ip after $tries tries: $why")
                 if (Budget.active) { SpeedState.line("$label: no data gets through ($why); skipping"); return Triple(0.0, 0.0, first) }
             }
-            upload(ip, 1, first, factory)
+            // A link joined a moment ago often needs a few seconds before data flows: settle, then knock once more.
+            if (upload(ip, 1, first, factory) <= 0 && Budget.active && !Budget.over()) {
+                SpeedState.line("$label: settling in…")
+                Budget.sleep(3000)
+                upload(ip, 1, first, factory)
+            }
         }
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
@@ -73,6 +79,8 @@ object Speed {
         up = u0; down = d0; bestN = first
         // A quick test never changes the learned count (only a deep test can).
         if (!deep) return Triple(up, down, maxOf(first, saved))
+        // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
+        if (maxOf(u0, d0) < 120) { SpeedState.line("$label: a slow link, so one round is enough"); return Triple(up, down, first) }
         // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time (a phone warming up, a weaker signal)
         // hits both alike. 16 is kept only if it wins on average by more than 10%.
         val r8 = mutableListOf(u0 to d0); val r16 = mutableListOf<Pair<Double, Double>>()
@@ -122,7 +130,9 @@ object Speed {
      * How long to wait for the other side's count after sending stops. On a slow link the data still queued in the
      * sockets takes seconds to arrive (seen: a 2.4 GHz hotspot reported as "no data" because 4 s wasn't enough).
      */
-    private const val QUEUED = 8L shl 20
+    /** Send queue per test stream: plenty for full speed, and a slow link drains it in a second or two. */
+    const val TEST_BUF = 1 shl 20
+    private const val QUEUED = TEST_BUF.toLong()
     private fun drainMs(): Long = (Budget.left() - 2000).coerceIn(4_000, 20_000)
 
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
@@ -138,6 +148,7 @@ object Speed {
                 try {
                     val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory, 3000)
                     synchronized(socks) { socks += c.socket }
+                    try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
                     t0 = System.nanoTime()
                     val end = t0 + secs * 1_000_000_000L
                     while (System.nanoTime() < end) { c.out.write(payload); w += payload.size }

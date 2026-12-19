@@ -289,11 +289,30 @@ object Sender {
         Resume.saveOut(p, job, chunk)
         // Now that duplicates are known: a big job to a PC may switch to a faster route first.
         val left = ev.total - skippedBytes
-        if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left)
+        // A route picked by hand that can't be set up asks first; Cancel there cancels this transfer.
+        try { if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left) }
+        catch (_: RouteCancelled) {
+            Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
+            markCancelled(ev, "Cancelled (the route you picked couldn't be set up)")
+            return
+        }
         if (ev.finished) return
         // On a switched route, check the other side really answers there; if not, use the router.
         // A fresh link can need a few seconds (Windows settling in): knock for up to 10 s before giving up, and
         // if it's really gone, both devices go back to the router together (never one on it and one off).
+        if (p.route != "router" && p.manualRoute.let { it == "direct" || it == "hotspot" } && !Core.reachable(p, 10_000)) {
+            // Picked by hand: never a silent fallback to the router. Try the picked route once more (it asks you
+            // if it still can't be set up); Cancel there cancels this transfer.
+            if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
+            else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
+            Core.awaitControl(p, 15_000)
+            try { if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left) }
+            catch (_: RouteCancelled) {
+                Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
+                markCancelled(ev, "Cancelled (the route you picked couldn't be set up)")
+                return
+            }
+        }
         if (p.route != "router" && !Core.reachable(p, 10_000)) {
             ev.detail = "the ${Proto.routeLabel(p.route)} link didn't answer; using the router"
             if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
@@ -607,7 +626,7 @@ object Receiver {
             incoming[xfer] = inc
             Core.activeBulk.incrementAndGet()
             ev.status = "Receiving"; ev.startMs = now(); ev.streams = inc.streams
-            ev.route = Proto.routeOf(cc.remoteIp)
+            ev.route = Routes.realRoute(Proto.routeOf(cc.remoteIp), inc.peer.plat)
             ev.paths = files.values.sortedBy { it.index }.take(500).map { it.final.absolutePath }
             if (count > 1) {
                 val top = arr.getJSONObject(0).getString("path").substringBefore('/', "")
@@ -634,7 +653,7 @@ object Receiver {
     fun handleData(c: Proto.Conn, pre: JSONObject) {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
         // The route actually used (a switch can happen after the offer): the pair's shared state first.
-        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = if (it == inc.peer.routeIp) inc.peer.route else Proto.routeOf(it) }
+        c.socket.inetAddress?.hostAddress?.let { inc.ev.route = if (it == inc.peer.routeIp) inc.peer.route else Routes.realRoute(Proto.routeOf(it), inc.peer.plat) }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {

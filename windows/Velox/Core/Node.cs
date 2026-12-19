@@ -573,6 +573,17 @@ public static class Node
                 break;
             case "route_close": Bg(() => { if (!Race.Running) RouteSwitch.Deactivate(p); }, "back-to-router"); break;
             case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
+            case "update_please":
+            {
+                // The other device runs a newer Velox and asks this PC to update: the update bar opens Releases here.
+                var v = Proto.S(j, "ver");
+                if (Logs.NewerThan(v, Proto.Version))
+                {
+                    if (Logs.Newer == null || Logs.NewerThan(v, Logs.Newer)) Logs.Newer = v;
+                    p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (the yellow bar opens Releases)"));
+                }
+                break;
+            }
             case "clean_done": Complete("clean:" + p.Id); break;
             case "log_req": cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); break;
             case "log_resp": Complete("log:" + p.Id); break;
