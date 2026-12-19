@@ -521,7 +521,7 @@ public partial class MainWindow : Window
             // A phone also gets the app itself from this PC (no internet needed).
             if (sent && p.Plat == "android" && ApkShare.File() is { } apk)
             {
-                Sender.Enqueue(p, $"Velox {Proto.Version}.apk", Sender.Gather(new[] { apk }));
+                Sender.Enqueue(p, $"Velox {Proto.Version}.apk", Files.Gather(new[] { apk }));
                 p.Add(new InfoItem($"Sending {p.Name} Velox {Proto.Version}: open the file there to update"));
             }
             else p.Add(new InfoItem(sent ? $"Asked {p.Name} to update to Velox {Proto.Version}" : $"{p.Name} isn't connected; update it from Releases"));
