@@ -62,11 +62,23 @@
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type core:SetupItem}">
-            <Border CornerRadius="14" Padding="12,8" Margin="0,6" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" MaxWidth="520" HorizontalAlignment="Center">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose another route" Click="OnSetupSkip" Margin="10,0,0,0"/>
-                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextHi}" VerticalAlignment="Center"/>
-                </DockPanel>
+            <Border CornerRadius="14" Padding="12,10" Margin="0,6" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" MaxWidth="520" MinWidth="360" HorizontalAlignment="Center">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Skip" Click="OnSetupSkip" Margin="10,0,0,0" Padding="14,4"/>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Left}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextHi}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="6" Margin="0,8,0,0" Foreground="{StaticResource Yellow}" Background="{StaticResource Line}" BorderThickness="0">
+                        <ProgressBar.Style>
+                            <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowBar}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ProgressBar.Style>
+                    </ProgressBar>
+                </StackPanel>
             </Border>
         </DataTemplate>
 

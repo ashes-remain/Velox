@@ -642,6 +642,30 @@ public static class Hotspot
         catch (Exception e) { Dbg.Log("radio", e.Message); return null; }
     }
 
+    static (long at, string? why) _card;
+    /// <summary>
+    /// A quick check (no changes) of the Wi-Fi card that Wi-Fi Direct and the hotspot both need. Null: usable (on,
+    /// or off but Velox can turn it on). Otherwise why not. Cached for 3 s.
+    /// </summary>
+    public static string? CardProblem()
+    {
+        if (Proto.NowMs() - _card.at < 3000) return _card.why;
+        string? why;
+        try
+        {
+            why = Task.Run(async () =>
+            {
+                var radios = (await Windows.Devices.Radios.Radio.GetRadiosAsync()).Where(r => r.Kind == Windows.Devices.Radios.RadioKind.WiFi).ToList();
+                if (radios.Count == 0) return Wlan.HasWifi() ? null : "this PC's Wi-Fi card is disabled or missing (Device Manager)";
+                if (radios[0].State == Windows.Devices.Radios.RadioState.Disabled) return "this PC's Wi-Fi is disabled (a hardware switch or Device Manager)";
+                return (string?)null;
+            }).GetAwaiter().GetResult();
+        }
+        catch { why = Wlan.HasWifi() ? null : "this PC has no Wi-Fi card"; }
+        _card = (Proto.NowMs(), why);
+        return why;
+    }
+
     /// <summary>Turns the Wi-Fi radio back off if Velox turned it on (you had it off).</summary>
     public static void RestoreRadio()
     {
@@ -1491,15 +1515,21 @@ public static class RouteSwitch
             try { Race.Sprint(p); } catch (Exception e) { Dbg.Log("route", "sprint: " + e.Message); }
             if (p.ActiveRoute != null) { Busy(p); return true; }
         }
+        List<Cand> order;
         lock (Lock)
         {
             if (p.ActiveRoute != null) return true;
-            var order = Decide(p, bytes, sending, out var why);
+            order = Decide(p, bytes, sending, out var why);
             if (order.Count == 0) { if (bytes >= (500L << 20) && why.Length > 0) Node.Say("Staying on the router: " + why); return false; }
-            foreach (var c in order)
-                if (Activate(p, c, sending)) return true;
-            return false;
         }
+        // Each route with a countdown card; Skip goes to the next one (then the router).
+        foreach (var c in order)
+        {
+            bool up = RouteAsk.Live(p, c.Route, () => { lock (Lock) { if (p.ActiveRoute != null) return p.ActiveRoute == c.Route; return Activate(p, c, sending); } },
+                auto: true, onPhone: !sending);
+            if (up) return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -1539,6 +1569,7 @@ public static class RouteSwitch
     /// <summary>Moves to [route] now (a running transfer's switch the user agreed to). True if it's up.</summary>
     public static bool SwitchNow(Peer p, string route, bool sending)
     {
+        RouteAsk.StopSetup(p);           // your choice wins over a setup still running (a reconnect, say)
         if (p.ActiveRoute == route) return true;
         lock (Lock)
         {
@@ -1578,36 +1609,16 @@ public static class RouteSwitch
     static readonly ConcurrentDictionary<string, bool> PhoneSkip = new();
     public static void OnSkip(Peer p) => PhoneSkip[p.Id] = true;
 
-    /// <summary>The phone's send: the picked route is set up while the phone shows a live card; 15 s, then the question.</summary>
+    /// <summary>The phone's send: the picked route is set up while the phone shows the countdown card.</summary>
     static bool BuildPhoneLive(Peer p)
     {
         var route = p.ManualRoute;
         if (route == null || route == "router" || p.ActiveRoute == route) return BuildManual(p, sending: false);
-        PhoneSkip.TryRemove(p.Id, out _);
-        Node.Send(p, Proto.Obj(("t", "route_setup"), ("route", route)));
-        object? run = null;
-        var t = Task.Run(() =>
-        {
-            Budget.Start(60_000); run = Budget.Handle;
-            try { return BuildManual(p, sending: false); }
-            catch (Exception e) { Dbg.Log("route", "setup: " + e.Message); return false; }
-            finally { Budget.Finish(); }
-        });
-        var start = Proto.NowMs();
-        while (!t.Wait(500))
-        {
-            bool skip = PhoneSkip.TryRemove(p.Id, out _);
-            if (skip || (!PhoneAsking(p) && Proto.NowMs() - start > RouteAsk.SetupMs))
-            {
-                Dbg.Log("route", skip ? $"{p.Name}: chose another route during setup" : $"{Race.Label(route)} isn't up after {RouteAsk.SetupMs / 1000} s: asking on {p.Name}");
-                Budget.StopRun(run);
-                t.Wait(15_000);
-                if (p.ActiveRoute != null && p.ActiveRoute != route) Deactivate(p);
-                return p.ActiveRoute == route;
-            }
-        }
-        return t.Result;
+        return RouteAsk.Live(p, route, () => BuildManual(p, sending: false), auto: false, onPhone: true);
     }
+
+    /// <summary>"Skip" tapped on the phone's countdown card.</summary>
+    public static bool TakeSkip(Peer p) => PhoneSkip.TryRemove(p.Id, out _);
 
     /// <summary>The phone is sending and its picked route can't be set up: it shows the question and answers.</summary>
     static void AskPhone(Peer p, string failed, long bytes)
@@ -1688,10 +1699,15 @@ public static class RouteSwitch
     static bool ActivateHotspot(Peer p)
     {
         _softFail = false;
+        LastFail = "";
+        // The hotspot needs the same Wi-Fi card as Wi-Fi Direct: unusable means no hotspot either (say so at once).
+        if (Hotspot.CardProblem() is { } bad) { LastFail = bad; Say(p, $"Hotspot: {bad}"); return false; }
+        Step = "starting the PC hotspot";
         Say(p, "Switching to the PC hotspot (the PC keeps its internet)…");
         var (ssid, pass) = Hotspot.Credentials();
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
-        if (hr.Error != null) { Say(p, hr.Error); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
+        if (hr.Error != null) { LastFail = hr.Error; Say(p, hr.Error); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
+        Step = "the phone is joining the hotspot";
         Thread.Sleep(2000);
         // This PC leads the switch: the phone only follows. Each try has an id; a try this PC gives up on is
         // cancelled on the phone, and the PC waits for its last word before doing anything else (no two plans at once).
@@ -1751,16 +1767,20 @@ public static class RouteSwitch
 
     /// <summary>Why the last route setup failed, in plain words ("" if unknown).</summary>
     public static volatile string LastFail = "";
+    /// <summary>What the setup is doing right now, for the countdown card ("joining the group").</summary>
+    public static volatile string Step = "";
 
     static bool ActivateDirect(Peer p)
     {
         LastFail = "";
+        Step = "checking this PC's Wi-Fi";
         // Wi-Fi switched off: turn it on (and back off afterwards). Can't be turned on: say why at once.
-        var radio = Hotspot.EnsureRadio(m => Say(p, m));
+        var radio = Hotspot.EnsureRadio(m => { Step = "turning this PC's Wi-Fi on"; Say(p, m); });
         if (radio != null) { LastFail = radio; Say(p, $"Wi-Fi Direct: {radio}"); return false; }
         if (!Wlan.HasWifi()) { LastFail = "this PC has no Wi-Fi card"; return false; }
         Say(p, Lan.All().Any(a => a.Wired) ? "Switching to Wi-Fi Direct (this PC keeps its internet over the cable)…" : "Switching to Wi-Fi Direct (the PC is offline from the internet while it's on)…");
         var t = Node.Expect("p2p:" + p.Id);
+        Step = "the phone is creating the group";
         if (!Node.Send(p, Proto.Obj(("t", "p2p_create")))) return false;
         var r = Node.Await("p2p:" + p.Id, t, 45_000);
         if (r == null || Proto.S(r, "t") == "p2p_failed") { Say(p, "The Wi-Fi Direct group did not start" + (r != null ? $" ({Proto.S(r, "reason")})" : "")); return false; }
@@ -1768,6 +1788,7 @@ public static class RouteSwitch
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
         _restore = Wlan.Home(); _ssid = ssid;
         Proto.Learn(gip, "direct");
+        Step = "joining the group";
         if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000)))
         {
             LastFail = Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC couldn't join the phone's group";
@@ -1778,6 +1799,7 @@ public static class RouteSwitch
             Say(p, "This PC could not join Wi-Fi Direct; back on the router.");
             return false;
         }
+        Step = "checking the link";
         Thread.Sleep(1000);
         var myDirect = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(gip))?.Ip ?? Wlan.LocalIpIn(Proto.Net(gip));
         p.RouteIp = gip; p.ActiveRoute = "direct"; p.LinkHow = "them"; p.LinkFreq = Proto.I(r, "freq"); _btHold = false;
@@ -1821,6 +1843,12 @@ public static class RouteSwitch
             {
                 _misses = 0;
                 var was = p.ActiveRoute ?? "direct";
+                if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
+                {
+                    Say(p, $"{Race.Label(was)} dropped: {bad}. The next transfer asks you how to send.");
+                    Deactivate(p);
+                    return;
+                }
                 if (p.ManualRoute == was)
                 {
                     // Your pick dropped by itself: bring it back once (the card shows it); if it can't, the next
@@ -1829,7 +1857,7 @@ public static class RouteSwitch
                     Deactivate(p);
                     Thread.Sleep(2000);
                     if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting…"))
-                        Say(p, $"{Race.Label(was)} didn't come back. It stays your pick: the next transfer tries again and asks you if it can't.");
+                        Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next transfer tries again and asks you if it can't.");
                     return;
                 }
                 Say(p, $"The {Race.Label(was)} link stopped answering; back on the router");
@@ -1858,12 +1886,12 @@ public static class RouteSwitch
             if (!HasRouter(p) && p.ActiveRoute == null) { Say(p, "Router: not on the same Wi-Fi network"); return; }
             p.ManualRoute = "router";
             if (p.ActiveRoute != null) Deactivate(p);
-            Say(p, "Route: Router (manual)");
+            Say(p, "Route: Router (chosen)");
             Node.Publish();
             return;
         }
         if (route == "direct" && !Wlan.HasWifi()) { Say(p, "Wi-Fi Direct: this PC has no Wi-Fi adapter"); return; }
-        if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (manual)"); Node.Publish(); return; }
+        if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (chosen)"); Node.Publish(); return; }
         p.ManualRoute = route;
         bool ok;
         lock (Lock)
@@ -1875,8 +1903,8 @@ public static class RouteSwitch
             else { Say(p, "Not reachable: no connection and not seen over Bluetooth"); ok = false; }
         }
         // Your pick stays (the golden rule): the next transfer tries it again and asks you if it still can't.
-        if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now. It stays your pick: the next transfer tries again, and asks you if it still can't.");
-        else Say(p, $"Route: {Race.Label(route)} (manual)");
+        if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now. It stays chosen: the next transfer tries again, and asks you if it still can't.");
+        else Say(p, $"Route: {Race.Label(route)} (chosen)");
         Node.Publish();
     }
 

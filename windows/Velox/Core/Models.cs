@@ -289,8 +289,8 @@ public sealed class Peer : Notify
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
     public string StatusText => Control != null
         ? ManualRoute == null ? $"Online · {Proto.RouteLabel(Route)} (Auto)"
-          : ManualRoute == Route ? $"Online · {Proto.RouteLabel(Route)} (your pick)"
-          : $"Online · {Proto.RouteLabel(Route)} now · your pick: {Proto.RouteLabel(ManualRoute)} (set up when you send)"
+          : ManualRoute == Route ? $"Online · {Proto.RouteLabel(Route)} (chosen)"
+          : $"Online · {Proto.RouteLabel(Route)} now · chosen: {Proto.RouteLabel(ManualRoute)} (set up when you send)"
         : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText

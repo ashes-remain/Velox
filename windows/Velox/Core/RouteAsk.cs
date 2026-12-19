@@ -25,11 +25,16 @@ public sealed class RouteAskItem : EventItem
     public readonly TaskCompletionSource<string> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
-/// <summary>The picked route is being set up: a live line with the seconds, and "Choose another route".</summary>
+/// <summary>A route being set up: what it's doing, a countdown bar, and Skip.</summary>
 public sealed class SetupItem : EventItem
 {
-    string _text = "";
-    public string Text { get => _text; set { _text = value; Ui.Run(() => On()); } }
+    string _text = "", _left = "";
+    double _pct;
+    bool _bar = true;
+    public string Text { get => _text; set { if (_text == value) return; _text = value; Ui.Run(() => On()); } }
+    public string Left { get => _left; set { if (_left == value) return; _left = value; Ui.Run(() => On()); } }
+    public double Percent { get => _pct; set { _pct = value; Ui.Run(() => On()); } }
+    public bool ShowBar { get => _bar; set { if (_bar == value) return; _bar = value; Ui.Run(() => On()); } }
     public volatile bool Skipped;
 }
 
@@ -59,11 +64,13 @@ public static class RouteAsk
             return x.route == null || x.mbps <= 0 || !x.ok ? null : (x.mbps, x.at);
         }
         bool connected = p.Control != null;
+        // Wi-Fi Direct and the hotspot share this PC's Wi-Fi card: checked once, for both, before asking.
+        var card = Hotspot.CardProblem();
         string? Unavailable(string r) => r switch
         {
             "router" => RouteSwitch.HasRouterNow(p) ? null : "no shared router right now",
-            "direct" => !Wlan.HasWifi() ? "this PC has no Wi-Fi" : !connected ? "not connected to this phone" : null,
-            "hotspot" => !connected ? "not connected to this phone" : null,
+            "direct" => card ?? (!connected ? "not connected to this phone" : null),
+            "hotspot" => card ?? (!connected ? "not connected to this phone" : null),
             _ => null
         };
         var others = new[] { "router", "direct", "hotspot" }.Where(r => r != failed).ToList();
@@ -115,50 +122,96 @@ public static class RouteAsk
         return choice;
     }
 
-    /// <summary>Waiting longer than this for the picked route opens the question by itself.</summary>
-    public const int SetupMs = 15_000;
+    /// <summary>The longest a setup may take before it's skipped (the countdown), per route.</summary>
+    public static int LimitMs(string route) => route == "hotspot" ? 30_000 : 20_000;
 
-    /// <summary>
-    /// Sets up the route you picked, with a live card ("Setting up Wi-Fi Direct… 8 s", "Choose another route").
-    /// True if it's up. False: it failed, took more than 15 s, or you chose another route; the question comes next.
-    /// While the phone shows the Wi-Fi pop-up, it waits for you instead (you're the one answering there).
-    /// </summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (object? run, Task<bool> t)> Running = new();
+
+    /// <summary>Your choice wins: stops a setup still running for [p] (a reconnect, say) and waits for it to end.</summary>
+    public static void StopSetup(Peer p)
+    {
+        if (!Running.TryGetValue(p.Id, out var r)) return;
+        Dbg.Log("route", "your choice stops the setup still running");
+        Budget.StopRun(r.run);
+        try { r.t.Wait(10_000); } catch { }
+    }
+
+    /// <summary>Sets up the route you picked with the countdown card; false: it failed or was skipped (the question comes next).</summary>
     public static bool BuildLive(Peer p, bool sending, string? first = null)
     {
         var route = p.ManualRoute;
         if (route == null || route == "router" || p.ActiveRoute == route) return RouteSwitch.BuildManual(p, sending);
+        return Live(p, route, () => RouteSwitch.BuildManual(p, sending), auto: false, first: first);
+    }
+
+    /// <summary>
+    /// Runs a route setup with a countdown card: what it's doing, a bar that fills up to the time limit, and Skip.
+    /// At 0, or on Skip, the setup stops: your chosen route then asks you; Auto goes on to its next route. While the
+    /// phone shows its Wi-Fi pop-up, the countdown waits (you're the one answering). [onPhone]: the phone is the
+    /// sender, so the card shows there (route_setup / route_step) and its Skip comes back as route_skip.
+    /// </summary>
+    public static bool Live(Peer p, string route, Func<bool> work, bool auto, bool onPhone = false, string? first = null)
+    {
         var label = Race.Label(route);
-        var item = new SetupItem { Text = first ?? $"Setting up {label}…" };
-        p.Add(item);
+        int limit = LimitMs(route);
+        var title = first ?? (auto ? $"Switching to {label}" : $"Setting up {label}");
+        SetupItem? item = null;
+        if (onPhone) { RouteSwitch.TakeSkip(p); Node.Send(p, Proto.Obj(("t", "route_setup"), ("route", route), ("ms", limit), ("auto", auto), ("title", title))); }
+        else { item = new SetupItem { Text = title + "…", Left = $"{limit / 1000} s" }; p.Add(item); }
+        RouteSwitch.Step = "";
         object? run = null;
+        using var ready = new ManualResetEventSlim();
         var t = Task.Run(() =>
         {
-            Budget.Start(60_000);
-            run = Budget.Handle;
-            try { return RouteSwitch.BuildManual(p, sending); }
+            Budget.Start(240_000); run = Budget.Handle; ready.Set();
+            try { return work(); }
             catch (Exception e) { Dbg.Log("route", "setup: " + e.Message); return false; }
             finally { Budget.Finish(); }
         });
-        var start = Proto.NowMs();
+        ready.Wait(2000);
+        Running[p.Id] = (run, t);
+        long used = 0, last = Proto.NowMs(), sent = 0;
         try
         {
-            while (!t.Wait(500))
+            while (!t.Wait(250))
             {
-                long s = (Proto.NowMs() - start) / 1000;
+                long now = Proto.NowMs();
                 bool popup = RouteSwitch.PhoneAsking(p);
-                item.Text = popup ? $"Setting up {label}: waiting for you to join on {p.Name}… {s} s" : $"{first ?? $"Setting up {label}…"} {s} s";
-                if (item.Skipped || (!popup && Proto.NowMs() - start > SetupMs))
+                if (!popup) used += now - last;          // the countdown waits while you answer the pop-up
+                last = now;
+                long left = Math.Max(0, limit - used);
+                var step = RouteSwitch.Step;
+                var text = popup ? $"{title}: waiting for you to join on {p.Name}" : step.Length > 0 ? $"{title} · {step}…" : $"{title}…";
+                if (item != null)
                 {
-                    Dbg.Log("route", item.Skipped ? $"you chose another route while {label} was being set up" : $"{label} isn't up after {SetupMs / 1000} s: asking");
+                    item.Text = text; item.ShowBar = !popup;
+                    item.Left = popup ? "" : $"{(left + 999) / 1000} s";
+                    item.Percent = 100.0 * used / limit;
+                }
+                else if (now - sent >= 1000)
+                {
+                    sent = now;
+                    Node.Send(p, Proto.Obj(("t", "route_step"), ("text", text), ("left", left), ("ms", limit), ("popup", popup)));
+                }
+                bool skip = item?.Skipped == true || (onPhone && RouteSwitch.TakeSkip(p));
+                if (skip || left <= 0)
+                {
+                    Dbg.Log("route", skip ? $"Skip: {label} setup stopped" : $"{label} isn't up after {limit / 1000} s: skipping");
+                    if (auto) Node.Say(skip ? $"Skipped {label}" : $"{label} took too long; moving on");
                     Budget.StopRun(run);
-                    t.Wait(15_000);
+                    try { t.Wait(15_000); } catch { }
                     if (p.ActiveRoute != null && p.ActiveRoute != route) RouteSwitch.Deactivate(p);
                     return p.ActiveRoute == route;
                 }
             }
             return t.Result;
         }
-        finally { p.Remove(item); }
+        finally
+        {
+            Running.TryRemove(p.Id, out _);
+            if (item != null) p.Remove(item);
+            if (onPhone) Node.Send(p, Proto.Obj(("t", "route_setup_end")));
+        }
     }
 
     /// <summary>The user answered on this PC.</summary>
@@ -171,6 +224,7 @@ public static class RouteAsk
     /// </summary>
     public static string Apply(Peer p, string choice, bool sending)
     {
+        StopSetup(p);
         switch (choice)
         {
             case "cancel": throw new OperationCanceledException("cancelled: the route you picked couldn't be set up");
@@ -178,7 +232,7 @@ public static class RouteAsk
             case "router":
                 if (p.ActiveRoute != null) RouteSwitch.Deactivate(p);
                 Pick(p, "router");
-                p.Add(new InfoItem("Route: Router (your pick)"));
+                p.Add(new InfoItem("Route: Router (chosen)"));
                 return "router";
             case "test":
             {
@@ -190,7 +244,7 @@ public static class RouteAsk
                 {
                     if (p.ActiveRoute != null) RouteSwitch.Deactivate(p);
                     Pick(p, "router");
-                    p.Add(new InfoItem("The router won: Route: Router (your pick)"));
+                    p.Add(new InfoItem("The router won: Route: Router (chosen)"));
                     return "router";
                 }
                 return Switch(p, best.route, sending);
@@ -203,7 +257,7 @@ public static class RouteAsk
     {
         bool ok = RouteSwitch.SwitchNow(p, route, sending);
         if (ok) Pick(p, route);
-        p.Add(new InfoItem(ok ? $"Route: {Race.Label(route)} (your pick)" : $"{Race.Label(route)} couldn't be set up either"));
+        p.Add(new InfoItem(ok ? $"Route: {Race.Label(route)} (chosen)" : $"{Race.Label(route)} couldn't be set up either"));
         return ok ? "up" : "failed";
     }
 

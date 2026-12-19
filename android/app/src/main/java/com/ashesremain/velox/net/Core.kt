@@ -693,7 +693,9 @@ object Core {
             "route_cancel" -> RouteSwitch.cancel(p, j)
             "route_active" -> RouteSwitch.onActive(p, j)
             "route_none", "route_ask", "route_abort" -> pending["route:" + p.id]?.complete(j)
-            "route_setup" -> RouteAsk.onPcSetup(p, j.optString("route"))
+            "route_setup" -> RouteAsk.onPcSetup(p, j)
+            "route_step" -> RouteAsk.onPcStep(j)
+            "route_setup_end" -> RouteAsk.endPcSetup()
             "xfer_sync" -> thread(isDaemon = true) { XferSync.onAsk(p, j) }
             "xfer_state" -> pending["xfersync:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)

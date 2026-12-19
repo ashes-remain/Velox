@@ -45,6 +45,8 @@ object Routes {
     @Volatile var joinedP2p = false
     /** True while a group is being made, joined or removed: connection-change broadcasts are expected then. */
     @Volatile var p2pBusy = false
+    /** When this phone last finished setting up a group: Android reports the old one closing just after. */
+    @Volatile var p2pDoneAt = 0L
     /** The group this phone hosts right now (ssid, pass, ip, freq), reused instead of rebuilt. */
     @Volatile private var mine: JSONObject? = null
 
@@ -132,7 +134,7 @@ object Routes {
             }
             fail("Group creation failed ($why). Is Wi-Fi on and Location allowed?")
         } catch (e: Exception) { fail(e.message ?: "Wi-Fi Direct unavailable") }
-        finally { p2pBusy = false }
+        finally { p2pBusy = false; p2pDoneAt = now() }
     }
 
     private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel, asked: Int = 0) {
@@ -222,6 +224,8 @@ object Routes {
     /** A Wi-Fi Direct group this phone was in (as host or client) is gone: forget routes that used it. */
     fun onP2pDown() {
         if (p2pBusy) return
+        // The old group closing as the new one comes up (seen: "Wi-Fi Direct ended" 0.2 s after "Group ready").
+        if (now() - p2pDoneAt < 3000 && hosting) { Dbg.log("p2p", "old group's end reported just after the new one started: ignored"); return }
         joinedP2p = false; hosting = false; mine = null
         for (p in Core.peers.value) if (p.activeRoute == "direct" || Proto.routeOf(p.routeIp) == "direct") {
             val manual = p.manualRoute == "direct"

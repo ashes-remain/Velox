@@ -12,8 +12,11 @@ class RouteAskEvent(val text: String, val options: List<AskOption>, override val
     val answer = CompletableFuture<String>()
 }
 
-/** The picked route is being set up: a live line with the seconds, and "Choose another route". */
-class SetupEvent(val route: String, val start: Long = now(), override val time: Long = now()) : Event() {
+/** A route being set up: what it's doing, a countdown bar that fills up to the time limit, and Skip. */
+class SetupEvent(val route: String, val limitMs: Long, @Volatile var title: String, override val time: Long = now()) : Event() {
+    @Volatile var text = "$title…"
+    @Volatile var leftMs = limitMs
+    @Volatile var popup = false
     @Volatile var skipped = false
     /** Set for a PC's setup: the tap is sent to the PC. */
     @Volatile var onSkip: (() -> Unit)? = null
@@ -52,10 +55,12 @@ object RouteAsk {
         val sum = PhoneSwitch.summary(p)
         fun last(r: String) = sum[r]?.takeIf { it.second && it.first > 0 }
         val connected = p.control != null
+        // Wi-Fi Direct and the hotspot both need this phone's Wi-Fi: checked once, for both, before asking.
+        val wifiOff = !(Core.ctx.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager).isWifiEnabled
         fun unavailable(r: String): String? = when (r) {
             "router" -> if (viaRouter) null else "no shared router right now"
-            "direct" -> if (android.os.Build.VERSION.SDK_INT < 29) "needs Android 10 or newer" else if (!connected && !p.btNearby) "not connected to this phone" else null
-            "hotspot" -> if (!connected && !p.btNearby) "not connected to this phone" else null
+            "direct" -> if (android.os.Build.VERSION.SDK_INT < 29) "needs Android 10 or newer" else if (wifiOff) "this phone's Wi-Fi is off" else if (!connected && !p.btNearby) "not connected to this phone" else null
+            "hotspot" -> if (wifiOff) "this phone's Wi-Fi is off" else if (!connected && !p.btNearby) "not connected to this phone" else null
             else -> null
         }
         val others = listOf("router", "direct", "hotspot").filter { it != failed }
@@ -90,19 +95,27 @@ object RouteAsk {
 
     fun answer(e: RouteAskEvent, key: String) { e.answer.complete(key) }
 
-    /** Waiting longer than this for the picked route opens the question by itself. */
-    const val SETUP_MS = 15_000L
+    /** The longest a setup may take before it's skipped (the countdown), per route. */
+    fun limitMs(route: String) = if (route == "hotspot") 30_000L else 20_000L
 
-    /** "Choose another route" on a setup card. */
+    /** Skip on a setup card. */
     fun skip(e: SetupEvent) { e.skipped = true; e.onSkip?.invoke() }
 
-    /** The PC is setting up the route this phone's send needs: show it live (removed when the PC answers). */
+    /** The PC is setting up a route for this phone's send: its countdown card shows here (removed when it answers). */
     @Volatile private var pcSetup: Pair<Peer, SetupEvent>? = null
-    fun onPcSetup(p: Peer, route: String) {
+    fun onPcSetup(p: Peer, j: JSONObject) {
         endPcSetup()
-        val e = SetupEvent(route).apply { onSkip = { Core.send(p, Proto.obj("t" to "route_skip")) } }
+        val route = j.optString("route")
+        val e = SetupEvent(route, j.optLong("ms", limitMs(route)), j.optString("title", "Setting up ${label(route)}")).apply {
+            onSkip = { Core.send(p, Proto.obj("t" to "route_skip")) }
+        }
         pcSetup = p to e
         p.add(e)
+    }
+    fun onPcStep(j: JSONObject) {
+        val e = pcSetup?.second ?: return
+        e.text = j.optString("text", e.text); e.leftMs = j.optLong("left", e.leftMs); e.popup = j.optBoolean("popup")
+        Core.tick.value = now()
     }
     fun endPcSetup() { pcSetup?.let { (p, e) -> Core.remove(p, e) }; pcSetup = null }
 }

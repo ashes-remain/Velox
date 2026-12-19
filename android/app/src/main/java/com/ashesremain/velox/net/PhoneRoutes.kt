@@ -524,7 +524,7 @@ object PhoneSwitch {
         p.add(InfoEvent("Switching to ${label(pick.route)} for a faster transfer…"))
         // At most 25 s to set it up; otherwise the file goes over the router right away.
         // The hotspot gets a minute: the other phone may need its Wi-Fi pop-up (Android's scans can be stale).
-        val up = limited(if (pick.route == "hotspot") 60_000 else 25_000) { if (pick.route == "direct") activate(p) else activateHotspot(p) }
+        val up = live(p, pick.route, auto = true) { if (pick.route == "direct") activate(p) else activateHotspot(p) }
         if (!up) { p.add(InfoEvent("Sending over the router instead")); return false }
         if (!pick.trusted) {
             val v = p.ip?.let { Speed.upload(it, 2, 4, p.factory()) } ?: 0.0
@@ -562,28 +562,35 @@ object PhoneSwitch {
     /** Why the last setup of a picked route failed, in plain words ("" if unknown). */
     @Volatile var lastFail = ""
 
-    /**
-     * Sets up the picked route with a live card ("Setting up Wi-Fi Direct… 8 s", "Choose another route"). False if
-     * it failed, took more than 15 s, or you chose another route: the question comes next.
-     */
+    /** Sets up the picked route with the countdown card. False if it failed or was skipped: the question comes next. */
     private fun buildLive(p: Peer): Boolean {
         val r = p.manualRoute ?: return false
         if (r == "router" || p.activeRoute == r) return buildManual(p)
         lastFail = ""
-        val card = SetupEvent(r)
+        return live(p, r, auto = false) { buildManual(p) }
+    }
+
+    /**
+     * Runs a setup with a countdown card (what it's doing, a bar that fills up to the time limit, Skip). At 0 or on
+     * Skip it stops: a chosen route then asks you; Auto goes on (to the router).
+     */
+    private fun live(p: Peer, r: String, auto: Boolean, work: () -> Boolean): Boolean {
+        val limit = RouteAsk.limitMs(r)
+        val card = SetupEvent(r, limit, if (auto) "Switching to ${Proto.routeLabel(r)}" else "Setting up ${Proto.routeLabel(r)}")
         p.add(card)
         var run: Any? = null
         val f = java.util.concurrent.CompletableFuture<Boolean>()
         kotlin.concurrent.thread(isDaemon = true) {
-            Budget.start(60_000); run = Budget.handle()
-            try { f.complete(buildManual(p)) } catch (e: Exception) { lastFail = e.message ?: ""; f.complete(false) } finally { Budget.finish() }
+            Budget.start(limit + 2_000); run = Budget.handle()
+            try { f.complete(work()) } catch (e: Exception) { lastFail = e.message ?: ""; f.complete(false) } finally { Budget.finish() }
         }
         val start = now()
         try {
             while (true) {
-                try { return f.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) {}
-                if (card.skipped || now() - start > RouteAsk.SETUP_MS) {
-                    Dbg.log("route", if (card.skipped) "you chose another route during setup" else "${Proto.routeLabel(r)} isn't up after 15 s: asking")
+                try { return f.get(250, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) {}
+                card.leftMs = (limit - (now() - start)).coerceAtLeast(0)
+                if (card.skipped || card.leftMs <= 0) {
+                    Dbg.log("route", if (card.skipped) "Skip: ${Proto.routeLabel(r)} setup stopped" else "${Proto.routeLabel(r)} isn't up after ${limit / 1000} s: skipping")
                     Budget.stopRun(run)
                     try { f.get(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
                     if (p.activeRoute != null && p.activeRoute != r) deactivate(p, say = false)
@@ -605,7 +612,7 @@ object PhoneSwitch {
     private fun applyChoice(p: Peer, choice: String): String = when (choice) {
         "cancel" -> throw RouteCancelled()
         "retry" -> "retry"
-        "router" -> { if (p.activeRoute != null) deactivate(p, say = false); pick(p, "router"); p.add(InfoEvent("Route: Router (your pick)")); "router" }
+        "router" -> { if (p.activeRoute != null) deactivate(p, say = false); pick(p, "router"); p.add(InfoEvent("Route: Router (chosen)")); "router" }
         "test" -> {
             p.add(InfoEvent("Running a speed test, then using the fastest route…"))
             runTestAndWait(p)
@@ -613,7 +620,7 @@ object PhoneSwitch {
             if (best == null || best == "router") {
                 if (p.activeRoute != null) deactivate(p, say = false)
                 pick(p, "router")
-                p.add(InfoEvent("The router won: Route: Router (your pick)")); "router"
+                p.add(InfoEvent("The router won: Route: Router (chosen)")); "router"
             } else switchTo(p, best)
         }
         else -> switchTo(p, choice)
@@ -624,7 +631,7 @@ object PhoneSwitch {
         if (p.activeRoute != null) deactivate(p, say = false)
         val ok = limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
         if (ok) pick(p, r)
-        p.add(InfoEvent(if (ok) "Route: ${Proto.routeLabel(r)} (your pick)" else "${Proto.routeLabel(r)} couldn't be set up either"))
+        p.add(InfoEvent(if (ok) "Route: ${Proto.routeLabel(r)} (chosen)" else "${Proto.routeLabel(r)} couldn't be set up either"))
         return if (ok) "up" else "failed"
     }
 
@@ -685,7 +692,7 @@ object PhoneSwitch {
             "auto" -> { p.manualRoute = null; p.add(InfoEvent("Route: Auto")); if (viaRouter(p)) deactivate(p) }
             "router" -> {
                 if (!viaRouter(p) && p.activeRoute == null) { p.add(InfoEvent("Router: not on the same Wi-Fi network")); return }
-                p.manualRoute = "router"; deactivate(p, say = false); p.add(InfoEvent("Route: Router (manual)"))
+                p.manualRoute = "router"; deactivate(p, say = false); p.add(InfoEvent("Route: Router (chosen)"))
             }
             "direct", "hotspot" -> {
                 if (route == "direct" && Build.VERSION.SDK_INT < 29) { p.add(InfoEvent("Wi-Fi Direct between phones needs Android 10 or newer")); return }
@@ -694,8 +701,8 @@ object PhoneSwitch {
                 // Picked by hand: up to 60 s, and joining by hand is allowed.
                 val ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }
                 // Your pick stays (the golden rule): the next transfer tries it again and asks you if it still can't.
-                if (ok) p.add(InfoEvent("Route: ${Proto.routeLabel(route)} (manual)"))
-                else p.add(InfoEvent("Couldn't set up ${Proto.routeLabel(route)} right now. It stays your pick: the next transfer tries again, and asks you if it still can't."))
+                if (ok) p.add(InfoEvent("Route: ${Proto.routeLabel(route)} (chosen)"))
+                else p.add(InfoEvent("Couldn't set up ${Proto.routeLabel(route)} right now. It stays chosen: the next transfer tries again, and asks you if it still can't."))
             }
             else -> p.add(InfoEvent("Unknown route $route"))
         }

@@ -309,3 +309,11 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - PC Wi-Fi switched off: Velox turns the radio on before Wi-Fi Direct and back off afterwards. Windows' "radio is off" join error never falls back to netsh. A radio that can't be turned on (no card, disabled adapter, hardware switch, Windows said no) asks at once.
 - A picked link that drops by itself gets one reconnect (with the card); if that fails, the next transfer asks.
 - `xfer_sync {ids}` / `xfer_state {states:{id: cancelled|done|live|unknown}}`: on every reconnect, each side asks about its transfers with the other that aren't delivered (cards and "Continue?" records), before offering to continue. Cancelled or unknown there: cancelled here too (records and partial files deleted, "Cancelled on <device>" / "Can't continue: <device> no longer has it"). Done there: delivered here.
+
+## 32. The countdown card and Skip (v0.1.19)
+- Every route setup (a chosen route, and each route Auto tries) shows a countdown card: what it's doing ("joining the group"), a bar that fills up to the limit (Wi-Fi Direct 20 s, hotspot 30 s), the seconds left, and **Skip**. At 0, or on Skip, the setup stops: a chosen route opens the question; Auto moves to its next route, then the router. The countdown waits while the phone shows its Wi-Fi pop-up.
+- `route_setup {route, ms, auto, title}` → phone (its send), then `route_step {text, left, ms, popup}` every second, then `route_setup_end`. `route_skip` ← phone.
+- Your choice wins: a choice in the question (or a switch you agree to) stops any setup still running for that device first (a reconnect after a drop, say).
+- Wi-Fi Direct and the hotspot share the PC's Wi-Fi card: one check (card present, not disabled) marks both unavailable in the question at once, and the hotspot fails in a second instead of trying. On the phone, Wi-Fi off marks both unavailable.
+- A chosen link that drops while the card is unusable isn't reconnected; Velox says why.
+- Labels: "(chosen)" for a route you picked, "(Auto)" for Auto's.

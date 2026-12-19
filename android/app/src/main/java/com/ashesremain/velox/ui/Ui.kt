@@ -293,7 +293,7 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is ResumeEvent -> "Continue ${last.title}?"
                     is SwitchEvent -> last.text
                     is RouteAskEvent -> "Choose how to send"
-                    is SetupEvent -> "Setting up ${Proto.routeLabel(last.route)}…"
+                    is SetupEvent -> last.text
                     is ResultEvent -> last.title
                     is InfoEvent, null -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
                         else if (p.btNearby) "Nearby · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
@@ -428,8 +428,8 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
                     if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "Online · ${Proto.routeLabel(p.route)} (Auto)"
-                        else if (m == p.route) "Online · ${Proto.routeLabel(p.route)} (your pick)"
-                        else "Online · ${Proto.routeLabel(p.route)} now · your pick: ${Proto.routeLabel(m)}"
+                        else if (m == p.route) "Online · ${Proto.routeLabel(p.route)} (chosen)"
+                        else "Online · ${Proto.routeLabel(p.route)} now · chosen: ${Proto.routeLabel(m)}"
                     } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
                     color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -564,15 +564,23 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResultEvent -> ResultEventCard(e)
-        is SetupEvent -> Row(
+        is SetupEvent -> Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1)
-                .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(12.dp)
         ) {
-            val secs = ((tick.coerceAtLeast(now()) - e.start) / 1000).coerceAtLeast(0)
-            Text("Setting up ${Proto.routeLabel(e.route)}… $secs s", color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            if (!e.skipped) Text("Choose another route", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Thread { RouteAsk.skip(e) }.start() }.padding(6.dp))
+            tick.hashCode()     // redraw with the clock
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (e.popup) "${e.title}: waiting for you to join" else e.text, color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                if (!e.popup) Text("${(e.leftMs + 999) / 1000} s", color = Yellow, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
+                if (!e.skipped) SmallAction("Skip", Icons.Filled.Close) { Thread { RouteAsk.skip(e) }.start() }
+            }
+            if (!e.popup) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (1f - e.leftMs.toFloat() / e.limitMs).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)), color = Yellow, trackColor = Line
+                )
+            }
         }
         is RouteAskEvent -> Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
