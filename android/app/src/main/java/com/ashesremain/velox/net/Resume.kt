@@ -122,6 +122,11 @@ object Resume {
     /** Discard from this device (the X on an interrupted card). */
     fun discard(xfer: String) { deleteOut(xfer); deleteIn(xfer, parts = true) }
 
+    /** Transfers with [peerId] that could still continue (their records). */
+    fun idsFor(peerId: String): List<String> = try {
+        dir().listFiles()?.mapNotNull { f -> read(f)?.takeIf { it.optString("peer") == peerId }?.optString("xfer")?.ifEmpty { null } } ?: emptyList()
+    } catch (_: Exception) { emptyList() }
+
     // ---------------- the "Continue?" prompt ----------------
     /** Connected to [p]: offer every transfer this device was sending to it. */
     fun offerAll(p: Peer) {

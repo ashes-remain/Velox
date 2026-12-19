@@ -135,6 +135,19 @@ public static class Resume
     }
 
     public static void Discard(string x) { DeleteOut(x); DeleteIn(x, true); }
+
+    /// <summary>Transfers with [peerId] that could still continue (their records).</summary>
+    public static List<string> IdsFor(string peerId)
+    {
+        var ids = new List<string>();
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(Dir, "*_*.json"))
+                if (Read(f) is { } j && Proto.S(j, "peer") == peerId && Proto.S(j, "xfer").Length > 0) ids.Add(Proto.S(j, "xfer"));
+        }
+        catch { }
+        return ids;
+    }
     public static bool HasOut(string x) { try { return File.Exists(OutFile(x)); } catch { return false; } }
     public static bool CanContinue(string x) { try { return File.Exists(OutFile(x)) || File.Exists(InFile(x)); } catch { return false; } }
 

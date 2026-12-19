@@ -301,3 +301,11 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Auto: before a job over 1 GB with no Wi-Fi Direct or hotspot result yet, a sprint test runs first (8 streams, 2 s each way per route).
 - Measuring: test streams use a 1 MB send queue (slow links drain in a second or two); a slow first round (<15 MB/s) ends a deep test with no 16-stream round. A link that gives nothing on its warm-up gets 3 s to settle and one more try.
 - Route labels follow the real network: a phone on a PC's hotspot that reaches the PC at its router address is on the **Hotspot**.
+
+## 31. Live setup, the menu shows the truth, catching up after being apart (v0.1.18)
+- Setting up a picked route shows a live card ("Setting up Wi-Fi Direct… 8 s") with **Choose another route**. After 15 s (or the tap) the setup stops and the question opens. While the phone shows the Wi-Fi pop-up, it waits for you instead.
+- `route_setup {route}`: PC → phone when the phone's send needs the PC to set up its picked route (the phone shows the card). `route_skip`: phone → PC, "Choose another route" tapped.
+- What you choose in the question **becomes your pick** (synced with `route_state.mset`), and "Back to router" with a picked route makes Router the pick: the menu never shows a route that isn't in use. Auto stays Auto.
+- PC Wi-Fi switched off: Velox turns the radio on before Wi-Fi Direct and back off afterwards. Windows' "radio is off" join error never falls back to netsh. A radio that can't be turned on (no card, disabled adapter, hardware switch, Windows said no) asks at once.
+- A picked link that drops by itself gets one reconnect (with the card); if that fails, the next transfer asks.
+- `xfer_sync {ids}` / `xfer_state {states:{id: cancelled|done|live|unknown}}`: on every reconnect, each side asks about its transfers with the other that aren't delivered (cards and "Continue?" records), before offering to continue. Cancelled or unknown there: cancelled here too (records and partial files deleted, "Cancelled on <device>" / "Can't continue: <device> no longer has it"). Done there: delivered here.

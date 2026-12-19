@@ -61,6 +61,15 @@
             </Border>
         </DataTemplate>
 
+        <DataTemplate DataType="{x:Type core:SetupItem}">
+            <Border CornerRadius="14" Padding="12,8" Margin="0,6" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" MaxWidth="520" HorizontalAlignment="Center">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Choose another route" Click="OnSetupSkip" Margin="10,0,0,0"/>
+                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextHi}" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+        </DataTemplate>
+
         <DataTemplate DataType="{x:Type core:RouteAskItem}">
             <Border CornerRadius="14" Padding="14" Margin="0,6" Background="#221D0A" BorderBrush="{StaticResource Yellow}" BorderThickness="1" MaxWidth="520" HorizontalAlignment="Center">
                 <StackPanel>
@@ -289,8 +298,9 @@
                 <ColumnDefinition x:Name="SpeedCol" Width="250"/>
             </Grid.ColumnDefinitions>
 
-            <TextBlock x:Name="EmptyText" Text="Open Velox on your phone, with Bluetooth on (or on the same Wi-Fi); it shows up on the left."
-                       Foreground="{StaticResource TextLo}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock x:Name="EmptyText" Text="Open Velox on your phone. Bluetooth finds it, even on another network."
+                       Foreground="{StaticResource TextLo}" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       TextWrapping="Wrap" TextAlignment="Center" MaxWidth="360" Margin="24"/>
 
             <DockPanel x:Name="ChatPanel" Visibility="Collapsed">
                 <Border DockPanel.Dock="Top" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="20,14">

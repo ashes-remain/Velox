@@ -59,6 +59,15 @@ public static class Budget
 
     public static void OnStop(Action a) { R?.Cleanups.Add(a); }
 
+    /// <summary>The current run, to stop it from elsewhere (a "Choose another route" tap).</summary>
+    public static object? Handle => R;
+    public static void StopRun(object? h)
+    {
+        if (h is not RunState r) return;
+        r.Stopped = true;
+        while (r.Cleanups.TryTake(out var a)) try { a(); } catch { }
+    }
+
     /// <summary>The Stop button: stops every run going on.</summary>
     public static void Stop()
     {

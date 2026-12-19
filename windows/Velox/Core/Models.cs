@@ -286,7 +286,12 @@ public sealed class Peer : Notify
     public bool HasHotspot => Paths.Contains("hotspot");
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
-    public string StatusText => Control != null ? $"Online · via {Proto.RouteLabel(Route)}{(ManualRoute != null ? " (manual)" : "")} · {Ip}" : Online ? "Connecting…"
+    // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
+    public string StatusText => Control != null
+        ? ManualRoute == null ? $"Online · {Proto.RouteLabel(Route)} (Auto)"
+          : ManualRoute == Route ? $"Online · {Proto.RouteLabel(Route)} (your pick)"
+          : $"Online · {Proto.RouteLabel(Route)} now · your pick: {Proto.RouteLabel(ManualRoute)} (set up when you send)"
+        : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
     {
@@ -320,9 +325,17 @@ public sealed class Peer : Notify
 
     public void Add(EventItem e)
     {
+        // The same note twice in a row (said here and mirrored from the other device): show it once.
+        if (e is InfoItem dup && Ui.Get(() => Events.Reverse().Take(6).OfType<InfoItem>()
+                .Any(x => Same(x.Text, dup.Text) && (DateTime.Now - x.Time).TotalSeconds < 15))) return;
         // Everything that happens here shows on the other device too (queued while it's away).
         if (e is InfoItem { Remote: false } i) Node.Mirror(this, Proto.Obj(("t", "note"), ("text", i.Text)), i.Text);
         Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
+    }
+    bool Same(string a, string b)
+    {
+        string N(string t) => t.StartsWith(Name + ": ") ? t[(Name.Length + 2)..] : t;
+        return N(a) == N(b);
     }
     /// <summary>Takes an item out of the chat (files it points at are not touched).</summary>
     public void Remove(EventItem e) => Ui.Run(() => { Events.Remove(e); RaiseAll(); History.Changed(this); });

@@ -667,6 +667,7 @@ object RouteSwitch {
             // A speed test or a Wi-Fi pop-up can take a while: up to 4 minutes for the PC's answer.
             val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
             Core.pending.remove("route:" + p.id)
+            RouteAsk.endPcSetup()
             when (r?.optString("t")) {
                 "route_active" -> { Core.awaitControl(p, 10_000); return true }
                 "route_ask" -> {

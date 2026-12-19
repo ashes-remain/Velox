@@ -188,6 +188,11 @@ class Peer(val id: String) {
         }
 
     fun add(e: Event) {
+        // The same note twice in a row (said here and mirrored from the other device): show it once.
+        if (e is InfoEvent) {
+            fun n(t: String) = t.removePrefix("$name: ")
+            if (events.value.takeLast(6).filterIsInstance<InfoEvent>().any { n(it.text) == n(e.text) && e.time - it.time < 15_000 }) return
+        }
         if (e is InfoEvent) {
             Dbg.log(name, e.text)
             // During a speed test, setup steps also show in the test's log.
@@ -601,7 +606,10 @@ object Core {
                     ctx.prefs().getString("clr_${p.id}", null)?.let { k ->
                         if (send(p, Proto.obj("t" to "clear_chat", "speeds" to (k == "speeds")))) ctx.prefs().edit().remove("clr_${p.id}").apply()
                     }
-                    flushTexts(p); Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+                    flushTexts(p)
+                    // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
+                    try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
+                    Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
                     // Catch up: the test log first (in order), then notes, then the current route state.
                     while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, Proto.obj("t" to "test_line", "text" to l))) break; p.pendingLines.poll() }
                     while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
@@ -685,6 +693,9 @@ object Core {
             "route_cancel" -> RouteSwitch.cancel(p, j)
             "route_active" -> RouteSwitch.onActive(p, j)
             "route_none", "route_ask", "route_abort" -> pending["route:" + p.id]?.complete(j)
+            "route_setup" -> RouteAsk.onPcSetup(p, j.optString("route"))
+            "xfer_sync" -> thread(isDaemon = true) { XferSync.onAsk(p, j) }
+            "xfer_state" -> pending["xfersync:" + p.id]?.complete(j)
             "route_down" -> RouteSwitch.down(p)
             "test_progress" -> SpeedState.line(j.optString("text"), mirror = false)
         }

@@ -73,6 +73,7 @@ object History {
         is ResumeEvent -> null
         is SwitchEvent -> null
         is RouteAskEvent -> null
+        is SetupEvent -> null
         is TextEvent -> JSONObject().put("k", "text").put("mine", e.mine).put("text", e.text).put("time", e.time).put("pending", e.pending)
         is InfoEvent -> JSONObject().put("k", "info").put("text", e.text).put("time", e.time)
         is ResultEvent -> JSONObject().put("k", "result").put("title", e.title).put("lines", JSONArray(e.lines)).put("log", JSONArray(e.log)).put("time", e.time)

@@ -144,6 +144,7 @@ object Sender {
         Resume.deleteOut(ev.xfer)
         if (ev.finished) return
         ev.applyPause(false)
+        ev.cancelled = true
         ev.status = msg; ev.finished = true; ev.ok = false; ev.endMs = now()
         History.touch()
     }
@@ -393,7 +394,7 @@ object Sender {
                 parts += "dates ${r.optInt("datesOk")}/${r.optInt("datesOk") + r.optInt("datesFailed")} kept"
                 if (r.optLong("setup") >= 3000) parts += "${SpeedState.fmt(r.optLong("setup") / 1000.0)} s to set up the link first"
                 if (r.optInt("renamed") > 0) parts += "${r.optInt("renamed")} renamed"
-                if (ev.detail.isNotEmpty()) parts += ev.detail
+                if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
                 ev.detail = parts.joinToString(" · ")
             }
         } finally {
@@ -745,7 +746,7 @@ object Receiver {
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")
         if (inc.setupMs >= 3000) parts += "${SpeedState.fmt(inc.setupMs / 1000.0)} s to set up the link first"
-        if (ev.detail.isNotEmpty()) parts += ev.detail
+        if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
         ev.detail = parts.joinToString(" · ")
         Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to ok, "files" to inc.files.size,
             "bytes" to ev.done.get(), "ms" to (ev.endMs - ev.startMs), "active" to ev.activeMs(), "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,

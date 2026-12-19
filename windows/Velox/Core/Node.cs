@@ -512,7 +512,10 @@ public static class Node
                     // A chat cleared here while the phone was away: it clears its copy now.
                     var clr = Settings.Get("clr_" + p0.Id);
                     if (clr.Length > 0 && Send(p0, Proto.Obj(("t", "clear_chat"), ("speeds", clr == "speeds")))) Settings.Set("clr_" + p0.Id, "");
-                    FlushTexts(p0); Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+                    FlushTexts(p0);
+                    // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
+                    try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
+                    Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
                     // Catch up: the test log first (in order), then notes, then the route state.
                     while (p0.PendingLines.TryPeek(out var l) && Send(p0, Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
                     while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
@@ -557,6 +560,9 @@ public static class Node
                 Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
                 Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
                 break;
+            case "route_skip": RouteSwitch.OnSkip(p); break;
+            case "xfer_sync": Bg(() => XferSync.OnAsk(p, j), "sync"); break;
+            case "xfer_state": Complete("xfersync:" + p.Id); break;
             case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes"), Proto.S(j, "force")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
             case "route_wait": RouteSwitch.OnUserWait(p, Proto.S(j, "sid")); break;

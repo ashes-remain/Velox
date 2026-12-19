@@ -1,49 +1,42 @@
-**Velox 0.1.17 beta: manual means manual**
+**Velox 0.1.18 beta: no waiting in the dark, and devices catch up**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
 - Windows 10/11 (64-bit): download the `.exe` and run it (SmartScreen: "More info" → "Run anyway").
 
 **Done (in this build)**
-- **The golden rule: a route you pick is obeyed.**
-  - Before every transfer, of any size, Velox sets up the route you picked, through whatever connection there is (router, hotspot or Wi-Fi Direct). Bluetooth is used only when there's no connection at all. (Before: picking Wi-Fi Direct while on the PC hotspot went to Bluetooth, failed, and the files went quietly over the hotspot at 0.7 MB/s.)
-  - If it truly can't be set up, **you're asked**, and nothing is sent until you answer. The choices: the other two routes (with their last speed and how long ago, or "not tested yet"; unavailable ones are greyed out with the reason), **Run a speed test**, **Try again**, or **Cancel**. A ⭐ marks the suggestion.
-  - Your answer counts for that transfer only. The next one tries your route first.
-  - While a route is picked: no switch prompts, no auto tests, no skipping.
-  - Works on the PC (when it sends), on the phone (when it sends to a PC), and between two phones.
-  - If the pick can't be set up when you choose it, it still stays your pick.
-- **PC hotspot starts again:** if Windows refuses ("Wi-Fi off" even though it's on), Velox tries again with the band on Any (the way 0.1.15 did) and puts your band setting back afterwards. If it still fails, the message says why in plain words (for example, this PC's Wi-Fi isn't connected to any network).
-- **Measuring:**
-  - Slow links get one light round: no 16-stream round giving 0, and no going past 90 s.
-  - Smaller send queues during tests, so a slow link finishes measuring in a second or two instead of up to 47 s.
-  - A link joined a moment ago gets 3 s to settle and one more try, instead of stalling.
-  - Stop stops the phone's measuring at once too.
-- **Auto's sprint test:** in Auto, before a job over 1 GB with no Wi-Fi Direct or hotspot results yet, Velox runs a quick test first (8 streams, short runs per route) so the job takes the fastest way.
-- **Honest labels:** a phone on the PC's hotspot shows **Hotspot**, never "Router".
-- **Paused or waiting transfers:** the notification shows "Waiting for <device> · X% · continues when it's back" (or "Paused"), with Resume and Stop. You can swipe it away and it stays gone until something changes. The card says "Paused at X MB" instead of "0.0 MB/s".
-- **Device list:** each device shows its last real message, file or test. With none, it shows the live status ("Online · Router", "Nearby · Bluetooth", "Last seen…"), never an old line like "Now on Hotspot".
-- **No more "same Wi-Fi" on the empty screens:** Bluetooth finds devices too.
-- **Version bar names the older device.** On the newer device, tap it to tell the other one to update: a PC shows its update bar, a phone gets a silent notification that opens Releases (and from another phone, the installer itself). On the older device it opens Releases.
-- **Phone-to-phone hotspot switches** get a minute to set up, so the Wi-Fi pop-up has time when it's needed.
+- **PC Wi-Fi off? Velox turns it on.** Before Wi-Fi Direct, if the PC's Wi-Fi is switched off (Quick Settings or airplane mode), Velox turns it on, connects, and switches it back off when it's done. If it can't be turned on (no Wi-Fi card, adapter disabled, hardware switch, Windows says no), you're asked **right away**. Windows' "radio is off" error no longer leads to the slow 30-second fallback.
+- **No more waiting in the dark:** setting up the route you picked shows a live card ("Setting up Wi-Fi Direct… 8 s") with **Choose another route**. After 15 s the question opens by itself. While the phone shows its Wi-Fi pop-up, Velox waits for you instead.
+- **The route menu shows the truth:**
+  - What you choose in the question becomes your route; both devices' menus switch to it.
+  - "Back to router" with a picked route makes Router the pick.
+  - The header uses plain words: "Online · Wi-Fi Direct (your pick)", "Online · Router (Auto)". The address moved to the tooltip.
+  - The question says why the route failed (for example "this PC's Wi-Fi radio is off").
+- **Your picked link drops by itself:** Velox reconnects it once (the card shows "Wi-Fi Direct dropped, reconnecting…"). If that fails, the next transfer asks.
+- **Devices catch up after being apart:** cancel a transfer while the other device is away, and when they reconnect the other one shows "Cancelled on RM11" too (no Continue that can't work). If the other device no longer has it: "Can't continue: … no longer has it". Delivered there: delivered here.
+- **PC windows fit the screen:** Settings scrolls with Close always at the bottom, can be resized, and remembers its size. The full test log fits too. The empty screen's text wraps ("Open Velox on your phone. Bluetooth finds it, even on another network.").
+- **Smaller fixes:**
+  - The auto-switch label tells the truth (64 MB or more, not 500 MB).
+  - A delivered card no longer keeps "paused at …; press Resume".
+  - The same note said on both devices ("Now on Wi-Fi Direct") shows once.
+  - The PC's Bluetooth beacon line says what's really happening (on, waiting, Bluetooth off), not "starting…" forever.
 
 **Planned (not built yet)**
 - v0.2: the capability-based route picker (rebuild a group only if it's actually slow, learn per device pair, log every decision), one record per device pair, Bluetooth beacon upgrades (show the Wi-Fi network name), optional schema versioning.
-- The "Velox service not found on the phone" Bluetooth error: this build avoids it when a connection exists; the root cause is still being looked into.
+- The "Velox service not found on the phone" Bluetooth error: avoided when a connection exists; the root cause is still being looked into.
+- Phone-to-phone: a picked link that drops by itself isn't reconnected right away; the next transfer sets it up again (and asks if it can't).
 
 **Known limitations**
-- The question waits for your answer with no time limit; Stop or Cancel ends it.
-- A PC's band setting is put back when Velox closes its hotspot; if Velox is closed by force, set the band again in Windows Settings.
+- Android doesn't let apps turn Wi-Fi on: if the phone's Wi-Fi is off, Velox says so and opens the Wi-Fi panel.
+- The catch-up check needs both devices on 0.1.18.
+- A link that drops mid-transfer still restarts that transfer from the start on the new route (as before).
 - Some Wi-Fi cards can't host a 5 GHz hotspot unless the PC's Wi-Fi is connected to a network first.
-- A PC on Wi-Fi only is off the router while a Wi-Fi Direct link is open (one adapter, one network).
-- Wi-Fi Direct is fastest when the router uses a non-radar channel (36–48 or 149+).
 
 **Test checklist**
-1. Phone on the PC hotspot, pick **Wi-Fi Direct**, send a folder: it moves to Wi-Fi Direct (no Bluetooth, no silent hotspot).
-2. Make the picked route fail (for example, Wi-Fi Direct with the PC's Wi-Fi off): the question shows on the sending device; try each choice once (router, speed test, try again, cancel).
-3. PC hotspot test on DESKTOP-SKGQ3OH: it starts (or says why), and the band setting is the same afterwards.
-4. Hotspot-only test on 2.4 GHz: one round, real numbers, done well under 90 s.
-5. Press Stop during the hotspot leg: the phone stops at once.
-6. Pause a transfer, swipe the notification away: it stays gone. Walk away with the phone: "Waiting for …".
-7. Devices list on both apps: last message or file, or "Online · …".
-8. Version bar on mismatched versions: newer device → tell; older device → Releases.
-9. Redo from 0.1.16: folder send with Wi-Fi Direct already open (forget Velox-BQJW first), same speed on both cards, pop-up over another app, screen off.
+1. PC Wi-Fi off (Quick Settings), route Wi-Fi Direct, send: Wi-Fi turns on, the transfer goes over Wi-Fi Direct, and Wi-Fi goes back off afterwards.
+2. Disable the PC's Wi-Fi adapter in Device Manager, send: the question shows at once, with the reason.
+3. Make the setup slow (phone far away): the live card counts up; tap **Choose another route**, or wait 15 s for the question. Do it once with the PC sending and once with the phone sending.
+4. Pick **Router** in the question: both menus switch to Router; the header says "Router (your pick)".
+5. Cancel a paused transfer on the phone while the PC is closed, then open the PC: its card says "Cancelled on RM11", and nothing offers to continue it.
+6. PC Settings at your display scaling: scroll to the bottom; Close is always visible.
+7. The PC's beacon line after a minute: "on" (or why not).

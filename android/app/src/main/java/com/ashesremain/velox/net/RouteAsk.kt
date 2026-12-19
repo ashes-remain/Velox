@@ -12,6 +12,13 @@ class RouteAskEvent(val text: String, val options: List<AskOption>, override val
     val answer = CompletableFuture<String>()
 }
 
+/** The picked route is being set up: a live line with the seconds, and "Choose another route". */
+class SetupEvent(val route: String, val start: Long = now(), override val time: Long = now()) : Event() {
+    @Volatile var skipped = false
+    /** Set for a PC's setup: the tap is sent to the PC. */
+    @Volatile var onSkip: (() -> Unit)? = null
+}
+
 /** Cancel was picked in the question: the transfer is cancelled. */
 class RouteCancelled : Exception("cancelled: the route you picked couldn't be set up")
 
@@ -67,7 +74,8 @@ object RouteAsk {
             AskOption("retry", "Try ${label(failed)} again", "", true, false),
             AskOption("cancel", "Cancel", "", true, false)
         )
-        return "Couldn't set up ${label(failed)}, the route you picked. Nothing is sent until you choose; your pick counts for this transfer only." to opts
+        val why = PhoneSwitch.lastFail
+        return "Couldn't set up ${label(failed)}, the route you picked${if (why.isNotEmpty()) ": $why" else ""}. Nothing is sent until you choose; what you choose becomes your route." to opts
     }
 
     /** Shows the question in [p]'s chat (and a silent notification) and waits for the answer. */
@@ -81,4 +89,20 @@ object RouteAsk {
     }
 
     fun answer(e: RouteAskEvent, key: String) { e.answer.complete(key) }
+
+    /** Waiting longer than this for the picked route opens the question by itself. */
+    const val SETUP_MS = 15_000L
+
+    /** "Choose another route" on a setup card. */
+    fun skip(e: SetupEvent) { e.skipped = true; e.onSkip?.invoke() }
+
+    /** The PC is setting up the route this phone's send needs: show it live (removed when the PC answers). */
+    @Volatile private var pcSetup: Pair<Peer, SetupEvent>? = null
+    fun onPcSetup(p: Peer, route: String) {
+        endPcSetup()
+        val e = SetupEvent(route).apply { onSkip = { Core.send(p, Proto.obj("t" to "route_skip")) } }
+        pcSetup = p to e
+        p.add(e)
+    }
+    fun endPcSetup() { pcSetup?.let { (p, e) -> Core.remove(p, e) }; pcSetup = null }
 }

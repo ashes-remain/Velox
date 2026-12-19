@@ -479,7 +479,7 @@ object PhoneSwitch {
             // The golden rule: the route you picked is set up before every transfer, through any connection.
             var build = true
             repeat(8) {
-                if (build && buildManual(p)) return p.activeRoute != null
+                if (build && buildLive(p)) return p.activeRoute != null
                 val failed = p.manualRoute ?: return p.activeRoute != null
                 val (text, opts) = RouteAsk.buildForPhone(p, failed, bytes, viaRouter(p))
                 when (applyChoice(p, RouteAsk.ask(p, text, opts))) {
@@ -544,10 +544,53 @@ object PhoneSwitch {
     fun buildManual(p: Peer): Boolean {
         val r = p.manualRoute ?: return false
         if (r == "router") { if (p.activeRoute != null) deactivate(p, say = false); return viaRouter(p) }
-        if (r == "direct" && Build.VERSION.SDK_INT < 29) return false
+        if (r == "direct" && Build.VERSION.SDK_INT < 29) { lastFail = "Wi-Fi Direct needs Android 10 or newer"; return false }
         if (p.activeRoute == r) { busy(); return true }
+        // Android doesn't let apps turn Wi-Fi on: say so at once (and open the Wi-Fi panel for one tap).
+        val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        if (!wm.isWifiEnabled) {
+            lastFail = "this phone's Wi-Fi is off (turn it on in the Wi-Fi panel)"
+            try { Core.ctx.startActivity(Routes.wifiPanelIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            return false
+        }
         if (p.activeRoute != null) deactivate(p, say = false)
-        return limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
+        val ok = limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
+        if (!ok && lastFail.isEmpty()) lastFail = if (r == "direct") "the Wi-Fi Direct link didn't come up" else "the hotspot link didn't come up"
+        return ok
+    }
+
+    /** Why the last setup of a picked route failed, in plain words ("" if unknown). */
+    @Volatile var lastFail = ""
+
+    /**
+     * Sets up the picked route with a live card ("Setting up Wi-Fi Direct… 8 s", "Choose another route"). False if
+     * it failed, took more than 15 s, or you chose another route: the question comes next.
+     */
+    private fun buildLive(p: Peer): Boolean {
+        val r = p.manualRoute ?: return false
+        if (r == "router" || p.activeRoute == r) return buildManual(p)
+        lastFail = ""
+        val card = SetupEvent(r)
+        p.add(card)
+        var run: Any? = null
+        val f = java.util.concurrent.CompletableFuture<Boolean>()
+        kotlin.concurrent.thread(isDaemon = true) {
+            Budget.start(60_000); run = Budget.handle()
+            try { f.complete(buildManual(p)) } catch (e: Exception) { lastFail = e.message ?: ""; f.complete(false) } finally { Budget.finish() }
+        }
+        val start = now()
+        try {
+            while (true) {
+                try { return f.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) {}
+                if (card.skipped || now() - start > RouteAsk.SETUP_MS) {
+                    Dbg.log("route", if (card.skipped) "you chose another route during setup" else "${Proto.routeLabel(r)} isn't up after 15 s: asking")
+                    Budget.stopRun(run)
+                    try { f.get(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+                    if (p.activeRoute != null && p.activeRoute != r) deactivate(p, say = false)
+                    return p.activeRoute == r
+                }
+            }
+        } finally { Core.remove(p, card) }
     }
 
     /** Runs the full quick test here (as the Test button does) and waits for it to end. */
@@ -562,14 +605,15 @@ object PhoneSwitch {
     private fun applyChoice(p: Peer, choice: String): String = when (choice) {
         "cancel" -> throw RouteCancelled()
         "retry" -> "retry"
-        "router" -> { if (p.activeRoute != null) deactivate(p, say = false); p.add(InfoEvent("Sending over the router this time")); "router" }
+        "router" -> { if (p.activeRoute != null) deactivate(p, say = false); pick(p, "router"); p.add(InfoEvent("Route: Router (your pick)")); "router" }
         "test" -> {
             p.add(InfoEvent("Running a speed test, then using the fastest route…"))
             runTestAndWait(p)
             val best = summary(p).filter { it.value.second && it.value.first > 0 && now() - it.value.third < 5 * 60_000 }.maxByOrNull { it.value.first }?.key
             if (best == null || best == "router") {
                 if (p.activeRoute != null) deactivate(p, say = false)
-                p.add(InfoEvent("The router won; sending over it this time")); "router"
+                pick(p, "router")
+                p.add(InfoEvent("The router won: Route: Router (your pick)")); "router"
             } else switchTo(p, best)
         }
         else -> switchTo(p, choice)
@@ -579,9 +623,13 @@ object PhoneSwitch {
         if (p.activeRoute == r) return "up"
         if (p.activeRoute != null) deactivate(p, say = false)
         val ok = limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
-        p.add(InfoEvent(if (ok) "Sending over ${Proto.routeLabel(r)} this time" else "${Proto.routeLabel(r)} couldn't be set up either"))
+        if (ok) pick(p, r)
+        p.add(InfoEvent(if (ok) "Route: ${Proto.routeLabel(r)} (your pick)" else "${Proto.routeLabel(r)} couldn't be set up either"))
         return if (ok) "up" else "failed"
     }
+
+    /** What you chose becomes your pick (both devices' menus show it): the menu never shows a route not in use. */
+    private fun pick(p: Peer, r: String) { if (p.manualRoute != null) { p.manualRoute = r; Core.publish() } }
 
     // ---------------- the route picked by hand ----------------
     /**

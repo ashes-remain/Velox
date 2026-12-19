@@ -293,6 +293,7 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is ResumeEvent -> "Continue ${last.title}?"
                     is SwitchEvent -> last.text
                     is RouteAskEvent -> "Choose how to send"
+                    is SetupEvent -> "Setting up ${Proto.routeLabel(last.route)}…"
                     is ResultEvent -> last.title
                     is InfoEvent, null -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
                         else if (p.btNearby) "Nearby · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
@@ -423,7 +424,13 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Text(
-                    if (p.control != null) "Online · via ${Proto.routeLabel(p.route)}${if (p.manualRoute != null) " (manual)" else ""} · ${p.ip}" else if (p.online) "Connecting…"
+                    // Plain words: the route in use, and whether it's your pick or Auto's.
+                    if (p.control != null) {
+                        val m = p.manualRoute
+                        if (m == null) "Online · ${Proto.routeLabel(p.route)} (Auto)"
+                        else if (m == p.route) "Online · ${Proto.routeLabel(p.route)} (your pick)"
+                        else "Online · ${Proto.routeLabel(p.route)} now · your pick: ${Proto.routeLabel(m)}"
+                    } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
                     color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -465,7 +472,11 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             Text("On ${Proto.routeLabel(p.route)}: stays open while Velox runs", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                    Thread { if (p.plat == "windows") Core.send(p, Proto.obj("t" to "route_close")) else PhoneSwitch.deactivate(p) }.start()
+                    // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
+                    Thread {
+                        if (p.manualRoute != null) PhoneSwitch.setManual(p, "router")
+                        else if (p.plat == "windows") Core.send(p, Proto.obj("t" to "route_close")) else PhoneSwitch.deactivate(p)
+                    }.start()
                 }.padding(6.dp))
         }
         ManualJoinBanner()
@@ -553,6 +564,16 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResultEvent -> ResultEventCard(e)
+        is SetupEvent -> Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1)
+                .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val secs = ((tick.coerceAtLeast(now()) - e.start) / 1000).coerceAtLeast(0)
+            Text("Setting up ${Proto.routeLabel(e.route)}… $secs s", color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            if (!e.skipped) Text("Choose another route", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Thread { RouteAsk.skip(e) }.start() }.padding(6.dp))
+        }
         is RouteAskEvent -> Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
                 .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),

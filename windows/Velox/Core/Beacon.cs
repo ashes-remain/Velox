@@ -50,6 +50,12 @@ public static class Beacon
         var ad = await BluetoothAdapter.GetDefaultAsync();
         if (ad == null) { Status = "Bluetooth beacon: no Bluetooth adapter"; return; }
         if (!ad.IsLowEnergySupported) { Status = "Bluetooth beacon: this adapter has no Bluetooth LE"; return; }
+        try
+        {
+            var radio = await ad.GetRadioAsync();
+            if (radio != null && radio.State != Windows.Devices.Radios.RadioState.On) { Status = "Bluetooth beacon: Bluetooth is off (turn it on to find phones on any network)"; _payloadKey = ""; return; }
+        }
+        catch { }
         if (_watch == null)
         {
             _watch = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Active };
@@ -86,7 +92,7 @@ public static class Beacon
     {
         int routes = MyRoutes();
         var key = $"{Node.MyName}|{routes}";
-        if (_pub != null && key == _payloadKey && _pub.Status == BluetoothLEAdvertisementPublisherStatus.Started) return;
+        if (_pub != null && key == _payloadKey && _pub.Status == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
         try { _pub?.Stop(); } catch { }
         var data = new byte[] { 0x56, 0x58, 1, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
         var adv = new BluetoothLEAdvertisement();
@@ -99,6 +105,15 @@ public static class Beacon
         };
         _pub.Start();
         _payloadKey = key;
+        // No "Started" event comes while Windows is still waiting on the adapter: say so instead of "starting…".
+        Status = _pub.Status switch
+        {
+            BluetoothLEAdvertisementPublisherStatus.Started => "Bluetooth beacon: on",
+            BluetoothLEAdvertisementPublisherStatus.Waiting => "Bluetooth beacon: waiting for Bluetooth (is it on?)",
+            BluetoothLEAdvertisementPublisherStatus.Aborted => "Bluetooth beacon: stopped. Is Bluetooth on?",
+            _ => Status
+        };
+        Dbg.Log("beacon", $"advertising: {_pub.Status}");
     }
 
     static void OnReceived(BluetoothLEAdvertisementReceivedEventArgs a)

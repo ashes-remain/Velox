@@ -414,7 +414,7 @@ public static class Sender
                 for (int i = 0; i < 8 && !reach; i++)
                 {
                     var r = RouteAsk.Apply(p, RouteAsk.AskHere(p, p.ManualRoute ?? "router", ev.Total - skipped), sending: true);
-                    if (r == "retry") r = RouteSwitch.BuildManual(p, true) ? "up" : "failed";
+                    if (r == "retry") r = RouteAsk.BuildLive(p, true) ? "up" : "failed";
                     if (r == "router" || (r == "up" && (p.Route == "router" || Reachable(p)))) reach = true;
                 }
             }
@@ -485,7 +485,9 @@ public static class Sender
                     Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
                     if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
                     Interlocked.Exchange(ref ev.Done, 0); Interlocked.Exchange(ref ev.Confirmed, -1); ev.StartMs = 0;
-                    ev.Status = "Retrying over the router…"; ev.Detail = $"{Proto.RouteLabel(ev.Route)} failed ({err})";
+                    // Picked by hand: the picked route is set up again (once); if it can't be, you're asked.
+                    ev.Status = p.ManualRoute is "direct" or "hotspot" ? $"{Proto.RouteLabel(p.ManualRoute)} dropped, reconnecting…" : "Retrying over the router…";
+                    ev.Detail = $"{Proto.RouteLabel(ev.Route)} failed ({err})";
                     Thread.Sleep(2000);
                     ActiveOut.TryRemove(xfer, out _);
                     Run(p, job);
@@ -511,7 +513,8 @@ public static class Sender
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
                 if (Proto.L(r, "setup") >= 3000) parts.Add($"{Fmt.N(Proto.L(r, "setup") / 1000.0)} s to set up the link first");
                 if (Proto.I(r, "renamed") > 0) parts.Add($"{Proto.I(r, "renamed")} renamed");
-                if (ev.Detail.Length > 0) parts.Add(ev.Detail);
+                // Notes from a pause or an interruption are history once it's delivered.
+                if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
                 ev.Detail = string.Join(" · ", parts);
             }
         }
@@ -908,7 +911,7 @@ public static class Receiver
         var parts = new List<string> { $"dates {inc.DatesOk}/{inc.DatesOk + inc.DatesFailed} kept" };
         if (inc.SetupMs >= 3000) parts.Add($"{Fmt.N(inc.SetupMs / 1000.0)} s to set up the link first");
         if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
-        if (ev.Detail.Length > 0) parts.Add(ev.Detail);
+        if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
         ev.Detail = string.Join(" · ", parts);
         Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", ok), ("files", inc.Files.Count),
             ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("active", ev.ActiveMs), ("setup", inc.SetupMs), ("datesOk", inc.DatesOk),

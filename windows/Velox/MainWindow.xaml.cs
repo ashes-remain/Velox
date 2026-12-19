@@ -55,7 +55,7 @@ public partial class MainWindow : Window
         Node.Changed += () => Dispatcher.BeginInvoke(() =>
         {
             if (_peer == null) return;
-            PeerStatus.Text = _peer.StatusText;
+            PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
             if (RouteModePick.IsEnabled) ShowRouteMode();
             ShowBars();
         });
@@ -78,7 +78,7 @@ public partial class MainWindow : Window
             if (_peer != null)
             {
                 foreach (var e in _peer.Events) if (e is TransferItem t && (!t.Finished || n % 10 == 0)) t.Refresh();
-                PeerStatus.Text = _peer.StatusText;
+                PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
                 ConnectBtn.Visibility = _peer.CanBtConnect ? Visibility.Visible : Visibility.Collapsed;
             }
             BtText.Text = Beacon.Status;
@@ -190,7 +190,7 @@ public partial class MainWindow : Window
         if (_peer == null) { ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; return; }
         ChatPanel.Visibility = Visibility.Visible; EmptyText.Visibility = Visibility.Collapsed;
         PeerName.Text = _peer.Name;
-        PeerStatus.Text = _peer.StatusText;
+        PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
         EventList.ItemsSource = _peer.Events;
         ShowRouteMode();
         RefreshBars();
@@ -377,6 +377,11 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, true));
     }
 
+    void OnSetupSkip(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is SetupItem s) { s.Skipped = true; if (sender is Button b) b.IsEnabled = false; }
+    }
+
     void OnRouteAsk(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not RouteAskOption o) return;
@@ -441,6 +446,7 @@ public partial class MainWindow : Window
             BorderThickness = new Thickness(0), Padding = new Thickness(12)
         };
         var w = new Window { Title = r.Title, Owner = this, Width = 640, Height = 560, Content = box, Background = box.Background };
+        SettingsWindow.FitScreen(w, 640, 560, "log");
         w.SourceInitialized += (_, _) => DarkFrameOf(w);
         w.Show();
     }
@@ -475,7 +481,8 @@ public partial class MainWindow : Window
     {
         var p = _peer; if (p == null) return;
         if (Race.Running) { AddSpeedLine("A speed test is running: go back to the router when it ends."); return; }
-        Task.Run(() => RouteSwitch.Deactivate(p));
+        // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
+        Task.Run(() => { if (p.ManualRoute != null) RouteSwitch.SetManual(p, "router"); else RouteSwitch.Deactivate(p); });
     }
 
     void OnOpenReleases(object sender, RoutedEventArgs e)
@@ -698,7 +705,7 @@ public class SettingsWindow : Window
     public SettingsWindow()
     {
         Title = "Velox settings";
-        Width = 460; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        Width = 460; SizeToContent = SizeToContent.Height;
         Background = (System.Windows.Media.Brush)Application.Current.Resources["Bg"];
         Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextHi"];
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -713,7 +720,7 @@ public class SettingsWindow : Window
         sp.Children.Add(Label("Receive folder"));
         sp.Children.Add(new TextBlock { Text = Files.ReceiveRoot, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
 
-        sp.Children.Add(Label("Automatic route switch (big transfers, 500 MB+)"));
+        sp.Children.Add(Label("Automatic route switch (transfers of 64 MB or more)"));
         sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));
         sp.Children.Add(Label("When switching routes"));
         sp.Children.Add(Pick(new[] { ("Keep the PC's internet", "keep"), ("Always fastest", "fastest") }, "route_policy", "keep"));
@@ -776,8 +783,47 @@ public class SettingsWindow : Window
         });
         var close = new Button { Content = "Close", Style = (Style)Application.Current.Resources["RedBtn"], Margin = new Thickness(0, 16, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) Node.SetName(name.Text.Trim()); Close(); };
-        sp.Children.Add(close);
-        Content = sp;
+        // Everything scrolls; Close stays pinned at the bottom. Never taller than the screen (any display scaling).
+        sp.Margin = new Thickness(20, 20, 20, 8);
+        var scroll = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        close.Margin = new Thickness(0, 8, 20, 14);
+        var dock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(close, Dock.Bottom);
+        dock.Children.Add(close);
+        dock.Children.Add(scroll);
+        Content = dock;
+        FitScreen(this, 460, 0, "settings");
+    }
+
+    /// <summary>
+    /// Keeps a window inside the screen's work area (taskbar left free), lets it be resized, and remembers its size.
+    /// [h] 0: as tall as its content, up to the screen.
+    /// </summary>
+    public static void FitScreen(Window w, double width, double h, string key)
+    {
+        var area = SystemParameters.WorkArea;
+        w.ResizeMode = ResizeMode.CanResize;
+        w.MaxHeight = area.Height - 16;
+        w.MaxWidth = area.Width - 16;
+        w.MinWidth = Math.Min(360, width);
+        w.MinHeight = 240;
+        double sw = Settings.GetInt("win_w_" + key, 0), sh = Settings.GetInt("win_h_" + key, 0);
+        w.Width = Math.Min(sw > 0 ? sw : width, w.MaxWidth);
+        if (sh > 0) { w.SizeToContent = SizeToContent.Manual; w.Height = Math.Min(sh, w.MaxHeight); }
+        else if (h > 0) { w.SizeToContent = SizeToContent.Manual; w.Height = Math.Min(h, w.MaxHeight); }
+        else w.SizeToContent = SizeToContent.Height;
+        // A size you set by hand (WPF stops fitting to content then) is kept for next time.
+        w.Closing += (_, _) =>
+        {
+            if (w.SizeToContent != SizeToContent.Manual || w.WindowState != WindowState.Normal) return;
+            Settings.SetInt("win_w_" + key, (int)w.ActualWidth); Settings.SetInt("win_h_" + key, (int)w.ActualHeight);
+        };
+        // Back on screen if it opened partly off it.
+        w.ContentRendered += (_, _) =>
+        {
+            if (w.Top + w.ActualHeight > area.Bottom) w.Top = Math.Max(area.Top, area.Bottom - w.ActualHeight);
+            if (w.Top < area.Top) w.Top = area.Top;
+        };
     }
 
     static WrapPanel Toggle((string label, bool value)[] opts, string key, bool def)
