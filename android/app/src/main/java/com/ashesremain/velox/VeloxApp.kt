@@ -49,6 +49,37 @@ class VeloxService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * "Velox is running": silent, with Stop. Its own channel at default importance, so the ⚡ shows in the status
+     * bar the whole time Velox runs (Android hides icons of low-importance notifications there).
+     */
+    private fun note(): Notification {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) try { nm.deleteNotificationChannel("velox") } catch (_: Exception) {}   // the old, low one
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
+            NotificationChannel("velox_run", "Velox is running", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null); enableVibration(false); setShowBadge(false)
+                description = "Shows while Velox runs (with Stop). Silent."
+            }
+        )
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val stop = PendingIntent.getService(this, 1, Intent(this, VeloxService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        val repost = PendingIntent.getService(this, 2, Intent(this, VeloxService::class.java).setAction("repost"), PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, "velox_run")
+            // The bolt, not an upload arrow: nothing is being sent (arrows show only on real transfers).
+            .setSmallIcon(com.ashesremain.velox.R.drawable.ic_stat_velox)
+            .setContentTitle("Velox is running")
+            .setContentText("Visible to nearby devices · tap Stop to quit")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .setDeleteIntent(repost)
+            .addAction(0, "Stop", stop)
+            .setOngoing(true)
+            .build()
+    }
+
     @SuppressLint("WakelockTimeout")
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -63,23 +94,13 @@ class VeloxService : Service() {
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
         if (intent?.action == "cancel_all") { com.ashesremain.velox.net.Alerts.cancelAll(); return START_STICKY }
         if (intent?.action == "join_skip") { com.ashesremain.velox.net.Routes.manualJoin.value = null; return START_STICKY }
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
-            NotificationChannel("velox", "Velox", NotificationManager.IMPORTANCE_LOW)
-        )
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val stop = PendingIntent.getService(this, 1, Intent(this, VeloxService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
-        val n: Notification = NotificationCompat.Builder(this, "velox")
-            // The bolt, not an upload arrow: nothing is being sent (arrows show only on real transfers).
-            .setSmallIcon(com.ashesremain.velox.R.drawable.ic_stat_velox)
-            .setContentTitle("Velox is ready")
-            .setContentText("Visible to nearby devices")
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
-            .setContentIntent(open)
-            .addAction(0, "Stop", stop)
-            .setOngoing(true)
-            .build()
+        if (intent?.action == "repost") {
+            // The service notification was swiped away (Android 14+ allows it): it comes straight back. Stop is the
+            // only way to end Velox from here.
+            try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7, note()) } catch (_: Exception) {}
+            return START_STICKY
+        }
+        val n = note()
         // "Connected device", not "data sync": Android 15+ stops data-sync services after 6 hours a day and
         // ends the app if they don't stop in time. Velox stays open for nearby devices, so it's a connected device.
         val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0

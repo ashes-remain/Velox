@@ -11,17 +11,25 @@
 
         <DataTemplate DataType="{x:Type core:TextItem}">
             <Border x:Name="bubble" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
-                    Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    MouseLeftButtonUp="OnCopyClick" Cursor="Hand" ToolTip="Click to copy">
-                <Border.ContextMenu>
-                    <ContextMenu><MenuItem Header="Copy" Click="OnCopyMenu"/></ContextMenu>
-                </Border.ContextMenu>
+                    Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
-                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"/>
+                    <!-- Selectable: drag to select part of it, Ctrl+C; right-click for Copy / Copy all / Delete. -->
+                    <TextBox Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
+                             Background="Transparent" BorderThickness="0" Padding="0" IsTabStop="False" Cursor="IBeam"
+                             SelectionBrush="{StaticResource Yellow}" CaretBrush="Transparent">
+                        <TextBox.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Copy" Command="ApplicationCommands.Copy"/>
+                                <MenuItem Header="Copy all" Click="OnCopyAll"/>
+                                <MenuItem Header="Delete" Click="OnDeleteText"/>
+                            </ContextMenu>
+                        </TextBox.ContextMenu>
+                    </TextBox>
+                    <Button Content="{Binding MoreLabel}" Click="OnToggleMore" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="10,2"
+                            Visibility="{Binding IsLong, Converter={StaticResource Vis}}"/>
                     <DockPanel Margin="0,2,0,0">
-                        <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="6,2" Margin="8,0,0,0"
-                                Style="{StaticResource Btn}" Click="OnRemoveText" ToolTip="Remove"
-                                Visibility="{Binding Pending, Converter={StaticResource Vis}}"/>
+                        <Button x:Name="delBtn" DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="6,2" Margin="8,0,0,0"
+                                Style="{StaticResource Btn}" Click="OnDeleteText" ToolTip="Delete" Visibility="Hidden"/>
                         <TextBlock Text="{Binding TimeLine}" FontSize="11" Foreground="{StaticResource TextLo}"/>
                     </DockPanel>
                 </StackPanel>
@@ -34,6 +42,9 @@
                 <DataTrigger Binding="{Binding Pending}" Value="True">
                     <Setter TargetName="bubble" Property="Opacity" Value="0.6"/>
                 </DataTrigger>
+                <Trigger SourceName="bubble" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="delBtn" Property="Visibility" Value="Visible"/>
+                </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 

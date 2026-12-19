@@ -1,6 +1,8 @@
 package com.ashesremain.velox.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -102,6 +104,21 @@ fun VeloxUi(act: MainActivity) {
             Beacon.redirect.value = null
         }
         BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
+        // Back on the home screen asks before quitting (Stop in the notification is the other way out).
+        var askQuit by remember { mutableStateOf(false) }
+        BackHandler(enabled = screen == Screen.Home && !setup) { askQuit = true }
+        if (askQuit) AlertDialog(
+            onDismissRequest = { askQuit = false },
+            containerColor = Surface1,
+            title = { Text("Quit Velox?", color = TextHi) },
+            text = { Text("Quitting closes any fast link and puts Wi-Fi back as it was. Keep running to stay visible to nearby devices.", color = TextLo) },
+            confirmButton = { TextButton(onClick = {
+                askQuit = false
+                try { act.startService(android.content.Intent(act, com.ashesremain.velox.VeloxService::class.java).setAction("stop")) } catch (_: Exception) {}
+                act.finishAndRemoveTask()
+            }) { Text("Quit", color = Red) } },
+            dismissButton = { TextButton(onClick = { askQuit = false; act.moveTaskToBack(true) }) { Text("Keep running", color = Yellow) } }
+        )
         // Which chat is open, so its messages don't count as unseen.
         LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId }
         Box(Modifier.fillMaxSize().background(Bg).systemBarsPadding().imePadding()) {
@@ -429,7 +446,7 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
                         val m = p.manualRoute
                         if (m == null) "Online · ${Proto.routeLabel(p.route)} (Auto)"
                         else if (m == p.route) "Online · ${Proto.routeLabel(p.route)} (chosen)"
-                        else "Online · ${Proto.routeLabel(p.route)} now · chosen: ${Proto.routeLabel(m)}"
+                        else "Online · ${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} chosen"
                     } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
                     color = if (p.control != null) Yellow else TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -532,6 +549,23 @@ fun ctxOf(): android.content.Context = Core.ctx
 
 /** Long-press copies the text (with a short "Copied" note where Android doesn't show its own). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** A quick tap (no long-press, no drag) anywhere on this, even over selectable text: nothing is consumed. */
+fun Modifier.onQuickTap(onTap: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var moved = false
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+            if (!c.pressed) {
+                if (!moved && c.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) onTap()
+                break
+            }
+        }
+    }
+}
+
 fun Modifier.copyOnLongPress(text: String): Modifier = composed {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -547,18 +581,37 @@ fun Modifier.copyOnLongPress(text: String): Modifier = composed {
 fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
-            Column(
-                Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) (if (e.pending) Color(0xFF6B2A27) else Red) else Surface1)
-                    .copyOnLongPress(e.text)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(e.text, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
-                    if (e.pending) {
-                        Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Filled.Close, "Remove", tint = Color.White, modifier = Modifier.size(18.dp).clickable { Core.remove(p, e) })
+            // Tap: Copy all / Delete. Long-press a word: select part of it (Android's Copy bar). Long ones fold.
+            var menu by remember(e) { mutableStateOf(false) }
+            var expanded by remember(e) { mutableStateOf(false) }
+            val lines = remember(e) { e.text.count { it == '\n' } + 1 }
+            val long = lines > 10 || e.text.length > 900
+            val shown = if (!long || expanded) e.text else e.text.lineSequence().take(10).joinToString("\n").take(900).trimEnd() + " …"
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Box {
+                Column(
+                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) (if (e.pending) Color(0xFF6B2A27) else Red) else Surface1)
+                        .onQuickTap { menu = true }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(shown, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
                     }
+                    if (long) Text(if (expanded) "Show less" else "Show more ($lines lines)", color = if (e.mine) Color.White else Yellow, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded })
+                    Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = {
+                        menu = false
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox", e.text))
+                        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    })
+                    DropdownMenuItem(text = { Text(if (e.mine && !e.pending) "Delete (on both devices)" else "Delete", color = Red) }, onClick = {
+                        menu = false
+                        Thread { Core.deleteText(p, e) }.start()
+                    })
                 }
             }
         }

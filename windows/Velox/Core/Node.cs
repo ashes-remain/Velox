@@ -99,6 +99,7 @@ public static class Node
         Bg(DiscoveryTx, "disc-tx");
         Bg(KeepAlive, "keepalive");
         Beacon.Start();
+        Hotspot.WatchRadio();
     }
 
     /// <summary>Pings every live link; a link silent for 15 s is dead and gets dropped.</summary>
@@ -512,7 +513,7 @@ public static class Node
                     // A chat cleared here while the phone was away: it clears its copy now.
                     var clr = Settings.Get("clr_" + p0.Id);
                     if (clr.Length > 0 && Send(p0, Proto.Obj(("t", "clear_chat"), ("speeds", clr == "speeds")))) Settings.Set("clr_" + p0.Id, "");
-                    FlushTexts(p0);
+                    FlushTexts(p0); FlushDeletes(p0);
                     // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
                     try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
                     Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
@@ -546,7 +547,18 @@ public static class Node
                     pt.TrySetResult(ticks * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
                 }
                 break;
-            case "msg": p.Add(new TextItem(false, Proto.S(j, "text"))); break;
+            case "msg":
+                // A message sent again after a reconnect isn't shown twice.
+                if (Proto.S(j, "id") is { Length: > 0 } mid && Ui.Get(() => p.Events.OfType<TextItem>().Any(t => t.Id == mid))) break;
+                p.Add(new TextItem(false, Proto.S(j, "text")) { Id = Proto.S(j, "id").Length > 0 ? Proto.S(j, "id") : Guid.NewGuid().ToString() });
+                break;
+            case "msg_delete":
+            {
+                var mid = Proto.S(j, "id");
+                var t = Ui.Get(() => p.Events.OfType<TextItem>().FirstOrDefault(x => x.Id == mid));
+                if (t != null) p.Remove(t);
+                break;
+            }
             case "offer": Receiver.OnOffer(p, cc, j); break;
             case "accept": case "wait": case "reject": case "already": Complete(Proto.S(j, "xfer")); break;
             case "done": Complete("done:" + Proto.S(j, "xfer")); break;
@@ -613,12 +625,35 @@ public static class Node
     public static void SendText(Peer p, string text)
     {
         var e = new TextItem(true, text);
-        if (!Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", text))))
+        if (!Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
         {
             e.Pending = true;
             if (p.Control == null && p.BtNearby) Bg(() => Sender.AutoConnect(p), "autoconnect");
         }
         p.Add(e);
+    }
+
+    /// <summary>
+    /// Deletes a message here. Your own message is deleted on the other device too (now, or when it's back).
+    /// </summary>
+    public static void DeleteText(Peer p, TextItem t)
+    {
+        p.Remove(t);
+        if (!t.Mine || t.Pending) return;
+        if (!Send(p, Proto.Obj(("t", "msg_delete"), ("id", t.Id))))
+        {
+            var q = Settings.Get("mdel_" + p.Id);
+            Settings.Set("mdel_" + p.Id, q.Length == 0 ? t.Id : q + "," + t.Id);
+        }
+    }
+
+    /// <summary>Deletes of your own messages made while the other device was away.</summary>
+    static void FlushDeletes(Peer p)
+    {
+        var q = Settings.Get("mdel_" + p.Id);
+        if (q.Length == 0) return;
+        var left = q.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(id => !Send(p, Proto.Obj(("t", "msg_delete"), ("id", id)))).ToList();
+        Settings.Set("mdel_" + p.Id, string.Join(",", left));
     }
 
     public static void FlushTexts(Peer p)
@@ -627,7 +662,7 @@ public static class Node
         waiting = Ui.Get(() => p.Events.OfType<TextItem>().Where(t => t.Mine && t.Pending).ToList(), new List<TextItem>());
         foreach (var t in waiting)
         {
-            if (!Send(p, Proto.Obj(("t", "msg"), ("id", Guid.NewGuid().ToString()), ("text", t.Text)))) break;
+            if (!Send(p, Proto.Obj(("t", "msg"), ("id", t.Id), ("text", t.Text)))) break;
             Ui.Run(() => t.Pending = false);
         }
         History.Changed(p);

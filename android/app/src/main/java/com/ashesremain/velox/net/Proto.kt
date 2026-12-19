@@ -13,7 +13,7 @@ import javax.net.SocketFactory
 object Proto {
     const val DISCOVERY_PORT = 47700
     const val PORT = 47701
-    const val VERSION = "0.1.19"
+    const val VERSION = "0.1.20"
     val MAGIC = byteArrayOf('V'.code.toByte(), 'L'.code.toByte(), 'X'.code.toByte(), '1'.code.toByte())
     const val KIND_CONTROL = 1
     const val KIND_DATA = 2

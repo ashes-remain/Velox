@@ -88,11 +88,24 @@ public static class Beacon
         return r;
     }
 
+    static long _pubAt;
+
     static void Advertise()
     {
         int routes = MyRoutes();
         var key = $"{Node.MyName}|{routes}";
-        if (_pub != null && key == _payloadKey && _pub.Status == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
+        // Leave a publisher alone while Windows is still starting it ("Created", "Waiting"): restarting it every 10 s
+        // (as before) meant it never got to "Started". Only a stopped one, or a new name, makes a new one.
+        if (_pub != null && key == _payloadKey)
+        {
+            var st = _pub.Status;
+            if (st == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
+            if (st is BluetoothLEAdvertisementPublisherStatus.Created or BluetoothLEAdvertisementPublisherStatus.Waiting)
+            {
+                if (Proto.NowMs() - _pubAt < 60_000) { Status = "Bluetooth beacon: starting (Windows is getting Bluetooth ready)…"; return; }
+                Dbg.Log("beacon", $"still {st} after a minute: starting it again");
+            }
+        }
         try { _pub?.Stop(); } catch { }
         var data = new byte[] { 0x56, 0x58, 1, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
         var adv = new BluetoothLEAdvertisement();
@@ -104,6 +117,7 @@ public static class Beacon
             else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
         };
         _pub.Start();
+        _pubAt = Proto.NowMs();
         _payloadKey = key;
         // No "Started" event comes while Windows is still waiting on the adapter: say so instead of "starting…".
         Status = _pub.Status switch

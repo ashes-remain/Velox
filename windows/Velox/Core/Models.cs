@@ -45,6 +45,25 @@ public sealed class TextItem : EventItem
     public TextItem(bool mine, string text) { Mine = mine; Text = text; }
     public bool Mine { get; }
     public string Text { get; }
+    /// <summary>The message's id on both devices (deleting your own deletes it on both).</summary>
+    public string Id { get; init; } = Guid.NewGuid().ToString();
+    // Long messages (a pasted log) fold to their first 10 lines, with "Show more".
+    const int FoldLines = 10, FoldChars = 900;
+    public bool IsLong => Text.Count(c => c == '\n') >= FoldLines || Text.Length > FoldChars;
+    bool _expanded;
+    public bool Expanded { get => _expanded; set { _expanded = value; On(); On(nameof(Shown)); On(nameof(MoreLabel)); } }
+    public string Shown
+    {
+        get
+        {
+            if (!IsLong || Expanded) return Text;
+            var lines = Text.Split('\n');
+            var head = string.Join("\n", lines.Take(FoldLines));
+            if (head.Length > FoldChars) head = head[..FoldChars];
+            return head.TrimEnd() + " …";
+        }
+    }
+    public string MoreLabel => Expanded ? "Show less" : $"Show more ({Text.Split('\n').Length} lines)";
     bool _pending;
     /// <summary>Not sent yet: waits for the device to connect.</summary>
     public bool Pending { get => _pending; set { _pending = value; On(); On(nameof(TimeLine)); } }
@@ -290,7 +309,8 @@ public sealed class Peer : Notify
     public string StatusText => Control != null
         ? ManualRoute == null ? $"Online · {Proto.RouteLabel(Route)} (Auto)"
           : ManualRoute == Route ? $"Online · {Proto.RouteLabel(Route)} (chosen)"
-          : $"Online · {Proto.RouteLabel(Route)} now · chosen: {Proto.RouteLabel(ManualRoute)} (set up when you send)"
+          : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
+          : $"Online · {Proto.RouteLabel(Route)} now · {Proto.RouteLabel(ManualRoute)} chosen"
         : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
@@ -310,7 +330,9 @@ public sealed class Peer : Notify
             // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go
             // stale, so with no messages the line shows the live status instead.
             var e = Events.LastOrDefault(x => x is not InfoItem);
-            return e switch
+            // One line only: the first line of a long message (the list never grows with it).
+            static string One(string t) { var l = t.Split('\n')[0].TrimEnd('\r'); return l.Length > 120 ? l[..120] : l; }
+            return One(e switch
             {
                 TextItem t => (t.Mine ? "You: " : "") + t.Text,
                 TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
@@ -319,7 +341,7 @@ public sealed class Peer : Notify
                 SwitchItem s => s.Text,
                 _ => Control != null ? $"Online · {Proto.RouteLabel(Route)}" : Online ? "Online"
                     : BtNearby ? "Nearby · Bluetooth" : LastSeenText
-            };
+            });
         }
     }
 

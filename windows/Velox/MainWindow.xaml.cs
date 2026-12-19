@@ -86,6 +86,19 @@ public partial class MainWindow : Window
             if (n % 10 == 0)
             {
                 if (_peer != null) { RefreshBars(); if (RouteModePick.IsEnabled) ShowRouteMode(); }
+                // Routes that need the Wi-Fi card are greyed out (with the reason) while it can't be used.
+                Task.Run(() => Hotspot.CardProblem());
+                var card = Hotspot.CardCached;
+                foreach (ComboBoxItem it in RouteModePick.Items)
+                {
+                    var tag = (string)it.Tag;
+                    if (tag is not ("direct" or "hotspot")) continue;
+                    var label = tag == "direct" ? "Wi-Fi Direct" : "Hotspot";
+                    it.IsEnabled = card == null || RouteModePick.SelectedItem == it;
+                    it.Content = card == null ? label : $"{label} (no Wi-Fi)";
+                    it.ToolTip = card;
+                    ToolTipService.SetShowOnDisabled(it, true);
+                }
                 foreach (var p in Node.Peers) p.RaiseAll();
                 ReadyText.Text = $"Ready to receive as {Node.MyName}";
                 var li = Wlan.LinkInfo();
@@ -362,9 +375,22 @@ public partial class MainWindow : Window
 
     void OnRetryItem(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } it) it.WantRetry = true; }
 
-    void OnRemoveText(object sender, RoutedEventArgs e)
+    void OnRemoveText(object sender, RoutedEventArgs e) => OnDeleteText(sender, e);
+
+    /// <summary>Deletes a message (your own on both devices).</summary>
+    void OnDeleteText(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is TextItem t && _peer is { } p) p.Remove(t);
+        if ((sender as FrameworkElement)?.DataContext is TextItem t && _peer is { } p) Node.DeleteText(p, t);
+    }
+
+    void OnCopyAll(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TextItem t) try { Clipboard.SetText(t.Text); } catch { }
+    }
+
+    void OnToggleMore(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TextItem t) t.Expanded = !t.Expanded;
     }
 
     void OnResumeYes(object sender, RoutedEventArgs e)
@@ -802,6 +828,8 @@ public class SettingsWindow : Window
     public static void FitScreen(Window w, double width, double h, string key)
     {
         var area = SystemParameters.WorkArea;
+        // Every Velox window gets the dark title bar (Windows draws it white otherwise).
+        w.SourceInitialized += (_, _) => MainWindow.DarkFrameOf(w);
         w.ResizeMode = ResizeMode.CanResize;
         w.MaxHeight = area.Height - 16;
         w.MaxWidth = area.Width - 16;

@@ -317,3 +317,12 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Wi-Fi Direct and the hotspot share the PC's Wi-Fi card: one check (card present, not disabled) marks both unavailable in the question at once, and the hotspot fails in a second instead of trying. On the phone, Wi-Fi off marks both unavailable.
 - A chosen link that drops while the card is unusable isn't reconnected; Velox says why.
 - Labels: "(chosen)" for a route you picked, "(Auto)" for Auto's.
+
+## 33. Wi-Fi switched off, fast drop recovery, chat edits, quitting (v0.1.20)
+- The PC follows its Wi-Fi radio. Switched off by you while Wi-Fi Direct (or the hotspot) is the chosen route: the link check runs at once, and the countdown card says "This PC's Wi-Fi was turned off · turning it back on in 5 s [Skip]". At 0 Velox turns it on and rejoins. Skip: Wi-Fi stays off; with a cable the route becomes Router (chosen), otherwise "No route right now" until Wi-Fi is back on (then the chosen route carries on by itself) or you pick a route. Auto never turns Wi-Fi back on (it leaves Wi-Fi Direct and the hotspot out while it's off).
+- A chosen route that drops goes straight back to being set up: no stop on the home Wi-Fi in between, no pauses, no "Back on the router" line. The link counts as dropped as soon as the connection over it breaks (or the radio goes off), not after two missed checks. Turning the radio on doesn't count against the countdown.
+- Skip during a Wi-Fi Direct setup sends `p2p_end`, so the phone closes a group it finished creating after the Skip.
+- Route menu: Wi-Fi Direct and Hotspot are greyed out (with the reason) while the PC's Wi-Fi card can't be used; a refused pick is said once.
+- Beacon: a publisher Windows is still starting ("Created", "Waiting") is left alone (restarted only if still not started after a minute, or stopped, or the name changes).
+- Messages carry their `id` everywhere (also in history). `msg_delete {id}`: you deleted your own message; the other device deletes its copy (queued while it's away). Received messages are deleted only on your side. A message resent after a reconnect isn't shown twice.
+- Phone: swiping from recents doesn't stop Velox; the service notification ("Velox is running", ⚡ in the status bar) comes back if swiped away; Stop, or Back on the home screen → "Quit Velox?", ends it.

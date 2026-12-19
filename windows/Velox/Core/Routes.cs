@@ -338,10 +338,13 @@ public static class Wlan
         return asked;
     }
 
-    public static void Leave(string ssid, string? restoreProfile)
+    public static void Leave(string ssid, string? restoreProfile) => Leave(ssid, restoreProfile, true);
+
+    public static void Leave(string ssid, string? restoreProfile, bool rejoin)
     {
         var prof = ProfileName(ssid);
         if (DeleteProfile(prof)) Owned.Remove(prof);
+        if (!rejoin) return;
         var home = !string.IsNullOrEmpty(restoreProfile) && !IsGroupProfile(restoreProfile) ? restoreProfile : Settings.Get("home_wifi");
         if (string.IsNullOrEmpty(home)) return;
         // Reconnect, check, and try again if Windows didn't go back by itself.
@@ -639,7 +642,7 @@ public static class Hotspot
                 return (string?)null;
             }).GetAwaiter().GetResult();
         }
-        catch (Exception e) { Dbg.Log("radio", e.Message); return null; }
+        catch (Exception e) { Dbg.Log("radio", $"couldn't check the Wi-Fi radio: {e.GetType().Name} {e.Message}".Trim()); return null; }
     }
 
     static (long at, string? why) _card;
@@ -647,6 +650,38 @@ public static class Hotspot
     /// A quick check (no changes) of the Wi-Fi card that Wi-Fi Direct and the hotspot both need. Null: usable (on,
     /// or off but Velox can turn it on). Otherwise why not. Cached for 3 s.
     /// </summary>
+    /// <summary>When you switched this PC's Wi-Fi off (not Velox): 0 if it's on.</summary>
+    public static long RadioOffAt;
+    static long _selfOffAt;
+    public static bool RadioOff() => RadioOffAt > 0;
+
+    /// <summary>Follows the Wi-Fi radio: switched off (by you) while a chosen Wi-Fi Direct link is up → handled at once.</summary>
+    public static void WatchRadio() => Node.Bg(() =>
+    {
+        try
+        {
+            Task.Run(async () =>
+            {
+                var radio = (await Windows.Devices.Radios.Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == Windows.Devices.Radios.RadioKind.WiFi);
+                if (radio == null) return;
+                if (radio.State == Windows.Devices.Radios.RadioState.Off) RadioOffAt = Proto.NowMs();
+                radio.StateChanged += (r, _) =>
+                {
+                    if (r.State == Windows.Devices.Radios.RadioState.On) { RadioOffAt = 0; RouteSwitch.OnRadioOn(); return; }
+                    if (r.State != Windows.Devices.Radios.RadioState.Off) return;
+                    if (Proto.NowMs() - _selfOffAt < 5000) { RadioOffAt = Proto.NowMs(); return; }   // Velox put it back off
+                    RadioOffAt = Proto.NowMs();
+                    Dbg.Log("radio", "you switched this PC's Wi-Fi off");
+                    RouteSwitch.CheckNow();
+                };
+            }).Wait(10_000);
+        }
+        catch (Exception e) { Dbg.Log("radio", "watch: " + e.Message); }
+    }, "radio-watch");
+
+    /// <summary>The last card check, without checking again (for the UI).</summary>
+    public static string? CardCached => _card.why;
+
     public static string? CardProblem()
     {
         if (Proto.NowMs() - _card.at < 3000) return _card.why;
@@ -676,7 +711,7 @@ public static class Hotspot
             Task.Run(async () =>
             {
                 foreach (var radio in await Windows.Devices.Radios.Radio.GetRadiosAsync())
-                    if (radio.Kind == Windows.Devices.Radios.RadioKind.WiFi) { var r = await radio.SetStateAsync(Windows.Devices.Radios.RadioState.Off); Dbg.Log("radio", $"Wi-Fi radio back off: {r}"); }
+                    if (radio.Kind == Windows.Devices.Radios.RadioKind.WiFi) { _selfOffAt = Proto.NowMs(); var r = await radio.SetStateAsync(Windows.Devices.Radios.RadioState.Off); Dbg.Log("radio", $"Wi-Fi radio back off: {r}"); }
             }).Wait(5000);
         }
         catch (Exception e) { Dbg.Log("radio", e.Message); }
@@ -1318,6 +1353,9 @@ public static class RouteSwitch
     static long _lastBusy;
     static long _lastHealth;
     static int _misses;
+    /// <summary>Set when something says the link may have just died (this PC's Wi-Fi switched off): check now.</summary>
+    static int _checkNow;
+    public static void CheckNow() => Interlocked.Exchange(ref _checkNow, 1);
     static bool _btHold;
 
     public static bool Enabled => Settings.GetBool("auto_route", true);
@@ -1441,6 +1479,8 @@ public static class RouteSwitch
         {
             if (all[route] is not JsonObject o || !Proto.B(o, "everOk")) continue;
             if (route == "direct" && !Wlan.HasWifi()) continue;
+            // Auto never turns your Wi-Fi back on: with it switched off, only the router is left.
+            if (Hotspot.RadioOff()) continue;
             // The hotspot has to earn its place: only if its last attempt with this device worked (a test or a
             // switch). One failed switch benches it until a test succeeds again (some phones can't find it).
             if (route == "hotspot" && !Proto.B(o, "ok")) { Dbg.Log("route", $"hotspot benched for {p.Name} (its last attempt failed)"); continue; }
@@ -1493,6 +1533,8 @@ public static class RouteSwitch
             for (int asks = 0; ; asks++)
             {
                 if (build && RouteAsk.BuildLive(p, sending)) return p.ActiveRoute != null;
+                // Skipped while this PC's Wi-Fi was off: the route became Router (chosen).
+                if (p.ManualRoute == "router") return false;
                 if (asks >= 8) throw new OperationCanceledException("the route you picked couldn't be set up");
                 var choice = RouteAsk.AskHere(p, p.ManualRoute ?? "router", bytes);
                 switch (RouteAsk.Apply(p, choice, sending))
@@ -1562,6 +1604,16 @@ public static class RouteSwitch
     }
 
     public static bool HasRouterNow(Peer p) => HasRouter(p);
+
+    /// <summary>Wi-Fi is back on: a chosen route that's waiting for it (after a Skip with no cable) carries on.</summary>
+    public static void OnRadioOn()
+    {
+        foreach (var p in Node.AllPeers())
+            if (p.ManualRoute is "direct" or "hotspot" && p.ActiveRoute == null && p.Control != null && WaitingForWifi.TryRemove(p.Id, out _))
+                Node.Bg(() => { if (!RouteAsk.BuildLive(p, true)) Say(p, $"{Race.Label(p.ManualRoute ?? "direct")} didn't come up; the next transfer asks you."); }, "radio-on");
+    }
+    /// <summary>Devices whose chosen route waits for this PC's Wi-Fi to come back on (you skipped, no cable).</summary>
+    public static readonly ConcurrentDictionary<string, byte> WaitingForWifi = new();
 
     /// <summary>The phone is showing the Wi-Fi pop-up for a switch to this PC right now.</summary>
     public static bool PhoneAsking(Peer p) => UserWait.TryGetValue(p.Id, out var w) && Proto.NowMs() - w.since < 180_000;
@@ -1828,42 +1880,41 @@ public static class RouteSwitch
     /// <summary>Goes back to the router after about 15 s with nothing to send (5 min for Bluetooth links).</summary>
     static void Watch(Peer p) => Node.Bg(() =>
     {
+        int noControl = 0;
         while (p.ActiveRoute != null)
         {
-            Thread.Sleep(1000);
+            Thread.Sleep(500);
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle) { Busy(p); continue; }
             // Like Feem and SHAREit: an open fast link stays open while Velox runs (the next file needs no setup).
-            // "Back to router" or closing Velox ends it. Every 10 s it's checked; if it really died (twice in a row),
-            // both devices go back to the router together.
-            if (Proto.NowMs() - _lastHealth < 10_000 || Race.Running) continue;
+            // "Back to router" or closing Velox ends it. Checked every 10 s, and at once when the connection over
+            // it breaks or this PC's Wi-Fi is switched off.
+            if (Race.Running) continue;
+            bool urgent = Interlocked.Exchange(ref _checkNow, 0) == 1 || (p.Control == null ? ++noControl >= 2 : (noControl = 0) != 0);
+            if (!urgent && Proto.NowMs() - _lastHealth < 10_000) continue;
             _lastHealth = Proto.NowMs();
-            if (Sender.Reachable(p)) { _misses = 0; continue; }
-            if (++_misses >= 2)
+            if (Sender.Reachable(p)) { _misses = 0; noControl = 0; continue; }
+            if (!urgent && ++_misses < 2) continue;
+            _misses = 0;
+            var was = p.ActiveRoute ?? "direct";
+            if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
             {
-                _misses = 0;
-                var was = p.ActiveRoute ?? "direct";
-                if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
-                {
-                    Say(p, $"{Race.Label(was)} dropped: {bad}. The next transfer asks you how to send.");
-                    Deactivate(p);
-                    return;
-                }
-                if (p.ManualRoute == was)
-                {
-                    // Your pick dropped by itself: bring it back once (the card shows it); if it can't, the next
-                    // transfer asks you.
-                    Say(p, $"{Race.Label(was)} dropped; reconnecting…");
-                    Deactivate(p);
-                    Thread.Sleep(2000);
-                    if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting…"))
-                        Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next transfer tries again and asks you if it can't.");
-                    return;
-                }
-                Say(p, $"The {Race.Label(was)} link stopped answering; back on the router");
-                Deactivate(p);
+                Say(p, $"{Race.Label(was)} dropped: {bad}. The next transfer asks you how to send.");
+                Deactivate(p, rejoinHome: false);
                 return;
             }
+            if (p.ManualRoute == was)
+            {
+                // Your chosen route dropped: straight back to it (no stop on the home Wi-Fi in between), with the
+                // card from the first second. If it can't come back, the next transfer asks you.
+                Deactivate(p, rejoinHome: false, quiet: true);
+                if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting") && p.ManualRoute == was)
+                    Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next transfer tries again and asks you if it can't.");
+                return;
+            }
+            Say(p, $"The {Race.Label(was)} link stopped answering; back on the router");
+            Deactivate(p);
+            return;
         }
     }, "route-watch");
 
@@ -1871,8 +1922,11 @@ public static class RouteSwitch
     /// The route picked by hand (from this PC or the phone). "auto" clears it. Sets the route up right away;
     /// if that fails, says why and stays where it was.
     /// </summary>
+    static long _lastRefusal;
+
     public static void SetManual(Peer p, string route)
     {
+        WaitingForWifi.TryRemove(p.Id, out _);
         route = route.ToLowerInvariant();
         if (route == "auto")
         {
@@ -1890,7 +1944,13 @@ public static class RouteSwitch
             Node.Publish();
             return;
         }
-        if (route == "direct" && !Wlan.HasWifi()) { Say(p, "Wi-Fi Direct: this PC has no Wi-Fi adapter"); return; }
+        // Wi-Fi Direct and the hotspot need this PC's Wi-Fi card: not usable means not choosable (said once).
+        if ((route == "direct" || route == "hotspot") && Hotspot.CardProblem() is { } bad)
+        {
+            if (Proto.NowMs() - _lastRefusal > 10_000) Say(p, $"{Race.Label(route)} can't be chosen: {bad}");
+            _lastRefusal = Proto.NowMs();
+            return;
+        }
         if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (chosen)"); Node.Publish(); return; }
         p.ManualRoute = route;
         bool ok;
@@ -1944,22 +2004,28 @@ public static class RouteSwitch
 
     public static bool HasRouter(Peer p) => p.Addrs.ContainsKey("router") && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000;
 
-    public static void Deactivate(Peer p)
+    public static void Deactivate(Peer p) => Deactivate(p, true);
+
+    /// <summary>
+    /// Closes the fast link. [rejoinHome] false: don't put this PC back on its home Wi-Fi (the chosen route is set up
+    /// again right away, or the radio is off anyway). [quiet]: no "Back on the router" line (a reconnect follows).
+    /// </summary>
+    public static void Deactivate(Peer p, bool rejoinHome, bool quiet = false)
     {
         lock (Lock)
         {
             var r = p.ActiveRoute;
             if (r == null) return;
             Node.SendAny(p, Proto.Obj(("t", "route_down")));
-            Thread.Sleep(1500);
+            if (rejoinHome) Thread.Sleep(1500);
             p.ActiveRoute = null; p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
             if (r == "hotspot") Hotspot.StopAsync().GetAwaiter().GetResult();
-            else if (r == "direct" && _ssid != null) { Wlan.Leave(_ssid, _restore); Hotspot.RestoreRadio(); }
+            else if (r == "direct" && _ssid != null) { Wlan.Leave(_ssid, rejoinHome && !Hotspot.RadioOff() ? _restore : null, rejoinHome && !Hotspot.RadioOff()); if (rejoinHome) Hotspot.RestoreRadio(); }
             var c = p.Control;
             if (c != null && Proto.RouteOf(c.C.RemoteIp) != "router") c.Close();
             // Reconnect over the router right away, whichever side normally dials.
             Interlocked.Exchange(ref p.LostAt, 0);
-            Say(p, _btHold ? "Direct link closed (idle)" : "Back on the router");
+            if (!quiet) Say(p, _btHold ? "Direct link closed (idle)" : "Back on the router");
             _btHold = false;
             Node.Publish();
             Node.Bg(() => { Thread.Sleep(2500); Node.AwaitControl(p, 20_000); }, "reconnect");

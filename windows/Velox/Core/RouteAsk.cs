@@ -159,6 +159,11 @@ public static class RouteAsk
         if (onPhone) { RouteSwitch.TakeSkip(p); Node.Send(p, Proto.Obj(("t", "route_setup"), ("route", route), ("ms", limit), ("auto", auto), ("title", title))); }
         else { item = new SetupItem { Text = title + "…", Left = $"{limit / 1000} s" }; p.Add(item); }
         RouteSwitch.Step = "";
+        // You switched this PC's Wi-Fi off while this route was chosen: 5 s to Skip, then Velox turns it back on.
+        if (!auto && route is "direct" or "hotspot" && Hotspot.RadioOff())
+        {
+            if (!WifiOffCountdown(p, item, onPhone, title)) { Finish(); return false; }
+        }
         object? run = null;
         using var ready = new ManualResetEventSlim();
         var t = Task.Run(() =>
@@ -177,7 +182,8 @@ public static class RouteAsk
             {
                 long now = Proto.NowMs();
                 bool popup = RouteSwitch.PhoneAsking(p);
-                if (!popup) used += now - last;          // the countdown waits while you answer the pop-up
+                // The countdown waits while you answer the pop-up, and while Windows turns the Wi-Fi on.
+                if (!popup && !RouteSwitch.Step.Contains("Wi-Fi on") && !RouteSwitch.Step.StartsWith("checking this PC")) used += now - last;
                 last = now;
                 long left = Math.Max(0, limit - used);
                 var step = RouteSwitch.Step;
@@ -201,16 +207,57 @@ public static class RouteAsk
                     Budget.StopRun(run);
                     try { t.Wait(15_000); } catch { }
                     if (p.ActiveRoute != null && p.ActiveRoute != route) RouteSwitch.Deactivate(p);
+                    // The phone may finish creating its group just after: tell it to close it (no leftovers).
+                    if (p.ActiveRoute != route && route == "direct")
+                        Node.Bg(() => { Thread.Sleep(1500); if (p.ActiveRoute == null) Node.SendAny(p, Proto.Obj(("t", "p2p_end"))); }, "skip-cleanup");
                     return p.ActiveRoute == route;
                 }
             }
             return t.Result;
         }
-        finally
+        finally { Finish(); }
+
+        void Finish()
         {
             Running.TryRemove(p.Id, out _);
             if (item != null) p.Remove(item);
             if (onPhone) Node.Send(p, Proto.Obj(("t", "route_setup_end")));
+        }
+    }
+
+    const int WifiOffMs = 5000;
+
+    /// <summary>
+    /// "This PC's Wi-Fi was turned off · turning it back on in 5 s [Skip]". True: carry on (Velox turns it on).
+    /// Skip: Wi-Fi stays off; with a cable the route becomes Router (chosen), otherwise it waits for Wi-Fi.
+    /// </summary>
+    static bool WifiOffCountdown(Peer p, SetupItem? item, bool onPhone, string title)
+    {
+        var start = Proto.NowMs();
+        while (true)
+        {
+            long left = WifiOffMs - (Proto.NowMs() - start);
+            var text = $"This PC's Wi-Fi was turned off · turning it back on in {(left + 999) / 1000} s";
+            if (item != null) { item.Text = text; item.Left = ""; item.ShowBar = true; item.Percent = 100.0 * (WifiOffMs - Math.Max(0, left)) / WifiOffMs; }
+            else Node.Send(p, Proto.Obj(("t", "route_step"), ("text", text), ("left", Math.Max(0, left)), ("ms", WifiOffMs), ("popup", false)));
+            if (!Hotspot.RadioOff()) return true;                      // you switched it back on yourself
+            if (item?.Skipped == true || (onPhone && RouteSwitch.TakeSkip(p)))
+            {
+                Dbg.Log("route", "Skip: this PC's Wi-Fi stays off");
+                if (RouteSwitch.HasRouterNow(p))
+                {
+                    p.ManualRoute = "router"; Node.Publish();
+                    p.Add(new InfoItem("Route: Router (chosen) · this PC's Wi-Fi stays off"));
+                }
+                else
+                {
+                    RouteSwitch.WaitingForWifi[p.Id] = 1;
+                    p.Add(new InfoItem("No route right now: turn this PC's Wi-Fi on, or pick a route"));
+                }
+                return false;
+            }
+            if (left <= 0) return true;
+            Thread.Sleep(onPhone ? 1000 : 250);
         }
     }
 

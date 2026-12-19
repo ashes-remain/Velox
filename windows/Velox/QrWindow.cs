@@ -25,6 +25,7 @@ public class QrWindow : Window
         Title = "Pair with QR";
         Width = 380; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
         MaxHeight = SystemParameters.WorkArea.Height - 16;
+        SourceInitialized += (_, _) => MainWindow.DarkFrameOf(this);
         Background = (Brush)Application.Current.Resources["Bg"];
         Foreground = (Brush)Application.Current.Resources["TextHi"];
         WindowStartupLocation = WindowStartupLocation.CenterOwner;

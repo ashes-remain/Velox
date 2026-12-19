@@ -27,7 +27,7 @@ import kotlin.concurrent.thread
 fun now() = System.currentTimeMillis()
 
 sealed class Event { abstract val time: Long }
-class TextEvent(val mine: Boolean, val text: String, override val time: Long = now()) : Event() {
+class TextEvent(val mine: Boolean, val text: String, override val time: Long = now(), val id: String = java.util.UUID.randomUUID().toString()) : Event() {
     /** Not sent yet: waits for the device to connect. */
     @Volatile var pending = false
 }
@@ -606,7 +606,7 @@ object Core {
                     ctx.prefs().getString("clr_${p.id}", null)?.let { k ->
                         if (send(p, Proto.obj("t" to "clear_chat", "speeds" to (k == "speeds")))) ctx.prefs().edit().remove("clr_${p.id}").apply()
                     }
-                    flushTexts(p)
+                    flushTexts(p); flushDeletes(p)
                     // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
                     try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
                     Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
@@ -625,7 +625,13 @@ object Core {
             "ka" -> {}
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
-            "msg" -> p.add(TextEvent(false, j.optString("text")))
+            "msg" -> {
+                // A message sent again after a reconnect isn't shown twice.
+                val mid = j.optString("id")
+                if (mid.isEmpty() || p.events.value.none { it is TextEvent && it.id == mid })
+                    p.add(TextEvent(false, j.optString("text"), id = mid.ifEmpty { UUID.randomUUID().toString() }))
+            }
+            "msg_delete" -> p.events.value.firstOrNull { it is TextEvent && it.id == j.optString("id") }?.let { remove(p, it) }
             "offer" -> Receiver.onOffer(p, cc, j)
             "accept", "wait", "reject", "already" -> pending[xfer]?.complete(j)
             "done" -> pending["done:$xfer"]?.complete(j)
@@ -706,16 +712,33 @@ object Core {
     /** Sends a message, or keeps it (with a clock) until the device is connected. Never lost. */
     fun sendText(p: Peer, text: String) {
         val e = TextEvent(true, text)
-        if (!send(p, Proto.obj("t" to "msg", "id" to UUID.randomUUID().toString(), "text" to text))) {
+        if (!send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
             e.pending = true
             if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { Sender.autoConnect(p) }
         }
         p.add(e)
     }
 
+    /** Deletes a message here; your own message is deleted on the other device too (now, or when it's back). */
+    fun deleteText(p: Peer, e: TextEvent) {
+        remove(p, e)
+        if (!e.mine || e.pending) return
+        if (!send(p, Proto.obj("t" to "msg_delete", "id" to e.id))) {
+            val q = ctx.prefs().getString("mdel_${p.id}", "") ?: ""
+            ctx.prefs().edit().putString("mdel_${p.id}", if (q.isEmpty()) e.id else "$q,${e.id}").apply()
+        }
+    }
+
+    private fun flushDeletes(p: Peer) {
+        val q = ctx.prefs().getString("mdel_${p.id}", "") ?: ""
+        if (q.isEmpty()) return
+        val left = q.split(",").filter { it.isNotEmpty() && !send(p, Proto.obj("t" to "msg_delete", "id" to it)) }
+        ctx.prefs().edit().putString("mdel_${p.id}", left.joinToString(",")).apply()
+    }
+
     fun flushTexts(p: Peer) {
         for (e in p.events.value) if (e is TextEvent && e.mine && e.pending) {
-            if (send(p, Proto.obj("t" to "msg", "id" to UUID.randomUUID().toString(), "text" to e.text))) e.pending = false else break
+            if (send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to e.text))) e.pending = false else break
         }
         History.changed(p); tick.value = now()
     }
