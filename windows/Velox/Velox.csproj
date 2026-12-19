@@ -10,7 +10,7 @@
     <RootNamespace>Velox</RootNamespace>
     <ApplicationIcon>velox.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.20</Version>
+    <Version>0.1.21</Version>
     <Product>Velox</Product>
     <Company>ashes-remain</Company>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -23,5 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="logo.png" />
+    <!-- The Android app, put here by the build (CI): phones get it from this PC, no internet needed. -->
+    <EmbeddedResource Include="velox.apk" Condition="Exists('velox.apk')" LogicalName="velox.apk" />
   </ItemGroup>
 </Project>

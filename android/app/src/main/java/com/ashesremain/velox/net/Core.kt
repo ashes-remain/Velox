@@ -378,6 +378,8 @@ object Core {
             val c = Proto.Conn(s)
             val magic = ByteArray(4)
             c.inp.readFully(magic)
+            // A phone's browser (from the "Share Velox" QR): same port, so nothing else to open.
+            if (magic.contentEquals("GET ".toByteArray())) { ApkShare.serve(c); return }
             if (!magic.contentEquals(Proto.MAGIC)) { c.close(); return }
             when (c.inp.readUnsignedByte()) {
                 Proto.KIND_CONTROL -> {

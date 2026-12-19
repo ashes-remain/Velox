@@ -41,6 +41,10 @@ public class QrWindow : Window
         var frame = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Child = _img };
         sp.Children.Add(frame);
         sp.Children.Add(_status);
+        // A phone without Velox: it downloads the app straight from this PC (no internet).
+        var getApp = new Button { Content = "Phone doesn't have Velox? Get the app", Style = (Style)Application.Current.Resources["YellowBtn"], HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(10, 8, 10, 8) };
+        getApp.Click += (_, _) => new GetAppWindow { Owner = this }.Show();
+        if (ApkShare.Has) sp.Children.Add(getApp);
         var close = new Button { Content = "Close", Style = (Style)Application.Current.Resources["Btn"], HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => Close();
         sp.Children.Add(close);
@@ -55,7 +59,7 @@ public class QrWindow : Window
         };
     }
 
-    static List<string> RouterIps()
+    public static List<string> RouterIps()
     {
         var list = new List<string>();
         try
@@ -100,5 +104,106 @@ public class QrWindow : Window
             _img.Source = bmp;
             _status.Text = note;
         });
+    }
+}
+
+
+/// <summary>
+/// "Get Velox for Android": a phone without Velox scans with its camera and downloads the app from this PC.
+/// Same Wi-Fi: one code (the address). No shared Wi-Fi: first a code that joins this PC's hotspot, then the address.
+/// </summary>
+public class GetAppWindow : Window
+{
+    readonly Image _img = new() { Width = 280, Height = 280 };
+    readonly TextBlock _step = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new Thickness(0, 10, 0, 0) };
+    readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+    string _ssid = "", _pass = "";
+
+    public GetAppWindow()
+    {
+        Title = "Get Velox for Android";
+        Width = 380; SizeToContent = SizeToContent.Height; ResizeMode = ResizeMode.NoResize;
+        MaxHeight = SystemParameters.WorkArea.Height - 16;
+        SourceInitialized += (_, _) => MainWindow.DarkFrameOf(this);
+        Background = (Brush)Application.Current.Resources["Bg"];
+        Foreground = (Brush)Application.Current.Resources["TextHi"];
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        sp.Children.Add(new TextBlock { Text = $"Get Velox {Proto.Version} for Android", FontSize = 16, FontWeight = FontWeights.Bold });
+        sp.Children.Add(new TextBlock
+        {
+            Text = "Scan with the phone's camera. It downloads Velox from this PC: no internet, no account. Then open the file and allow installing from this source.",
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), Foreground = (Brush)Application.Current.Resources["TextLo"]
+        });
+        sp.Children.Add(new Border { Background = Brushes.White, CornerRadius = new CornerRadius(12), Padding = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Child = _img });
+        sp.Children.Add(_step);
+        sp.Children.Add(_buttons);
+        var close = new Button { Content = "Close", Style = (Style)Application.Current.Resources["Btn"], HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        close.Click += (_, _) => Close();
+        sp.Children.Add(close);
+        Content = sp;
+        Loaded += (_, _) => SameWifi();
+    }
+
+    Button Btn(string text, Action a, bool yellow = false)
+    {
+        var b = new Button { Content = text, Style = (Style)Application.Current.Resources[yellow ? "YellowBtn" : "Btn"], Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(10, 6, 10, 6) };
+        b.Click += (_, _) => a();
+        return b;
+    }
+
+    void Show(string payload, string step)
+    {
+        byte[] png;
+        using (var gen = new QRCodeGenerator())
+        using (var data = gen.CreateQrCode(payload, QRCodeGenerator.ECCLevel.M))
+            png = new PngByteQRCode(data).GetGraphic(10);
+        var bmp = new BitmapImage();
+        bmp.BeginInit(); bmp.StreamSource = new MemoryStream(png); bmp.CacheOption = BitmapCacheOption.OnLoad; bmp.EndInit();
+        _img.Source = bmp;
+        _step.Text = step;
+    }
+
+    void SameWifi()
+    {
+        var ip = QrWindow.RouterIps().FirstOrDefault();
+        _buttons.Children.Clear();
+        _buttons.Children.Add(Btn("No shared Wi-Fi?", NoWifi));
+        if (ip == null) { NoWifi(); return; }
+        Show(ApkShare.Url(ip), $"The phone must be on the same Wi-Fi as this PC. Address: {ApkShare.Url(ip)}");
+    }
+
+    void NoWifi()
+    {
+        _buttons.Children.Clear();
+        _step.Text = "Starting this PC's hotspot…";
+        Task.Run(() =>
+        {
+            try
+            {
+                var (s, p) = Hotspot.Credentials();
+                var hr = Hotspot.StartAsync(s, p, x => Ui.Run(() => _step.Text = x)).GetAwaiter().GetResult();
+                if (hr.Error != null) { Ui.Run(() => _step.Text = "The hotspot couldn't start: " + hr.Error); return; }
+                _ssid = hr.Ssid; _pass = hr.Pass; Beacon.HotspotForBt = true;
+                Ui.Run(JoinStep);
+            }
+            catch (Exception e) { Ui.Run(() => _step.Text = "The hotspot couldn't start: " + e.Message); }
+        });
+    }
+
+    void JoinStep()
+    {
+        _buttons.Children.Clear();
+        _buttons.Children.Add(Btn("Next: download", DownloadStep, yellow: true));
+        _buttons.Children.Add(Btn("Same Wi-Fi", SameWifi));
+        string Esc(string x) => x.Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace(":", "\\:").Replace("\"", "\\\"");
+        Show($"WIFI:T:WPA;S:{Esc(_ssid)};P:{Esc(_pass)};;", $"Step 1 of 2: scan to join this PC's hotspot ({_ssid}). Then press Next.");
+    }
+
+    void DownloadStep()
+    {
+        _buttons.Children.Clear();
+        _buttons.Children.Add(Btn("Back", JoinStep));
+        Show(ApkShare.Url("192.168.137.1"), $"Step 2 of 2: scan to download Velox. Address: {ApkShare.Url("192.168.137.1")}");
     }
 }

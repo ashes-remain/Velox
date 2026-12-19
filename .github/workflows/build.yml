@@ -62,8 +62,19 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    # The Windows app carries the Android app (to update phones and install it on new ones, no internet needed).
+    needs: [android]
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: apk
+
+      - name: Bundle the Android app
+        shell: bash
+        run: cp apk/Velox-*.apk windows/Velox/velox.apk
 
       - name: Version
         id: ver

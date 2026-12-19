@@ -326,3 +326,12 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - Beacon: a publisher Windows is still starting ("Created", "Waiting") is left alone (restarted only if still not started after a minute, or stopped, or the name changes).
 - Messages carry their `id` everywhere (also in history). `msg_delete {id}`: you deleted your own message; the other device deletes its copy (queued while it's away). Received messages are deleted only on your side. A message resent after a reconnect isn't shown twice.
 - Phone: swiping from recents doesn't stop Velox; the service notification ("Velox is running", ⚡ in the status bar) comes back if swiped away; Stop, or Back on the home screen → "Quit Velox?", ends it.
+
+## 34. Velox shares itself; every road turns Wi-Fi on (v0.1.21)
+- Port 47701 also answers a browser: a connection that starts with `GET ` gets the Android app (`/velox.apk`) or a small download page. No new port, no new firewall rule.
+- The Windows build carries the Android app (the build puts it inside the .exe). "Get Velox for Android" (in Pair with QR): same Wi-Fi → one QR with the address; no shared Wi-Fi → the PC hotspot starts, a Wi-Fi QR joins it, then the address QR (`http://192.168.137.1:47701/velox.apk`).
+- The newer PC's version bar also sends a phone the app as a normal transfer.
+- Phone: Settings ▸ Share Velox: the same two QR flows (with this phone's own local-only hotspot when there's no shared Wi-Fi), or Android's share sheet.
+- The Wi-Fi radio is checked twice a second (kept for as long as Velox runs), so a switch-off is always noticed.
+- The Bluetooth road turns the Wi-Fi radio on before joining and stops on Skip / the countdown. After a drop, a PC with a cable gives the connection over it up to 3 s to come back before setting things up over Bluetooth.
+- Beacon: every status Windows reports is logged; "Waiting" says so in the status line.

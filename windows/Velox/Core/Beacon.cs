@@ -102,7 +102,13 @@ public static class Beacon
             if (st == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
             if (st is BluetoothLEAdvertisementPublisherStatus.Created or BluetoothLEAdvertisementPublisherStatus.Waiting)
             {
-                if (Proto.NowMs() - _pubAt < 60_000) { Status = "Bluetooth beacon: starting (Windows is getting Bluetooth ready)…"; return; }
+                if (Proto.NowMs() - _pubAt < 60_000)
+                {
+                    Status = st == BluetoothLEAdvertisementPublisherStatus.Waiting
+                        ? "Bluetooth beacon: waiting for Windows (Bluetooth may be busy with another signal)"
+                        : "Bluetooth beacon: starting…";
+                    return;
+                }
                 Dbg.Log("beacon", $"still {st} after a minute: starting it again");
             }
         }
@@ -113,6 +119,7 @@ public static class Beacon
         _pub = new BluetoothLEAdvertisementPublisher(adv);
         _pub.StatusChanged += (_, a) =>
         {
+            Dbg.Log("beacon", $"Windows says: {a.Status}{(a.Error != BluetoothError.Success ? $" ({a.Error})" : "")}");
             if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started) Status = "Bluetooth beacon: on";
             else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
         };
@@ -339,6 +346,9 @@ public static class Beacon
     {
         var b = p.Bt;
         if (b == null) return false;
+        // Joining needs the Wi-Fi radio: on first (it was the missing step when Wi-Fi had been switched off).
+        if (Hotspot.EnsureRadio(m => p.Add(new InfoItem(m))) is { } bad) { RouteSwitch.LastFail = bad; p.Add(new InfoItem($"Wi-Fi Direct: {bad}")); return false; }
+        RouteSwitch.Step = "asking the phone over Bluetooth for its group";
         p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
         try
         {
@@ -346,7 +356,8 @@ public static class Beacon
             var ch = link.Ch;
             JsonObject j = new();
             var end = Proto.NowMs() + 45_000;
-            while (Proto.NowMs() < end)
+            // Skip and the countdown stop this road too.
+            while (Proto.NowMs() < end && !Budget.Over)
             {
                 var rr = ch.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
                 if (rr.Status == GattCommunicationStatus.Success)
@@ -366,7 +377,9 @@ public static class Beacon
             var restore = Wlan.Home();
             real.Add(new InfoItem($"Joining {ssid} (the PC leaves its Wi-Fi while connected)…"));
             Proto.Learn(gip, "direct");
-            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), 20_000)) { Wlan.Leave(ssid, restore); throw new IOException("this PC could not join the group"); }
+            RouteSwitch.Step = "joining the group";
+            if (Budget.Over) throw new IOException("skipped");
+            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(20_000))) { Wlan.Leave(ssid, restore); throw new IOException(Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC could not join the group"); }
             Thread.Sleep(1000);
             RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
             Node.Dial(real, gip);

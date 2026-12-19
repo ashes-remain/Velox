@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -1058,6 +1059,13 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                 }
             }
             VCard {
+                Text("Share Velox", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("Give Velox to a phone that doesn't have it: it downloads straight from this phone, no internet.", color = TextLo, fontSize = 13.sp)
+                var share by remember { mutableStateOf(false) }
+                BigButton("Share Velox", Yellow, Modifier.fillMaxWidth(), dark = true) { share = true }
+                if (share) ShareVeloxDialog(act) { share = false }
+            }
+            VCard {
                 Text("Updates", color = TextHi, fontWeight = FontWeight.SemiBold)
                 BigButton("Open Velox releases", Surface2, Modifier.fillMaxWidth()) {
                     try { act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases"))) } catch (_: Exception) {}
@@ -1206,6 +1214,70 @@ fun MyQrDialog(onClose: () -> Unit) {
                 if (bmp != null) Image(bmp.asImageBitmap(), "QR code", Modifier.size(260.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
                 else CircularProgressIndicator(color = Yellow)
                 Text(status, color = TextLo, fontSize = 13.sp)
+            }
+        }
+    )
+}
+
+// ---------------------------------------------------------------- giving Velox to another phone
+/**
+ * Same Wi-Fi: one QR (the download address). No shared Wi-Fi: this phone opens a small hotspot; first a QR that
+ * joins it, then the address. Or Android's share sheet (Quick Share, Bluetooth, any app).
+ */
+@Composable
+fun ShareVeloxDialog(act: MainActivity, onClose: () -> Unit) {
+    var step by remember { mutableStateOf(if (ApkShare.wifiIp() != null) "wifi" else "start") }
+    var ssid by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var hostIp by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var hotspotOn by remember { mutableStateOf(false) }
+    fun esc(x: String) = x.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace(":", "\\:").replace("\"", "\\\"")
+    fun startHotspot() {
+        step = "starting"; note = "Opening a small hotspot on this phone…"
+        Thread {
+            PhoneHotspot.host("lohs") { j ->
+                if (j.optString("t") == "lohs_ready") {
+                    ssid = j.optString("ssid"); pass = j.optString("pass"); hostIp = j.optString("ip"); hotspotOn = true; step = "join"
+                } else { note = "The hotspot couldn't start: ${j.optString("reason")}"; step = "failed" }
+            }
+        }.start()
+    }
+    LaunchedEffect(Unit) { if (step == "start") startHotspot() }
+    DisposableEffect(Unit) { onDispose { if (hotspotOn) Thread { try { PhoneHotspot.stopHosting() } catch (_: Exception) {} }.start() } }
+    val payload = when (step) {
+        "wifi" -> ApkShare.wifiIp()?.let { ApkShare.url(it) }
+        "join" -> "WIFI:T:WPA;S:${esc(ssid)};P:${esc(pass)};;"
+        "download" -> ApkShare.url(hostIp.ifEmpty { "192.168.49.1" })
+        else -> null
+    }
+    val bmp = remember(payload) {
+        payload?.let { try { com.journeyapps.barcodescanner.BarcodeEncoder().encodeBitmap(it, com.google.zxing.BarcodeFormat.QR_CODE, 720, 720) } catch (_: Exception) { null } }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", color = Yellow) } },
+        dismissButton = { TextButton(onClick = { ApkShare.shareIntent()?.let { try { act.startActivity(it) } catch (_: Exception) {} } }) { Text("Share via…", color = TextHi) } },
+        title = { Text("Share Velox ${Proto.VERSION}", color = TextHi) },
+        containerColor = Surface1,
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (bmp != null) Image(bmp.asImageBitmap(), "QR code", Modifier.size(240.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(8.dp))
+                else if (step == "starting") CircularProgressIndicator(color = Yellow)
+                Text(when (step) {
+                    "wifi" -> "Scan with the other phone's camera (it must be on the same Wi-Fi). Then open the file and allow installing from this source."
+                    "join" -> "Step 1 of 2: scan to join this phone's hotspot ($ssid). Then tap Next."
+                    "download" -> "Step 2 of 2: scan to download Velox. Then open the file and allow installing from this source."
+                    else -> note
+                }, color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (step) {
+                        "wifi" -> SmallAction("No shared Wi-Fi?", Icons.Filled.Wifi) { startHotspot() }
+                        "join" -> SmallAction("Next: download", Icons.Filled.PlayArrow) { step = "download" }
+                        "download" -> SmallAction("Back", Icons.AutoMirrored.Filled.ArrowBack) { step = "join" }
+                        "failed" -> SmallAction("Try again", Icons.Filled.Refresh) { startHotspot() }
+                    }
+                }
             }
         }
     )

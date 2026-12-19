@@ -197,6 +197,8 @@ public static class Node
             var c = new Conn(s);
             var magic = new byte[4];
             c.In.ReadExactly(magic);
+            // A phone's browser (from the "Get Velox for Android" QR): same port, so no new firewall rule.
+            if (magic.AsSpan().SequenceEqual("GET "u8)) { ApkShare.Serve(c); return; }
             if (!magic.AsSpan().SequenceEqual(Proto.Magic)) { c.Dispose(); return; }
             int kind = c.In.ReadByte();
             switch (kind)

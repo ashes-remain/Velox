@@ -655,28 +655,41 @@ public static class Hotspot
     static long _selfOffAt;
     public static bool RadioOff() => RadioOffAt > 0;
 
-    /// <summary>Follows the Wi-Fi radio: switched off (by you) while a chosen Wi-Fi Direct link is up → handled at once.</summary>
+    static Windows.Devices.Radios.Radio? _radio;   // kept for as long as Velox runs (a dropped one stops reporting)
+
+    /// <summary>
+    /// Follows the Wi-Fi radio (checked twice a second): switched off by you while a chosen Wi-Fi Direct link is up
+    /// → the link check runs at once and the "turning it back on in 5 s" card shows.
+    /// </summary>
     public static void WatchRadio() => Node.Bg(() =>
     {
-        try
+        var last = Windows.Devices.Radios.RadioState.Unknown;
+        while (true)
         {
-            Task.Run(async () =>
+            try
             {
-                var radio = (await Windows.Devices.Radios.Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == Windows.Devices.Radios.RadioKind.WiFi);
-                if (radio == null) return;
-                if (radio.State == Windows.Devices.Radios.RadioState.Off) RadioOffAt = Proto.NowMs();
-                radio.StateChanged += (r, _) =>
+                _radio ??= Task.Run(async () => (await Windows.Devices.Radios.Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == Windows.Devices.Radios.RadioKind.WiFi)).GetAwaiter().GetResult();
+                var st = _radio?.State ?? Windows.Devices.Radios.RadioState.Unknown;
+                if (st != last)
                 {
-                    if (r.State == Windows.Devices.Radios.RadioState.On) { RadioOffAt = 0; RouteSwitch.OnRadioOn(); return; }
-                    if (r.State != Windows.Devices.Radios.RadioState.Off) return;
-                    if (Proto.NowMs() - _selfOffAt < 5000) { RadioOffAt = Proto.NowMs(); return; }   // Velox put it back off
-                    RadioOffAt = Proto.NowMs();
-                    Dbg.Log("radio", "you switched this PC's Wi-Fi off");
-                    RouteSwitch.CheckNow();
-                };
-            }).Wait(10_000);
+                    Dbg.Log("radio", $"Wi-Fi radio: {st}");
+                    if (st == Windows.Devices.Radios.RadioState.On) { if (RadioOffAt > 0) { RadioOffAt = 0; RouteSwitch.OnRadioOn(); } }
+                    else if (st == Windows.Devices.Radios.RadioState.Off)
+                    {
+                        RadioOffAt = Proto.NowMs();
+                        if (Proto.NowMs() - _selfOffAt > 5000 && last == Windows.Devices.Radios.RadioState.On)
+                        {
+                            Dbg.Log("radio", "you switched this PC's Wi-Fi off");
+                            RouteSwitch.CheckNow();
+                        }
+                    }
+                    last = st;
+                }
+                if (_radio == null) Thread.Sleep(5000);
+            }
+            catch (Exception e) { Dbg.Log("radio", "watch: " + e.Message); _radio = null; Thread.Sleep(5000); }
+            Thread.Sleep(500);
         }
-        catch (Exception e) { Dbg.Log("radio", "watch: " + e.Message); }
     }, "radio-watch");
 
     /// <summary>The last card check, without checking again (for the UI).</summary>
@@ -1592,7 +1605,14 @@ public static class RouteSwitch
         lock (Lock)
         {
             if (p.ActiveRoute == r) return true;
-            if (p.ActiveRoute != null) Deactivate(p);
+            if (p.ActiveRoute != null) Deactivate(p, rejoinHome: false, quiet: true);
+            // Right after a drop the connection over the cable/router is often a few seconds from coming back: the
+            // faster, steadier road. Give it up to 3 s before setting things up over Bluetooth.
+            if (p.Control == null && (HasRouter(p) || Lan.All().Any(a => a.Wired)))
+            {
+                Step = "waiting for the connection to the phone";
+                Node.AwaitControl(p, Budget.Cap(3000));
+            }
             if (p.Control != null)
             {
                 double score = Summary(p).FirstOrDefault(x => x.route == r).mbps;
