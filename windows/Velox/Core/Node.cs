@@ -549,14 +549,14 @@ public static class Node
                 break;
             case "msg":
                 // A message sent again after a reconnect isn't shown twice.
-                if (Proto.S(j, "id") is { Length: > 0 } mid && Ui.Get(() => p.Events.OfType<TextItem>().Any(t => t.Id == mid))) break;
+                if (Proto.S(j, "id") is { Length: > 0 } newId && Ui.Get(() => p.Events.OfType<TextItem>().Any(x => x.Id == newId))) break;
                 p.Add(new TextItem(false, Proto.S(j, "text")) { Id = Proto.S(j, "id").Length > 0 ? Proto.S(j, "id") : Guid.NewGuid().ToString() });
                 break;
             case "msg_delete":
             {
-                var mid = Proto.S(j, "id");
-                var t = Ui.Get(() => p.Events.OfType<TextItem>().FirstOrDefault(x => x.Id == mid));
-                if (t != null) p.Remove(t);
+                var delId = Proto.S(j, "id");
+                var gone = Ui.Get(() => p.Events.OfType<TextItem>().FirstOrDefault(x => x.Id == delId));
+                if (gone != null) p.Remove(gone);
                 break;
             }
             case "offer": Receiver.OnOffer(p, cc, j); break;

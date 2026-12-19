@@ -2,6 +2,7 @@ package com.ashesremain.velox.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -548,11 +549,10 @@ fun openReleases(ctx: android.content.Context) {
 fun ctxOf(): android.content.Context = Core.ctx
 
 /** Long-press copies the text (with a short "Copied" note where Android doesn't show its own). */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 /** A quick tap (no long-press, no drag) anywhere on this, even over selectable text: nothing is consumed. */
 fun Modifier.onQuickTap(onTap: () -> Unit): Modifier = pointerInput(Unit) {
     awaitEachGesture {
-        val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
         var moved = false
         while (true) {
             val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -566,6 +566,7 @@ fun Modifier.onQuickTap(onTap: () -> Unit): Modifier = pointerInput(Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun Modifier.copyOnLongPress(text: String): Modifier = composed {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
