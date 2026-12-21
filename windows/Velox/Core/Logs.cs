@@ -11,7 +11,20 @@ public static class Logs
     /// Gets the other device's debug log and puts it after this PC's in one file (Downloads\Velox) and in
     /// <paramref name="text"/>. Returns the file, or null if it couldn't be written.
     /// </summary>
-    public static string? CollectBoth(Peer p, out string text)
+    public const string Divider = "━━━━━━";
+
+    /// <summary>Marks the last test in a section "(newest)"; with [latest], keeps only that test onwards.</summary>
+    public static string Sections(string log, bool latest)
+    {
+        var lines = log.Split('\n').ToList();
+        int last = lines.FindLastIndex(l => l.Contains(Divider + " Test "));
+        if (last < 0) return log;
+        lines[last] = lines[last].TrimEnd() + " (newest)";
+        if (latest) lines = lines.Skip(last).ToList();
+        return string.Join("\n", lines);
+    }
+
+    public static string? CollectBoth(Peer p, out string text, bool latest = false)
     {
         string theirs;
         var t = Node.Expect("log:" + p.Id);
@@ -21,7 +34,7 @@ public static class Logs
             theirs = r != null ? Proto.S(r, "text") : $"({p.Name} didn't answer)";
         }
         else { Node.Pending.TryRemove("log:" + p.Id, out _); theirs = $"({p.Name} isn't connected)"; }
-        text = $"===== {Node.MyName} =====\n{Dbg.Text()}\n\n===== {p.Name} =====\n{theirs}\n";
+        text = $"===== {Node.MyName} =====\n{Sections(Dbg.Text(), latest)}\n\n===== {p.Name} =====\n{Sections(theirs, latest)}\n";
         try
         {
             Directory.CreateDirectory(Files.ReceiveRoot);
@@ -36,6 +49,63 @@ public static class Logs
     {
         try { Process.Start(new ProcessStartInfo("https://github.com/ashes-remain/Velox/releases") { UseShellExecute = true }); } catch { }
     }
+
+    static int _downloading;
+
+    /// <summary>
+    /// Downloads the newest Velox for Windows straight into Downloads\Velox (the file, not the Releases page) and
+    /// shows it in Explorer. [say] gets the progress. Falls back to the page if GitHub can't be reached.
+    /// </summary>
+    public static void DownloadExe(Action<string> say) => Task.Run(async () =>
+    {
+        if (Interlocked.Exchange(ref _downloading, 1) == 1) { say("The update is already downloading…"); return; }
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Velox/" + Proto.Version);
+            var a = JsonNode.Parse(await http.GetStringAsync("https://api.github.com/repos/ashes-remain/Velox/releases?per_page=5")) as JsonArray;
+            string? best = null, url = null, name = null;
+            if (a != null)
+                foreach (var r in a)
+                {
+                    var v = (r?["tag_name"]?.GetValue<string>() ?? "").TrimStart('v').Split('-')[0];
+                    if (best != null && !NewerThan(v, best)) continue;
+                    if (r?["assets"] is JsonArray assets)
+                        foreach (var x in assets)
+                        {
+                            var n = x?["name"]?.GetValue<string>() ?? "";
+                            if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { best = v; name = n; url = x?["browser_download_url"]?.GetValue<string>(); }
+                        }
+                }
+            if (url == null || name == null || best == null) { say("No Windows file found on GitHub; opening Releases"); OpenReleases(); return; }
+            if (!NewerThan(best, Proto.Version)) { say($"This PC already runs the newest Velox ({Proto.Version})"); return; }
+            Directory.CreateDirectory(Files.ReceiveRoot);
+            var dest = Path.Combine(Files.ReceiveRoot, name);
+            var tmp = dest + ".part";
+            say($"Downloading Velox {best} into Downloads\\Velox…");
+            using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                resp.EnsureSuccessStatusCode();
+                long total = resp.Content.Headers.ContentLength ?? 0, got = 0; int lastPct = 0;
+                await using var src = await resp.Content.ReadAsStreamAsync();
+                await using (var dst = File.Create(tmp))
+                {
+                    var buf = new byte[1 << 16]; int n;
+                    while ((n = await src.ReadAsync(buf)) > 0)
+                    {
+                        await dst.WriteAsync(buf.AsMemory(0, n)); got += n;
+                        int pct = total > 0 ? (int)(got * 100 / total) : 0;
+                        if (pct >= lastPct + 25 && pct < 100) { lastPct = pct; say($"Downloading Velox {best}: {pct}%"); }
+                    }
+                }
+            }
+            File.Move(tmp, dest, true);
+            say($"Velox {best} downloaded: close this Velox and run {name}");
+            try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{dest}\"") { UseShellExecute = true }); } catch { }
+        }
+        catch (Exception e) { Dbg.Log("update", "download: " + e.Message); say("Couldn't download the update (" + e.Message + "); opening Releases"); OpenReleases(); }
+        finally { Interlocked.Exchange(ref _downloading, 0); }
+    });
 
     /// <summary>A newer Velox on GitHub ("0.1.14"), or null. Checked quietly once at start.</summary>
     public static volatile string? Newer;

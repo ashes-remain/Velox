@@ -186,11 +186,12 @@ object Alerts {
     /** The other device runs a newer Velox: a silent notification that opens Releases here. */
     fun updatePlease(p: Peer, ver: String) {
         try {
-            val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Tapping opens Velox (the yellow bar there gets the app from the newer device itself).
+            val i = Intent(ctx, com.ashesremain.velox.MainActivity::class.java).putExtra("peer", p.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val n = NotificationCompat.Builder(ctx, CH_NEW)
                 .setSmallIcon(R.drawable.ic_stat_velox)
                 .setContentTitle("Velox $ver is out")
-                .setContentText("${p.name} runs it and asks this phone to update · tap for Releases")
+                .setContentText("${p.name} runs it · tap to get it from ${p.name}")
                 .setAutoCancel(true).setColor(YELLOW).setSilent(true)
                 .setContentIntent(PendingIntent.getActivity(ctx, 14, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .build()

@@ -308,6 +308,28 @@ object Routes {
     /** A network joined as ordinary Wi-Fi: sockets bound to it, and the host's address (its gateway). */
     class Joined(val factory: SocketFactory, val network: Network? = null, val gateway: String? = null, val myIp: String? = null, val leave: () -> Unit)
 
+    /**
+     * Every Windows hotspot is 192.168.137.1: when Android hides the network's name, ask who answers. Another PC →
+     * this hotspot isn't used. An older Velox that doesn't say is trusted (as before).
+     */
+    fun checkWho(p: Peer, ip: String, factory: javax.net.SocketFactory?) {
+        val id = ApkShare.whoIs(ip, factory)
+        when {
+            id == null -> Dbg.log("join", "$ip doesn't say who it is (older Velox): trusting it")
+            id == p.id -> Dbg.log("join", "$ip is ${p.name}: the right PC")
+            else -> {
+                val other = Core.peers.value.firstOrNull { it.id == id }?.name ?: "another device"
+                wrongHotspot = other
+                throw IllegalStateException("this phone is on $other's hotspot, not ${p.name}'s")
+            }
+        }
+    }
+
+    /** Set by the app's screen while it's open: shows Android's "Save this network?" prompt. True if it opened. */
+    @Volatile var saveNetworkHook: ((android.content.Intent) -> Boolean)? = null
+    /** Velox already asked Android to save this network once (saved since, or you said no: don't ask again). */
+    fun savedOnce(ssid: String) = Core.ctx.prefs().getBoolean("saved_$ssid", false)
+
     /** Set while the phone needs the user to join a network by hand (Android's join screen failed). */
     val manualJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 
@@ -338,6 +360,20 @@ object Routes {
         Dbg.log("join", "$how: on ${w.ip}, host ${w.gw}")
         return Joined(w.net.socketFactory, w.net, w.gw, w.ip) {}
     }
+
+    /**
+     * This phone's own (system) hotspot address while you have it on, e.g. sharing its Wi-Fi; null if it's off.
+     * Not Velox's own small hotspot or group, and not a network this phone joined.
+     */
+    fun ownApIp(): String? = try {
+        if (PhoneHotspot.hosting) null else {
+            val joined = wifiNets().map { it.ip }.toSet()
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
+                .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
+                .firstOrNull { it !in joined && !it.startsWith("192.168.49.") && !it.startsWith("192.168.137.") && !it.startsWith("169.254.") }
+        }
+    } catch (_: Exception) { null }
 
     /** The name of a Wi-Fi network this phone is on ("" when Android hides it). */
     fun ssidOf(n: Network, only: Boolean): String {
@@ -412,6 +448,25 @@ object Routes {
         // Android's small Wi-Fi pop-up: it scans fresh (apps can't), so the network shows at once. Over Velox, or
         // over any app when "Display over other apps" is allowed; a banner opens it with one tap either way.
         panelAt = 0L
+        // Android 11+: "Save this network?" first (one tap, no password); Android then joins with its own fresh scan.
+        // If it hasn't joined a few seconds later, the Wi-Fi pop-up opens (the network is saved: no password there).
+        var saved = false
+        if (Build.VERSION.SDK_INT >= 30 && Alerts.foreground && saveNetworkHook != null && !savedOnce(ssid)) try {
+            val sg = android.net.wifi.WifiNetworkSuggestion.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
+            val i = android.content.Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
+                .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(sg))
+            saved = saveNetworkHook?.invoke(i) == true
+            if (saved) { Dbg.log("join", "asked Android to save $ssid (Save this network?)"); Core.ctx.prefs().edit().putBoolean("saved_$ssid", true).apply() }
+        } catch (e: Exception) { Dbg.log("join", "save network: ${e.message}") }
+        if (saved) {
+            val until = now() + 12_000
+            while (now() < until && !Budget.stopped) {
+                alreadyOn(ssid, pc)?.let { manualJoin.value = null; Thread.sleep(800); return it }
+                wifiNets().firstOrNull { Proto.net(it.ip) !in before }?.let { manualJoin.value = null; Thread.sleep(800); return bound(it, "joined after saving") }
+                Thread.sleep(500)
+            }
+            Dbg.log("join", "saved, not joined yet: opening the Wi-Fi pop-up")
+        }
         if (Alerts.foreground || canOverlay()) try {
             Core.ctx.startActivity(wifiPanelIntent()); panelAt = now()
         } catch (e: Exception) { Dbg.log("join", "Wi-Fi pop-up: ${e.message}") }
@@ -470,7 +525,9 @@ object Routes {
         } catch (e: Exception) {
             if (Budget.stopped || e is NotSeen) throw e
             if (Build.VERSION.SDK_INT >= 29) {
-                if (e is JoinRefused) prefs.edit().putInt("join_fails2", fails + 1).apply()
+                // Refused or timed out, both count (a timeout is what the Nubia does every time): after 2, this
+                // phone skips Android's join screen and goes straight to "Save this network?" / the Wi-Fi pop-up.
+                if (e !is UserSkipped) prefs.edit().putInt("join_fails2", fails + 1).apply()
                 Dbg.log("join", "Android's join screen failed (${e.message}); failures: ${fails + 1}")
                 if (allowManual && !Budget.over()) return waitManualJoin(ssid, pass, pc, before)
             }
@@ -518,6 +575,8 @@ object Routes {
             if (now() - asked > 2500) {
                 asked = now()
                 if (try { wm.startScan() } catch (_: Exception) { false }) allowed++ else refused++
+                // Android refuses scans to an app that isn't on screen: waiting gains nothing, go on at once.
+                if (refused > 0 && allowed == 0 && !Alerts.foreground) break
             }
             Thread.sleep(400)
             look()?.let { return it }
@@ -643,9 +702,11 @@ object Routes {
         try {
             SpeedState.line("Joining the PC hotspot $ssid…")
             RouteSwitch.leaveLeftovers()
-            joined = joinWifi(ssid, pass, pc = true, allowManual = deep)
+            // The password card and the Wi-Fi pop-up in every test too (the RM11 can only join that way).
+            joined = joinWifi(ssid, pass, pc = true, allowManual = true)
             joined.gateway?.takeIf { it.startsWith("192.168.137.") }?.let { ip = it }
             val factory = reachVia(joined, ip) ?: throw IllegalStateException("joined, but the PC doesn't answer on $ip")
+            checkWho(p, ip, factory)
             SpeedState.line("Joined. Measuring the hotspot route…")
             val rtt = Speed.tcpRttMs(ip, factory)
             val (up, down, bestN) = Speed.measure(ip, "hotspot", deep, "Hotspot", factory, p.id)
@@ -763,6 +824,7 @@ object RouteSwitch {
                 joined = jn; peer = p
                 p.routeIp = jn.gateway?.takeIf { it.startsWith("192.168.137.") } ?: ip.ifEmpty { "192.168.137.1" }
                 p.routeFactory = Routes.reachVia(jn, p.routeIp!!) ?: throw IllegalStateException("joined, but the PC doesn't answer")
+                Routes.checkWho(p, p.routeIp!!, p.routeFactory)
                 p.activeRoute = "hotspot"
                 // Move the control connection onto the hotspot.
                 val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, p.routeFactory ?: jn.factory)

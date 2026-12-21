@@ -493,7 +493,17 @@ public static class Hotspot
         catch { return false; }
     }
 
-    public record Result(string? Error, string Ssid, string Pass, bool Reused);
+    public record Result(string? Error, string Ssid, string Pass, bool Reused, bool Restarted = false);
+
+    /// <summary>
+    /// The band the phone sees on this hotspot when it's already on it (MHz), else 0. Set by the caller before
+    /// StartAsync: a hotspot that is on is restarted only if the phone really sees 2.4 GHz.
+    /// </summary>
+    public static volatile Func<int>? PhoneBand;
+
+    static string FailKey() => "hs5fail_" + (Wlan.Current()?.Profile ?? "cable");
+    /// <summary>5 GHz failed here lately (this PC, this router or cable): don't try it again for a week.</summary>
+    static bool Failed5Lately() => long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
 
     /// <summary>
     /// The hotspot's name and password are Windows' own (Settings → Mobile hotspot), never renamed: they're unique to
@@ -545,6 +555,7 @@ public static class Hotspot
     /// </summary>
     public static async Task<Result> StartAsync(string ssid, string pass, Action<string>? say = null)
     {
+        var bandHint = PhoneBand; PhoneBand = null;   // for this start only
         var mgr = await Manager(say);
         if (mgr == null) return new("Windows found no connection it can share. Mobile Hotspot needs the PC to be online (Wi-Fi or Ethernet).", "", "", false);
         _mgr = mgr;
@@ -562,13 +573,21 @@ public static class Hotspot
             // restart it on 5 GHz (devices on it drop for a few seconds); if that fails, back to how it was.
             _reused = true;
             if (is5 || !can5) { _origBand = null; Dbg.Log("hotspot", $"already on ({(is5 ? "5 GHz" : "this card can't host 5 GHz")})"); return new(null, ssid, pass, true); }
+            // Set to "Any": Windows doesn't say which band it chose. Ask the phone first; restart only for a real
+            // 2.4 GHz, and never where 5 GHz failed lately.
+            int seen = 0;
+            try { seen = bandHint?.Invoke() ?? 0; } catch { }
+            if (seen >= 4900) { _origBand = null; Dbg.Log("hotspot", $"already on, and the phone sees 5 GHz ({seen} MHz): left as it is"); return new(null, ssid, pass, true); }
+            if (seen == 0) { _origBand = null; Dbg.Log("hotspot", "already on (band set to Any; the phone isn't on it yet): left as it is"); return new(null, ssid, pass, true); }
+            if (Failed5Lately()) { _origBand = null; say?.Invoke("Your hotspot is on 2.4 GHz; 5 GHz didn't work on this PC lately, so it stays as it is."); return new(null, ssid, pass, true); }
             _origBand = cur.Band;
-            say?.Invoke("Your Mobile Hotspot is on, but not set to 5 GHz: restarting it on 5 GHz (about 3× faster)…");
+            say?.Invoke("Your Mobile Hotspot runs on 2.4 GHz (the phone sees it there): restarting it on 5 GHz (about 3× faster)…");
             try { await mgr.StopTetheringAsync(); } catch { }
             await Task.Delay(1500);
             var r5 = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
-            if (r5.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "restarted on 5 GHz"); return new(null, ssid, pass, true); }
+            if (r5.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "restarted on 5 GHz"); return new(null, ssid, pass, true, Restarted: true); }
             Dbg.Log("hotspot", $"5 GHz restart failed: {r5.Status}; back to the band it had");
+            Settings.Set(FailKey(), Proto.NowMs().ToString());
             var back = await StartOn(mgr, _origBand ?? TetheringWiFiBand.Auto, bandApi);
             if (back.Status == TetheringOperationStatus.Success) { say?.Invoke("5 GHz didn't start: the hotspot is back as it was (likely 2.4 GHz: slow)."); return new(null, ssid, pass, true); }
             return new(StartError(back), ssid, pass, true);
@@ -579,7 +598,8 @@ public static class Hotspot
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
         NetworkOperatorTetheringOperationResult r;
-        if (can5)
+        if (can5 && Failed5Lately()) Dbg.Log("hotspot", "5 GHz failed here lately: starting with the band on Any");
+        if (can5 && !Failed5Lately())
         {
             r = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
             // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group: wait and try again.
@@ -591,6 +611,7 @@ public static class Hotspot
             }
             if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); return new(null, ssid, pass, false); }
             Dbg.Log("hotspot", $"5 GHz: {r.Status} {r.AdditionalErrorMessage}".Trim());
+            Settings.Set(FailKey(), Proto.NowMs().ToString());
             say?.Invoke("Windows wouldn't start the hotspot on 5 GHz; starting it with the band on Any (likely 2.4 GHz: slower)…");
             await Task.Delay(1000);
         }
@@ -885,6 +906,7 @@ public static class Race
             if (Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
             { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         }
+        Progress(p, $"{Label(route)}: measuring upload, then download (about {secs0 * 2 + 2} s)…");
         double u0 = Speed.Upload(ip, secs0, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
@@ -942,6 +964,10 @@ public static class Race
     public static void Run(Peer p, List<string>? only, bool deep)
     {
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
+        // A numbered divider before every test, so logs show where each one starts (both devices get it).
+        int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
+        var what = only == null || only.Count == 0 ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
+        Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
         var routes = new JsonArray();
@@ -958,6 +984,14 @@ public static class Race
                 return;
             }
             CleanSlate(p, want.Contains("direct"));
+            if (p.ViaItsHotspot)
+            {
+                Progress(p, $"This PC is on {p.Name}'s own hotspot: the \"Router\" result is that link (the PC keeps its internet through the phone).");
+                if (Wlan.Current()?.Channel is > 0 and <= 14)
+                    Progress(p, $"{p.Name}'s hotspot is on 2.4 GHz (about 20 MB/s at most). Set its band to 5 GHz in the phone's hotspot settings for about 5× the speed.");
+                // Hosting this PC's hotspot on top would make both radios hop between channels (seen: half speed).
+                if (only == null && want.Remove("hotspot")) Progress(p, $"PC hotspot: skipped (this PC is already on {p.Name}'s hotspot; both on at once halves the speed)");
+            }
             bool viaRouter = p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router" && p.ActiveRoute == null;
             if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot" && p.ActiveRoute == null)
             {
@@ -1126,13 +1160,19 @@ public static class Race
         return $"2.4 GHz, channel {(f == 2484 ? 14 : (f - 2407) / 5)}";
     }
 
+    /// <summary>The phone's band at the start of this test (asking again after a leg costs up to 3 s).</summary>
+    static (string id, int f, long at) _pfStart;
+
     static int PhoneFreq(Peer p)
     {
+        if (_pfStart.id == p.Id && Proto.NowMs() - _pfStart.at < 120_000 && _pfStart.f > 0) return _pfStart.f;
         try
         {
             var t = Node.Expect("linkinfo:" + p.Id);
             Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
-            return Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] is JsonObject w ? Proto.I(w, "freq") : 0;
+            var li = Node.Await("linkinfo:" + p.Id, t, 3000);
+            if (li != null) p.ApIp = Proto.S(li, "ap");
+            return li?["wifi"] is JsonObject w ? Proto.I(w, "freq") : 0;
         }
         catch { return 0; }
     }
@@ -1161,7 +1201,9 @@ public static class Race
             Progress(p, ch > 0
                 ? $"This PC: {(ch <= 14 ? "2.4 GHz" : "5 GHz")}, channel {ch} · {Fmt.Link(Proto.I(my, "linkMbps"))} · {Proto.S(my, "standard")}"
                 : $"This PC: no Wi-Fi connection{(Lan.All().Any(a => a.Wired) ? " (on a cable)" : "")}");
+            _pfStart = default;
             int pf = PhoneFreq(p);
+            _pfStart = (p.Id, pf, Proto.NowMs());
             if (pf > 0) Progress(p, $"{p.Name}: {Band(pf)}");
             if (Lan.Choice() is { } lc) Progress(p, lc);
             if (IsDfs(ch)) Progress(p, $"The router is on channel {ch} (radar): hotspots and groups can't use it, so they land elsewhere and the devices hop. Channel 36 is best.");
@@ -1300,8 +1342,16 @@ public static class Race
         return e;
     }
 
+    /// <summary>The band the phone sees, if it's on this PC's hotspot right now (its connection comes from there).</summary>
+    internal static int PhoneBandOnHotspot(Peer p)
+    {
+        var ip = p.Control?.C.RemoteIp ?? "";
+        return ip.StartsWith("192.168.137.") ? PhoneFreq(p) : 0;
+    }
+
     static JsonObject HotspotRouteRun(Peer p, bool deep)
     {
+        Hotspot.PhoneBand = () => PhoneBandOnHotspot(p);
         var (ssid, pass) = Hotspot.Credentials();
         string? err;
         Budget.OnStop(() => Hotspot.StopAsync().Wait(5000));
@@ -1313,7 +1363,8 @@ public static class Race
             {
                 var hr = task.GetAwaiter().GetResult();
                 err = hr.Error; ssid = hr.Ssid; pass = hr.Pass;
-                if (hr.Reused) Progress(p, $"Using the Mobile Hotspot that is already on ({ssid}).");
+                if (hr.Restarted) Progress(p, $"Your Mobile Hotspot is back on, now on 5 GHz ({ssid}).");
+                else if (hr.Reused) Progress(p, $"Using the Mobile Hotspot that is already on ({ssid}).");
             }
         }
         catch (Exception e) { err = e.Message; }
@@ -1418,7 +1469,7 @@ public static class RouteSwitch
         var route = Proto.S(o, "route");
         bool ok = Proto.B(o, "ok");
         double score = Math.Min(Proto.D(o, "up"), Proto.D(o, "down"));
-        if (route == "router") { if (ok) SaveRouter(p, score); return; }
+        if (route == "router") { if (ok) SaveRouter(p, score, Proto.D(o, "up"), Proto.D(o, "down")); return; }
         var key = "rs_" + p.Id;
         var all = Load(key);
         var prev = all[route] as JsonObject;
@@ -1426,11 +1477,44 @@ public static class RouteSwitch
         double lastOk = ok ? score : prev != null ? Proto.D(prev, "lastOk") : 0;
         // "hops": the hotspot was on another channel than the router, so this PC's radio hopped between them.
         bool hops = Proto.S(o, "note").Contains("hops");
-        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk), ("hops", hops), ("hist", Hist(prev, ok, score)));
+        all[route] = Proto.Obj(("ok", ok), ("score", score), ("at", Proto.NowMs()), ("everOk", everOk), ("lastOk", lastOk), ("hops", hops), ("hist", Hist(prev, ok, score)),
+            ("ups", Last3(prev, "ups", ok ? Proto.D(o, "up") : 0)), ("downs", Last3(prev, "downs", ok ? Proto.D(o, "down") : 0)));
         Settings.Set(key, all.ToJsonString());
     }
 
-    static void SaveRouter(Peer p, double mbps) => Settings.Set(RouterKey(p), Proto.Obj(("score", mbps), ("at", Proto.NowMs()), ("hist", Hist(Load(RouterKey(p)), true, mbps))).ToJsonString());
+    static void SaveRouter(Peer p, double mbps, double up = 0, double down = 0)
+    {
+        var prev = Load(RouterKey(p));
+        Settings.Set(RouterKey(p), Proto.Obj(("score", mbps), ("at", Proto.NowMs()), ("hist", Hist(prev, true, mbps)),
+            ("ups", Last3(prev, "ups", up)), ("downs", Last3(prev, "downs", down))).ToJsonString());
+    }
+
+    /// <summary>The last 3 good results in one direction (a new one added when given).</summary>
+    static JsonArray Last3(JsonObject? prev, string key, double v)
+    {
+        var l = new List<double>();
+        if (prev?[key] is JsonArray a) foreach (var x in a) { try { var d = x?.GetValue<double>() ?? 0; if (d > 0) l.Add(d); } catch { } }
+        if (v > 0) l.Add(v);
+        while (l.Count > 3) l.RemoveAt(0);
+        return new JsonArray(l.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray());
+    }
+
+    /// <summary>
+    /// Per direction, the average of the last 3 results (Mbit/s): up = this PC → the phone, down = the phone → this
+    /// PC. 0 where there's nothing yet.
+    /// </summary>
+    public static (double up, double down) Dirs(Peer p, string route)
+    {
+        var o = route == "router" ? Load(RouterKey(p)) : Load("rs_" + p.Id)[route] as JsonObject;
+        double Avg(string k)
+        {
+            if (o?[k] is not JsonArray a) return 0;
+            var l = new List<double>();
+            foreach (var x in a) { try { var d = x?.GetValue<double>() ?? 0; if (d > 0) l.Add(d); } catch { } }
+            return l.Count == 0 ? 0 : l.Average();
+        }
+        return (Avg("ups"), Avg("downs"));
+    }
 
     public static string AgoText(long at)
     {
@@ -1490,7 +1574,12 @@ public static class RouteSwitch
     static double RouterNow(Peer p, bool sending)
     {
         var r = Load(RouterKey(p));
-        if (r.Count > 0 && Proto.NowMs() - Proto.L(r, "at") < RouterFreshMs) return Proto.D(r, "score");
+        if (r.Count > 0 && Proto.NowMs() - Proto.L(r, "at") < RouterFreshMs)
+        {
+            var (du, dd) = Dirs(p, "router");
+            var d = sending ? du : dd;
+            return d > 0 ? d : Proto.D(r, "score");
+        }
         var ip = p.Ip;
         if (ip == null || Proto.RouteOf(ip) != "router") return 0;
         double v = sending ? Speed.Upload(ip, 2, 4) : Speed.Download(ip, 2, 4);
@@ -1498,7 +1587,7 @@ public static class RouteSwitch
         return v;
     }
 
-    static List<Cand> Candidates(Peer p)
+    static List<Cand> Candidates(Peer p, bool? sending = null)
     {
         var all = Load("rs_" + p.Id);
         var list = new List<Cand>();
@@ -1514,6 +1603,14 @@ public static class RouteSwitch
             bool fresh = Proto.NowMs() - Proto.L(o, "at") < DirectFreshMs;
             bool good = Proto.B(o, "ok") && Proto.D(o, "score") >= SlowMbps && fresh;
             double score = good ? Proto.D(o, "score") : Math.Max(Proto.D(o, "lastOk"), Proto.D(o, "score"));
+            // By direction (v0.1.22+ records): this PC sending uses PC → phone, receiving uses phone → PC, each the
+            // average of the last 3 results, so one unlucky run can't flip the choice.
+            if (good && sending != null)
+            {
+                var (du, dd) = Dirs(p, route);
+                var d = sending == true ? du : dd;
+                if (d > 0) score = d;
+            }
             if (score <= 0) continue;
             list.Add(new Cand(route, score, !good));
         }
@@ -1524,7 +1621,7 @@ public static class RouteSwitch
     static List<Cand> Decide(Peer p, long bytes, bool sending, out string why)
     {
         why = "";
-        var cands = Candidates(p);
+        var cands = Candidates(p, sending);
         if (cands.Count == 0)
         {
             // No record for this pair yet: big jobs try Wi-Fi Direct (the transfer itself becomes the measurement).
@@ -1585,6 +1682,8 @@ public static class RouteSwitch
         if (p.ManualRoute != null) { Busy(p); return p.ActiveRoute != null; }
         if (!Enabled || p.Plat != "android" || bytes < (64L << 20)) return false;
         if (p.ActiveRoute != null) { Busy(p); return true; }
+        // On the phone's own hotspot already: a direct link that keeps the PC online. Nothing to switch to.
+        if (p.ViaItsHotspot) { Dbg.Log("route", $"on {p.Name}'s own hotspot: staying"); return false; }
         // No test before a transfer any more (v0.1.22): it could leave the job stuck at "Queued". The transfer itself
         // is the measurement; a slow one offers a speed test in its card.
         List<Cand> order;
@@ -1822,6 +1921,12 @@ public static class RouteSwitch
         finally { p.Remove(item); Node.Send(p, Proto.Obj(("t", "route_setup_end"))); }
         Say(p, $"{label} closed after 5 min with nothing sent, to give {(who == "this PC" ? "this PC" : who)} its internet back. The next transfer sets it up again.");
         Deactivate(p, rejoinHome: true, quiet: true);
+        // Once ever: the road that gives speed and keeps this PC online, for those who want it.
+        if (who == "this PC" && !Settings.GetBool("tip_phone_ap", false))
+        {
+            Settings.SetBool("tip_phone_ap", true);
+            Say(p, $"Tip: turn on {p.Name}'s own hotspot (on 5 GHz, sharing its Wi-Fi) and connect this PC to it once. You get about Wi-Fi Direct's speed, and this PC keeps its internet.");
+        }
         return true;
     }
     public static void Idle(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
@@ -1899,6 +2004,7 @@ public static class RouteSwitch
         if (Hotspot.CardProblem() is { } bad) { LastFail = bad; Say(p, $"Hotspot: {bad}"); return false; }
         Step = "starting the PC hotspot";
         Say(p, "Switching to the PC hotspot (the PC keeps its internet)…");
+        Hotspot.PhoneBand = () => Race.PhoneBandOnHotspot(p);
         var (ssid, pass) = Hotspot.Credentials();
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
         if (hr.Error != null) { LastFail = hr.Error; Say(p, hr.Error); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
@@ -2137,7 +2243,11 @@ public static class RouteSwitch
     {
         var arr = new JsonArray();
         foreach (var (route, mbps, ok, at) in Summary(p))
-            arr.Add(Proto.Obj(("route", route), ("mbps", mbps), ("ok", ok), ("at", at), ("hist", new JsonArray(Earlier(p, route).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()))));
+        {
+            var (du, dd) = Dirs(p, route);
+            arr.Add(Proto.Obj(("route", route), ("mbps", mbps), ("ok", ok), ("at", at), ("hist", new JsonArray(Earlier(p, route).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())),
+                ("pcToPhone", du), ("phoneToPc", dd)));
+        }
         return Proto.Obj(("t", "results_table"), ("routes", arr));
     }
 

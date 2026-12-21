@@ -332,6 +332,12 @@ public sealed class Peer : Notify
     public readonly System.Collections.Concurrent.BlockingCollection<OutgoingJob> Queue = new();
     public Thread? Worker;
 
+    /// <summary>The phone's own hotspot address, when it hosts one (its system hotspot, e.g. sharing its Wi-Fi).</summary>
+    public volatile string ApIp = "";
+    /// <summary>This PC is connected to the phone's own hotspot: the "router" is the phone itself.</summary>
+    public bool ViaItsHotspot => ApIp.Length > 0 && Control?.C.RemoteIp == ApIp;
+    /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
+    public string RouteName => ViaItsHotspot && Route == "router" ? $"{Name}'s hotspot" : Proto.RouteLabel(Route);
     public bool Visible => Online || BtNearby;
     public bool Online => Control != null || Proto.NowMs() - Interlocked.Read(ref LastSeen) < 8000;
     public string DisplayName => Name;
@@ -343,10 +349,10 @@ public sealed class Peer : Notify
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
     public string StatusText => Control != null
-        ? ManualRoute == null ? $"Online · {Proto.RouteLabel(Route)} (Auto)"
-          : ManualRoute == Route ? $"Online · {Proto.RouteLabel(Route)} (chosen)"
+        ? ManualRoute == null ? $"Online · {RouteName} (Auto)"
+          : ManualRoute == Route ? $"Online · {RouteName} (chosen)"
           : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
-          : $"Online · {Proto.RouteLabel(Route)} now · {Proto.RouteLabel(ManualRoute)} chosen"
+          : $"Online · {RouteName} now · {Proto.RouteLabel(ManualRoute)} chosen"
         : Online ? "Connecting…"
         : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
@@ -375,7 +381,7 @@ public sealed class Peer : Notify
                 ResultItem r => r.Title,
                 RouteAskItem => "Choose how to send",
                 SwitchItem s => s.Text,
-                _ => Control != null ? $"Online · {Proto.RouteLabel(Route)}" : Online ? "Online"
+                _ => Control != null ? $"Online · {RouteName}" : Online ? "Online"
                     : BtNearby ? "Nearby · Bluetooth" : LastSeenText
             });
         }

@@ -66,12 +66,14 @@ object Speed {
                 if (Budget.active) { SpeedState.line("$label: no data gets through ($why); skipping"); return Triple(0.0, 0.0, first) }
             }
             // A link joined a moment ago often needs a few seconds before data flows: settle, then knock once more.
-            if (upload(ip, 1, first, factory) <= 0 && Budget.active && !Budget.over()) {
+            // (It answered at the first knock: no warm-up second.)
+            if (tries > 1 && upload(ip, 1, first, factory) <= 0 && Budget.active && !Budget.over()) {
                 SpeedState.line("$label: settling in…")
                 Budget.sleep(3000)
                 upload(ip, 1, first, factory)
             }
         }
+        SpeedState.line("$label: measuring upload, then download (about ${secs0 * 2 + 2} s)…")
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
@@ -363,6 +365,10 @@ object SpeedState {
         if (p.plat != "windows") {
             // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot), within 90 s.
             running.value = true
+            // A numbered divider before every test, so logs show where each one starts.
+            val pr = Core.ctx.prefs(); val n = pr.getInt("test_no", 0) + 1; pr.edit().putInt("test_no", n).apply()
+            val what = if (route == "all") "All routes" else "${label(route)} only"
+            line("${Logs.DIVIDER} Test $n · ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())} · $what ${Logs.DIVIDER}")
             thread(isDaemon = true) {
                 Budget.start(LIMIT_MS)
                 try { PhoneSwitch.runTest(p, route) }

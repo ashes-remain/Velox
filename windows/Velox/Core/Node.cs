@@ -547,6 +547,7 @@ public static class Node
             p0.Version = Proto.S(j, "ver", p0.Version);
             cc.Peer = p0;
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
+            p0.ApIp = Proto.S(j, "ap");
             var hw = Proto.S(j, "hw");
             if (hw.Length > 0)
             {
@@ -663,6 +664,11 @@ public static class Node
                 break;
             case "route_close": Bg(() => { if (!Race.Running) RouteSwitch.Deactivate(p); }, "back-to-router"); break;
             case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
+            case "apk_req":
+                // The phone runs an older Velox and asks for this PC's app: send it as a normal transfer.
+                if (ApkShare.File() is { } apkF) { Sender.Enqueue(p, $"Velox {Proto.Version}.apk", Files.Gather(new[] { apkF })); p.Add(new InfoItem($"{p.Name} asked for Velox {Proto.Version}: sending it")); }
+                else Send(p, Proto.Obj(("t", "note"), ("text", "This PC's Velox doesn't carry the Android app: tap \"Velox is out\" to get it from GitHub")));
+                break;
             case "update_please":
             {
                 // The other device runs a newer Velox and asks this PC to update: the update bar opens Releases here.
@@ -670,7 +676,7 @@ public static class Node
                 if (Logs.NewerThan(v, Proto.Version))
                 {
                     if (Logs.Newer == null || Logs.NewerThan(v, Logs.Newer)) Logs.Newer = v;
-                    p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (the yellow bar opens Releases)"));
+                    p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (tap the yellow bar to download it)"));
                 }
                 break;
             }

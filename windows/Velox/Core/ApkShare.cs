@@ -58,7 +58,13 @@ public static class ApkShare
             var path = sb.ToString().Split(' ').ElementAtOrDefault(1) ?? "/";
             var apk = Apk;
             byte[] body; string type, extra = "";
-            if (apk != null && path.StartsWith("/velox.apk"))
+            if (path.StartsWith("/velox-id"))
+            {
+                // Who is this? A phone on a hotspot whose name Android hides checks it's the PC it expects.
+                type = "application/json";
+                body = Encoding.UTF8.GetBytes(Proto.Obj(("id", Node.MyId), ("name", Node.MyName)).ToJsonString());
+            }
+            else if (apk != null && path.StartsWith("/velox.apk"))
             {
                 body = apk; type = "application/vnd.android.package-archive";
                 extra = $"Content-Disposition: attachment; filename=\"Velox-{Proto.Version}.apk\"\r\n";

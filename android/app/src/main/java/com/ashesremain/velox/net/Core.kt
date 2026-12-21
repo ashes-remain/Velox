@@ -401,7 +401,7 @@ object Core {
 
     fun hello(once: Boolean = false) = Proto.obj(
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
-        "hw" to myHw, "enc" to 0
+        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: "")
     )
 
     // ---------------- server ----------------
@@ -709,7 +709,7 @@ object Core {
                 Receiver.cancel(xfer, notify = false)
                 Sender.cancelRemote(xfer, p.name)
             }
-            "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo()))
+            "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo(), "ap" to (Routes.ownApIp() ?: "")))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> thread(isDaemon = true) {
                 if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "p2p_failed", "reason" to "busy with another setup"))
@@ -754,6 +754,7 @@ object Core {
             "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
             "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
             "clear_chat" -> thread(isDaemon = true) { clearChat(p, j.optBoolean("speeds"), fromPeer = true) }
+            "apk_req" -> thread(isDaemon = true) { askToUpdate(p) }
             "update_please" -> {
                 val v = j.optString("ver")
                 if (Logs.newerThan(v, Proto.VERSION)) {
@@ -828,6 +829,12 @@ object Core {
             ctx.prefs().edit().putString("clr_${p.id}", if (speeds) "speeds" else "chat").apply()
         p.add(InfoEvent(if (fromPeer) "${p.name} cleared this chat on both devices" else "Chat cleared on both devices", remote = true))
         publish()
+    }
+
+    /** This phone runs the older Velox: ask [p] (newer) to send its app now; with no answer, GitHub's file. */
+    fun requestApk(p: Peer, c: Context) {
+        if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: it arrives as a file here, open it to update"))
+        else android.os.Handler(android.os.Looper.getMainLooper()).post { Logs.downloadApk(c) }
     }
 
     /** This device runs the newer Velox: tell [p] to update (another phone also gets this phone's installer). */

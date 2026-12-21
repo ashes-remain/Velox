@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
@@ -223,8 +224,8 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 val newer by Logs.newer.collectAsState()
                 newer?.let { v ->
-                    Text("Velox $v is out · tap for Releases", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        modifier = Modifier.clickable { openReleases(ctxOf()) }.padding(bottom = 4.dp))
+                    Text("Velox $v is out · tap to download it", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.clickable { Logs.downloadApk(ctxOf()) }.padding(bottom = 4.dp))
                 }
                 Text("Ready to receive as ${Core.myName}", color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 val band = link.optString("band")
@@ -390,8 +391,12 @@ fun TableCard(p: Peer) {
                 Text((if (o.optBoolean("ok")) SpeedState.mb(o.optDouble("mbps")) else "failed") + " · " + ago(o.optLong("at")),
                     color = if (win) Yellow else TextLo, fontSize = 13.sp)
             }
+            // Both directions (average of the last 3), from the PC's table.
+            val toPhone = o.optDouble("pcToPhone", 0.0); val toPc = o.optDouble("phoneToPc", 0.0)
+            if (toPhone > 0 || toPc > 0)
+                Text("PC → this phone ${SpeedState.fmt(toPhone / 8)} · this phone → PC ${SpeedState.fmt(toPc / 8)} MB/s", color = TextLo, fontSize = 11.sp)
             // The tiny history: the earlier results (up to 2, within 30 days), so one bad test can't hide a good route.
-            o.optJSONArray("hist")?.takeIf { it.length() > 0 }?.let { h ->
+            else o.optJSONArray("hist")?.takeIf { it.length() > 0 }?.let { h ->
                 Text("before: " + (0 until h.length()).joinToString(" · ") { SpeedState.fmt(h.optDouble(it) / 8) } + " MB/s",
                     color = TextLo, fontSize = 11.sp)
             }
@@ -484,13 +489,14 @@ fun Chat(peerId: String, onBack: () -> Unit, onTest: () -> Unit) {
             val theyOld = Logs.newerThan(Proto.VERSION, p.version)
             val c = ctxOf()
             Text(
-                if (!theyOld) "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: update this phone · tap for Releases"
+                if (!theyOld) "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: update this phone · tap to get it from ${p.name}"
                 else if (p.plat == "android") "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: ${p.name} needs the update · tap to send it Velox ${Proto.VERSION}"
                 else "${p.name} runs Velox ${p.version}, this phone ${Proto.VERSION}: ${p.name} needs the update · tap to tell ${p.name}",
                 color = Color(0xFF17140A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Yellow)
                     .clickable {
-                        if (!theyOld) openReleases(c)
+                        // Older here: the newer device sends its app over Velox (no internet, no Releases page).
+                        if (!theyOld) Thread { Core.requestApk(p, c) }.start()
                         else Thread { Core.askToUpdate(p) }.start()
                     }.padding(10.dp)
             )
@@ -871,7 +877,14 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                             cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox log", Dbg.text()))
                             android.widget.Toast.makeText(act, "Debug log copied: paste it to Claude", android.widget.Toast.LENGTH_SHORT).show()
                         })
-                        DropdownMenuItem(text = { Text("Collect both logs") }, onClick = {
+                        DropdownMenuItem(text = { Text("Both logs: latest test") }, onClick = {
+                            more = false
+                            Thread {
+                                val f = Logs.collectBoth(p, latest = true)
+                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Latest test's logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
+                            }.start()
+                        })
+                        DropdownMenuItem(text = { Text("Both logs: everything") }, onClick = {
                             more = false
                             Thread {
                                 val f = Logs.collectBoth(p)
@@ -970,8 +983,10 @@ fun LinkLine(who: String, l: JSONObject) {
 fun RaceCard(r: JSONObject) {
     VCard {
         Text("Route race", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        val winner = r.optString("winner")
         val arr = r.optJSONArray("routes")
+        // A test of one route has nothing to beat: no "FASTEST" on it.
+        val okCount = if (arr == null) 0 else (0 until arr.length()).count { arr.getJSONObject(it).optBoolean("ok") }
+        val winner = if (okCount > 1) r.optString("winner") else ""
         if (arr != null) for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             val route = o.optString("route")
@@ -1319,17 +1334,20 @@ fun ManualJoinBanner() {
     }
 }
 
-/** The chat's ⋮ menu: Clear chat (on both devices; received files stay). */
+/** The red bin next to the route picker: Clear chat (on both devices; received files stay). Long-press says what it does. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ChatMenu(p: Peer) {
-    var more by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf(false) }
     var speeds by remember { mutableStateOf(false) }
-    Box {
-        RoundButton(Icons.Filled.MoreVert, "More") { more = true }
-        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-            DropdownMenuItem(text = { Text("Clear chat…") }, onClick = { more = false; speeds = false; ask = true })
-        }
+    val ctx = LocalContext.current
+    Box(
+        Modifier.size(44.dp).clip(CircleShape).background(Surface1)
+            .combinedClickable(onClick = { speeds = false; ask = true },
+                onLongClick = { Toast.makeText(ctx, "Clear chat", Toast.LENGTH_SHORT).show() }),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Outlined.Delete, "Clear chat", tint = Red)
     }
     if (ask) AlertDialog(
         onDismissRequest = { ask = false },

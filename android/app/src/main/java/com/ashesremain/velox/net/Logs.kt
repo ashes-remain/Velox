@@ -20,13 +20,24 @@ object Logs {
      * Gets the other device's debug log, puts it after this one's in one file (Download/Velox) and on the
      * clipboard, ready to share. Null if nothing could be written.
      */
-    fun collectBoth(p: Peer): File? {
+    const val DIVIDER = "━━━━━━"
+
+    /** Marks the last test in a section "(newest)"; with [latest], keeps only that test onwards. */
+    fun sections(log: String, latest: Boolean): String {
+        val lines = log.split('\n').toMutableList()
+        val last = lines.indexOfLast { it.contains("$DIVIDER Test ") }
+        if (last < 0) return log
+        lines[last] = lines[last].trimEnd() + " (newest)"
+        return (if (latest) lines.drop(last) else lines).joinToString("\n")
+    }
+
+    fun collectBoth(p: Peer, latest: Boolean = false): File? {
         val f = CompletableFuture<org.json.JSONObject>()
         Core.pending["log:" + p.id] = f
         val theirs = try {
             if (Core.send(p, Proto.obj("t" to "log_req"))) f.get(8, TimeUnit.SECONDS).optString("text") else "(${p.name} isn't connected)"
         } catch (_: Exception) { "(${p.name} didn't answer)" } finally { Core.pending.remove("log:" + p.id) }
-        val text = "===== ${Core.myName} =====\n${Dbg.text()}\n\n===== ${p.name} =====\n$theirs\n"
+        val text = "===== ${Core.myName} =====\n${sections(Dbg.text(), latest)}\n\n===== ${p.name} =====\n${sections(theirs, latest)}\n"
         try {
             val cm = Core.ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             android.os.Handler(android.os.Looper.getMainLooper()).post { cm.setPrimaryClip(ClipData.newPlainText("Velox logs", text)) }
@@ -50,12 +61,43 @@ object Logs {
             val a = JSONArray(c.inputStream.bufferedReader().readText())
             var best: String? = null
             for (i in 0 until a.length()) {
-                val v = a.getJSONObject(i).optString("tag_name").removePrefix("v").substringBefore("-")
-                if (newerThan(v, best ?: Proto.VERSION)) best = v
+                val r = a.getJSONObject(i)
+                val v = r.optString("tag_name").removePrefix("v").substringBefore("-")
+                if (newerThan(v, best ?: Proto.VERSION)) {
+                    best = v
+                    val assets = r.optJSONArray("assets")
+                    if (assets != null) for (k in 0 until assets.length()) assets.getJSONObject(k).let { if (it.optString("name").endsWith(".apk")) apkUrl = it.optString("browser_download_url") }
+                }
             }
             newer.value = best
             Dbg.log("update", "latest on GitHub: ${best ?: "this one"}")
         } catch (e: Exception) { Dbg.log("update", "check failed: ${e.message}") }
+    }
+
+    /** The newer release's .apk on GitHub (the file itself, not the page). */
+    @Volatile var apkUrl: String? = null
+
+    /**
+     * Downloads the newer Velox straight into Download/Velox (Android's downloader: a notification shows its progress;
+     * tapping it opens the installer). Falls back to the Releases page if there's no file to fetch.
+     */
+    fun downloadApk(ctx: Context, url: String? = apkUrl) {
+        if (url == null) { openReleasesPage(ctx); return }
+        try {
+            val name = url.substringAfterLast('/')
+            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            dm.enqueue(android.app.DownloadManager.Request(android.net.Uri.parse(url))
+                .setTitle(name).setDescription("Velox update")
+                .setMimeType("application/vnd.android.package-archive")
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Velox/$name"))
+            android.widget.Toast.makeText(ctx, "Downloading $name into Download/Velox…", android.widget.Toast.LENGTH_SHORT).show()
+            Dbg.log("update", "downloading $url")
+        } catch (e: Exception) { Dbg.log("update", "download: ${e.message}"); openReleasesPage(ctx) }
+    }
+
+    fun openReleasesPage(ctx: Context) {
+        try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
 
     /** "0.1.14" > "0.1.13" (numbers compared, not text). */

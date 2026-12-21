@@ -346,11 +346,8 @@
                                 <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
                                 <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
                             </ComboBox>
-                            <Button x:Name="ChatMoreBtn" Style="{StaticResource Btn}" Content="⋯" Padding="12,4" Margin="8,0,0,0" Click="OnChatMore" ToolTip="More">
-                                <Button.ContextMenu>
-                                    <ContextMenu><MenuItem Header="Clear chat…" Click="OnClearChat"/></ContextMenu>
-                                </Button.ContextMenu>
-                            </Button>
+                            <Button x:Name="ClearChatBtn" Style="{StaticResource Btn}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                    FontWeight="Normal" FontSize="15" Foreground="{StaticResource Red}" Padding="11,6" Margin="8,0,0,0" Click="OnClearChat" ToolTip="Clear chat"/>
                         </StackPanel>
                         <StackPanel>
                             <TextBlock x:Name="PeerName" FontSize="20" FontWeight="Bold"/>
@@ -418,7 +415,8 @@
                                     <ContextMenu>
                                         <MenuItem x:Name="EnduranceItem" Header="60 s endurance" Click="OnEndurance"/>
                                         <MenuItem Header="Copy debug log" Click="OnCopyLog"/>
-                                        <MenuItem Header="Collect both logs" Click="OnBothLogs"/>
+                                        <MenuItem Header="Both logs: latest test" Click="OnLatestLogs"/>
+                                        <MenuItem Header="Both logs: everything" Click="OnBothLogs"/>
                                         <MenuItem Header="Export history" Click="OnExport"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
@@ -433,10 +431,16 @@
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
                                             <StackPanel Margin="0,0,0,8">
-                                                <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="12" FontWeight="Bold" Foreground="{Binding ValueBrush}"/>
-                                                    <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{Binding NameBrush}" FontWeight="{Binding Weight}"/>
-                                                </DockPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Name}" FontSize="12" Foreground="{Binding NameBrush}" FontWeight="{Binding Weight}" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12" FontWeight="Bold" Foreground="{Binding ValueBrush}"/>
+                                                </Grid>
+                                                <TextBlock Text="{Binding Detail}" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                           Visibility="{Binding HasDetail, Converter={StaticResource Vis}}"/>
                                                 <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="5" Margin="0,4,0,0" BorderThickness="0"
                                                              Background="{StaticResource Surface2}" Foreground="{Binding BarBrush}"/>
                                             </StackPanel>

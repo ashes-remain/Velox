@@ -123,6 +123,8 @@ public partial class MainWindow : Window
         public string Name { get; init; } = "";
         public string Value { get; init; } = "";
         public double Percent { get; init; }
+        public string Detail { get; init; } = "";
+        public bool HasDetail => Detail.Length > 0;
         public System.Windows.Media.Brush NameBrush { get; init; } = null!;
         public System.Windows.Media.Brush ValueBrush { get; init; } = null!;
         public System.Windows.Media.Brush BarBrush { get; init; } = null!;
@@ -148,8 +150,8 @@ public partial class MainWindow : Window
             bars.Add(new RouteBar
             {
                 Name = Race.Label(route) + (win ? " · best" : ""),
-                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : "")
-                    + (RouteSwitch.Earlier(p, route) is { Count: > 0 } h ? $"  (before: {string.Join(" · ", h.Select(x => Fmt.N(x / 8)))})" : ""),
+                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : ""),
+                Detail = DirText(p, route),
                 Percent = best > 0 && e.ok ? Math.Clamp(e.mbps / best * 100, 2, 100) : 0,
                 NameBrush = (System.Windows.Media.Brush)res[win ? "TextHi" : "TextLo"],
                 ValueBrush = (System.Windows.Media.Brush)res[win ? "Yellow" : e.ok ? "TextLo" : "Red"],
@@ -162,6 +164,14 @@ public partial class MainWindow : Window
         LastTestAge.Text = at > 0 ? Ago(at) : "";
         var b = RouteSwitch.BestOf(p);
         VerdictText.Text = b is { } bb ? $"Best: {Race.Label(bb.route)} at {Fmt.N(bb.mbps / 8)} MB/s" : "";
+    }
+
+    /// <summary>Both directions (average of the last 3), e.g. "PC → RM11 113 · RM11 → PC 65.3 MB/s".</summary>
+    static string DirText(Peer p, string route)
+    {
+        var (u, d) = RouteSwitch.Dirs(p, route);
+        if (u <= 0 && d <= 0) return RouteSwitch.Earlier(p, route) is { Count: > 0 } h ? $"before: {string.Join(" · ", h.Select(x => Fmt.N(x / 8)))} MB/s" : "";
+        return $"PC → {p.Name} {Fmt.N(u / 8)} · {p.Name} → PC {Fmt.N(d / 8)} MB/s";
     }
 
     static string Ago(long ms)
@@ -524,7 +534,7 @@ public partial class MainWindow : Window
             // one it opens Releases.
             VersionText.Text = phoneOld
                 ? $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: {p.Name} needs the update · click to tell {p.Name}"
-                : $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: update this PC · click for Releases";
+                : $"{p.Name} runs Velox {p.Version}, this PC {Proto.Version}: update this PC · click to download it";
             VersionBar.Visibility = Visibility.Visible;
         }
         else VersionBar.Visibility = Visibility.Collapsed;
@@ -562,23 +572,29 @@ public partial class MainWindow : Window
             else p.Add(new InfoItem(sent ? $"Asked {p.Name} to update to Velox {Proto.Version}" : $"{p.Name} isn't connected; update it from Releases"));
             return;
         }
-        Velox.Core.Logs.OpenReleases();
+        // This PC is the older one (or GitHub has a newer Velox): get the file itself, no Releases page.
+        var who = p;
+        Velox.Core.Logs.DownloadExe(m => { if (who != null) who.Add(new InfoItem(m)); else Node.Say(m); });
     }
 
     void ShowUpdate()
     {
         var v = Velox.Core.Logs.Newer;
         UpdateBar.Visibility = v != null ? Visibility.Visible : Visibility.Collapsed;
-        if (v != null) UpdateText.Text = $"Velox {v} is out · click for Releases";
+        if (v != null) UpdateText.Text = $"Velox {v} is out · click to download it";
     }
 
-    void OnBothLogs(object sender, RoutedEventArgs e)
+    void OnBothLogs(object sender, RoutedEventArgs e) => BothLogs(false);
+    void OnLatestLogs(object sender, RoutedEventArgs e) => BothLogs(true);
+
+    /// <summary>Both devices' logs in one file; [latest]: only from the newest test on (the usual thing to send).</summary>
+    void BothLogs(bool latest)
     {
         var p = _peer; if (p == null) return;
-        AddSpeedLine($"Collecting this PC's and {p.Name}'s logs…");
+        AddSpeedLine($"Collecting this PC's and {p.Name}'s logs{(latest ? " (latest test)" : "")}…");
         Task.Run(() =>
         {
-            var f = Velox.Core.Logs.CollectBoth(p, out var text);
+            var f = Velox.Core.Logs.CollectBoth(p, out var text, latest);
             Ui.Run(() =>
             {
                 try { Clipboard.SetText(text); } catch { }
@@ -611,7 +627,6 @@ public partial class MainWindow : Window
 
     void OnMore(object sender, RoutedEventArgs e) { MoreBtn.ContextMenu.PlacementTarget = MoreBtn; MoreBtn.ContextMenu.IsOpen = true; }
 
-    void OnChatMore(object sender, RoutedEventArgs e) { ChatMoreBtn.ContextMenu.PlacementTarget = ChatMoreBtn; ChatMoreBtn.ContextMenu.IsOpen = true; }
 
     /// <summary>Clear chat: on both devices; received files stay. A checkbox also forgets the speed results.</summary>
     void OnClearChat(object sender, RoutedEventArgs e)
