@@ -76,7 +76,7 @@
             <Border CornerRadius="14" Padding="12,10" Margin="0,6" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" MaxWidth="520" MinWidth="360" HorizontalAlignment="Center">
                 <StackPanel>
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Skip" Click="OnSetupSkip" Margin="10,0,0,0" Padding="14,4"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="{Binding Button}" Click="OnSetupSkip" Margin="10,0,0,0" Padding="14,4"/>
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Left}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Margin="10,0,0,0"/>
                         <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource TextHi}" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -162,6 +162,10 @@
                     <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Margin="0,6,0,0"/>
                     <TextBlock Text="{Binding DetailText}" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding RouteText}" FontSize="12" Foreground="{StaticResource TextLo}"/>
+                    <DockPanel Margin="0,6,0,0" Visibility="{Binding ShowSlow, Converter={StaticResource Vis}}">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Padding="10,3" Content="Run a speed test" Click="OnSlowTest"/>
+                        <TextBlock Text="⚡ Slower than 50 MB/s" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center"/>
+                    </DockPanel>
                     <TextBlock Text="Moved or deleted" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Red}"
                                Visibility="{Binding Gone, Converter={StaticResource Vis}}"/>
                     <WrapPanel Margin="0,8,0,0">
@@ -256,7 +260,10 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type core:Peer}">
-                            <Grid>
+                            <Grid Background="Transparent">
+                                <Grid.ContextMenu>
+                                    <ContextMenu><MenuItem Header="Remove device…" Click="OnRemoveDevice"/></ContextMenu>
+                                </Grid.ContextMenu>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="46"/>
                                     <ColumnDefinition Width="*"/>

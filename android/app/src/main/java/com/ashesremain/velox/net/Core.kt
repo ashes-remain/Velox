@@ -94,6 +94,27 @@ class TransferEvent(
     /** Bytes that were already on the other side (skipped): shown in progress, not in speed. */
     @Volatile var skipped = 0L
 
+    // ---- "⚡ Slower than 50 MB/s · [Run a speed test]" (v0.1.22): once per transfer, never for a chosen route ----
+    @Volatile var slowDismissed = false
+    private var slowShown = false
+    private var sAt = 0L; private var sBytes = 0L; private var slowSince = 0L; private var recent = -1.0
+
+    /** Called about once a second by the card. */
+    fun showSlow(allowed: () -> Boolean): Boolean {
+        if (finished || paused || startMs == 0L || slowDismissed) return false
+        val t = now(); val sh = shown()
+        if (sAt == 0L) { sAt = t; sBytes = sh; return false }
+        if (t - sAt >= 5000) { recent = (sh - sBytes) * 8.0 / (t - sAt) / 1000.0; sAt = t; sBytes = sh }
+        if (recent < 0) return false
+        if (recent >= 400.0) { if (slowShown) slowDismissed = true; slowSince = 0; return false }   // recovered: gone for good
+        if (slowSince == 0L) slowSince = t
+        if (t - slowSince < 15_000) return false
+        if (recent > 0 && (total - sh).coerceAtLeast(0) * 8.0 / (recent * 1_000_000) < 60) return false   // under a minute left
+        if (!slowShown && !allowed()) return false
+        slowShown = true
+        return true
+    }
+
     fun shown(): Long { val c = confirmed.get(); return if (c >= 0) c else done.get() }
     fun activeMs(): Long {
         if (startMs == 0L) return 0
@@ -233,6 +254,28 @@ object Core {
     private const val TAG = "Velox"
     lateinit var ctx: Context
     lateinit var myId: String
+    /** This phone's identity for Velox, hashed (Android's ID for this app): the same after a reinstall. */
+    @Volatile var myHw = ""
+
+    @android.annotation.SuppressLint("HardwareIds")
+    private fun hwId(): String = try {
+        val a = android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID) ?: ""
+        if (a.isEmpty()) "" else java.security.MessageDigest.getInstance("SHA-256").digest(a.toByteArray())
+            .joinToString("") { "%02x".format(it) }.take(16)
+    } catch (_: Exception) { "" }
+
+    /** Removes a device from this phone: its chat, records and route results. If it comes back, it shows up as new. */
+    fun forget(q: Peer, quiet: Boolean = false) {
+        peerMap.remove(q.id)
+        try { q.control?.close() } catch (_: Exception) {}
+        try { History.clear(q) } catch (_: Exception) {}
+        val pr = ctx.prefs()
+        val e = pr.edit()
+        for (k in pr.all.keys) if (k.endsWith("_" + q.id) || k.contains("_" + q.id + "_")) e.remove(k)
+        e.apply()
+        if (!quiet) Dbg.log("devices", "removed ${q.name}")
+        publish()
+    }
     @Volatile var myName: String = Build.MODEL ?: "Android"
     private val peerMap = ConcurrentHashMap<String, Peer>()
     val peers = MutableStateFlow<List<Peer>>(emptyList())
@@ -250,7 +293,15 @@ object Core {
         started = true
         ctx = context.applicationContext
         val prefs = ctx.getSharedPreferences("velox", Context.MODE_PRIVATE)
+        myHw = hwId()
+        // Settings restored onto another phone (a backup): that ID belongs to the old phone, so take a new one.
+        val idHw = prefs.getString("id_hw", "") ?: ""
+        if (idHw.isNotEmpty() && myHw.isNotEmpty() && idHw != myHw) {
+            prefs.edit().remove("id").apply()
+            android.util.Log.i("Velox", "settings came from another phone: new device ID")
+        }
         myId = prefs.getString("id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
+        if (myHw.isNotEmpty() && idHw != myHw) prefs.edit().putString("id_hw", myHw).apply()
         myName = prefs.getString("name", null) ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
         Proto.autoBuffers = prefs.getBoolean("lab_auto_buf", false)
         try {
@@ -349,7 +400,8 @@ object Core {
     fun peerFor(id: String): Peer = peerMap.getOrPut(id) { Peer(id) }
 
     fun hello(once: Boolean = false) = Proto.obj(
-        "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once
+        "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
+        "hw" to myHw, "enc" to 0
     )
 
     // ---------------- server ----------------
@@ -584,6 +636,18 @@ object Core {
             p.plat = j.optString("plat", p.plat)
             p.version = j.optString("ver", p.version)
             cc.peer = p
+            // The same device under an older ID (Velox reinstalled there): one entry, not two.
+            val hw = j.optString("hw")
+            if (hw.isNotEmpty()) {
+                val pr = ctx.prefs()
+                if (pr.getString("hw_${p.id}", "") != hw) pr.edit().putString("hw_${p.id}", hw).apply()
+                for (q in peerMap.values.toList()) if (q.id != p.id && q.control == null && pr.getString("hw_${q.id}", "") == hw) {
+                    Dbg.log("devices", "${q.name} came back with a new ID (reinstalled): the old entry goes")
+                    val old = pr.getString("rs_${q.id}", null)
+                    if (old != null && !pr.contains("rs_${p.id}")) pr.edit().putString("rs_${p.id}", old).apply()
+                    forget(q, quiet = true)
+                }
+            }
             if (!j.optBoolean("once")) {
                 val old = p.control
                 // Both sides may dial at once. Keep the link dialed by the lower id, unless the new one is a
@@ -627,7 +691,9 @@ object Core {
             "ka" -> {}
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
+            "inet_q" -> cc.send(Proto.obj("t" to "inet_a", "ok" to KeepAlive.online()))
             "msg" -> {
+                KeepAlive.touch(p)
                 // A message sent again after a reconnect isn't shown twice.
                 val mid = j.optString("id")
                 if (mid.isEmpty() || p.events.value.none { it is TextEvent && it.id == mid })
@@ -714,6 +780,7 @@ object Core {
     /** Sends a message, or keeps it (with a clock) until the device is connected. Never lost. */
     fun sendText(p: Peer, text: String) {
         val e = TextEvent(true, text)
+        KeepAlive.touch(p)
         if (!send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
             e.pending = true
             if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { Sender.autoConnect(p) }

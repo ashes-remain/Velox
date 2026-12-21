@@ -321,8 +321,10 @@ public static class Beacon
             var payload = new[] { OpJoinCreds }.Concat(IdBytes()).Concat(Encoding.UTF8.GetBytes(hr.Ssid)).Append((byte)0)
                 .Concat(Encoding.UTF8.GetBytes(hr.Pass)).ToArray();
             using (OpenPhone(p, payload)) { }
-            var end = Proto.NowMs() + ms;
-            while (Proto.NowMs() < end)
+            // Inside a test or setup, its time limit counts too: a leg the test gave up on must stop here, not keep
+            // waiting while the next route is set up (seen: the hotspot and Wi-Fi Direct set up at once).
+            var end = Proto.NowMs() + (Budget.Active ? Budget.Cap(ms) : ms);
+            while (Proto.NowMs() < end && !(Budget.Active && Budget.Over))
             {
                 var real = Node.AllPeers().FirstOrDefault(x => x.ActiveRoute == "hotspot" && x.Control != null &&
                     (x.Id == p.Id || (p.Bt != null && x.Id.Replace("-", "").StartsWith(p.Bt.Prefix))));
@@ -333,7 +335,7 @@ public static class Beacon
                 }
                 Thread.Sleep(500);
             }
-            p.Add(new InfoItem("The phone didn't join the hotspot within 45 s"));
+            if (!(Budget.Active && Budget.Stopped)) p.Add(new InfoItem($"The phone didn't join the hotspot within {ms / 1000} s"));
             HotspotForBt = false;
             if (!Node.AllPeers().Any(x => x.ActiveRoute == "hotspot")) Hotspot.StopAsync().GetAwaiter().GetResult();
             return false;

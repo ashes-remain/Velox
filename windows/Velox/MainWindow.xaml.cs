@@ -375,6 +375,41 @@ public partial class MainWindow : Window
 
     void OnRetryItem(object sender, RoutedEventArgs e) { if (ItemOf(sender) is { } it) it.WantRetry = true; }
 
+    /// <summary>Right-click a device → Remove device…: its chat, records and results go (it can come back as new).</summary>
+    void OnRemoveDevice(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not Peer p) return;
+        var note = p.Online ? $"\n{p.Name} is online now, so it will show up again (as new)." : "";
+        if (MessageBox.Show(this, $"Remove {p.Name}?\nIts chat, transfer records and speed results on this PC are deleted.{note}",
+                "Velox", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (ReferenceEquals(_peer, p)) { _peer = null; }
+        Node.Forget(p);
+    }
+
+    /// <summary>"Slower than 50 MB/s · Run a speed test": pauses the transfer on both sides, tests, then resumes on the winner.</summary>
+    void OnSlowTest(object sender, RoutedEventArgs e)
+    {
+        var it = ItemOf(sender); var p = _peer; if (it == null || p == null || _testing) return;
+        it.SlowDismissed = true; it.Refresh();
+        OpenSpeed(); _speed.Clear(); SetTesting(true);
+        AddSpeedLine($"The transfer is paused for a speed test with {p.Name}; it resumes on the fastest route.");
+        Task.Run(() =>
+        {
+            try
+            {
+                if (!it.Paused) Sender.UserPause(p, it, true);
+                Thread.Sleep(1500);
+                Race.Run(p, null, deep: false);
+            }
+            catch (Exception x) { Dbg.Log("test", "slow test: " + x.Message); }
+            finally
+            {
+                Ui.Run(() => SetTesting(false));
+                if (it.Paused || it.CanContinue) Sender.UserPause(p, it, false);
+            }
+        });
+    }
+
     void OnRemoveText(object sender, RoutedEventArgs e) => OnDeleteText(sender, e);
 
     /// <summary>Deletes a message (your own on both devices).</summary>
@@ -754,11 +789,9 @@ public class SettingsWindow : Window
 
         sp.Children.Add(Label("Automatic route switch (transfers of 64 MB or more)"));
         sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));
-        sp.Children.Add(Label("When switching routes"));
-        sp.Children.Add(Pick(new[] { ("Keep the PC's internet", "keep"), ("Always fastest", "fastest") }, "route_policy", "keep"));
         sp.Children.Add(new TextBlock
         {
-            Text = "Keep the PC's internet: uses the router or the PC hotspot when they are within about 15% of the fastest route; otherwise the fastest (Wi-Fi Direct takes the PC offline for the transfer). Uses your last route race with that phone.",
+            Text = "Speed comes first. A fast link that takes a device's internet away closes 5 minutes after the last transfer or message; one that doesn't stays open while Velox runs.",
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
             Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
         });

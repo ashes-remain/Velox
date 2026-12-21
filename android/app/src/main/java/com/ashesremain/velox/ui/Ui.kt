@@ -277,14 +277,26 @@ fun SectionLabel(s: String) = Text(
     modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp)
 )
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
     val events by p.events.collectAsState()
     // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go stale,
     // so with no messages the line shows the live status instead.
     val last = events.lastOrNull { it !is InfoEvent }
+    // Long-press → Remove device (with a confirmation): its chat, records and results go.
+    var askRemove by remember { mutableStateOf(false) }
+    if (askRemove) AlertDialog(
+        onDismissRequest = { askRemove = false },
+        containerColor = Surface1,
+        title = { Text("Remove ${p.name}?", color = TextHi) },
+        text = { Text("Its chat, transfer records and speed results on this phone are deleted." +
+            if (p.online) " ${p.name} is online now, so it will show up again (as new)." else "", color = TextLo) },
+        confirmButton = { TextButton(onClick = { askRemove = false; Core.forget(p) }) { Text("Remove", color = Red) } },
+        dismissButton = { TextButton(onClick = { askRemove = false }) { Text("Keep", color = Yellow) } }
+    )
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { askRemove = true }).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         DeviceGlyph(p.plat, p.online)
@@ -627,7 +639,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (e.popup) "${e.title}: waiting for you to join" else e.text, color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 if (!e.popup) Text("${(e.leftMs + 999) / 1000} s", color = Yellow, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
-                if (!e.skipped) SmallAction("Skip", Icons.Filled.Close) { Thread { RouteAsk.skip(e) }.start() }
+                if (!e.skipped) SmallAction(e.button, Icons.Filled.Close) { Thread { RouteAsk.skip(e) }.start() }
             }
             if (!e.popup) {
                 Spacer(Modifier.height(8.dp))
@@ -700,7 +712,6 @@ fun TransferCard(e: TransferEvent, p: Peer) {
     val target = if (e.files == 1 || e.folder.isEmpty()) e.paths.firstOrNull() else null
     val shown = e.shown()
     val pct = if (e.total > 0) (shown.toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
-    val secs = e.activeMs() / 1000.0
     val speed = e.mbps()
     val waiting = !e.finished && e.startMs == 0L && (e.status.startsWith("Waiting for") || e.status.startsWith("Connecting"))
 
@@ -745,17 +756,22 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                     if (!e.finished && e.paused) append(" · Paused at ${Platform.size(shown)}")
                     else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
-                    if (e.finished && e.startMs > 0) append(" · %.1f s".format(secs))
+                    if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
                 },
                 color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
             if (!e.finished && !e.paused && e.startMs > 0 && speed > 0) {
                 val left = (e.total - shown).coerceAtLeast(0)
                 val eta = left * 8.0 / (speed * 1_000_000)
-                Text("${Platform.size(left)} left · ~${eta.toInt()} s", color = TextLo, fontSize = 12.sp)
+                Text("${Platform.size(left)} left · ~${SpeedState.dur((eta * 1000).toLong())}", color = TextLo, fontSize = 12.sp)
             }
             if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
             if (e.route.isNotEmpty()) Text("via ${Proto.routeLabel(e.route)}", color = TextLo, fontSize = 12.sp)
+            val slow = remember(t / 1000, e.paused, e.finished) { try { e.showSlow { PhoneSwitch.slowAllowed(p) } } catch (_: Throwable) { false } }
+            if (slow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("⚡ Slower than 50 MB/s", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                SmallAction("Run a speed test", Icons.Filled.Bolt) { e.slowDismissed = true; Thread { PhoneSwitch.slowTest(p, e) }.start() }
+            }
             if (gone) Text("Moved or deleted", color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             else if (e.note.isNotEmpty()) Text(e.note, color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1104,22 +1120,15 @@ fun Setup(act: MainActivity, onDone: () -> Unit) {
         Text("Velox needs these to find devices and move files at full speed. Grant them once and you're done.", color = TextLo, fontSize = 14.sp)
         SetupRow("Nearby devices & location", "Find devices and use Wi-Fi Direct", nearby) { act.requestRuntime() }
         SetupRow("Notifications", "Show progress while sending in the background", notif) { act.requestRuntime() }
-        SetupRow("Bluetooth", "For the device beacon (coming in v0.2)", bt) { act.requestRuntime() }
+        SetupRow("Bluetooth", "Find devices nearby and connect without a shared Wi-Fi", bt) { act.requestRuntime() }
         SetupRow("All-files access", "Save to Download/Velox and keep original dates", files) { act.openAllFilesAccess() }
         SetupRow("No battery limits", "Stop Android pausing transfers", battery) { act.openBattery() }
         SetupRow("Display over other apps", "Show the Wi-Fi pop-up while you're in another app", overlay) { act.openOverlay() }
         Spacer(Modifier.height(4.dp))
         val all = nearby && notif && bt && files && battery && overlay
-        if (!all) BigButton("Grant everything", Red, Modifier.fillMaxWidth()) {
-            when {
-                !nearby || !notif || !bt -> act.requestRuntime()
-                !files -> act.openAllFilesAccess()
-                !battery -> act.openBattery()
-                else -> act.openOverlay()
-            }
-        }
+        if (!all) BigButton("Grant everything", Red, Modifier.fillMaxWidth()) { act.grantEverything() }
         BigButton(if (all) "Start" else "Continue anyway", if (all) Yellow else Surface2, Modifier.fillMaxWidth(), dark = all, onClick = onDone)
-        if (!all) Text("Tap Grant everything again after each screen until every row is ticked.", color = TextLo, fontSize = 12.sp)
+        if (!all) Text("Grant everything opens each screen in turn: allow it and come back, the next one opens by itself.", color = TextLo, fontSize = 12.sp)
     }
 }
 

@@ -254,6 +254,7 @@ public static class Sender
     {
         var files = items.Where(i => !i.Dir).ToList();
         var ev = new TransferItem(xfer, true, title, files.Sum(f => f.Size), files.Count);
+        ev.PeerId = p.Id;
         if (chunk > 0)
         {
             ev.Status = "Continuing…";
@@ -757,6 +758,7 @@ public static class Receiver
             // Continuing a paused transfer: keep the same card.
             TransferItem? reuse = Parked.TryRemove(xfer, out var pk) ? pk.ev : null;
             inc.Ev = reuse ?? new TransferItem(xfer, false, title, total, count);
+            inc.Ev.PeerId = p.Id;
             if (reuse != null) { reuse.SetPaused(false); reuse.PausedMs = 0; reuse.PauseStart = 0; Interlocked.Exchange(ref reuse.Confirmed, -1); }
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
             Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
@@ -793,6 +795,19 @@ public static class Receiver
             if (!shown) p.Add(inc.Ev);
             Resume.SaveIn(inc);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
+            // Watchdog: accepted but nothing arrives for 10 s → say so (the two cards must agree), and log it.
+            var evW = inc.Ev; var accAt = Proto.NowMs();
+            Node.Bg(() =>
+            {
+                Thread.Sleep(10_000);
+                if (!evW.Finished && !evW.Paused && Interlocked.Read(ref evW.Done) <= total - need)
+                {
+                    Dbg.Log("xfer", $"accepted {Fmt.Size(need)} from {p.Name} {(Proto.NowMs() - accAt) / 1000} s ago, nothing has arrived yet");
+                    evW.Status = $"Waiting for {p.Name} to start sending…"; evW.Refresh();
+                    while (!evW.Finished && Interlocked.Read(ref evW.Done) <= total - need) Thread.Sleep(500);
+                    if (!evW.Finished && evW.Status.StartsWith("Waiting for")) { evW.Status = "Receiving"; evW.Refresh(); }
+                }
+            }, "xfer-watchdog");
             Node.Bg(() =>
             {
                 int n = 0;

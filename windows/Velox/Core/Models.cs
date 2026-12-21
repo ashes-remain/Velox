@@ -209,7 +209,7 @@ public sealed class TransferItem : EventItem
             if (Finished && Ok && ActiveMs < 1000) return "100% · instant";
             var s = !Finished && Paused ? $"{(int)Percent}% · Paused at {Fmt.Size(Shown)}" : $"{(int)Percent}% · {Fmt.MB(Mbps)}";
             if (Streams > 0) s += $" · {Streams} stream{(Streams > 1 ? "s" : "")}";
-            if (Finished) s += $" · {ActiveMs / 1000.0:0.0} s";
+            if (Finished) s += $" · {Fmt.Dur(ActiveMs)}";
             return s;
         }
     }
@@ -220,7 +220,7 @@ public sealed class TransferItem : EventItem
             if (!Finished && !Paused && StartMs > 0 && Mbps > 0)
             {
                 long left = Math.Max(0, Total - Shown);
-                var eta = $"{Fmt.Size(left)} left · ~{(int)(left * 8.0 / (Mbps * 1_000_000))} s";
+                var eta = $"{Fmt.Size(left)} left · ~{Fmt.Dur((long)(left * 8.0 / (Mbps * 1_000_000) * 1000))}";
                 return Detail.Length > 0 ? eta + " · " + Detail : eta;
             }
             return Detail;
@@ -228,6 +228,42 @@ public sealed class TransferItem : EventItem
     }
     public bool Failed => Finished && !Ok;
     public override void Refresh() => RaiseAll();
+
+    // ---- "⚡ Slower than 50 MB/s · [Run a speed test]" (v0.1.22): once per transfer, never for a chosen route ----
+    /// <summary>The device this transfer is with.</summary>
+    public string PeerId = "";
+    /// <summary>Set by the route code: may this transfer offer a speed test (Auto, nothing better confirmed)?</summary>
+    public static Func<TransferItem, bool>? SlowAllowed;
+    public volatile bool SlowDismissed;
+    bool _slowShown;
+    long _sAt, _sBytes, _slowSince;
+    double _recent = -1;
+    const double SlowMbps = 400;   // 50 MB/s
+
+    public bool ShowSlow
+    {
+        get
+        {
+            if (Finished || Paused || StartMs == 0 || SlowDismissed) return false;
+            long now = Proto.NowMs(), shown = Shown;
+            if (_sAt == 0) { _sAt = now; _sBytes = shown; return false; }
+            if (now - _sAt >= 5000) { _recent = (shown - _sBytes) * 8.0 / (now - _sAt) / 1000.0; _sAt = now; _sBytes = shown; }
+            if (_recent < 0) return false;
+            if (_recent >= SlowMbps)
+            {
+                // Recovered: gone, and it doesn't come back for this transfer.
+                if (_slowShown) SlowDismissed = true;
+                _slowSince = 0; return false;
+            }
+            if (_slowSince == 0) _slowSince = now;
+            if (now - _slowSince < 15_000) return false;
+            // Less than a minute left: not worth a test.
+            if (_recent > 0 && Math.Max(0, Total - shown) * 8.0 / (_recent * 1_000_000) < 60) return false;
+            if (!_slowShown && SlowAllowed?.Invoke(this) == false) return false;
+            _slowShown = true;
+            return true;
+        }
+    }
 }
 
 public sealed class Peer : Notify
@@ -385,6 +421,14 @@ public static class Fmt
     public static string MB(double mbps) => $"{N(mbps / 8)} MB/s";
     /// <summary>A Wi-Fi or cable link rate as the most it could carry.</summary>
     public static string Link(double mbps) => $"link up to {N(mbps / 8)} MB/s";
+    /// <summary>"45.2 s" under a minute, "3 min 20 s" under an hour, "1 h 05 min" after that.</summary>
+    public static string Dur(long ms)
+    {
+        if (ms < 60_000) return $"{ms / 1000.0:0.0} s";
+        long s = ms / 1000;
+        if (s < 3600) return $"{s / 60} min {s % 60} s";
+        return $"{s / 3600} h {s % 3600 / 60:00} min";
+    }
     public static string Size(long b) => b switch
     {
         >= 1L << 30 => $"{b / 1073741824.0:0.00} GB",

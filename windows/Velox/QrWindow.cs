@@ -59,24 +59,34 @@ public class QrWindow : Window
         };
     }
 
+    /// <summary>
+    /// This PC's addresses a phone on the same network can reach, best first: adapters with a gateway (the real
+    /// network) before the rest; virtual ones (VirtualBox 192.168.56.x, Hyper-V, VMware, WSL) left out.
+    /// </summary>
     public static List<string> RouterIps()
     {
-        var list = new List<string>();
+        var list = new List<(string ip, int rank)>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
-                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                var d = (ni.Description + " " + ni.Name).ToLowerInvariant();
+                if (d.Contains("virtual") || d.Contains("vmware") || d.Contains("hyper-v") || d.Contains("vethernet") || d.Contains("wsl")
+                    || d.Contains("vpn") || d.Contains("tap-") || d.Contains("pseudo")) continue;
+                var props = ni.GetIPProperties();
+                bool gw = props.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(System.Net.IPAddress.Any));
+                foreach (var ua in props.UnicastAddresses)
                 {
                     if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                     var ip = ua.Address.ToString();
-                    if (Proto.RouteOf(ip) == "router" && !ip.StartsWith("169.254.")) list.Add(ip);
+                    if (Proto.RouteOf(ip) != "router" || ip.StartsWith("169.254.") || ip.StartsWith("192.168.56.")) continue;
+                    list.Add((ip, (gw ? 0 : 2) + (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 || ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet ? 0 : 1)));
                 }
             }
         }
         catch { }
-        return list;
+        return list.OrderBy(x => x.rank).Select(x => x.ip).ToList();
     }
 
     void Prepare()

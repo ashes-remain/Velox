@@ -637,6 +637,17 @@ object Receiver {
             if (reuse == null || !p.events.value.contains(ev)) p.add(ev)
             Resume.saveIn(inc)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip, "have" to haveJ))
+            // Watchdog: accepted but nothing arrives for 10 s → say so (the two cards must agree), and log it.
+            val accAt = now(); val base = ev.done.get()
+            thread(isDaemon = true, name = "xfer-watchdog") {
+                Thread.sleep(10_000)
+                if (!ev.finished && !ev.paused && ev.done.get() <= base) {
+                    Dbg.log("xfer", "accepted from ${p.name} ${(now() - accAt) / 1000} s ago, nothing has arrived yet")
+                    ev.status = "Waiting for ${p.name} to start sending…"; Core.tick.value = now()
+                    while (!ev.finished && ev.done.get() <= base) Thread.sleep(500)
+                    if (!ev.finished && ev.status.startsWith("Waiting for")) { ev.status = "Receiving"; Core.tick.value = now() }
+                }
+            }
             thread(isDaemon = true, name = "velox-progress") {
                 var n = 0
                 while (!inc.finished.get()) {

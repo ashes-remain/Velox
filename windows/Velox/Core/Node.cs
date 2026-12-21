@@ -70,6 +70,47 @@ public static class Settings
 public static class Node
 {
     public static string MyId = "";
+    /// <summary>
+    /// This machine's hardware identity, hashed (Windows' per-publisher system ID, else the install's MachineGuid):
+    /// the same after a reinstall of Velox, different on another PC even with copied settings.
+    /// </summary>
+    public static string MyHw = "";
+
+    static string HwId()
+    {
+        static string Hash(byte[] b) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(b))[..16].ToLowerInvariant();
+        try
+        {
+            var sid = Windows.System.Profile.SystemIdentification.GetSystemIdForPublisher();
+            if (sid?.Id != null && sid.Source != Windows.System.Profile.SystemIdentificationSource.None)
+            {
+                Windows.Security.Cryptography.CryptographicBuffer.CopyToByteArray(sid.Id, out byte[] b);
+                if (b is { Length: > 0 }) return Hash(b);
+            }
+        }
+        catch (Exception e) { Dbg.Log("pc", "system ID: " + e.Message); }
+        try
+        {
+            if (Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography", "MachineGuid", null) is string g && g.Length > 0)
+                return Hash(System.Text.Encoding.UTF8.GetBytes(g));
+        }
+        catch { }
+        return "";
+    }
+
+    /// <summary>
+    /// Removes a device from this PC: its chat, records and route results. If it comes back, it shows up as new.
+    /// </summary>
+    public static void Forget(Peer q, bool quiet = false)
+    {
+        PeerMap.TryRemove(q.Id, out _);
+        try { q.Control?.Close(); } catch { }
+        History.Clear(q);
+        var id = q.Id;
+        Settings.RemoveWhere(k => k.EndsWith("_" + id) || k.Contains("_" + id + "_"));
+        if (!quiet) Say($"Removed {q.Name}");
+        Publish();
+    }
     public static string MyName = Environment.MachineName;
     static readonly ConcurrentDictionary<string, Peer> PeerMap = new();
     public static readonly ObservableCollection<Peer> Peers = new();
@@ -87,7 +128,18 @@ public static class Node
         _started = true;
         Settings.Load();
         MyId = Settings.Get("id");
+        MyHw = HwId();
+        // Settings copied from another PC (a cloned disk, a restored backup): its ID belongs to that PC, so this one
+        // takes a new ID instead of becoming its twin.
+        var idHw = Settings.Get("id_hw");
+        if (MyId.Length > 0 && idHw.Length > 0 && MyHw.Length > 0 && idHw != MyHw)
+        {
+            Dbg.Log("pc", "these settings came from another PC: this PC takes a new device ID");
+            MyId = "";
+            Settings.Set("hs_ssid", ""); Settings.Set("hs_pass", "");
+        }
         if (string.IsNullOrEmpty(MyId)) { MyId = Guid.NewGuid().ToString(); Settings.Set("id", MyId); }
+        if (MyHw.Length > 0 && idHw != MyHw) Settings.Set("id_hw", MyHw);
         var n = Settings.Get("name");
         MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
@@ -100,6 +152,7 @@ public static class Node
         Bg(KeepAlive, "keepalive");
         Beacon.Start();
         Hotspot.WatchRadio();
+        TransferItem.SlowAllowed = RouteSwitch.SlowOfferAllowed;
     }
 
     /// <summary>Pings every live link; a link silent for 15 s is dead and gets dropped.</summary>
@@ -157,7 +210,8 @@ public static class Node
     });
 
     public static JsonObject Hello(bool once = false) => Proto.Obj(
-        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once));
+        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
+        ("hw", MyHw), ("enc", 0));
 
     // ---------------- server ----------------
     static void ServerLoop()
@@ -492,6 +546,20 @@ public static class Node
             p0.Plat = Proto.S(j, "plat", p0.Plat);
             p0.Version = Proto.S(j, "ver", p0.Version);
             cc.Peer = p0;
+            // The same device under an older ID (Velox reinstalled there): one entry, not two.
+            var hw = Proto.S(j, "hw");
+            if (hw.Length > 0)
+            {
+                if (Settings.Get("hw_" + p0.Id) != hw) Settings.Set("hw_" + p0.Id, hw);
+                foreach (var q in AllPeers())
+                    if (q.Id != p0.Id && q.Control == null && Settings.Get("hw_" + q.Id) == hw)
+                    {
+                        Dbg.Log("pc", $"{q.Name} came back with a new ID (reinstalled): the old entry goes");
+                        foreach (var k in new[] { "rs_" })
+                            if (Settings.Get(k + p0.Id).Length == 0 && Settings.Get(k + q.Id).Length > 0) Settings.Set(k + p0.Id, Settings.Get(k + q.Id));
+                        Forget(q, quiet: true);
+                    }
+            }
             if (!Proto.B(j, "once"))
             {
                 var old = p0.Control;
@@ -549,7 +617,9 @@ public static class Node
                     pt.TrySetResult(ticks * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
                 }
                 break;
+            case "inet_a": RouteSwitch.OnPhoneInet(p, Proto.B(j, "ok")); break;
             case "msg":
+                RouteSwitch.Touch(p);
                 // A message sent again after a reconnect isn't shown twice.
                 if (Proto.S(j, "id") is { Length: > 0 } newId && Ui.Get(() => p.Events.OfType<TextItem>().Any(x => x.Id == newId))) break;
                 p.Add(new TextItem(false, Proto.S(j, "text")) { Id = Proto.S(j, "id").Length > 0 ? Proto.S(j, "id") : Guid.NewGuid().ToString() });
@@ -627,6 +697,7 @@ public static class Node
     public static void SendText(Peer p, string text)
     {
         var e = new TextItem(true, text);
+        RouteSwitch.Touch(p);
         if (!Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
         {
             e.Pending = true;

@@ -35,6 +35,8 @@ public sealed class SetupItem : EventItem
     public string Left { get => _left; set { if (_left == value) return; _left = value; Ui.Run(() => On()); } }
     public double Percent { get => _pct; set { _pct = value; Ui.Run(() => On()); } }
     public bool ShowBar { get => _bar; set { if (_bar == value) return; _bar = value; Ui.Run(() => On()); } }
+    /// <summary>The button's word: Skip for a setup, Keep open for the closing heads-up.</summary>
+    public string Button { get; init; } = "Skip";
     public volatile bool Skipped;
 }
 

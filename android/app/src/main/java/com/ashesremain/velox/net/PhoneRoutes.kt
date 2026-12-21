@@ -447,7 +447,11 @@ object PhoneSwitch {
                 var n = 0; var misses = 0
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
-                    if (p.manualRoute != null || Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); misses = 0; continue }
+                    if (Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); KeepAlive.touch(p); misses = 0; continue }
+                    // Nobody lost internet: it stays open while Velox runs. This phone lost it: closed 5 min after the
+                    // last transfer or message (the heads-up card shows for the last minute).
+                    if (KeepAlive.check(p) { deactivate(p, say = false) }) break
+                    if (p.manualRoute != null) { misses = 0; continue }
                     // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
                     // Every 10 s it's checked: if it really died, both phones go back to the router together.
                     if (++n % 10 != 0) continue
@@ -492,13 +496,8 @@ object PhoneSwitch {
             throw RouteCancelled()
         }
         if (p.activeRoute != null) { busy(); return true }
-        // Auto's own quick test before a big job (over 1 GB) with no Wi-Fi Direct or hotspot result yet.
-        if (bytes > (1L shl 30) && Core.ctx.prefs().getBoolean("auto_route", true) && viaRouter(p) && !SpeedState.running.value
-            && load("rs_${p.id}").let { rs -> listOf("direct", "hotspot").none { rs.optJSONObject(it)?.optBoolean("everOk") == true } }) {
-            p.add(InfoEvent("${Platform.size(bytes)} to send and no speed results yet: a quick test first…"))
-            runTestAndWait(p)
-            if (p.activeRoute != null) { busy(); return true }
-        }
+        // No test before a transfer any more (v0.1.22): one left the job stuck at "Queued" on both phones. The
+        // transfer itself is the measurement; a slow one offers a speed test in its card.
         if (!Core.ctx.prefs().getBoolean("auto_route", true) || bytes < (64L shl 20) || !viaRouter(p)) return false
         val rs = load("rs_${p.id}")
         data class Cand(val route: String, val score: Double, val trusted: Boolean)
@@ -513,7 +512,18 @@ object PhoneSwitch {
             val score = if (good) d.optDouble("score") else maxOf(d.optDouble("lastOk", 0.0), d.optDouble("score", 0.0))
             if (score > 0) cands += Cand(r, score, good)
         }
-        if (cands.isEmpty()) return false
+        if (cands.isEmpty()) {
+            // No record for this pair yet: big jobs try Wi-Fi Direct once (a quick check after setup keeps it honest).
+            val d = rs.optJSONObject("direct")
+            val failedLately = d != null && !d.optBoolean("ok") && now() - d.optLong("at") < RECENT_FAIL
+            if (bytes < (200L shl 20) || Build.VERSION.SDK_INT < 29 || failedLately) return false
+            p.add(InfoEvent("No record with ${p.name} yet: trying Wi-Fi Direct…"))
+            val up = live(p, "direct", auto = true) { activate(p) }
+            if (!up) { p.add(InfoEvent("Sending over the router instead")); return false }
+            val v = p.ip?.let { Speed.upload(it, 2, 4, p.factory()) } ?: 0.0
+            saveRoute(p, "direct", v > 0, v)
+            busy(); return true
+        }
         val top = cands.maxOf { it.score }
         // The fastest wins; close results (within 10%) go to Wi-Fi Direct (both phones keep their Wi-Fi).
         val pick = cands.firstOrNull { it.route == "direct" && it.score * 1.10 >= top } ?: cands.maxByOrNull { it.score }!!
@@ -601,6 +611,27 @@ object PhoneSwitch {
     }
 
     /** Runs the full quick test here (as the Test button does) and waits for it to end. */
+    /** May a slow transfer offer "Run a speed test"? Auto only, no test running, nothing better already confirmed. */
+    fun slowAllowed(p: Peer): Boolean {
+        if (p.manualRoute != null || SpeedState.running.value) return false
+        if (p.plat == "android") {
+            val best = summary(p).filter { it.value.second && it.value.first > 0 && now() - it.value.third < 86_400_000L }.maxByOrNull { it.value.first }?.key
+            if (best != null && best == (p.activeRoute ?: "router")) return false
+        }
+        return true
+    }
+
+    /** The slow line's button: pause on both sides, test, resume (the resend goes the fastest way). */
+    fun slowTest(p: Peer, e: TransferEvent) {
+        try {
+            p.add(InfoEvent("The transfer is paused for a speed test; it resumes on the fastest route"))
+            if (!e.paused) Sender.userPause(p, e, true)
+            Thread.sleep(1500)
+            runTestAndWait(p)
+        } catch (x: Exception) { Dbg.log("test", "slow test: ${x.message}") }
+        finally { if (e.paused || (e.finished && !e.ok && !e.cancelled)) Sender.userPause(p, e, false) }
+    }
+
     private fun runTestAndWait(p: Peer) {
         SpeedState.startTest(p, "all")
         val until = now() + 100_000

@@ -339,10 +339,33 @@ object Routes {
         return Joined(w.net.socketFactory, w.net, w.gw, w.ip) {}
     }
 
-    /** Already on it? Matched by the network itself (PC hotspot range, or the name when Android shows it). */
+    /** The name of a Wi-Fi network this phone is on ("" when Android hides it). */
+    fun ssidOf(n: Network, only: Boolean): String {
+        if (Build.VERSION.SDK_INT >= 29) try {
+            val wi = cm().getNetworkCapabilities(n)?.transportInfo as? android.net.wifi.WifiInfo
+            val s = wi?.ssid?.trim('"') ?: ""
+            if (s.isNotBlank() && s != "<unknown ssid>") return s
+        } catch (_: Exception) {}
+        return if (only) Beacon.wifiSsid() else ""
+    }
+
+    /** Set when the phone was on another PC's hotspot (every Windows hotspot is 192.168.137.1): shown in the reason. */
+    @Volatile var wrongHotspot: String? = null
+
+    /**
+     * Already on it? Matched by the network's NAME: every Windows hotspot uses 192.168.137.1, so the address alone
+     * can't tell this PC's hotspot from another PC's. A name Android hides is trusted only with nothing better to go on.
+     */
     private fun alreadyOn(ssid: String, pc: Boolean): Joined? {
         val nets = wifiNets()
-        nets.firstOrNull { pc && it.ip.startsWith("192.168.137.") }?.let { return bound(it, "already on the PC hotspot") }
+        if (pc) for (w in nets.filter { it.ip.startsWith("192.168.137.") }) {
+            val name = ssidOf(w.net, nets.size == 1)
+            when {
+                name == ssid -> return bound(w, "already on the PC hotspot $ssid")
+                name.isEmpty() -> return bound(w, "on a PC hotspot (Android hides its name; hoping it's $ssid)")
+                else -> { if (wrongHotspot != name) Dbg.log("join", "on another PC's hotspot ($name), not $ssid: not using it"); wrongHotspot = name }
+            }
+        }
         if (Beacon.wifiSsid() == ssid) nets.firstOrNull { cm().getNetworkCapabilities(it.net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == false || nets.size == 1 }
             ?.let { return bound(it, "already on $ssid") }
         return null
@@ -420,6 +443,7 @@ object Routes {
      * asked to join by hand when [allowManual]. Every socket to it is bound to that network.
      */
     fun joinWifi(ssid: String, pass: String, pc: Boolean = true, allowManual: Boolean = true): Joined {
+        wrongHotspot = null
         alreadyOn(ssid, pc)?.let { return it }
         val before = wifiNets().map { Proto.net(it.ip) }.toSet()
         val prefs = Core.ctx.prefs()
@@ -632,7 +656,8 @@ object Routes {
             SpeedState.line("Hotspot: up ${SpeedState.mb(up)} / down ${SpeedState.mb(down)} (best with $bestN streams)")
             if (Core.oneShot(ip, result, factory)) { unbind(); joined.leave(); return }
         } catch (e: Exception) {
-            val hint = if (e !is NotSeen && !approved(ssid)) " · Android needs your OK once: route menu → Approve hotspot" else ""
+            val hint = wrongHotspot?.let { " · this phone was on another PC's hotspot ($it): in Wi-Fi settings, forget it or turn off its auto-connect" }
+                ?: if (e !is NotSeen && !approved(ssid)) " · Android needs your OK once: route menu → Approve hotspot" else ""
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()) + hint, "notseen" to (e is NotSeen))
             SpeedState.line("Hotspot route failed: ${result.optString("reason")}")
         } finally { if (own) Budget.finish() }
@@ -750,7 +775,8 @@ object RouteSwitch {
             }
         } catch (e: Exception) {
             if (s.isNotEmpty() && cancelled == s) { clear(p); return }
-            val hint = if (route == "hotspot" && e !is NotSeen && !Routes.approved(j.optString("ssid"))) " · Android needs your OK once: route menu → Approve hotspot" else ""
+            val hint = Routes.wrongHotspot?.takeIf { route == "hotspot" }?.let { " · this phone was on another PC's hotspot ($it): in Wi-Fi settings, forget it or turn off its auto-connect" }
+                ?: if (route == "hotspot" && e !is NotSeen && !Routes.approved(j.optString("ssid"))) " · Android needs your OK once: route menu → Approve hotspot" else ""
             if (e is UserSkipped) p.add(InfoEvent("Not joining the hotspot (${e.message}); going on without it"))
             else p.add(InfoEvent("Route switch failed (${e.message})$hint; staying on the router"))
             clear(p)

@@ -22,9 +22,41 @@ private var updateChecked = false
 class MainActivity : ComponentActivity() {
     /** Bumped whenever the user comes back to the app, so permission states refresh. */
     val resumes = androidx.compose.runtime.mutableIntStateOf(0)
-    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { resumes.intValue++ }
+    private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        resumes.intValue++
+        if (chaining) window.decorView.postDelayed({ chainNext() }, 1600)
+    }
 
-    override fun onResume() { super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed() }
+    override fun onResume() {
+        super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
+        if (chaining) window.decorView.postDelayed({ chainNext() }, 600)
+    }
+
+    // ---- "Grant everything": one tap asks for each missing permission in turn (v0.1.22) ----
+    @Volatile private var chaining = false
+    private val asked = mutableSetOf<String>()
+    @Volatile private var chainAt = 0L
+
+    /** Starts the chain: every missing permission, one screen after another; one you deny is skipped. */
+    fun grantEverything() { asked.clear(); chaining = true; chainAt = 0; chainNext() }
+
+    private fun chainNext() {
+        if (!chaining) return
+        // Only while Velox is on screen, and once per return (a result and onResume can both fire).
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        val t = System.currentTimeMillis(); if (chainAt > 0 && t - chainAt < 1500) return
+        val steps = listOf<Triple<String, () -> Boolean, () -> Unit>>(
+            Triple("runtime", { nearbyOk() && notifOk() && btOk() }, { requestRuntime() }),
+            Triple("files", { com.ashesremain.velox.net.Platform.hasAllFiles() }, { openAllFilesAccess() }),
+            Triple("battery", { batteryFree() }, { openBattery() }),
+            Triple("overlay", { overlayOk() }, { openOverlay() })
+        )
+        val next = steps.firstOrNull { (k, ok, _) -> k !in asked && !ok() }
+        if (next == null) { chaining = false; resumes.intValue++; return }
+        asked += next.first
+        chainAt = t
+        try { next.third() } catch (_: Exception) { chainNext() }
+    }
     override fun onPause() { Alerts.foreground = false; super.onPause() }
 
     /** A notification was tapped: open that device's chat. */

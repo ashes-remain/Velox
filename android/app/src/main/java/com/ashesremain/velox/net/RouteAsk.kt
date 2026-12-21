@@ -18,6 +18,8 @@ class SetupEvent(val route: String, val limitMs: Long, @Volatile var title: Stri
     @Volatile var leftMs = limitMs
     @Volatile var popup = false
     @Volatile var skipped = false
+    /** The button's word: Skip for a setup, Keep open for the closing heads-up. */
+    @Volatile var button = "Skip"
     /** Set for a PC's setup: the tap is sent to the PC. */
     @Volatile var onSkip: (() -> Unit)? = null
 }
@@ -108,6 +110,7 @@ object RouteAsk {
         val route = j.optString("route")
         val e = SetupEvent(route, j.optLong("ms", limitMs(route)), j.optString("title", "Setting up ${label(route)}")).apply {
             onSkip = { Core.send(p, Proto.obj("t" to "route_skip")) }
+            button = j.optString("button", "Skip")
         }
         pcSetup = p to e
         p.add(e)

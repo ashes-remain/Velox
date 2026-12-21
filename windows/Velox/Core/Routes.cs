@@ -495,17 +495,23 @@ public static class Hotspot
 
     public record Result(string? Error, string Ssid, string Pass, bool Reused);
 
-    /// <summary>Same name and password every time, so Android remembers the user's approval to join.</summary>
+    /// <summary>
+    /// The hotspot's name and password are Windows' own (Settings → Mobile hotspot), never renamed: they're unique to
+    /// this PC, the same every time (Android remembers your approval) and exactly what Windows Settings shows.
+    /// </summary>
     public static (string ssid, string pass) Credentials()
     {
-        var ssid = Settings.Get("hs_ssid"); var pass = Settings.Get("hs_pass");
-        if (ssid.Length == 0 || pass.Length < 8)
+        try
         {
-            ssid = "Velox-" + new string(Enumerable.Range(0, 4).Select(_ => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Random.Shared.Next(32)]).ToArray());
-            pass = new string(Enumerable.Range(0, 12).Select(_ => "abcdefghijkmnpqrstuvwxyz23456789"[Random.Shared.Next(32)]).ToArray());
-            Settings.Set("hs_ssid", ssid); Settings.Set("hs_pass", pass);
+            var prof = NetworkInformation.GetInternetConnectionProfile() ?? NetworkInformation.GetConnectionProfiles().FirstOrDefault();
+            if (prof != null)
+            {
+                var c = NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof).GetCurrentAccessPointConfiguration();
+                return (c.Ssid, c.Passphrase);
+            }
         }
-        return (ssid, pass);
+        catch { }
+        return ("", "");
     }
 
     /// <summary>Finds a connection Windows can share. Waits a little for the internet profile after a Wi-Fi switch.</summary>
@@ -532,62 +538,80 @@ public static class Hotspot
         return null;
     }
 
+    /// <summary>
+    /// Starts Windows' Mobile Hotspot under its own name and password, on 5 GHz whenever the card takes it. If 5 GHz
+    /// fails, the band goes to Any (Windows picks) and Velox says so. Your band setting comes back afterwards.
+    /// (ssid/pass are ignored: kept so callers don't change.)
+    /// </summary>
     public static async Task<Result> StartAsync(string ssid, string pass, Action<string>? say = null)
     {
         var mgr = await Manager(say);
-        if (mgr == null) return new("Windows found no connection it can share. Mobile Hotspot needs the PC to be online (Wi-Fi or Ethernet).", ssid, pass, false);
+        if (mgr == null) return new("Windows found no connection it can share. Mobile Hotspot needs the PC to be online (Wi-Fi or Ethernet).", "", "", false);
         _mgr = mgr;
         var cur = mgr.GetCurrentAccessPointConfiguration();
+        ssid = cur.Ssid; pass = cur.Passphrase;
+        bool bandApi = ApiInformation.IsMethodPresent("Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration", "IsBandSupported");
+        bool can5 = false;
+        try { can5 = bandApi && cur.IsBandSupported(TetheringWiFiBand.FiveGigahertz); } catch { }
+        bool is5 = false;
+        try { is5 = bandApi && cur.Band == TetheringWiFiBand.FiveGigahertz; } catch { }
+        _orig = null;
         if (mgr.TetheringOperationalState == TetheringOperationalState.On)
         {
-            // Already on (turned on by hand): use it as it is and leave it on afterwards.
-            _reused = true; _orig = null;
-            try
-            {
-                if (cur.Band == TetheringWiFiBand.TwoPointFourGigahertz)
-                    say?.Invoke("Your Mobile Hotspot is set to 2.4 GHz: switch it to 5 GHz in Windows Settings → Mobile hotspot for about 3× the speed.");
-            }
-            catch { }
-            return new(null, cur.Ssid, cur.Passphrase, true);
+            // Already on (turned on by hand): it stays on afterwards. 5 GHz comes first: if it isn't set to 5 GHz,
+            // restart it on 5 GHz (devices on it drop for a few seconds); if that fails, back to how it was.
+            _reused = true;
+            if (is5 || !can5) { _origBand = null; Dbg.Log("hotspot", $"already on ({(is5 ? "5 GHz" : "this card can't host 5 GHz")})"); return new(null, ssid, pass, true); }
+            _origBand = cur.Band;
+            say?.Invoke("Your Mobile Hotspot is on, but not set to 5 GHz: restarting it on 5 GHz (about 3× faster)…");
+            try { await mgr.StopTetheringAsync(); } catch { }
+            await Task.Delay(1500);
+            var r5 = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
+            if (r5.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "restarted on 5 GHz"); return new(null, ssid, pass, true); }
+            Dbg.Log("hotspot", $"5 GHz restart failed: {r5.Status}; back to the band it had");
+            var back = await StartOn(mgr, _origBand ?? TetheringWiFiBand.Auto, bandApi);
+            if (back.Status == TetheringOperationStatus.Success) { say?.Invoke("5 GHz didn't start: the hotspot is back as it was (likely 2.4 GHz: slow)."); return new(null, ssid, pass, true); }
+            return new(StartError(back), ssid, pass, true);
         }
         _reused = false;
-        _orig = (cur.Ssid, cur.Passphrase);
-        bool bandApi = ApiInformation.IsMethodPresent("Windows.Networking.NetworkOperators.NetworkOperatorTetheringAccessPointConfiguration", "IsBandSupported");
         _origBand = null;
         try { if (bandApi) _origBand = cur.Band; } catch { }
-        // Change only the name and password (and ask for 5 GHz where the card says it can): the rest stays.
-        var cfg = cur;
-        cfg.Ssid = ssid; cfg.Passphrase = pass;
-        try { if (bandApi && cfg.IsBandSupported(TetheringWiFiBand.FiveGigahertz)) cfg.Band = TetheringWiFiBand.FiveGigahertz; } catch { }
-        await mgr.ConfigureAccessPointAsync(cfg);
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
-        var r = await mgr.StartTetheringAsync();
-        // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group: wait and try again.
+        NetworkOperatorTetheringOperationResult r;
+        if (can5)
+        {
+            r = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
+            // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group: wait and try again.
+            if (r.Status == TetheringOperationStatus.WiFiDeviceOff)
+            {
+                await WifiRadioOn(say, force: true);
+                await Task.Delay(2500);
+                r = await mgr.StartTetheringAsync();
+            }
+            if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); return new(null, ssid, pass, false); }
+            Dbg.Log("hotspot", $"5 GHz: {r.Status} {r.AdditionalErrorMessage}".Trim());
+            say?.Invoke("Windows wouldn't start the hotspot on 5 GHz; starting it with the band on Any (likely 2.4 GHz: slower)…");
+            await Task.Delay(1000);
+        }
+        r = await StartOn(mgr, TetheringWiFiBand.Auto, bandApi);
         if (r.Status == TetheringOperationStatus.WiFiDeviceOff)
         {
             await WifiRadioOn(say, force: true);
             await Task.Delay(2500);
             r = await mgr.StartTetheringAsync();
         }
-        if (r.Status != TetheringOperationStatus.Success)
-        {
-            // Seen on Windows 10: a band set by hand (or asked for) that the card won't host right now fails as
-            // "Wi-Fi off". Let Windows pick the band itself, the way Velox 0.1.15 did; your setting comes back after.
-            say?.Invoke("Windows refused to start the hotspot that way; trying again with the band on Any…");
-            try
-            {
-                if (bandApi) { var f = mgr.GetCurrentAccessPointConfiguration(); f.Ssid = ssid; f.Passphrase = pass; f.Band = TetheringWiFiBand.Auto; await mgr.ConfigureAccessPointAsync(f); }
-                else await mgr.ConfigureAccessPointAsync(new NetworkOperatorTetheringAccessPointConfiguration { Ssid = ssid, Passphrase = pass });
-            }
-            catch (Exception e) { Dbg.Log("hotspot", "band Any: " + e.Message); }
-            await Task.Delay(1500);
-            r = await mgr.StartTetheringAsync();
-            if (r.Status == TetheringOperationStatus.Success) say?.Invoke("Mobile Hotspot started with the band on Any (Windows chose it).");
-        }
-        return r.Status == TetheringOperationStatus.Success
-            ? new(null, ssid, pass, false)
-            : new(StartError(r), ssid, pass, false);
+        if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started with the band on Any"); return new(null, ssid, pass, false); }
+        return new(StartError(r), ssid, pass, false);
+    }
+
+    /// <summary>Sets the band (name and password stay Windows' own) and starts the hotspot.</summary>
+    static async Task<NetworkOperatorTetheringOperationResult> StartOn(NetworkOperatorTetheringManager mgr, TetheringWiFiBand band, bool bandApi)
+    {
+        if (bandApi)
+            try { var c = mgr.GetCurrentAccessPointConfiguration(); c.Band = band; await mgr.ConfigureAccessPointAsync(c); }
+            catch (Exception e) { Dbg.Log("hotspot", $"band {band}: {e.Message}"); }
+        return await mgr.StartTetheringAsync();
     }
 
     static TetheringWiFiBand? _origBand;
@@ -758,21 +782,11 @@ public static class Hotspot
     {
         var mgr = _mgr;
         if (mgr == null) return;
-        if (_reused) { _mgr = null; return; }
-        try { await mgr.StopTetheringAsync(); } catch { }
-        if (_orig is { } o)
-        {
-            try
-            {
-                // Back to your name and password; everything else (the band too) is left as it is.
-                var cfg = mgr.GetCurrentAccessPointConfiguration();
-                cfg.Ssid = o.ssid; cfg.Passphrase = o.pass;
-                try { if (_origBand is { } b) cfg.Band = b; } catch { }
-                await mgr.ConfigureAccessPointAsync(cfg);
-            }
-            catch { }
-        }
-        _mgr = null; _orig = null;
+        if (!_reused) try { await mgr.StopTetheringAsync(); } catch { }
+        // Your band setting comes back (for a hotspot you turned on, it applies the next time it starts).
+        if (_origBand is { } b)
+            try { var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Band = b; await mgr.ConfigureAccessPointAsync(cfg); } catch { }
+        _mgr = null; _orig = null; _origBand = null;
     }
 }
 
@@ -799,7 +813,7 @@ public static class Race
         if (want.Contains("hotspot"))
         {
             Node.Say("PC hotspot (set up over Bluetooth)…");
-            routes.Add(BtLeg(p, "hotspot", deep, () => Beacon.LinkHotspot(p)));
+            routes.Add(BtLeg(p, "hotspot", deep, () => Beacon.LinkHotspot(p, 24_000)));
         }
         if (want.Contains("direct"))
         {
@@ -1511,7 +1525,16 @@ public static class RouteSwitch
     {
         why = "";
         var cands = Candidates(p);
-        if (cands.Count == 0) { why = "no hotspot or Wi-Fi Direct result yet for this phone (run a speed test once)"; return new(); }
+        if (cands.Count == 0)
+        {
+            // No record for this pair yet: big jobs try Wi-Fi Direct (the transfer itself becomes the measurement).
+            var rec = Load("rs_" + p.Id)["direct"] as JsonObject;
+            bool failedLately = rec != null && !Proto.B(rec, "ok") && Proto.NowMs() - Proto.L(rec, "at") < 86_400_000L;
+            if (bytes >= (200L << 20) && Wlan.HasWifi() && !Hotspot.RadioOff() && !failedLately)
+            { why = "no record for this phone yet: trying Wi-Fi Direct"; return new() { new Cand("direct", 0, true) }; }
+            why = "no hotspot or Wi-Fi Direct result yet for this phone";
+            return new();
+        }
         double router = RouterNow(p, sending);
         double Secs(double mbps) => mbps <= 0 ? double.MaxValue : bytes * 8.0 / (mbps * 1_000_000);
         double routerSecs = Secs(router);
@@ -1562,14 +1585,8 @@ public static class RouteSwitch
         if (p.ManualRoute != null) { Busy(p); return p.ActiveRoute != null; }
         if (!Enabled || p.Plat != "android" || bytes < (64L << 20)) return false;
         if (p.ActiveRoute != null) { Busy(p); return true; }
-        // A big job (over 1 GB) and no Wi-Fi Direct or hotspot result yet: a quick sprint test first (8 streams,
-        // a short run per route), so the job goes the fastest way.
-        if (bytes > (1L << 30) && Candidates(p).Count == 0 && p.Control != null && !Race.Running && Node.ActiveBulk == 0)
-        {
-            Say(p, $"{Fmt.Size(bytes)} to send and no speed results yet: a quick test first (about 30 s)…");
-            try { Race.Sprint(p); } catch (Exception e) { Dbg.Log("route", "sprint: " + e.Message); }
-            if (p.ActiveRoute != null) { Busy(p); return true; }
-        }
+        // No test before a transfer any more (v0.1.22): it could leave the job stuck at "Queued". The transfer itself
+        // is the measurement; a slow one offers a speed test in its card.
         List<Cand> order;
         lock (Lock)
         {
@@ -1700,7 +1717,113 @@ public static class RouteSwitch
         Node.Send(p, RouteAsk.ToJson(failed, text, opts));
     }
 
-    public static void Busy(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
+    public static void Busy(Peer p) { Interlocked.Exchange(ref _lastBusy, Proto.NowMs()); Touch(p); }
+
+    // ---------------- keeping the fast link open (v0.1.22) ----------------
+    // If nobody lost internet because of the link, it stays open while Velox runs. If someone did (a Wi-Fi-only PC on
+    // Wi-Fi Direct, or a phone with no data on the PC hotspot), it closes 5 minutes after the last transfer or chat
+    // message, with a heads-up card for the last minute ("Keep open" holds it until the next transfer or message).
+    const long IdleCloseMs = 5 * 60_000, WarnMs = 60_000;
+    static readonly ConcurrentDictionary<string, long> LastUse = new();
+    static readonly ConcurrentDictionary<string, byte> KeptOpen = new();
+    static readonly ConcurrentDictionary<string, (bool ok, long at)> PhoneInet = new();
+    static readonly ConcurrentDictionary<string, long> InetAsked = new();
+
+    /// <summary>
+    /// May a slow transfer offer "Run a speed test"? Only in Auto, with a phone, no test running, and no fresh test
+    /// that already found the current route to be the best.
+    /// </summary>
+    public static bool SlowOfferAllowed(TransferItem t)
+    {
+        var p = Node.AllPeers().FirstOrDefault(x => x.Id == t.PeerId);
+        if (p == null || p.ManualRoute != null || p.Plat != "android" || Race.Running) return false;
+        if (BestOf(p) is { } b && b.route == (p.ActiveRoute ?? "router")) return false;
+        return true;
+    }
+
+    /// <summary>A transfer or a chat message with [p]: the 5 minutes start again.</summary>
+    public static void Touch(Peer p) { LastUse[p.Id] = Proto.NowMs(); KeptOpen.TryRemove(p.Id, out _); }
+
+    /// <summary>The phone's answer to inet_q: can it reach the internet with this link up?</summary>
+    public static void OnPhoneInet(Peer p, bool ok)
+    {
+        var had = PhoneInet.TryGetValue(p.Id, out var o) ? o.ok : (bool?)null;
+        PhoneInet[p.Id] = (ok, Proto.NowMs());
+        if (had != ok) Dbg.Log("link", $"{p.Name} {(ok ? "has" : "has no")} internet with the link up");
+    }
+
+    /// <summary>This PC reaches the internet (a cable, or its Wi-Fi when it's still on the router).</summary>
+    public static bool PcOnline()
+    {
+        try
+        {
+            var lvl = NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel();
+            return lvl is NetworkConnectivityLevel.InternetAccess or NetworkConnectivityLevel.ConstrainedInternetAccess;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>Who lost internet because of the link with [p] ("this PC" or the phone's name), or null: nobody.</summary>
+    static string? WhoLost(Peer p)
+    {
+        if (p.ActiveRoute == "direct" && !PcOnline()) return "this PC";
+        // Ask the phone every 20 s (an older Velox never answers: counted as online, the link stays).
+        if (Proto.NowMs() - InetAsked.GetValueOrDefault(p.Id) > 20_000)
+        {
+            InetAsked[p.Id] = Proto.NowMs();
+            Node.Send(p, Proto.Obj(("t", "inet_q")));
+        }
+        if (PhoneInet.TryGetValue(p.Id, out var o) && Proto.NowMs() - o.at < 60_000 && !o.ok) return p.Name;
+        return null;
+    }
+
+    /// <summary>The idle rule for an open fast link. True: it closed (or is closing).</summary>
+    static bool CloseWhenIdle(Peer p)
+    {
+        LastUse.TryAdd(p.Id, Proto.NowMs());
+        if (KeptOpen.ContainsKey(p.Id)) return false;
+        var who = WhoLost(p);
+        if (who == null) return false;
+        if (Proto.NowMs() - LastUse[p.Id] < IdleCloseMs - WarnMs) return false;
+        var route = p.ActiveRoute ?? "direct";
+        var label = Race.Label(route);
+        string Text(long left, bool phone) =>
+            $"{label} closes in {(left + 999) / 1000} s to give {(who == "this PC" ? (phone ? Node.MyName : "this PC") : (phone ? "this phone" : who))} its internet back";
+        var item = new SetupItem { Text = Text(WarnMs, false), Left = "", Button = "Keep open" };
+        p.Add(item);
+        TakeSkip(p);
+        Node.Send(p, Proto.Obj(("t", "route_setup"), ("route", route), ("ms", WarnMs), ("auto", true), ("title", Text(WarnMs, true)), ("button", "Keep open")));
+        var mark = LastUse[p.Id];
+        var start = Proto.NowMs();
+        long sent = 0;
+        try
+        {
+            while (true)
+            {
+                long left = Math.Max(0, WarnMs - (Proto.NowMs() - start));
+                item.Text = Text(left, false); item.Percent = 100.0 * (WarnMs - left) / WarnMs;
+                if (Proto.NowMs() - sent >= 1000)
+                {
+                    sent = Proto.NowMs();
+                    Node.Send(p, Proto.Obj(("t", "route_step"), ("text", Text(left, true)), ("left", left), ("ms", WarnMs), ("popup", false)));
+                }
+                if (item.Skipped || TakeSkip(p))
+                {
+                    KeptOpen[p.Id] = 1;
+                    Say(p, $"{label} kept open until the next transfer or message");
+                    return false;
+                }
+                if (LastUse[p.Id] != mark || p.ActiveRoute != route) return false;
+                if (WhoLost(p) == null) return false;   // internet came back
+                if (left <= 0) break;
+                Thread.Sleep(250);
+            }
+        }
+        finally { p.Remove(item); Node.Send(p, Proto.Obj(("t", "route_setup_end"))); }
+        Say(p, $"{label} closed after 5 min with nothing sent, to give {(who == "this PC" ? "this PC" : who)} its internet back. The next transfer sets it up again.");
+        Deactivate(p, rejoinHome: true, quiet: true);
+        return true;
+    }
     public static void Idle(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
 
     static bool Activate(Peer p, Cand c, bool sending)
@@ -1882,6 +2005,8 @@ public static class RouteSwitch
         Node.Send(p, Proto.Obj(("t", "route_active"), ("route", "direct"), ("ip", myDirect ?? "")));
         Dbg.Log("direct", $"on the group as {myDirect}; phone at {gip}");
         Say(p, "Now on Wi-Fi Direct");
+        // A PC on Wi-Fi only has no internet while it's on the group: say so once (the idle rule closes it).
+        Node.Bg(() => { Thread.Sleep(4000); if (p.ActiveRoute == "direct" && !PcOnline()) Say(p, "Using Wi-Fi Direct: this PC is offline while it's open. It closes 5 min after the last transfer or message."); }, "inet-note");
         Node.Publish();
         Watch(p);
         return true;
@@ -1910,6 +2035,7 @@ public static class RouteSwitch
             // "Back to router" or closing Velox ends it. Checked every 10 s, and at once when the connection over
             // it breaks or this PC's Wi-Fi is switched off.
             if (Race.Running) continue;
+            if (CloseWhenIdle(p)) return;
             bool urgent = Interlocked.Exchange(ref _checkNow, 0) == 1 || (p.Control == null ? ++noControl >= 2 : (noControl = 0) != 0);
             if (!urgent && Proto.NowMs() - _lastHealth < 10_000) continue;
             _lastHealth = Proto.NowMs();

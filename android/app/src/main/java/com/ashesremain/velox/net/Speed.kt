@@ -473,6 +473,13 @@ object SpeedState {
     fun fmt(d: Double) = if (d >= 100) "%.0f".format(d) else "%.1f".format(d)
     /** Everything on screen is in megabytes per second (speeds are measured in megabits). */
     fun mb(mbps: Double) = "${fmt(mbps / 8)} MB/s"
+    /** "45.2 s" under a minute, "3 min 20 s" under an hour, "1 h 05 min" after that. */
+    fun dur(ms: Long): String {
+        if (ms < 60_000) return "%.1f s".format(ms / 1000.0)
+        val s = ms / 1000
+        if (s < 3600) return "${s / 60} min ${s % 60} s"
+        return "${s / 3600} h %02d min".format(s % 3600 / 60)
+    }
     /** A Wi-Fi link rate as the most it could carry, in MB/s. */
     fun link(mbps: Int) = "link up to ${fmt(mbps / 8.0)} MB/s"
 }

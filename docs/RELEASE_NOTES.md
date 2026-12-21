@@ -1,38 +1,42 @@
-**Velox 0.1.21 beta: Velox shares itself**
+**Velox 0.1.22 beta: links that know when to close, and the right hotspot**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
-- Windows 10/11 (64-bit): download the `.exe` and run it (SmartScreen: "More info" → "Run anyway").
+- Windows 10/11 (64-bit): download the `.exe` and run it (SmartScreen: "More info" → "Run anyway"). Each `.exe` also carries the Android app.
 
 **Done (in this build)**
-- **Velox shares itself, no internet needed:**
-  - **PC → phone with an older Velox:** tap the yellow version bar; the PC sends the app as a normal transfer (the Windows version now carries the Android app).
-  - **PC → phone without Velox:** Pair with QR ▸ **Phone doesn't have Velox? Get the app**. Same Wi-Fi: scan one QR with the phone's camera to download. No shared Wi-Fi: the PC hotspot starts; scan to join it, then scan to download.
-  - **Phone → phone:** Settings ▸ **Share Velox**: the same QR steps (the phone opens its own small hotspot when there's no shared Wi-Fi), or **Share via…** (Quick Share, Bluetooth, any app). Phones with an older Velox already get it from the version bar.
-- **Wi-Fi switched off is always noticed:** the radio is checked twice a second now (before, Windows' radio reports were lost), so the "turning it back on in 5 s [Skip]" card shows every time.
-- **Every road turns Wi-Fi on before joining**, the Bluetooth road included (it tried with the radio off before).
-- **The cable first, then Bluetooth:** after a drop, a PC with a cable gives that connection up to 3 s to come back (faster and steadier) before setting things up over Bluetooth.
-- **Skip and the countdown stop the Bluetooth road too.**
-- **Beacon:** every status Windows reports is logged, and the line says when Windows keeps it waiting.
+- **A fast link closes only when it costs someone their internet.** Nobody lost internet (a PC on a cable, a phone with mobile data): it stays open while Velox runs. Someone did: it closes **5 minutes after the last transfer or chat message** (send "1" to keep it alive). For the last minute a card says so, with **Keep open**. Phone ↔ phone works the same way.
+- **The PC hotspot uses Windows' own name and password**, the ones in Settings ▸ Mobile hotspot. Velox never renames it again, so two PCs can't end up with the same hotspot name.
+- **5 GHz first.** Velox asks for 5 GHz every time (your setting can stay on Any); if Windows refuses, the normal hotspot starts and Velox says it may be 2.4 GHz. A hotspot you turned on by hand on 2.4 GHz is restarted on 5 GHz. Your setting comes back afterwards.
+- **The phone checks the hotspot's name**, not just its address (every Windows hotspot is 192.168.137.1). On another PC's hotspot, it says so instead of "Approve hotspot".
+- **No more speed test before a transfer** (it could leave a big job stuck at "Queued"). With no record yet, big jobs try Wi-Fi Direct. A transfer under 50 MB/s for 15 s shows **⚡ Slower than 50 MB/s · Run a speed test** once, under the progress bar.
+- **Times read like times:** "45.2 s", "3 min 20 s", "1 h 05 min".
+- **Stable device identity:** a reinstalled Velox shows up as the same device (no duplicates). Settings copied from another PC get a new ID instead of becoming its twin.
+- **Remove a device:** right-click it (PC) or long-press it (phone) ▸ Remove.
+- **Grant everything** opens each missing permission in turn with one tap.
+- **Get-the-app QR** uses the PC's real network address (it picked the VirtualBox adapter before).
+- **Fixes:** the "Keep the PC's internet / Always fastest" setting is gone (speed comes first; a Wi-Fi-only PC on Wi-Fi Direct says it's offline while the link is open). After a Bluetooth test the hotspot step no longer keeps running while Wi-Fi Direct is set up. A receiver waiting 10 s for data says "Waiting for X to start sending…".
+- Groundwork for encryption: devices tell each other `enc: 0`.
 
 **Planned (not built yet)**
-- Sending the request over the cable **and** Bluetooth at the same time (first answer wins). This build tries the cable first and Bluetooth after 3 s: two roads building one link at once need more care (the phone must not make two groups).
+- A **[Keep internet]** button on the "this PC is offline" line, switching to the PC hotspot.
+- Sending the request over the cable **and** Bluetooth at the same time (first answer wins).
 - A transfer interrupted by a drop continuing from where it stopped after the reconnect.
-- v0.2: the capability-based route picker, one record per device pair, Bluetooth beacon upgrades, optional schema versioning.
+- "Always do this" on prompts, with a list of remembered choices you can undo; old devices folded into "Older devices".
+- Encryption (its own build). v0.2: capability-based route picker, one record per pair, Bluetooth beacon upgrades.
 
 **Known limitations**
-- Android always asks before installing an app (and to allow installing from that source the first time); no app can skip that. iPhones can't install Android apps.
-- Old-style Bluetooth sharing of an .apk is slow (1–2 minutes) and some phone brands block it; Quick Share is fast.
-- The Windows download is about 11 MB bigger (it carries the Android app).
+- Without root, Velox can't take a phone off a hotspot you saved yourself; if the phone keeps joining another PC's hotspot, turn off that network's auto-connect.
+- The first join to a PC hotspot under its Windows name asks once on Android (it was a different name before).
+- Restarting a hotspot you turned on by hand drops the devices on it for a few seconds.
 
 **Test checklist**
-*The fixes first*
-1. Wi-Fi Direct chosen and up, switch the PC's Wi-Fi off: the 5 s card shows; let it run out: Wi-Fi comes on and Wi-Fi Direct is back.
-2. Switch it off again right after: the same, every time.
-3. Switch it off and tap Skip: Router (chosen); Wi-Fi stays off.
+1. **The right hotspot:** with the Dell's hotspot still saved on the RM11, test Hotspot with the SuperX: it joins **DESKTOP-T502M8O 5984** on 5 GHz (or says it was on another PC's hotspot).
+2. **Band Any:** set the SuperX hotspot to Any; test Hotspot: the log says "started on 5 GHz"; afterwards Windows Settings still shows Any.
+3. **Wi-Fi-only PC on Wi-Fi Direct:** send something, then wait: "this PC is offline" line; at 4 min the card with Keep open; at 5 min it closes and the PC is back online. Send "1" at minute 3: the 5 minutes start again.
+4. **PC on a cable on Wi-Fi Direct:** no card at all; the link stays open.
+5. **Phone with no data on the PC hotspot:** the closing card shows; with data on, no card.
+6. **Slow line:** a transfer over the router at under 50 MB/s shows the line after about 20 s; Run a speed test pauses, tests, resumes.
+7. **Remove a device** on both; **Grant everything** on a fresh install; **Get the app** QR shows 192.168.1.x.
 
-*Then sharing*
-4. Old phone: with a phone on 0.1.20, tap the version bar on the PC: the app arrives as a transfer; open it to update.
-5. New phone, same Wi-Fi: Pair with QR ▸ Get the app; scan with the camera; download, install.
-6. New phone, no shared Wi-Fi: "No shared Wi-Fi?"; scan to join, Next, scan to download.
-7. Phone to phone: Settings ▸ Share Velox (QR, and Share via…).
+
