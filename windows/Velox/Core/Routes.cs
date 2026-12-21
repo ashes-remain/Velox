@@ -910,29 +910,38 @@ public static class Race
         double u0 = Speed.Upload(ip, secs0, first);
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
-        Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
         double bu = u0, bd = d0; int bs = first;
-        // A quick test never changes the learned count (only a deep test can).
-        if (!deep) return (bu, bd, Math.Max(first, saved));
+        // A quick test: this one round is the result (8 streams unless a deep test proved 16 on a strong link).
+        if (!deep)
+        {
+            Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
+            return (bu, bd, saved == 16 && Allow16(p) ? 16 : first);
+        }
+        // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
+        Progress(p, $"{Label(route)} · warming up: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
         // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
         if (Math.Max(u0, d0) < 120) { Progress(p, $"{Label(route)}: a slow link, so one round is enough"); return (bu, bd, first); }
-        // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time hits both alike. 16 is kept only if
-        // it wins on average by more than 10%.
-        var r8 = new List<(double u, double d)> { (u0, d0) }; var r16 = new List<(double u, double d)>();
-        foreach (var n in new[] { 16, 8, 16 })
+        // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link; a wired
+        // PC counts as strong); the weaker device decides. Otherwise 8, measured twice. Order 8 → 16 → 16 → 8 so a
+        // slide over time hits both alike; 16 is kept only if it wins by more than 5%.
+        bool try16 = Allow16(p);
+        if (!try16) Progress(p, $"{Label(route)}: 8 streams (16 is only tried when both devices have a strong Wi-Fi 6 link)");
+        var r8 = new List<(double u, double d)>(); var r16 = new List<(double u, double d)>();
+        foreach (var n in try16 ? new[] { 8, 16, 16, 8 } : new[] { 8, 8 })
         {
             if (Budget.Left() < 7000) break;
             double u = Speed.Upload(ip, 3, n), d = Speed.Download(ip, 3, n);
             Progress(p, $"{Label(route)} · {n} streams: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
             (n == 8 ? r8 : r16).Add((u, d));
         }
+        if (r8.Count == 0) return (bu, bd, first);
         double u8 = r8.Average(x => x.u), d8 = r8.Average(x => x.d);
         bu = u8; bd = d8; bs = 8;
         if (r16.Count > 0)
         {
             double u16 = r16.Average(x => x.u), d16 = r16.Average(x => x.d);
             Progress(p, $"{Label(route)} · on average: 8 streams {Fmt.MB(Math.Min(u8, d8))}, 16 streams {Fmt.MB(Math.Min(u16, d16))}");
-            if (Math.Min(u16, d16) > Math.Min(u8, d8) * 1.10) { bu = u16; bd = d16; bs = 16; }
+            if (Math.Min(u16, d16) > Math.Min(u8, d8) * 1.05) { bu = u16; bd = d16; bs = 16; }
         }
         return (bu, bd, bs);
     }
@@ -1173,9 +1182,31 @@ public static class Race
             Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
             var li = Node.Await("linkinfo:" + p.Id, t, 3000);
             if (li != null) p.ApIp = Proto.S(li, "ap");
-            return li?["wifi"] is JsonObject w ? Proto.I(w, "freq") : 0;
+            if (li?["wifi"] is JsonObject w) { _plink = (p.Id, (JsonObject)w.DeepClone(), Proto.NowMs()); return Proto.I(w, "freq"); }
+            return 0;
         }
         catch { return 0; }
+    }
+
+    static (string id, JsonObject? w, long at) _plink;
+
+    /// <summary>Wi-Fi 6 or newer, on 5/6 GHz, with a link of ~80 MB/s (640 Mbit/s) or more.</summary>
+    static bool StrongLink(JsonObject? o)
+    {
+        if (o == null) return false;
+        var std = Proto.S(o, "standard");
+        int f = Proto.I(o, "freq"), ch = Proto.I(o, "channel");
+        bool high = f >= 4900 || ch > 14;
+        return high && Proto.I(o, "linkMbps") >= 640 && (std == "Wi-Fi 6" || std == "Wi-Fi 7");
+    }
+
+    /// <summary>16 streams may be tried with [p]: both devices strong (a PC on a cable counts as strong).</summary>
+    static bool Allow16(Peer p)
+    {
+        bool pcStrong = Wlan.Current() == null || StrongLink(Wlan.LinkInfo());
+        if (!pcStrong) return false;
+        if (!(_plink.id == p.Id && Proto.NowMs() - _plink.at < 120_000)) PhoneFreq(p);
+        return _plink.id == p.Id && StrongLink(_plink.w);
     }
 
     static int Chan(int f) => f >= 5925 ? (f - 5950) / 5 : f >= 4900 ? (f - 5000) / 5 : f == 2484 ? 14 : f > 0 ? (f - 2407) / 5 : 0;

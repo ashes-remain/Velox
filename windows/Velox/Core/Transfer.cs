@@ -15,17 +15,16 @@ public static class Tuning
         long total = files.Sum(f => f.Size);
         long avg = files.Count == 0 ? 0 : total / files.Count;
         int streams = total < (8L << 20) ? 1 : avg < (4L << 20) ? 2 : 4;
-        int chunk = avg < (4L << 20) ? 4 << 20 : 8 << 20;
+        // Pieces of 1–2 MB (v0.1.25): the phone holds one per stream, so 16 streams stay ~32 MB on its side.
+        int chunk = avg < (4L << 20) ? 1 << 20 : 2 << 20;
         // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
         int learned = Settings.GetInt($"bs2_{peerId}_{route}");
         // Otherwise 8 on 5/6 GHz or a direct link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         bool fast = route != "router" || (Wlan.Current()?.Channel ?? 36) > 14;
         // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
         // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
-        if (total >= (64L << 20)) streams = Math.Max(fast ? 8 : 4, learned);
-        int ps = Settings.GetInt("lab_streams"), pc = Settings.GetInt("lab_chunk_mb");
-        if (ps > 0) streams = ps;
-        if (pc > 0) chunk = pc << 20;
+        // Big jobs: 8 streams (4 on 2.4 GHz); 16 only where a deep test on this route kept 16 (strong links only).
+        if (total >= (64L << 20)) streams = learned == 16 && fast ? 16 : fast ? 8 : 4;
         return (streams, chunk);
     }
 }

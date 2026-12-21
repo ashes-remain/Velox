@@ -47,6 +47,19 @@ object Speed {
      * Measures one route. Quick (the race): with a known best stream count for the route, one 2 s run each way;
      * otherwise 4 and 8 streams for 1 s, then 2 s with the better. Deep (one route picked): 1, 2, 4, 8 streams, 3 s.
      */
+    /** The other device's link is strong enough for 16 streams (set by each test; a PC counts as strong). */
+    @Volatile var peerStrong = false
+
+    /** Wi-Fi 6 or newer, on 5/6 GHz, with a link of ~80 MB/s (640 Mbit/s) or more. */
+    fun strongLink(o: JSONObject?): Boolean {
+        if (o == null) return false
+        val std = o.optString("standard")
+        return o.optInt("freq") >= 4900 && o.optInt("linkMbps") >= 640 && (std == "Wi-Fi 6" || std == "Wi-Fi 7")
+    }
+
+    /** 16 streams may be tried: both devices strong, and memory to spare here. */
+    fun allow16() = peerStrong && strongLink(Platform.linkInfo()) && Runtime.getRuntime().maxMemory() >= 192L shl 20
+
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
         var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 8
         val saved = Core.ctx.prefs().getInt("bs2_${peerId}_$route", 0)
@@ -77,28 +90,37 @@ object Speed {
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
         val d0 = download(ip, secs0, first, factory)
-        SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         up = u0; down = d0; bestN = first
-        // A quick test never changes the learned count (only a deep test can).
-        if (!deep) return Triple(up, down, maxOf(first, saved))
+        // A quick test: this one round is the result (Velox sends with 8 streams unless a deep test proved 16).
+        if (!deep) {
+            SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
+            return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
+        }
+        // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
+        SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
         if (maxOf(u0, d0) < 120) { SpeedState.line("$label: a slow link, so one round is enough"); return Triple(up, down, first) }
-        // Deep test: 8 and 16 take turns (16 → 8 → 16), so a slide over time (a phone warming up, a weaker signal)
-        // hits both alike. 16 is kept only if it wins on average by more than 10%.
-        val r8 = mutableListOf(u0 to d0); val r16 = mutableListOf<Pair<Double, Double>>()
-        for (n in listOf(16, 8, 16)) {
+        // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link) and memory
+        // to spare; the weaker device decides. Otherwise 8, measured twice.
+        val try16 = allow16()
+        if (!try16) SpeedState.line("$label: 8 streams (16 is only tried when both devices have a strong Wi-Fi 6 link)")
+        val order = if (try16) listOf(8, 16, 16, 8) else listOf(8, 8)
+        val r8 = mutableListOf<Pair<Double, Double>>(); val r16 = mutableListOf<Pair<Double, Double>>()
+        for (n in order) {
             if (Budget.left() < 7000) break
             val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
             SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
             (if (n == 8) r8 else r16) += u to d
         }
         fun avg(l: List<Pair<Double, Double>>) = l.map { it.first }.average() to l.map { it.second }.average()
+        if (r8.isEmpty()) return Triple(up, down, first)
         val (u8, d8) = avg(r8)
         up = u8; down = d8; bestN = 8
         if (r16.isNotEmpty()) {
             val (u16, d16) = avg(r16)
             SpeedState.line("$label · on average: 8 streams ${SpeedState.mb(minOf(u8, d8))}, 16 streams ${SpeedState.mb(minOf(u16, d16))}")
-            if (minOf(u16, d16) > minOf(u8, d8) * 1.10) { up = u16; down = d16; bestN = 16 }
+            // 16 is kept only if it clearly wins (more than 5%); otherwise 8, which is lighter.
+            if (minOf(u16, d16) > minOf(u8, d8) * 1.05) { up = u16; down = d16; bestN = 16 }
         }
         return Triple(up, down, bestN)
     }

@@ -98,7 +98,8 @@ object RouteAsk {
     fun answer(e: RouteAskEvent, key: String) { e.answer.complete(key) }
 
     /** The longest a setup may take before it's skipped (the countdown), per route. */
-    fun limitMs(route: String) = if (route == "hotspot") 30_000L else 20_000L
+    /** Wi-Fi Direct: up to 15 s for each way round (v0.1.25), so 30 s in all, like the hotspot. */
+    fun limitMs(route: String) = if (route == "hotspot" || route == "direct") 30_000L else 20_000L
 
     /** Skip on a setup card. */
     fun skip(e: SetupEvent) { e.skipped = true; e.onSkip?.invoke() }

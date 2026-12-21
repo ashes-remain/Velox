@@ -78,7 +78,9 @@ object PhoneSwitch {
         val closed = mutableListOf<String>()
         try {
             if (RouteSwitch.hasLeftover()) { RouteSwitch.leaveLeftovers(); closed += "PC hotspot connection" }
-            for (q in Core.peers.value) if (q.plat != "windows" && q.activeRoute != null && q.manualRoute == null) {
+            // A test starts from zero: picked routes are closed too (the pick stays; it's set up again when you send).
+            // v0.1.23 kept a picked Wi-Fi Direct link open and every router test after it failed in 0 s.
+            for (q in Core.peers.value) if (q.plat != "windows" && q.activeRoute != null) {
                 closed += "${label(q.activeRoute!!)} link with ${q.name}"; deactivate(q, say = false)
             }
             if (PhoneHotspot.hosting) { PhoneHotspot.stopHosting(); closed += "phone hotspot" }
@@ -86,8 +88,58 @@ object PhoneSwitch {
             if (Routes.hosting && !directInUse) { Routes.removeP2p(); closed += "Wi-Fi Direct group" }
             if (Routes.joinedP2p && !directInUse) { Routes.leaveP2p(); closed += "joined Wi-Fi Direct group" }
         } catch (e: Exception) { Dbg.log("test", "clean: ${e.message}") }
-        if (closed.isNotEmpty()) SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
+        if (closed.isNotEmpty()) {
+            SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
+            // Android needs a moment before the next group or join, or it lands on the wrong channel.
+            Budget.sleep(1500)
+        }
         return closed
+    }
+
+    /** Both phones clean up, and the background connection goes back to the router (when they share one). */
+    private fun cleanBoth(p: Peer) {
+        cleanSlate(p)
+        val cf = java.util.concurrent.CompletableFuture<JSONObject>()
+        Core.pending["clean:" + p.id] = cf
+        if (Core.send(p, Proto.obj("t" to "clean_slate"))) try { cf.get(6, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+        Core.pending.remove("clean:" + p.id)
+        rehome(p)
+    }
+
+    /** The background connection rides the router again (not a link a test just closed). */
+    private fun rehome(p: Peer) {
+        if (viaRouter(p)) return
+        val rip = routerIpOf(p) ?: return
+        Dbg.log("route", "moving the connection with ${p.name} back to the router ($rip)")
+        Core.dial(p, rip)
+        val until = now() + 5_000
+        while (now() < until && !viaRouter(p) && !Budget.stopped) Thread.sleep(200)
+    }
+
+    /** The other phone's address on our router, if it's really there (seen lately and on our router's network). */
+    private fun routerIpOf(p: Peer): String? {
+        if (viaRouter(p)) return p.control?.remoteIp
+        val theirs = p.addrs["router"] ?: return null
+        if (now() - (p.seen["router"] ?: 0L) > 90_000) return null
+        val mine = ownRouterIps()
+        return theirs.takeIf { t -> mine.any { Proto.net(it) == Proto.net(t) } }
+    }
+
+    private fun ownRouterIps(): List<String> = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback && !it.name.startsWith("rmnet") && !it.name.startsWith("ccmni") && !it.name.startsWith("p2p") }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
+            .mapNotNull { it.hostAddress }.filter { Proto.routeOf(it) == "router" }
+    } catch (_: Exception) { emptyList() }
+
+    /**
+     * Both phones really are on the same router: decided from the router itself (their address on our router's
+     * network answers), not from which path the background connection happens to use right now.
+     */
+    fun sameRouter(p: Peer): Boolean {
+        if (viaRouter(p)) return true
+        val rip = routerIpOf(p) ?: return false
+        return Speed.probe(rip) == null
     }
 
     /** This phone's latest result per route with another phone (the same table the other phone builds). */
@@ -209,13 +261,16 @@ object PhoneSwitch {
             if (p.activeRoute == "direct") { if (Core.reachable(p)) return true; p.routeIp = null; p.activeRoute = null }
             if (p.activeRoute == "hotspot") deactivate(p, say = false)
             if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("Wi-Fi Direct between phones needs Android 10 or newer")
-            noRouterHold = !viaRouter(p)
-            if (!viaRouter(p)) return activateOverBt(p)
+            val shared = sameRouter(p)
+            noRouterHold = !shared
+            if (!shared) return activateOverBt(p)
             val plans = ordered("direct", p, listOf("them", "us"))
             var why = ""
             for ((i, plan) in plans.withIndex()) {
                 if (Budget.over()) { if (why.isEmpty()) why = "not in time"; break }
-                val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / 2, 10_000)
+                // Each way gets its own time: the first at most 15 s, always leaving ~15 s for the other way round
+                // (v0.1.23: the first way used 12 of 20 s and the tablet was cut off 1 s before it got its address).
+                val share = if (i == plans.size - 1) Budget.left() else minOf(15_000L, Budget.left() - 15_000L).coerceAtLeast(8_000L)
                 val ok = try { Budget.step(share) { if (plan == "them") directThem(p) else directUs(p) } }
                     catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "direct $plan failed: $why"); false }
                 if (ok) {
@@ -239,6 +294,14 @@ object PhoneSwitch {
         p.add(InfoEvent("Asking ${p.name} to host Wi-Fi Direct…"))
         val creds = ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create"), 15_000)
         if (creds?.optString("t") != "p2p_ready") throw IllegalStateException("${p.name} couldn't host (${creds?.optString("reason") ?: "no answer"})")
+        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
+            val host = jn.gateway
+            if (host != null && useLink(p, host, "direct", jn.factory)) {
+                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
+                p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
+                return true
+            }
+        }
         p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
         val gip = try { Routes.joinP2p(creds.getString("ssid"), creds.getString("pass")) }
         catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_end")); throw e }
@@ -254,12 +317,15 @@ object PhoneSwitch {
     /** We host, they join with Wi-Fi Direct connect. */
     private fun directUs(p: Peer): Boolean {
         p.add(InfoEvent("Trying Wi-Fi Direct the other way round (this phone hosts)…"))
+        Routes.leaveP2p()
         val f = CompletableFuture<JSONObject>()
         Routes.hostP2p { f.complete(it) }
         val mine = f.getNow(null) ?: Budget.await(f, 12_000)
         if (mine?.optString("t") != "p2p_ready") throw IllegalStateException("this phone couldn't host (${mine?.optString("reason") ?: "no group"})")
         Budget.onStop { Routes.removeP2p() }
-        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to Budget.left()), 30_000)
+        // The other phone gets our remaining time minus a margin, so it always answers (joined or not) before we
+        // give up; we keep the group open until it does.
+        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to (Budget.left() - 2_500).coerceAtLeast(5_000)), 30_000)
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "direct", null)) {
             Routes.removeP2p()
@@ -277,6 +343,16 @@ object PhoneSwitch {
         val creds = Beacon.askPhoneGroup(p)
         if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
         val real = if (creds.optString("id").isNotEmpty()) Core.peerFor(creds.optString("id")) else p
+        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
+            val host = jn.gateway
+            if (host != null) {
+                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
+                PhoneHotspot.adopt(real, jn, host)
+                real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
+                real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
+                if (real.control != null) return true
+            }
+        }
         val ip: String
         try {
             ip = Routes.joinP2p(creds.getString("ssid"), creds.getString("pass"))
@@ -327,7 +403,7 @@ object PhoneSwitch {
         try {
             if (p.activeRoute == "hotspot") { if (Core.reachable(p)) return true; PhoneHotspot.end(p) }
             if (p.activeRoute == "direct") deactivate(p, say = false)
-            if (!viaRouter(p)) throw IllegalStateException("setting up a hotspot needs both phones on the same Wi-Fi first (or use Scan ▸ QR)")
+            if (!sameRouter(p)) throw IllegalStateException("setting up a hotspot needs both phones on the same Wi-Fi first (or use Scan ▸ QR)")
             noRouterHold = false
             // "All routes": one way only, with all the time (Android's prompt needs a few seconds and your tap).
             // On its own: every way, each with at least ~20 s.
@@ -786,34 +862,36 @@ object PhoneSwitch {
      */
     fun runTest(p: Peer, route: String) {
         if (route == "current") { runCurrent(p); return }
-        cleanSlate(p)
-        // The other phone drops its leftovers too.
-        val cf = java.util.concurrent.CompletableFuture<JSONObject>()
-        Core.pending["clean:" + p.id] = cf
-        if (Core.send(p, Proto.obj("t" to "clean_slate"))) try { cf.get(6, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
-        Core.pending.remove("clean:" + p.id)
+        // Every test starts from zero on both phones, with the connection back on the router.
+        cleanBoth(p)
         val deep = route != "all"
         allRace = !deep
         val started = now()
         val routes = JSONArray()
-        val noRouter = !viaRouter(p)
+        val noRouter = !sameRouter(p)
         try {
             // Both phones' Wi-Fi links: the usual reason the router route is slow.
             val mine = Platform.linkInfo()
             val theirs = if (p.control != null) Speed.peerLink(p) else null
+            Speed.peerStrong = Speed.strongLink(theirs)
             SpeedState.line("This phone: ${linkText(mine)}")
             SpeedState.line("${p.name}: ${linkText(theirs)}")
             val rf = mine.optInt("freq")
             if (isDfs(rf)) SpeedState.line("Router is on channel ${chan(rf)} (radar): groups and hotspots can't use it, so fast routes will hop. Channel 36 is best.")
             if (route == "all" || route == "router") Budget.step(if (deep) 40_000 else 10_000) {
                 SpeedState.line("Router…")
-                val ip = p.ip
-                if (!noRouter && p.activeRoute == null && ip != null) {
+                // Measured on the router address itself, never over another link.
+                val ip = routerIpOf(p)
+                if (!noRouter && ip != null) {
                     val rtt = Speed.tcpRttMs(ip)
                     val (u, d, n) = Speed.measure(ip, "router", deep, "Router", peerId = p.id)
                     routes.put(entry("router", u > 0 || d > 0, u, d, rtt, Beacon.wifiSsid(), n))
                     if (u > 0 || d > 0) saveRouter(p, minOf(u, d))
-                } else routes.put(entry("router", false, note = "not on the same Wi-Fi network"))
+                } else {
+                    val why = if (p.addrs["router"] == null) "${p.name} isn't seen on this Wi-Fi" else "${p.name} doesn't answer on this Wi-Fi"
+                    SpeedState.line("Router: skipped ($why)")
+                    routes.put(entry("router", false, note = why))
+                }
             }
             Budget.check()
             for (r in listOf("direct", "hotspot")) {
@@ -828,6 +906,8 @@ object PhoneSwitch {
                         routes.put(entry(r, false, note = "failed recently; test it on its own to retry"))
                     }
                     else -> {
+                        // Start from zero: nothing the previous route opened may change this one's channel.
+                        if (route == "all") cleanBoth(p)
                         SpeedState.line("$name…")
                         try { Budget.step(if (deep) 80_000 else 35_000) { testFast(p, r, deep, noRouter, routes) } }
                         catch (e: OutOfTime) {

@@ -109,6 +109,41 @@ public sealed class InfoItem : EventItem
     public string Text { get; }
     /// <summary>It happened on the other device and was mirrored here.</summary>
     public bool Remote { get; }
+
+    // Folding (v0.1.25): a run of status lines shows as one line, the newest; the others hide behind it.
+    bool _hidden;
+    public bool Hidden { get => _hidden; set { if (_hidden == value) return; _hidden = value; On(); On(nameof(Shown)); } }
+    public System.Windows.Visibility Shown => _hidden ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
+    List<InfoItem> _run = new();
+    /// <summary>The whole run this line ends (itself included), oldest first.</summary>
+    public List<InfoItem> Run { get => _run; set { _run = value; On(); On(nameof(Summary)); On(nameof(IsFailed)); } }
+    bool _live;
+    /// <summary>The newest line at the end of the chat, still happening: shown as the one live line.</summary>
+    public bool Live { get => _live; set { if (_live == value) return; _live = value; On(); On(nameof(Summary)); On(nameof(IsFailed)); } }
+    public string Summary => Text + (_run.Count > 1 && !_live ? $" · {_run.Count} steps  ›" : _live ? "" : "  ›");
+    public bool IsFailed => !_live && new[] { "failed", "couldn't", "didn't", "error", "doesn't answer", "not in time" }.Any(w => Text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    public string StepTime => Time.ToString("HH:mm:ss");
+
+    /// <summary>Folds every run of status lines in [events]: only each run's newest line shows.</summary>
+    public static void Fold(IList<EventItem> events)
+    {
+        var run = new List<InfoItem>();
+        void Close(bool atEnd)
+        {
+            if (run.Count == 0) return;
+            for (int k = 0; k < run.Count - 1; k++) run[k].Hidden = true;
+            var last = run[^1];
+            last.Hidden = false; last.Run = run.ToList();
+            last.Live = atEnd && (DateTime.Now - last.Time).TotalSeconds < 15;
+            run.Clear();
+        }
+        foreach (var e in events)
+        {
+            if (e is InfoItem i) { run.Add(i); continue; }
+            Close(false);
+        }
+        Close(true);
+    }
 }
 
 public sealed class TransferItem : EventItem
@@ -267,7 +302,7 @@ public sealed class TransferItem : EventItem
 
 public sealed class Peer : Notify
 {
-    public Peer(string id) { Id = id; }
+    public Peer(string id) { Id = id; Events.CollectionChanged += (_, _) => InfoItem.Fold(Events); }
     public string Id { get; }
     public volatile string Name = "Unknown";
     public volatile string Plat = "?";
@@ -328,6 +363,8 @@ public sealed class Peer : Notify
     public volatile bool OfferOutstanding;
     public volatile bool Dialing;
     public readonly ObservableCollection<EventItem> Events = new();
+    /// <summary>Re-folds the status lines whenever the chat changes (and now and then, so a live line settles).</summary>
+    public void Refold() => Ui.Run(() => InfoItem.Fold(Events));
     public readonly System.Collections.Concurrent.BlockingCollection<OutgoingJob> Queue = new();
     public Thread? Worker;
 

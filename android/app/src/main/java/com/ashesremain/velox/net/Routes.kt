@@ -84,6 +84,10 @@ object Routes {
         try {
             if (joinedP2p) leaveP2p()
             if (PhoneHotspot.hosting) PhoneHotspot.stopHost()
+            // Android needs a moment after a join or group was cancelled: straight away it answers "internal error"
+            // and the group lands on another channel (149 instead of 36: the radio then hops, 3× slower).
+            val since = now() - lastP2pEnd
+            if (since < 2000) Budget.sleep(2000 - since)
             val (m, c) = ensure()
             // Already hosting and the group is up: hand out the same one, unless it sits on another channel than the
             // router's and nobody is on it (then make it again on the router's channel).
@@ -109,7 +113,10 @@ object Routes {
             val onRouter = Build.VERSION.SDK_INT >= 29 && rf in 5150..5895 && !PhoneSwitch.isDfs(rf)
             Dbg.log("p2p", "router link on ${if (rf > 0) "$rf MHz" else "no Wi-Fi"}; ${if (onRouter) "trying its channel first" else "can't use its channel"}")
             var why = ""
-            for (attempt in (if (onRouter) -1 else 0)..1) {
+            val attempts = if (onRouter) mutableListOf(-1, 0, 1) else mutableListOf(0, 1)
+            var routerRetried = false
+            while (attempts.isNotEmpty()) {
+                val attempt = attempts.removeAt(0)
                 if (Budget.over()) break
                 val f = CompletableFuture<Int>()
                 val l = object : WifiP2pManager.ActionListener {
@@ -130,6 +137,12 @@ object Routes {
                 if (r == -1) { hosting = true; report(out, m, c, if (attempt == -1) rf else 0); return }
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
+                // The router's channel failed because Wi-Fi Direct was still busy: once more on it, after a pause.
+                if (attempt == -1 && !routerRetried && (r == 0 || r == 2)) {
+                    routerRetried = true; attempts.add(0, -1)
+                    Dbg.log("p2p", "trying the router's channel once more")
+                    Budget.sleep(2000); continue
+                }
                 Budget.sleep(1500)
             }
             fail("Group creation failed ($why). Is Wi-Fi on and Location allowed?")
@@ -285,12 +298,15 @@ object Routes {
         } finally { p2pBusy = false }
     }
 
+    /** When this phone last cancelled a join or removed a group (Android needs a moment after that). */
+    @Volatile var lastP2pEnd = 0L
+
     fun leaveP2p() {
         if (!joinedP2p) return
         joinedP2p = false
         val (m, c) = ensure()
         p2pBusy = true
-        try { try { m.cancelConnect(c, null) } catch (_: Exception) {}; removeGroupAndWait(m, c) } finally { p2pBusy = false }
+        try { try { m.cancelConnect(c, null) } catch (_: Exception) {}; removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() }
     }
 
     /** Closes the group this phone hosts, and forgets the routes that used it. */
@@ -298,7 +314,7 @@ object Routes {
         val had = hosting || mine != null
         hosting = false
         val m = mgr; val c = ch
-        if (m != null && c != null) { p2pBusy = true; try { removeGroupAndWait(m, c) } finally { p2pBusy = false } }
+        if (m != null && c != null) { p2pBusy = true; try { removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() } }
         for (p in Core.peers.value) if (Proto.routeOf(p.routeIp) == "direct" && !joinedP2p) { p.routeIp = null; p.routeFactory = null; if (p.activeRoute == "direct") p.activeRoute = null }
         if (!joinedP2p) Proto.forget("direct")
         if (had) SpeedState.line("Wi-Fi Direct group removed")
@@ -436,6 +452,9 @@ object Routes {
      * Already on it? Matched by the network's NAME: every Windows hotspot uses 192.168.137.1, so the address alone
      * can't tell this PC's hotspot from another PC's. A name Android hides is trusted only with nothing better to go on.
      */
+    /** This phone's ordinary Wi-Fi is already on [ssid] (a phone's group): that link can be used as it is. */
+    fun onGroupAsWifi(ssid: String): Joined? = if (Beacon.wifiSsid() == ssid) alreadyOn(ssid, false) else null
+
     private fun alreadyOn(ssid: String, pc: Boolean): Joined? {
         val nets = wifiNets()
         if (pc) for (w in nets.filter { it.ip.startsWith("192.168.137.") }) {
@@ -526,7 +545,9 @@ object Routes {
         wrongHotspot = null
         alreadyOn(ssid, pc)?.let { return it }
         val before = wifiNets().map { Proto.net(it.ip) }.toSet()
-        if (allowManual) saveFirst(ssid, pass, pc, before)?.let { return it }
+        // "Save this network?" is only for a PC's hotspot: a saved phone group makes this phone's Wi-Fi jump onto
+        // it whenever it appears (and fight the real Wi-Fi Direct join), as with DIRECT-vx-SK4D in v0.1.23.
+        if (allowManual && pc && !ssid.startsWith("DIRECT-")) saveFirst(ssid, pass, pc, before)?.let { return it }
         val prefs = Core.ctx.prefs()
         // Only Android's own "couldn't join" counts (not our time limits or a cancelled prompt). New key: old
         // counts from v0.1.9 (which counted our own time-outs) start again from zero.
@@ -734,6 +755,7 @@ object Routes {
             val factory = reachVia(joined, ip) ?: throw IllegalStateException("joined, but the PC doesn't answer on $ip")
             checkWho(p, ip, factory)
             SpeedState.line("Joined. Measuring the hotspot route…")
+            Speed.peerStrong = true   // a PC
             val rtt = Speed.tcpRttMs(ip, factory)
             val (up, down, bestN) = Speed.measure(ip, "hotspot", deep, "Hotspot", factory, p.id)
             val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager

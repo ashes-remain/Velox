@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Velox.Core;
@@ -69,7 +70,7 @@ public partial class MainWindow : Window
             n++;
             if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
             if (n % 2 == 0) TickAlerts();
-            if (n % 10 == 0) { ShowBars(); ShowUpdate(); }
+            if (n % 10 == 0) { ShowBars(); ShowUpdate(); _peer?.Refold(); }
             // The open chat always shows its latest items (and the newest one is scrolled into view).
             if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
             if (_peer != null && _peer.Events.Count != shownCount)
@@ -400,6 +401,42 @@ public partial class MainWindow : Window
     // ---------------- copy ----------------
 
     /// <summary>One click on a message (or a card's name) shows Copy right there; right-click does the same.</summary>
+    /// <summary>The steps behind a folded status line, in a see-through pop-up; click outside it to close.</summary>
+    void OnStepsClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not InfoItem last) return;
+        e.Handled = true;
+        var list = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var l in last.Run.Count > 0 ? last.Run : new List<InfoItem> { last })
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var t = new TextBlock { Text = l.StepTime, Foreground = new SolidColorBrush(Color.FromRgb(0x8E, 0x8A, 0x93)), FontSize = 11.5, Margin = new Thickness(0, 0, 10, 0) };
+            DockPanel.SetDock(t, Dock.Left);
+            row.Children.Add(t);
+            var bad = new[] { "failed", "couldn't", "didn't", "error", "doesn't answer", "not in time" }.Any(w => l.Text.Contains(w, StringComparison.OrdinalIgnoreCase));
+            var col = bad ? Color.FromRgb(0xFF, 0x8F, 0x80) : LiveTest.RouteOf(l.Text) switch
+            {
+                "router" => Color.FromRgb(0x5E, 0xE6, 0xD8), "direct" => Color.FromRgb(0xC9, 0xB5, 0xFF), "hotspot" => Color.FromRgb(0xFF, 0x8F, 0x4D),
+                _ => Color.FromRgb(0xC9, 0xC4, 0xBC)
+            };
+            var txt = new TextBox { Text = l.Text, IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(col), FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+            row.Children.Add(txt);
+            list.Children.Add(row);
+        }
+        var panel = new StackPanel();
+        panel.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold });
+        panel.Children.Add(new TextBlock { Text = "Click outside to close · select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
+        panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var pop = new System.Windows.Controls.Primitives.Popup
+        {
+            StaysOpen = false, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
+            Child = new Border { Width = 560, Padding = new Thickness(18), CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x10, 0x0A, 0x08)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1), Child = panel }
+        };
+        pop.IsOpen = true;
+    }
+
     void OnCopyClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.ContextMenu is { } cm)
@@ -915,10 +952,6 @@ public class SettingsWindow : Window
         FmPreview();
         sp.Children.Add(fmWrap); sp.Children.Add(fmPreview);
 
-        sp.Children.Add(Label("Lab: streams"));
-        sp.Children.Add(Choice(new[] { 0, 1, 2, 4, 8 }, "lab_streams", v => v == 0 ? "Auto" : v.ToString()));
-        sp.Children.Add(Label("Lab: chunk size"));
-        sp.Children.Add(Choice(new[] { 0, 1, 4, 8, 16 }, "lab_chunk_mb", v => v == 0 ? "Auto" : $"{v} MB"));
         sp.Children.Add(Label("Lab: socket buffers (new connections)"));
         var buf = Toggle(new[] { ("Fixed 4 MB", false), ("System auto", true) }, "lab_auto_buf", false);
         foreach (Button b in buf.Children) b.Click += (_, _) => Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);

@@ -33,7 +33,21 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     var retried = false
 }
 
+/** Largest single file read or write (see Sender.stream). */
+private const val SLICE = 256 shl 10
+
 object Tuning {
+    /** Memory all streams of one transfer may hold at once: ~64 MB, less on phones that give apps little. */
+    fun budget(): Long = minOf(64L shl 20, Runtime.getRuntime().maxMemory() / 4)
+
+    /** Most streams that fit the memory budget with [chunk]-sized pieces (each stream holds one piece). */
+    fun fit(streams: Int, chunk: Int): Int = streams.coerceAtMost(maxOf(1, (budget() / (chunk + (256 shl 10))).toInt())).coerceAtLeast(1)
+
+    /**
+     * Streams and piece size, chosen by Velox (v0.1.25: no Lab settings). Pieces are 1–2 MB, so 16 streams need
+     * ~32 MB instead of the 256 MB that crashed v0.1.23. 8 streams for big jobs (4 on 2.4 GHz); 16 only where a
+     * deep test on this route kept 16 (strong links only) and the link is still on 5/6 GHz.
+     */
     fun pick(items: List<Src>, route: String = "router", peerId: String = ""): Pair<Int, Int> {
         val prefs = Core.ctx.getSharedPreferences("velox", Context.MODE_PRIVATE)
         val files = items.filter { !it.dir }
@@ -44,19 +58,11 @@ object Tuning {
             avg < 4L shl 20 -> 2
             else -> 4
         }
-        var chunk = if (avg < 4L shl 20) 4 shl 20 else 8 shl 20
-        // Best stream count the speed test found for this device on this route; at least 4 for big jobs otherwise.
+        val chunk = if (avg < 4L shl 20) 1 shl 20 else 2 shl 20
         val learned = prefs.getInt("bs2_${peerId}_$route", 0)
-        // Otherwise 8 on a 5/6 GHz link (tests showed 8 is faster almost everywhere), 4 on 2.4 GHz.
         val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
-        // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
-        // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
-        if (total >= 64L shl 20) streams = maxOf(if (fast) 8 else 4, learned)
-        val ps = prefs.getInt("lab_streams", 0)
-        val pc = prefs.getInt("lab_chunk_mb", 0)
-        if (ps > 0) streams = ps
-        if (pc > 0) chunk = pc shl 20
-        return streams to chunk
+        if (total >= 64L shl 20) streams = if (learned == 16 && fast) 16 else if (fast) 8 else 4
+        return fit(streams, chunk) to chunk
     }
 }
 
@@ -213,6 +219,7 @@ object Sender {
         val xfer = ev.xfer
         var (streams, picked) = Tuning.pick(job.items, p.route, p.id)
         val chunk = if (job.resumeChunk > 0) job.resumeChunk else picked
+        streams = Tuning.fit(streams, chunk)
         ev.streams = streams
         val arr = JSONArray()
         job.items.forEachIndexed { i, s ->
@@ -325,7 +332,7 @@ object Sender {
         active[xfer] = ev
         Core.activeBulk.incrementAndGet()
         // The stream count goes with the route actually used (it may have switched after the offer).
-        val n2 = Tuning.pick(job.items, p.route, p.id).first
+        val n2 = Tuning.fit(Tuning.pick(job.items, p.route, p.id).first, chunk)
         if (n2 != streams) { streams = n2; ev.streams = n2; Core.send(p, Proto.obj("t" to "xfer_streams", "xfer" to xfer, "n" to n2)) }
         ev.status = "Sending"
         ev.startMs = now(); ev.pausedMs = 0; ev.pauseStart = 0
@@ -338,10 +345,11 @@ object Sender {
         try {
             val ip = p.ip ?: throw IllegalStateException("No address for ${p.name}")
             val factory = p.factory()
+            val alive = java.util.concurrent.atomic.AtomicInteger(streams)
             val threads = (0 until streams).map {
                 thread(isDaemon = true) {
                     try {
-                        stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error, pausedStop)
+                        stream(ip, factory, xfer, job.items, chunks, remainingChunks, readers, chunk, ev, error, pausedStop, alive)
                     } catch (e: Throwable) {
                         // Any error (not just exceptions) stops this transfer cleanly instead of losing a stream.
                         if (e !is java.io.IOException) Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000))
@@ -425,11 +433,22 @@ object Sender {
     private fun stream(
         ip: String, factory: javax.net.SocketFactory, xfer: String, items: List<Src>, chunks: ConcurrentLinkedQueue<LongArray>,
         remaining: ConcurrentHashMap<Int, AtomicInteger>, readers: ConcurrentHashMap<Int, Reader>,
-        chunkSize: Int, ev: TransferEvent, error: AtomicBoolean, pausedStop: AtomicBoolean
+        chunkSize: Int, ev: TransferEvent, error: AtomicBoolean, pausedStop: AtomicBoolean,
+        alive: java.util.concurrent.atomic.AtomicInteger
     ) {
         val c = Proto.connect(ip, Proto.KIND_DATA, Proto.obj("xfer" to xfer, "from" to Core.myId), factory)
         try {
-            val bb = ByteBuffer.allocate(chunkSize)
+            // Memory runs low: this stream bows out (its piece goes back in the queue) while others carry on.
+            fun bowOut(ck: LongArray?): Boolean {
+                if (alive.get() <= 1) return false
+                ck?.let { chunks.add(it) }
+                val left = alive.decrementAndGet()
+                Dbg.log("send", "memory is low: continuing with $left streams")
+                c.out.writeInt(-1); c.out.writeLong(0); c.out.writeInt(0); c.out.writeInt(0); c.out.flush()
+                c.socket.shutdownOutput()
+                return true
+            }
+            val bb = try { ByteBuffer.allocate(chunkSize) } catch (e: OutOfMemoryError) { if (bowOut(null)) return else throw e }
             val crc = CRC32()
             while (!error.get()) {
                 if (ev.cancelled) { c.close(); return }
@@ -445,15 +464,20 @@ object Sender {
                 }
                 val ck = chunks.poll() ?: break
                 val idx = ck[0].toInt(); val off = ck[1]; val len = ck[2].toInt()
+                try {
                 val r = readers[idx] ?: synchronized(readers) { readers.getOrPut(idx) { Reader(items[idx]) } }
-                bb.clear(); bb.limit(len)
+                bb.clear()
                 var pos = off
-                while (bb.hasRemaining()) {
+                // Read in 256 KB slices: a FileChannel read into a heap buffer makes a hidden copy as big as the
+                // request, per thread (this doubled memory in v0.1.23 and crashed at 16 streams × 8 MB).
+                while (bb.position() < len) {
+                    bb.limit(minOf(len, bb.position() + SLICE))
                     val n = r.ch.read(bb, pos)
                     if (n < 0) throw IllegalStateException("${items[idx].path} got shorter while sending")
                     pos += n
                 }
                 crc.reset(); crc.update(bb.array(), 0, len)
+                } catch (e: OutOfMemoryError) { if (bowOut(ck)) return else throw e }
                 c.out.writeInt(idx); c.out.writeLong(off); c.out.writeInt(len); c.out.writeInt(crc.value.toInt())
                 c.out.write(bb.array(), 0, len)
                 ev.done.addAndGet(len.toLong())
@@ -688,9 +712,14 @@ object Receiver {
                 if (crc.value != sum) throw IllegalStateException("checksum mismatch")
                 val f = inc.files[idx.toInt()] ?: throw IllegalStateException("unknown file $idx")
                 val ch = f.raf!!.channel
-                val bb = ByteBuffer.wrap(buf, 0, len)
-                var pos = off
-                while (bb.hasRemaining()) pos += ch.write(bb, pos)
+                // Written in 256 KB slices, for the same reason as reading (the hidden copy stays small).
+                var done = 0
+                while (done < len) {
+                    val bb = ByteBuffer.wrap(buf, done, minOf(SLICE, len - done))
+                    var pos = off + done
+                    while (bb.hasRemaining()) pos += ch.write(bb, pos)
+                    done = (pos - off).toInt()
+                }
                 if (inc.gotData.compareAndSet(false, true)) {
                     val t = now()
                     if (inc.ev.startMs > 0) inc.setupMs = t - inc.ev.startMs
