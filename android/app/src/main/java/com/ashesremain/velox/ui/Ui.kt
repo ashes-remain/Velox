@@ -55,6 +55,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -204,7 +205,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             Icon(Icons.Filled.Bolt, null, tint = Yellow, modifier = Modifier.size(30.dp))
             Spacer(Modifier.width(8.dp))
             Text("Velox", color = TextHi, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("beta", color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
+            Text("${Proto.VERSION} beta", color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
             RoundButton(Icons.Filled.QrCodeScanner, "Scan a Velox QR code", tint = Yellow) {
                 scan.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("Scan the Velox code on the other device")
                     .setBeepEnabled(false).setOrientationLocked(false).setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE))
@@ -761,7 +762,6 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                     append("${(pct * 100).toInt()}%")
                     if (!e.finished && e.paused) append(" · Paused at ${Platform.size(shown)}")
                     else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
-                    if (e.streams > 0) append(" · ${e.streams} stream${if (e.streams > 1) "s" else ""}")
                     if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
                 },
                 color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
@@ -904,10 +904,9 @@ fun SpeedScreen(act: MainActivity, peerId: String, onBack: () -> Unit) {
                 Text(if (SpeedState.limitSecs > 0) "$secs s of at most ${SpeedState.limitSecs} s" else "$secs s", color = TextLo, fontSize = 12.sp)
             }
             ManualJoinBanner()
-            if (lines.isNotEmpty()) VCard { lines.takeLast(12).forEach { Text(it, color = TextLo, fontSize = 13.sp) } }
-            race?.let { RaceCard(it) }
+            RoutesPanel(p)
             result?.let { ResultCard(it) }
-            TableCard(p)
+            FullLog(lines)
             if (endurance.isNotEmpty()) VCard {
                 Text("Endurance (MB/s, each second)", color = TextHi, fontWeight = FontWeight.SemiBold)
                 Text(endurance.joinToString("  ") { SpeedState.fmt(it / 8) }, color = TextLo, fontSize = 12.sp)
@@ -1060,6 +1059,17 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                     Pill("On", autoRoute) { autoRoute = true; prefs.edit().putBoolean("auto_route", true).apply() }
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
                 }
+            }
+            VCard {
+                val fmTick by FastMetric.changed.collectAsState()
+                Text("Speed tests: the fastest route means", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    fmTick.hashCode()
+                    for ((label, v) in listOf("Most stable" to "stable", "Average" to "avg", "Highest speed" to "max"))
+                        Pill(label, FastMetric.mode == v) { FastMetric.set(v) }
+                }
+                Text("Most stable: the route whose slower direction is best. Average: both directions together. Highest speed: the fastest number, in the direction the files go. Your other device follows this choice.",
+                    color = TextLo, fontSize = 12.sp)
             }
             VCard {
                 Text("Lab (for testing)", color = TextHi, fontWeight = FontWeight.SemiBold)
@@ -1365,4 +1375,152 @@ fun ChatMenu(p: Peer) {
         confirmButton = { TextButton(onClick = { ask = false; val s = speeds; kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, s) } }) { Text("Clear", color = Red) } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel", color = TextHi) } }
     )
+}
+
+
+// ---------------------------------------------------------------- speed panel (v0.1.24)
+val RouterCol = Color(0xFF2DD4C4)
+val DirectCol = Color(0xFFB79CFF)
+val HotspotCol = Color(0xFFF26B1D)
+fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; else -> HotspotCol }
+/** Small text in the log: a little lighter, easy to read on the dark screen. */
+fun routeTextCol(r: String) = when (r) { "router" -> Color(0xFF5EE6D8); "direct" -> Color(0xFFC9B5FF); "hotspot" -> Color(0xFFFF8F4D); else -> TextLo }
+fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct" -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
+
+/** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */
+fun routeTitle(p: Peer, r: String): String {
+    if (r != "router") return routeName(r)
+    val ap = Routes.ownApIp() ?: return "Router"
+    val rip = p.control?.remoteIp ?: return "Router"
+    return if (Proto.net(rip) == Proto.net(ap)) "Router (this phone's hotspot)" else "Router"
+}
+
+private data class PanelRow(val route: String, val up: Double, val down: Double, val ok: Boolean, val state: String, val why: String, val lines: List<String>, val oneFigure: Boolean)
+
+/**
+ * The speed panel: each route as a coloured capsule, a bar per direction with device names, one FASTEST (as set in
+ * Speed tests). During a test: live state, and the running route's own lines under it, folded away after.
+ */
+@Composable
+fun RoutesPanel(p: Peer) {
+    val lt by LiveTest.tick.collectAsState()
+    val tables by SpeedState.tables.collectAsState()
+    val race by SpeedState.race.collectAsState()
+    val fm by FastMetric.changed.collectAsState()
+    var details by remember { mutableStateOf(false) }
+    val live = LiveTest.active
+    val rows = remember(lt, tables, race, fm, live) {
+        val t = SpeedState.table(p)
+        val byRoute = (0 until t.length()).map { t.getJSONObject(it) }.associateBy { it.optString("route") }
+        val justRan = !live && LiveTest.legs.isNotEmpty() && now() - LiveTest.endedAt < 30 * 60_000L
+        val pc = p.plat == "windows"
+        synchronized(LiveTest.legs) {
+            listOf("router", "direct", "hotspot").mapNotNull { r ->
+                val leg = LiveTest.legs[r]
+                if (live && leg != null) return@mapNotNull PanelRow(r, leg.up, leg.down, leg.state == "done", leg.state, leg.why, leg.lines.toList(), false)
+                val o = byRoute[r]
+                val lines = if (justRan && leg != null) leg.lines.toList() else emptyList()
+                if (o == null) return@mapNotNull if (justRan && leg?.state == "failed") PanelRow(r, 0.0, 0.0, false, "failed", leg.why, lines, false) else null
+                val fresh = now() - o.optLong("at") < 24 * 3600_000L
+                var up = o.optDouble("pcToPhone", 0.0) / 8; var down = o.optDouble("phoneToPc", 0.0) / 8
+                var one = false
+                if (up <= 0 && down <= 0) { up = o.optDouble("mbps", 0.0) / 8; down = up; one = true }
+                if (!pc) one = true
+                val why = if (!o.optBoolean("ok")) (if (justRan && leg?.why?.isNotEmpty() == true) leg.why else "didn't work last time") else ""
+                PanelRow(r, up, down, o.optBoolean("ok") && fresh, if (o.optBoolean("ok")) "done" else "failed", why, lines, one)
+            }
+        }
+    }
+    VCard {
+        Text(if (live) "TESTING NOW" else "LAST TEST", color = TextLo, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        if (rows.isEmpty()) { Text("No test with this device yet. Press Test.", color = TextLo, fontSize = 13.sp); return@VCard }
+        val max = rows.maxOf { maxOf(it.up, it.down) }.coerceAtLeast(0.001)
+        val ranked = rows.filter { it.ok && (it.up > 0 || it.down > 0) }.sortedByDescending { FastMetric.score(it.up, it.down) }
+        val winner = if (!live && ranked.size > 1) ranked[0].route else ""
+        val pc = p.plat == "windows"
+        val other = p.name; val me = Core.myName
+        for (row in rows) {
+            val col = routeCol(row.route)
+            val win = row.route == winner
+            val running = live && row.state == "running"
+            val waiting = live && row.state == "next"
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp).alpha(if (waiting) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(if (win) col else col.copy(alpha = 0.16f)).padding(start = 9.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val fg = if (win) Color(0xFF1A0E06) else col
+                        Icon(routeIcon(row.route), null, tint = fg, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(routeTitle(p, row.route), color = fg, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (live && row.state == "done") { Spacer(Modifier.width(8.dp)); Icon(Icons.Filled.CheckCircle, "Done", tint = col, modifier = Modifier.size(16.dp)) }
+                    Spacer(Modifier.weight(1f))
+                    if (win) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+                    if (running) Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    if (waiting) Text("next", color = TextLo, fontSize = 12.sp)
+                }
+                if (row.state != "failed" && !waiting && (row.up > 0 || row.down > 0 || running)) {
+                    if (row.oneFigure) DirLine(null, "Both directions", null, "", row.up, max, col)
+                    else {
+                        // With a PC, "up" is PC → this phone (the PC measures and reports).
+                        DirLine(if (pc) Icons.Filled.Laptop else Icons.Filled.PhoneAndroid, other, Icons.Filled.PhoneAndroid, me, row.up, max, col)
+                        DirLine(Icons.Filled.PhoneAndroid, me, if (pc) Icons.Filled.Laptop else Icons.Filled.PhoneAndroid, other, row.down, max, col)
+                    }
+                }
+                if (row.why.isNotEmpty()) Text("Didn't work: ${row.why}", color = Red, fontSize = 12.sp)
+                if (row.lines.isNotEmpty() && (running || details))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface2).padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        row.lines.forEach { Text(it, color = TextLo, fontSize = 12.sp) }
+                    }
+            }
+        }
+        if (!live && rows.any { it.lines.isNotEmpty() })
+            Text(if (details) "Hide what happened" else "Show what happened", color = TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 10.dp).clickable { details = !details })
+    }
+}
+
+/** One direction: from → to (icons and names, long names cut with …), its speed, and a thin bar in the route's colour. */
+@Composable
+fun DirLine(fromIcon: ImageVector?, from: String, toIcon: ImageVector?, to: String, mbs: Double, max: Double, col: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (fromIcon != null) Icon(fromIcon, null, tint = Color(0xFFC9C8CF), modifier = Modifier.size(14.dp))
+                Text(" $from", color = Color(0xFFC9C8CF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (toIcon != null) {
+                    Text("  →  ", color = Color(0xFF6E6D75), fontSize = 12.sp)
+                    Icon(toIcon, null, tint = Color(0xFFC9C8CF), modifier = Modifier.size(14.dp))
+                    Text(" $to", color = Color(0xFFC9C8CF), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
+            }
+            Text(if (mbs > 0) "${SpeedState.fmt(mbs)} MB/s" else "—", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Surface2)) {
+            Box(Modifier.fillMaxWidth((mbs / max).toFloat().coerceIn(0f, 1f)).height(4.dp).clip(RoundedCornerShape(2.dp)).background(col))
+        }
+    }
+}
+
+/** The whole test log, folded away; each line in its route's colour (no stream counts). */
+@Composable
+fun FullLog(lines: List<String>) {
+    var open by remember { mutableStateOf(false) }
+    if (lines.isEmpty()) return
+    Text(if (open) "Hide the full log ▴" else "Show the full log ▾", color = TextLo, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clickable { open = !open })
+    if (open) VCard {
+        for (l in lines.takeLast(60)) {
+            val c = LiveTest.clean(l) ?: continue
+            val col = when {
+                c.contains("Fastest") || c.contains("Best:") || c.contains("FASTEST") -> Yellow
+                c.contains("━") -> TextLo
+                else -> routeTextCol(LiveTest.routeOf(c))
+            }
+            Text(c, color = col, fontSize = 12.sp)
+        }
+    }
 }

@@ -61,7 +61,11 @@ class MainActivity : ComponentActivity() {
 
     /** Android's "Save this network?" prompt (it must be opened by a screen, with a result). */
     private val saveNet = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        com.ashesremain.velox.net.Dbg.log("join", "Save network prompt: ${if (it.resultCode == RESULT_OK) "saved" else "closed"}")
+        // Android's answer per network: 0 saved, 1 failed, 2 already saved; the prompt closed: -1.
+        val code = if (it.resultCode == RESULT_OK)
+            (if (Build.VERSION.SDK_INT >= 30) it.data?.getIntegerArrayListExtra(Settings.EXTRA_WIFI_NETWORK_RESULT_LIST)?.firstOrNull() else null) ?: 0
+        else -1
+        com.ashesremain.velox.net.Routes.saveAnswer?.complete(code)
     }
     override fun onStart() {
         super.onStart()

@@ -1,0 +1,102 @@
+package com.ashesremain.velox.net
+
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** One route during or after a test, as the speed panel shows it. MB/s: up = PC/host → this phone's peer… see [LiveTest]. */
+class Leg(val route: String) {
+    @Volatile var state = "next"          // next · running · done · failed
+    @Volatile var up = 0.0                // MB/s, as the line says "up"
+    @Volatile var down = 0.0
+    @Volatile var why = ""
+    val lines = mutableListOf<String>()
+}
+
+/**
+ * Follows a speed test from its log lines (both devices see the same lines), so the panel can show each route live:
+ * its state, its result and its own lines under it (v0.1.24). With a PC, "up" is PC → phone (the PC measures).
+ */
+object LiveTest {
+    val legs = LinkedHashMap<String, Leg>()
+    @Volatile var current: String? = null
+    @Volatile var active = false
+    @Volatile var endedAt = 0L
+    val tick = MutableStateFlow(0L)
+
+    private val div = Regex("━ Test \\d+")
+    private val routeStart = Regex("Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
+    private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
+    private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped) \\((.*)\\)\\s*$")
+    private val streams = Regex(" · \\d+ streams|\\s*\\(best with \\d+ streams\\)")
+
+    fun key(label: String) = when (label) { "Router" -> "router"; "Wi-Fi Direct" -> "direct"; else -> "hotspot" }
+
+    /** The route a line is about, from its words ("" when none). */
+    fun routeOf(s: String) = when {
+        s.contains("Wi-Fi Direct") || s.contains("DIRECT-") || s.contains("group") -> "direct"
+        s.contains("otspot") || s.contains("_HS") || s.contains("192.168.137.") || s.contains("Velox-") -> "hotspot"
+        s.contains("Router") || s.contains("router") -> "router"
+        else -> ""
+    }
+
+    /** A line as people see it: no stream counts (the debug log keeps them). Null: not shown. */
+    fun clean(s: String): String? = if (s.contains("on average:") || s.contains("streams: up")) null else streams.replace(s, "")
+
+    fun begin() = synchronized(legs) {
+        legs.clear(); for (r in listOf("router", "direct", "hotspot")) legs[r] = Leg(r)
+        current = null; active = true; tick.value = now()
+    }
+
+    fun end() { synchronized(legs) { active = false; current = null; endedAt = now() }; tick.value = now() }
+
+    fun feed(raw: String) {
+        if (div.containsMatchIn(raw)) { begin(); return }
+        if (!active) return
+        synchronized(legs) {
+            routeStart.find(raw)?.let { m -> current = key(m.groupValues[1]); legs[current!!]?.state = "running"; tick.value = now(); return }
+            result.find(raw)?.let { m ->
+                legs[key(m.groupValues[1])]?.let { l -> l.up = m.groupValues[2].toDoubleOrNull() ?: 0.0; l.down = m.groupValues[3].toDoubleOrNull() ?: 0.0; l.state = "done" }
+                tick.value = now(); return
+            }
+            fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = m.groupValues[2] }; tick.value = now(); return }
+            if (raw.contains("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:")) {
+                active = false; current = null; endedAt = now(); tick.value = now(); return
+            }
+            val c = clean(raw) ?: return
+            val k = current ?: routeOf(c)
+            legs[k]?.let { l -> l.lines += c; while (l.lines.size > 6) l.lines.removeAt(0) }
+            tick.value = now()
+        }
+    }
+}
+
+/** What "fastest" means (Speed tests setting, synced across the pair): stable · avg · max. */
+object FastMetric {
+    private fun prefs() = Core.ctx.prefs()
+    val mode: String get() = prefs().getString("fast_metric", "stable") ?: "stable"
+    val at: Long get() = prefs().getLong("fast_metric_at", 0)
+    val changed = MutableStateFlow(0L)
+    fun label(m: String) = when (m) { "avg" -> "Average"; "max" -> "Highest speed"; else -> "Most stable" }
+    fun score(up: Double, down: Double, m: String = mode) = when (m) {
+        "avg" -> (up + down) / 2
+        "max" -> maxOf(up, down)
+        else -> if (up > 0 && down > 0) minOf(up, down) else maxOf(up, down)
+    }
+
+    /** A device connected with a choice made later than ours: take it, quietly. */
+    fun adopt(m: String, t: Long) {
+        if (m !in listOf("stable", "avg", "max")) return
+        prefs().edit().putString("fast_metric", m).putLong("fast_metric_at", t).apply()
+        Dbg.log("test", "fastest route means ${label(m)} (set on the other device)"); changed.value = now()
+    }
+
+    /** Set here, and tell every connected device (the golden rule). [from]: it came from that device. */
+    fun set(m: String, from: Peer? = null) {
+        if (m !in listOf("stable", "avg", "max") || m == mode) return
+        prefs().edit().putString("fast_metric", m).putLong("fast_metric_at", now()).apply()
+        for (p in Core.peers.value) {
+            if (p === from) { p.add(InfoEvent("Fastest route now means: ${label(m)} · set on ${p.name}")); continue }
+            Core.send(p, Proto.obj("t" to "pref_sync", "key" to "fast_metric", "value" to m))
+        }
+        changed.value = now()
+    }
+}

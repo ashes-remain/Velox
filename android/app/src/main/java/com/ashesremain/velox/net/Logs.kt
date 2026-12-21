@@ -26,9 +26,16 @@ object Logs {
     fun sections(log: String, latest: Boolean): String {
         val lines = log.split('\n').toMutableList()
         val last = lines.indexOfLast { it.contains("$DIVIDER Test ") }
-        if (last < 0) return log
+        if (last < 0) return lines.joinToString("\n") { tag(it) }
         lines[last] = lines[last].trimEnd() + " (newest)"
-        return (if (latest) lines.drop(last) else lines).joinToString("\n")
+        return (if (latest) lines.drop(last) else lines).joinToString("\n") { tag(it) }
+    }
+
+    /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
+    private fun tag(l: String): String {
+        val t = when (LiveTest.routeOf(l)) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
+        if (t.isEmpty() || l.length < 13 || l.contains(DIVIDER)) return l
+        return l.substring(0, 13) + t + l.substring(13)
     }
 
     fun collectBoth(p: Peer, latest: Boolean = false): File? {

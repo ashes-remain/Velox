@@ -183,7 +183,7 @@ public static class Node
         new Thread(() => { try { a(); } catch { } }) { IsBackground = true, Name = name }.Start();
     }
 
-    public static void Say(string s) { Dbg.Log("pc", s); Log?.Invoke(s); }
+    public static void Say(string s) { Dbg.Log("pc", s); LiveTest.Feed(s); Log?.Invoke(s); }
 
     public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
     public static IEnumerable<Peer> AllPeers() => PeerMap.Values.ToList();
@@ -211,7 +211,7 @@ public static class Node
 
     public static JsonObject Hello(bool once = false) => Proto.Obj(
         ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
-        ("hw", MyHw), ("enc", 0));
+        ("hw", MyHw), ("enc", 0), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At));
 
     // ---------------- server ----------------
     static void ServerLoop()
@@ -548,6 +548,8 @@ public static class Node
             cc.Peer = p0;
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
             p0.ApIp = Proto.S(j, "ap");
+            // What "fastest" means: the pair agrees on the one set last (the golden rule).
+            if (Proto.L(j, "fmAt") > FastMetric.At && Proto.S(j, "fm").Length > 0) FastMetric.Adopt(Proto.S(j, "fm"), Proto.L(j, "fmAt"));
             var hw = Proto.S(j, "hw");
             if (hw.Length > 0)
             {
@@ -617,6 +619,9 @@ public static class Node
                     long ticks = System.Diagnostics.Stopwatch.GetTimestamp() - Proto.L(j, "ts");
                     pt.TrySetResult(ticks * 1_000_000 / System.Diagnostics.Stopwatch.Frequency);
                 }
+                break;
+            case "pref_sync":
+                if (Proto.S(j, "key") == "fast_metric") FastMetric.Set(Proto.S(j, "value"), from: p);
                 break;
             case "inet_a": RouteSwitch.OnPhoneInet(p, Proto.B(j, "ok")); break;
             case "msg":

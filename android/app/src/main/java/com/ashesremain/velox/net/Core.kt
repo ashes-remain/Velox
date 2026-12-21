@@ -401,7 +401,7 @@ object Core {
 
     fun hello(once: Boolean = false) = Proto.obj(
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
-        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: "")
+        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at
     )
 
     // ---------------- server ----------------
@@ -637,6 +637,8 @@ object Core {
             p.version = j.optString("ver", p.version)
             cc.peer = p
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
+            // What "fastest" means: the pair agrees on the one set last (the golden rule).
+            if (j.optLong("fmAt") > FastMetric.at && j.optString("fm").isNotEmpty()) FastMetric.adopt(j.optString("fm"), j.optLong("fmAt"))
             val hw = j.optString("hw")
             if (hw.isNotEmpty()) {
                 val pr = ctx.prefs()
@@ -691,6 +693,7 @@ object Core {
             "ka" -> {}
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
+            "pref_sync" -> if (j.optString("key") == "fast_metric") FastMetric.set(j.optString("value"), from = p)
             "inet_q" -> cc.send(Proto.obj("t" to "inet_a", "ok" to KeepAlive.online()))
             "msg" -> {
                 KeepAlive.touch(p)

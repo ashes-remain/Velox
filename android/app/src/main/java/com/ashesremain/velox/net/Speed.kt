@@ -268,6 +268,7 @@ object SpeedState {
 
     fun line(s: String, mirror: Boolean = true) {
         lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s)
+        LiveTest.feed(s)
         val p = peer
         if (mirror && p != null && running.value) Core.mirrorLine(p, s)
     }
@@ -284,6 +285,7 @@ object SpeedState {
         }
         val t = if (prefix && running.value) "${p.name}: $s" else s
         lines.value = (lines.value + t).takeLast(60); Dbg.log("test", "${p.name}: $s")
+        LiveTest.feed(s)
     }
 
     /** Stop pressed on the card of a test the other device runs. */
@@ -312,6 +314,7 @@ object SpeedState {
         val w = j.optString("winner")
         val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
         line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
+        LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
         p.add(ResultEvent.from(j, lines.value))
         running.value = false

@@ -325,10 +325,54 @@ object Routes {
         }
     }
 
+    /** Android's answer to "Save this network?": 0 saved, 1 failed, 2 already saved, -1 closed (Cancel). */
+    @Volatile var saveAnswer: java.util.concurrent.CompletableFuture<Int>? = null
+
+    /**
+     * Save first (v0.1.24): Android's "Save this network?" (Android 11+, Velox on screen). Saving hands the network to
+     * Android's own Wi-Fi, which joins it at once with a fresh scan (the Nubia's stale scan list doesn't matter).
+     * 10 s for an answer; "already saved" → 5 s to see whether Android joins by itself; Cancel or no answer → null,
+     * and the automatic way goes on (the prompt is left as it is).
+     */
+    private fun saveFirst(ssid: String, pass: String, pc: Boolean, before: Set<String>): Joined? {
+        val hook = saveNetworkHook ?: return null
+        if (Build.VERSION.SDK_INT < 30 || !Alerts.foreground) return null
+        val answer = java.util.concurrent.CompletableFuture<Int>()
+        saveAnswer = answer
+        val opened = try {
+            val sg = android.net.wifi.WifiNetworkSuggestion.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
+            hook(android.content.Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
+                .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(sg)))
+        } catch (e: Exception) { Dbg.log("join", "save network: ${e.message}"); false }
+        if (!opened) { saveAnswer = null; return null }
+        Dbg.log("join", "asked Android to save $ssid (Save this network?)")
+        SpeedState.line("Tap Save on Android's prompt to join $ssid · automatic in 10 s")
+        patientHook?.invoke()
+        var until = now() + 10_000
+        var said = false
+        try {
+            while (now() < until && !Budget.stopped) {
+                alreadyOn(ssid, pc)?.let { Thread.sleep(600); return it }
+                wifiNets().firstOrNull { Proto.net(it.ip) !in before }?.let { Thread.sleep(600); return bound(it, "joined after Save") }
+                if (!said && answer.isDone) {
+                    said = true
+                    val code = answer.getNow(-1)
+                    Dbg.log("join", "Save network: Android answered " + when (code) { 0 -> "saved"; 2 -> "already saved"; 1 -> "couldn't save"; else -> "closed" })
+                    when (code) {
+                        0 -> until = now() + 8_000            // saved: Android joins in a moment
+                        2 -> until = now() + 5_000            // already saved: does Android join by itself?
+                        else -> return null                   // Cancel / failed: the automatic way, now
+                    }
+                }
+                Thread.sleep(400)
+            }
+            Dbg.log("join", "Save network: not joined in time; trying the automatic way")
+            return null
+        } finally { saveAnswer = null }
+    }
+
     /** Set by the app's screen while it's open: shows Android's "Save this network?" prompt. True if it opened. */
     @Volatile var saveNetworkHook: ((android.content.Intent) -> Boolean)? = null
-    /** Velox already asked Android to save this network once (saved since, or you said no: don't ask again). */
-    fun savedOnce(ssid: String) = Core.ctx.prefs().getBoolean("saved_$ssid", false)
 
     /** Set while the phone needs the user to join a network by hand (Android's join screen failed). */
     val manualJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
@@ -448,25 +492,6 @@ object Routes {
         // Android's small Wi-Fi pop-up: it scans fresh (apps can't), so the network shows at once. Over Velox, or
         // over any app when "Display over other apps" is allowed; a banner opens it with one tap either way.
         panelAt = 0L
-        // Android 11+: "Save this network?" first (one tap, no password); Android then joins with its own fresh scan.
-        // If it hasn't joined a few seconds later, the Wi-Fi pop-up opens (the network is saved: no password there).
-        var saved = false
-        if (Build.VERSION.SDK_INT >= 30 && Alerts.foreground && saveNetworkHook != null && !savedOnce(ssid)) try {
-            val sg = android.net.wifi.WifiNetworkSuggestion.Builder().setSsid(ssid).setWpa2Passphrase(pass).build()
-            val i = android.content.Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
-                .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(sg))
-            saved = saveNetworkHook?.invoke(i) == true
-            if (saved) { Dbg.log("join", "asked Android to save $ssid (Save this network?)"); Core.ctx.prefs().edit().putBoolean("saved_$ssid", true).apply() }
-        } catch (e: Exception) { Dbg.log("join", "save network: ${e.message}") }
-        if (saved) {
-            val until = now() + 12_000
-            while (now() < until && !Budget.stopped) {
-                alreadyOn(ssid, pc)?.let { manualJoin.value = null; Thread.sleep(800); return it }
-                wifiNets().firstOrNull { Proto.net(it.ip) !in before }?.let { manualJoin.value = null; Thread.sleep(800); return bound(it, "joined after saving") }
-                Thread.sleep(500)
-            }
-            Dbg.log("join", "saved, not joined yet: opening the Wi-Fi pop-up")
-        }
         if (Alerts.foreground || canOverlay()) try {
             Core.ctx.startActivity(wifiPanelIntent()); panelAt = now()
         } catch (e: Exception) { Dbg.log("join", "Wi-Fi pop-up: ${e.message}") }
@@ -501,6 +526,7 @@ object Routes {
         wrongHotspot = null
         alreadyOn(ssid, pc)?.let { return it }
         val before = wifiNets().map { Proto.net(it.ip) }.toSet()
+        if (allowManual) saveFirst(ssid, pass, pc, before)?.let { return it }
         val prefs = Core.ctx.prefs()
         // Only Android's own "couldn't join" counts (not our time limits or a cancelled prompt). New key: old
         // counts from v0.1.9 (which counted our own time-outs) start again from zero.

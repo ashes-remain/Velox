@@ -26,10 +26,13 @@ public partial class MainWindow : Window
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
         if (Settings.Get("fw_asked") != "1") { Settings.Set("fw_asked", "1"); Task.Run(() => Velox.Core.Logs.EnsureFirewallRule(ask: true)); }
         PeerList.ItemsSource = Node.Peers;
+        VersionTag.Text = $"{Proto.Version} beta";
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
+        FastMetric.Changed += () => Ui.Run(RefreshBars);
         Race.Finished += r => Ui.Run(() =>
         {
+            LiveTest.End(); _showDetails = false;
             ShowRace(r); RefreshBars();
             // The results stay in that device's chat, with the whole log behind a click.
             Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList()));
@@ -112,66 +115,142 @@ public partial class MainWindow : Window
 
     void AddSpeedLine(string s)
     {
-        _speed.Add(s);
+        // No stream counts on screen (the debug log keeps them).
+        if (LiveTest.Clean(s) is not { } c) return;
+        _speed.Add(c);
         while (_speed.Count > 200) _speed.RemoveAt(0);
         LogScroll.ScrollToEnd();
+        // Outside a test, the latest line shows under the panel (the full log is folded away).
+        bool inTest = _testing || LiveTest.Active;
+        if (!inTest && c.Length > 0) { StatusText.Text = c; StatusText.Visibility = Visibility.Visible; }
+        else if (inTest) StatusText.Visibility = Visibility.Collapsed;
+        if (inTest) RefreshBars();
     }
 
     // ---------------- speed panel: last test bars ----------------
-    public sealed class RouteBar
+    public sealed class DirRow
     {
-        public string Name { get; init; } = "";
-        public string Value { get; init; } = "";
-        public double Percent { get; init; }
-        public string Detail { get; init; } = "";
-        public bool HasDetail => Detail.Length > 0;
-        public System.Windows.Media.Brush NameBrush { get; init; } = null!;
-        public System.Windows.Media.Brush ValueBrush { get; init; } = null!;
-        public System.Windows.Media.Brush BarBrush { get; init; } = null!;
-        public FontWeight Weight { get; init; }
+        public string FromGlyph { get; init; } = ""; public string FromName { get; init; } = "";
+        public string ToGlyph { get; init; } = ""; public string ToName { get; init; } = "";
+        public string Value { get; init; } = ""; public double Percent { get; init; }
+        public System.Windows.Media.Brush Brush { get; init; } = null!;
+        public string Full => $"{FromName} → {ToName}";
     }
 
+    public sealed class RouteBar
+    {
+        public string Route { get; init; } = "";
+        public string Name { get; init; } = "";
+        public System.Windows.Media.Geometry Icon { get; init; } = null!;
+        public System.Windows.Media.Brush Color { get; init; } = null!;
+        public System.Windows.Media.Brush PillBg { get; init; } = null!;
+        public System.Windows.Media.Brush PillFg { get; init; } = null!;
+        public bool IsWinner { get; init; }
+        public bool ShowCheck { get; init; }
+        public string StateText { get; init; } = "";
+        public double Fade { get; init; } = 1;
+        public List<DirRow> Dirs { get; init; } = new();
+        public string Why { get; init; } = "";
+        public bool HasWhy => Why.Length > 0;
+        public List<string> Lines { get; init; } = new();
+        public bool ShowLines { get; init; }
+    }
+
+    static readonly Dictionary<string, System.Windows.Media.Geometry> Icons = new()
+    {
+        ["router"] = System.Windows.Media.Geometry.Parse("M5,13 H19 A2,2 0 0 1 21,15 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 V15 A2,2 0 0 1 5,13 Z M8,13 L6,6 M16,13 L18,6"),
+        ["direct"] = System.Windows.Media.Geometry.Parse("M4,9 H17 L14,6 M20,15 H7 L10,18"),
+        ["hotspot"] = System.Windows.Media.Geometry.Parse("M5,12.5 A10,10 0 0 1 19,12.5 M8.5,16 A5,5 0 0 1 15.5,16 M12,19.4 L12,19.6"),
+    };
+    const string GlyphPc = "\uE7F8", GlyphPhone = "\uE8EA";
+    bool _showDetails;
+
+    void OnToggleDetails(object sender, System.Windows.Input.MouseButtonEventArgs e) { _showDetails = !_showDetails; RefreshBars(); }
+    void OnToggleFullLog(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        bool open = LogScroll.Visibility != Visibility.Visible;
+        LogScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        FullLogToggle.Text = open ? "Hide the full log ▴" : "Show the full log ▾";
+        if (open) LogScroll.ScrollToEnd();
+    }
+
+    static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.N(v)} MB/s";
+
+    /// <summary>
+    /// The speed panel (v0.1.24): each route as a coloured capsule, a bar per direction with device names, one
+    /// FASTEST (as "fastest" is set in Speed tests). During a test: live state, and the running route's own lines.
+    /// </summary>
     void RefreshBars()
     {
         var p = _peer;
-        if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; return; }
+        if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; DetailsLink.Visibility = Visibility.Collapsed; return; }
         var sum = RouteSwitch.Summary(p);
-        NoTestText.Visibility = sum.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        // One table, one answer: "best" is the fastest fresh result, and the line below says the same.
+        bool live = LiveTest.Active && (Race.Running || _testing);
+        bool justRan = !live && LiveTest.Legs.Count > 0 && Race.LastPeer == p && Proto.NowMs() - LiveTest.EndedAt < 30 * 60_000;
         bool Fresh((string route, double mbps, bool ok, long at) x) => Proto.NowMs() - x.at < RouteSwitch.FreshMs;
-        double best = sum.Where(x => x.ok && Fresh(x)).Select(x => x.mbps).DefaultIfEmpty(0).Max();
-        var res = Application.Current.Resources;
-        var bars = new List<RouteBar>();
-        foreach (var route in new[] { "hotspot", "direct", "router" })
+        // Numbers per route in MB/s: (PC → phone, phone → PC), from this test while it runs, else the saved averages.
+        var nums = new Dictionary<string, (double up, double down, bool ok, string state, string why, List<string> lines)>();
+        lock (LiveTest.L)
+            foreach (var route in Race.All)
+            {
+                LiveTest.Legs.TryGetValue(route, out var leg);
+                if (live && leg != null)
+                {
+                    nums[route] = (leg.Up, leg.Down, leg.State == "done", leg.State, leg.Why, leg.Lines.ToList());
+                    continue;
+                }
+                var e = sum.FirstOrDefault(x => x.route == route);
+                var (du, dd) = RouteSwitch.Dirs(p, route);
+                double u = du / 8, d = dd / 8;
+                if (u <= 0 && d <= 0 && e.route != null && e.ok) u = d = e.mbps / 8;   // older result: one figure for both
+                var lines = justRan && leg != null ? leg.Lines.ToList() : new List<string>();
+                var why = justRan && leg?.State == "failed" ? leg.Why : e.route != null && !e.ok ? "didn't work last time" : "";
+                if (e.route == null && !(justRan && leg?.State == "failed")) { if (u <= 0) continue; }
+                nums[route] = (u, d, e.route != null && e.ok && Fresh(e), justRan && leg != null ? leg.State : "done", why, lines);
+            }
+        NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        BarsTitle.Text = live ? "TESTING NOW" : "LAST TEST";
+        double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
+        string winner = "";
+        if (!live)
         {
-            var e = sum.FirstOrDefault(x => x.route == route);
-            if (e.route == null) continue;
-            bool win = e.ok && e.mbps > 0 && Fresh(e) && e.mbps >= best;
+            var ranked = nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0))
+                .OrderByDescending(x => FastMetric.Score(x.Value.up, x.Value.down)).ToList();
+            if (ranked.Count > 1) winner = ranked[0].Key;
+        }
+        string pcName = "PC", phone = p.Name;
+        var bars = new List<RouteBar>();
+        foreach (var route in Race.All)
+        {
+            if (!nums.TryGetValue(route, out var n)) continue;
+            var col = RouteColors.Of(route);
+            bool win = route == winner;
+            var dirs = new List<DirRow>();
+            if (n.up > 0 || n.down > 0 || n.state != "next")
+            {
+                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = GlyphPhone, ToName = phone, Value = Mb(n.up), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = GlyphPhone, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
+            }
+            if (n.state is "failed" || (n.state == "next" && live)) dirs.Clear();
+            bool running = live && n.state == "running";
             bars.Add(new RouteBar
             {
-                Name = Race.Label(route) + (win ? " · best" : ""),
-                Value = (e.ok && e.mbps > 0 ? $"{Fmt.N(e.mbps / 8)} MB/s" : "failed") + (e.at > 0 ? " · " + Ago(e.at) : ""),
-                Detail = DirText(p, route),
-                Percent = best > 0 && e.ok ? Math.Clamp(e.mbps / best * 100, 2, 100) : 0,
-                NameBrush = (System.Windows.Media.Brush)res[win ? "TextHi" : "TextLo"],
-                ValueBrush = (System.Windows.Media.Brush)res[win ? "Yellow" : e.ok ? "TextLo" : "Red"],
-                BarBrush = win ? (System.Windows.Media.Brush)res["Yellow"] : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x5A, 0x5A, 0x63)),
-                Weight = win ? FontWeights.Bold : FontWeights.Normal,
+                Route = route, Name = Race.LabelFor(p, route), Icon = Icons[route], Color = col,
+                PillBg = win ? col : RouteColors.TintOf(route), PillFg = win ? RouteColors.Dark : col,
+                IsWinner = win, ShowCheck = live && n.state == "done",
+                StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
+                Fade = live && n.state == "next" ? 0.45 : 1,
+                Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
+                Lines = n.lines, ShowLines = n.lines.Count > 0 && (running || _showDetails),
             });
         }
         RouteBars.ItemsSource = bars;
+        bool anyLines = bars.Any(x => x.Lines.Count > 0);
+        DetailsLink.Visibility = !live && anyLines ? Visibility.Visible : Visibility.Collapsed;
+        DetailsLink.Text = _showDetails ? "Hide what happened" : "Show what happened";
         long at = sum.Select(x => x.at).DefaultIfEmpty(0).Max();
-        LastTestAge.Text = at > 0 ? Ago(at) : "";
-        var b = RouteSwitch.BestOf(p);
-        VerdictText.Text = b is { } bb ? $"Best: {Race.Label(bb.route)} at {Fmt.N(bb.mbps / 8)} MB/s" : "";
-    }
-
-    /// <summary>Both directions (average of the last 3), e.g. "PC → RM11 113 · RM11 → PC 65.3 MB/s".</summary>
-    static string DirText(Peer p, string route)
-    {
-        var (u, d) = RouteSwitch.Dirs(p, route);
-        if (u <= 0 && d <= 0) return RouteSwitch.Earlier(p, route) is { Count: > 0 } h ? $"before: {string.Join(" · ", h.Select(x => Fmt.N(x / 8)))} MB/s" : "";
-        return $"PC → {p.Name} {Fmt.N(u / 8)} · {p.Name} → PC {Fmt.N(d / 8)} MB/s";
+        LastTestAge.Text = live ? "" : at > 0 ? Ago(at) : "";
+        VerdictText.Text = "";
     }
 
     static string Ago(long ms)
@@ -810,6 +889,31 @@ public class SettingsWindow : Window
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
             Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
         });
+
+        // Speed tests: what "fastest" means. Synced with the other device (the golden rule); Auto follows it too.
+        sp.Children.Add(Label("Speed tests: the fastest route means"));
+        var fmPreview = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 2, 0, 0), Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] };
+        void FmPreview()
+        {
+            var pp = Race.LastPeer;
+            fmPreview.Text = (pp != null && RouteSwitch.BestOf(pp) is { } bb ? $"With your last test with {pp.Name}: {Race.LabelFor(pp, bb.route)}. " : "")
+                + "Most stable: the route whose slower direction is best. Average: both directions together. Highest speed: the fastest number, in the direction the files go.";
+        }
+        var fmWrap = new WrapPanel();
+        var fmButtons = new List<Button>();
+        foreach (var (label, v) in new[] { ("Most stable", "stable"), ("Average", "avg"), ("Highest speed", "max") })
+        {
+            var b = new Button { Content = label, Tag = v, Margin = new Thickness(0, 0, 6, 6), Style = (Style)Application.Current.Resources[FastMetric.Mode == v ? "YellowBtn" : "Btn"] };
+            b.Click += (_, _) =>
+            {
+                FastMetric.Set(v);
+                foreach (var o in fmButtons) o.Style = (Style)Application.Current.Resources[(string)o.Tag == v ? "YellowBtn" : "Btn"];
+                FmPreview();
+            };
+            fmButtons.Add(b); fmWrap.Children.Add(b);
+        }
+        FmPreview();
+        sp.Children.Add(fmWrap); sp.Children.Add(fmPreview);
 
         sp.Children.Add(Label("Lab: streams"));
         sp.Children.Add(Choice(new[] { 0, 1, 2, 4, 8 }, "lab_streams", v => v == 0 ? "Auto" : v.ToString()));

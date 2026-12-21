@@ -966,7 +966,8 @@ public static class Race
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
-        var what = only == null || only.Count == 0 ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
+        LabelPeer = p;
+        var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
@@ -1268,7 +1269,14 @@ public static class Race
         Progress(p, $"Done in {(Proto.NowMs() - started) / 1000} s");
     }
 
-    public static string Label(string r) => r switch { "router" => "Router", "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", _ => r };
+    /// <summary>The device a test runs with: its "router" is named for what it really is.</summary>
+    public static volatile Peer? LabelPeer;
+    public static string Label(string r) => r switch
+    {
+        "router" => LabelPeer is { ViaItsHotspot: true } lp ? $"Router ({lp.Name}'s hotspot)" : "Router",
+        "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", _ => r
+    };
+    public static string LabelFor(Peer p, string r) => r != "router" ? Label(r) : p.ViaItsHotspot ? $"Router ({p.Name}'s hotspot)" : "Router";
 
     static JsonObject Direct(Peer p, bool deep)
     {
@@ -1605,11 +1613,13 @@ public static class RouteSwitch
             double score = good ? Proto.D(o, "score") : Math.Max(Proto.D(o, "lastOk"), Proto.D(o, "score"));
             // By direction (v0.1.22+ records): this PC sending uses PC → phone, receiving uses phone → PC, each the
             // average of the last 3 results, so one unlucky run can't flip the choice.
-            if (good && sending != null)
+            if (good)
             {
+                // "Fastest" as set in Speed tests: Highest speed = this transfer's direction; Most stable = the
+                // slower direction; Average = the mean. Each from the average of the last 3 results.
                 var (du, dd) = Dirs(p, route);
-                var d = sending == true ? du : dd;
-                if (d > 0) score = d;
+                if (du > 0 && dd > 0)
+                    score = FastMetric.Mode == "max" ? (sending == false ? dd : du) : FastMetric.Score(du, dd);
             }
             if (score <= 0) continue;
             list.Add(new Cand(route, score, !good));
@@ -2254,8 +2264,14 @@ public static class RouteSwitch
     /// <summary>The best fresh route in the table, or null.</summary>
     public static (string route, double mbps)? BestOf(Peer p)
     {
-        var best = Summary(p).Where(x => x.ok && x.mbps > 0 && Proto.NowMs() - x.at < FreshMs).OrderByDescending(x => x.mbps).FirstOrDefault();
-        return best.route == null ? null : (best.route, best.mbps);
+        // Ranked by what "fastest" means (Speed tests setting): both directions when known, else the one figure.
+        double Rank((string route, double mbps, bool ok, long at) x)
+        {
+            var (u, d) = Dirs(p, x.route);
+            return u > 0 || d > 0 ? FastMetric.Score(u, d) : x.mbps;
+        }
+        var best = Summary(p).Where(x => x.ok && x.mbps > 0 && Proto.NowMs() - x.at < FreshMs).OrderByDescending(Rank).FirstOrDefault();
+        return best.route == null ? null : (best.route, Rank(best));
     }
 
     public static bool HasRouter(Peer p) => p.Addrs.ContainsKey("router") && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000;

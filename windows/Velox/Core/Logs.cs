@@ -18,10 +18,18 @@ public static class Logs
     {
         var lines = log.Split('\n').ToList();
         int last = lines.FindLastIndex(l => l.Contains(Divider + " Test "));
-        if (last < 0) return log;
+        if (last < 0) return string.Join("\n", lines.Select(Tag));
         lines[last] = lines[last].TrimEnd() + " (newest)";
         if (latest) lines = lines.Skip(last).ToList();
-        return string.Join("\n", lines);
+        return string.Join("\n", lines.Select(Tag));
+    }
+
+    /// <summary>"[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours.</summary>
+    static string Tag(string l)
+    {
+        var tag = LiveTest.RouteOf(l) switch { "router" => "[Router] ", "direct" => "[Direct] ", "hotspot" => "[Hotspot] ", _ => "" };
+        if (tag.Length == 0 || l.Length < 13 || l.Contains(Divider)) return l;
+        return l[..13] + tag + l[13..];
     }
 
     public static string? CollectBoth(Peer p, out string text, bool latest = false)
