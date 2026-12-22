@@ -97,3 +97,4 @@ Idea (user's): when Velox opens the PC hotspot itself, it runs under "Velox-" + 
 - Log both steps: "hotspot named Velox-SuperX_HS for this test (yours: SuperX_HS)" and "name put back: SuperX_HS".
 - Test: the phone has SuperX_HS saved → run All routes → the phone must not join SuperX_HS by itself, during the test or after it. Then check Windows Settings → Mobile hotspot shows SuperX_HS again.
 - If renaming fails, misbehaves on some PCs, or Windows won't put the name back cleanly, drop the whole naming idea and keep 7b (turn off what Velox opened).
+- Rejected: a random hotspot name every time. Android asks you to approve an in-memory join once per name, so a new name means a new approval every test. Each Save fallback would also add one more saved network, and nobody could recognise the hotspot in Wi-Fi lists or logs. A fixed Velox- name gives the same protection.
