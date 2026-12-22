@@ -544,6 +544,8 @@
                                    Cursor="Hand" MouseLeftButtonUp="OnToggleFullLog"/>
                     </StackPanel>
                     <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                        <StackPanel>
+<Button x:Name="ShowPrevLogs" Visibility="Collapsed" Style="{StaticResource Btn}" Padding="8,2" Margin="0,0,0,6" HorizontalAlignment="Left" Click="OnShowPrevLogs" Content="Show previous logs"/>
                         <ItemsControl x:Name="SpeedLines">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -551,6 +553,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                        </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </Border>

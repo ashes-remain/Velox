@@ -123,10 +123,24 @@ public partial class MainWindow : Window
         timer.Start();
     }
 
+    readonly List<string> _older = new();
+    void OnShowPrevLogs(object sender, RoutedEventArgs e)
+    {
+        for (int i = _older.Count - 1; i >= 0; i--) _speed.Insert(0, _older[i]);
+        _older.Clear(); ShowPrevLogs.Visibility = Visibility.Collapsed;
+    }
+
     void AddSpeedLine(string s)
     {
         // No stream counts on screen (the debug log keeps them).
         if (LiveTest.Clean(s) is not { } c) return;
+        // v0.2.1: the log shows this test only; earlier lines fold into "Show previous logs".
+        if (c.Contains(Velox.Core.Logs.Divider + " Test ") && _speed.Count > 0)
+        {
+            _older.AddRange(_speed); _speed.Clear();
+            while (_older.Count > 400) _older.RemoveAt(0);
+            ShowPrevLogs.Content = $"Show previous logs ({_older.Count} lines)"; ShowPrevLogs.Visibility = Visibility.Visible;
+        }
         _speed.Add(c);
         while (_speed.Count > 200) _speed.RemoveAt(0);
         LogScroll.ScrollToEnd();
