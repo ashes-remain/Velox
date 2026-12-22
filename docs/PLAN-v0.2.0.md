@@ -160,6 +160,10 @@ Written 22 Dec 2026, after a full day of testing v0.1.25 (Red Magic 11 Pro, Gala
 - **Rename pen ✏️** next to this device's name: PC header and phone home screen. The other devices update at once.
 - **Bluetooth-only devices count as online:** a device found only over Bluetooth goes under **Online now**, marked with the Bluetooth icon (not under a separate "Nearby" list that looks like Offline). A route tag (Router / Wi-Fi Direct / Hotspot) shows only when a real link on that route exists.
 - When Wi-Fi is switched off, say so honestly: "Wi-Fi is off: turn it on to connect (no network needed)", with a button that opens Android's Wi-Fi panel, instead of "Group creation failed (Wi-Fi is busy)".
+- **Turn radios on from inside Velox:**
+  - Android Bluetooth off → a "Turn on Bluetooth" button that shows Android's own one-tap "Allow" dialog (ACTION_REQUEST_ENABLE); you stay in the app. Silent switching is blocked by Android 13+ for all apps.
+  - Android Wi-Fi off → the button opens Android's Wi-Fi sheet over the app (Settings.Panel), so it's one tap without leaving Velox.
+  - Windows → turn Bluetooth and Wi-Fi on directly (Windows.Devices.Radios), with no dialog; ask first only if Windows refuses.
 - A device never lists itself (the SuperX showed its old name as an offline device).
 - The device list line shows the last real message/file/test, never a stale "Now on Hotspot".
 - The PC's empty screen stops saying "same Wi-Fi" (Bluetooth finds devices).
