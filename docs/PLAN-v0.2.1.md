@@ -36,3 +36,13 @@ Started 22 Dec 2026 while testing v0.2.0-beta. **Status:** notes only. Building 
 - The log shows only the current test (or the last one, until a new test starts), so you can focus on what's happening now.
 - Everything before it is folded into one line, "Show previous logs"; tapping it shows the earlier lines.
 - Applies to the phone's test sheet and the PC's log panel, on both devices. Copy follows what's shown (this test by default; earlier lines only once opened).
+
+## 5. After a test: keep only the winner open
+- Seen (video, after test 8): picking Router didn't stick. The PC said "Router: not on the same Wi-Fi network" and switched itself back to the PC hotspot ("Route: Hotspot (chosen)"), three times. The phone header read "Hotspot now · Router chosen".
+- Why: the Red Magic's own Wi-Fi was on the SuperX's hotspot (saved on the phone, so Android rejoins it whenever it's on). With that hotspot still on, the phone has no router to go back to.
+- Rule (owner's decision): when an All routes test ends (Auto), close every route the test opened, on all devices, and go back to the router, unless a fast route won:
+  - Hotspot won → keep the hotspot on and stay on it.
+  - Wi-Fi Direct won → switch to Wi-Fi Direct and stay on it (it's what Auto will send over next).
+  - Router won → everything closes, Velox's own PC hotspot included.
+- Going back to the router means the PC turns off a hotspot Velox opened, so the phone's Wi-Fi falls back to its router (Android rejoins its saved networks by itself).
+- A pick by hand is never changed by the PC: Router picked while the phone sits on Velox's PC hotspot → close that hotspot and wait for the phone to land back on the router ("Eyad RM11 isn't on Outlet-plus_5G yet: closing this PC's hotspot so it goes back"), never "Route: Hotspot (chosen)".
