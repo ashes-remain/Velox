@@ -185,3 +185,29 @@ Status bar while Velox runs:
 - Android requires a notification while Velox runs in the background, but it doesn't have to show an icon. The "Velox is running" channel moves to IMPORTANCE_MIN (a new channel id, since Android doesn't let an app change a channel's importance). Then there's no status-bar icon: it sits folded at the bottom of the shade with Stop.
 - Transfer, test and "needs a tap" notifications keep their own channels and stay visible while they matter.
 - After Quit: nothing at all, no notification, no icon, until the user opens Velox again.
+
+### 11c. Picked (user, Dec 22 evening): Ember edge, 80 % see-through
+- Glass darkens what's behind it by only 20 %. A warm ember-red 1 px edge on every card. My bubbles: very dark red glass, same 80 %, darker red edge.
+- Pure black background, no grey anywhere (11b).
+- Wallpaper brighter, the 34 % (home) / 24 % (chat) look from the mockup as the starting point; tune on the devices.
+- **Wallpaper resolution.** The current Ghost V is the 654×524 V logo (velox-v-hd.png) blown up about 4× and blurred, then baked at 7 % into a 1080×2340 JPEG. Only about 20 brightness levels survive, so raising it shows banding and mush. Fix:
+  - Rebuild the Ghost V as vector art (the two red chevron arms, the yellow double arrows, the red speed stripes, the small square) and ship it as a VectorDrawable / SVG, sharp at any size: phones, the S9 Ultra (2960×1848) and PCs. Soft glows are blurred layers drawn at render time, not baked.
+  - Or, if the user has the original V art at a high resolution, use that: full brightness PNG or WebP at least 3000 px on the long side.
+  - Either way, never bake the dimming into the image again. Ship it at full strength and set the opacity in code, so changing the brightness never costs quality.
+  - The blurred copy behind the glass (section 11) is made at startup from the same source at screen size, not shipped as a low-res file.
+  - Portrait and landscape crops so tablets and the PC window look right.
+
+## 13. The join pop-up (user's solution for every hotspot join by hand)
+When a phone must join a network by hand (a PC hotspot, a phone hotspot, a Wi-Fi Direct group joined as Wi-Fi), the test doesn't just report "failed". It shows a pop-up and waits:
+- **Title:** "Join this network to test the hotspot route"
+- **The network name**, big: Velox-SuperX_HS / AndroidShare_3631. Under it the password with [Copy], in case Android asks for it.
+- **[Open Wi-Fi]** opens Android's Wi-Fi panel. Tip line: "Not listed? Turn Wi-Fi off and on."
+- **No countdown.** The test doesn't move on, and the idle rule and the 360 s safety net are paused.
+- **It closes by itself** the moment the phone is on the right device's network (checked by address and identity), with "Joined ✓", and the test carries on.
+- **[Skip hotspot]** skips only this host or route. The rest of the test goes on, and the result says "Hotspot: skipped by you".
+- **[Stop test]** ends the whole test. Routes already measured are kept and shown.
+- **Both devices show it.** The other device (PC or phone) shows "Waiting for Eyad RM11 to join Velox-SuperX_HS…" with the same two buttons. A tap on either device applies to both (section 9).
+- **Locked or Velox not on screen:** a silent notification "Join Velox-SuperX_HS to continue the test" with Skip and Stop. Tapping it opens the pop-up.
+- **It's the last resort.** First the automatic ways (Save prompt the first time, 5 s for Android to hop by itself). The pop-up only shows if those didn't join. Phones that join by themselves never see it (recorded per phone, 7c).
+- **Not for hosts that can't win.** A host known to open only 2.4 GHz is skipped before this (section 8).
+This replaces the "Join … by hand" line and its 9 s limit everywhere.
