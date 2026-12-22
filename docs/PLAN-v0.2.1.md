@@ -46,3 +46,5 @@ Started 22 Dec 2026 while testing v0.2.0-beta. **Status:** notes only. Building 
   - Router won → everything closes, Velox's own PC hotspot included.
 - Going back to the router means the PC turns off a hotspot Velox opened, so the phone's Wi-Fi falls back to its router (Android rejoins its saved networks by itself).
 - A pick by hand is never changed by the PC: Router picked while the phone sits on Velox's PC hotspot → close that hotspot and wait for the phone to land back on the router ("Eyad RM11 isn't on Outlet-plus_5G yet: closing this PC's hotspot so it goes back"), never "Route: Hotspot (chosen)".
+- PC without a cable (owner's decision): Wi-Fi Direct could win and keep the PC offline, so the question comes **before** the test, no countdown: "If Wi-Fi Direct wins, this PC stays on it (no internet) so your next transfers use it. OK?" [Stay on it if it wins] [Back to my Wi-Fi after the test]. A PC on a cable isn't asked.
+- The winner kept open after a test goes back to the router after **10 minutes with nothing sent or received** (on all devices; the PC gets its Wi-Fi and internet back).
