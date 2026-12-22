@@ -150,12 +150,14 @@ The user loves the 0.2.0 background (Ghost V). Home rows, chat bubbles and file 
 Why they look opaque:
 - 0.1.25: bright fire wallpaper behind dark tinted glass (0xA80E0806), so the fire showed through the cards.
 - 0.2.0: the Ghost V wallpaper at opacity 0.07 (home) / 0.04 (chat), which is almost black. Cards use `Modifier.acrylic`, a thin white veil (0x29 → 0x12) with a border. A see-through veil over near-black has nothing to show, so it reads as a flat grey slab.
+- Chat bubbles were never glass at all: solid Red for mine and solid Surface1 for theirs (Ui.kt ~925), and file cards solid Surface1 (~953). That's why chats look the most opaque.
 - Compose can't blur what's behind a card (RenderEffect blurs the card itself, not the backdrop), so there was never a real frosted look. Only a tint.
 
 Fix (true acrylic, every Android version):
 - Ship a pre-blurred copy of each wallpaper (vx_wall_home_blur, vx_wall_chat_blur: about 40 px blur, slightly brighter). Each glass card draws that copy behind itself, lined up with the card's place on screen (onGloballyPositioned + the same Crop maths as the wallpaper), clipped to its shape. It looks exactly like the wallpaper blurred behind the card, also while scrolling.
 - On top: a dark tint (around 45–55 %) so text reads, a faint noise grain (acrylic texture, 2–3 %), a top-to-bottom light sheen, and a 1 px light top edge.
-- Chats: my bubbles get a warm tint of the accent over the glass; theirs neutral glass. File cards and the chat bar use the same glass. Dimmed rows (offline devices) use less sheen, not an opaque fill.
+- Chats: my bubbles become red-tinted glass (Red at about 30 % over the glass, not solid); theirs neutral glass. File cards and the chat bar use the same glass. Dimmed rows (offline devices) use less sheen, not an opaque fill.
 - Raise the wallpaper a little where cards sit (home around 0.12, chat around 0.08) so the glass has something to show. Check that text stays readable.
 - Same family on the PC later (WPF: blurred wallpaper brush behind cards, or Mica/Acrylic backdrop on Windows 11), not part of this item unless cheap.
 - Check on the Red Magic and the S9 with screenshots of home and a busy chat before release.
+- Mockups (home and chat, Now / Proposal / Stronger) were shown to the user on Dec 22; pick the wallpaper strength from them.
