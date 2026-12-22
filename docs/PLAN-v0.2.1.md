@@ -211,3 +211,21 @@ When a phone must join a network by hand (a PC hotspot, a phone hotspot, a Wi-Fi
 - **It's the last resort.** First the automatic ways (Save prompt the first time, 5 s for Android to hop by itself). The pop-up only shows if those didn't join. Phones that join by themselves never see it (recorded per phone, 7c).
 - **Not for hosts that can't win, in quick tests only.** A quick test skips a host known to open only 2.4 GHz (section 8). A deep test asks for it too.
 This replaces the "Join … by hand" line and its 9 s limit everywhere.
+
+### 13b. The pop-up everywhere, and no failure until you say so (user)
+The same join pop-up shows whenever a join by hand is needed, not only in deep tests:
+- quick tests (the automatic pick, the first-meeting test),
+- picking Hotspot by hand in the route menu,
+- Auto switching to a hotspot for a send,
+- any other hotspot or Wi-Fi Direct-as-Wi-Fi join Velox can't finish by itself.
+Rules everywhere:
+- Velox tries the automatic ways first. The pop-up only shows if they didn't join.
+- No countdown, ever. No "failed" while the pop-up is open.
+- One button. In a test: [Skip hotspot]. Outside a test: [Cancel], which keeps the route you're on (usually the router).
+- A failure is shown only after Skip/Cancel, never before. Then it says what happened: "Hotspot skipped by you" / "Cancelled: staying on the router".
+- **Checked in the background the whole time.** Velox watches every network change while the pop-up is open:
+  - The right network (by the host's address and its Velox identity, since Android sometimes hides the name): "Joined ✓", the pop-up closes, and it carries on.
+  - A different network: the pop-up stays and says "You're on Outlet-plus_5G. This needs Velox-SuperX_HS", and keeps waiting.
+  - Wi-Fi off and on: still waiting, no error.
+- **Sends don't wait for you.** If a send triggers the switch, the file starts on the current route right away and moves to the hotspot once you've joined (the mid-transfer switch from 0.1.15). Cancel just leaves it on the current route.
+- Locked or Velox off screen: the silent notification with the same single button.
