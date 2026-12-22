@@ -643,6 +643,10 @@ public static class Node
                 break;
             }
             case "card": break;   // a phone's hosting report card: phones use it between themselves
+            // PC ↔ PC through one PC's hotspot (v0.2.0)
+            case "pchs_join": Bg(() => PcPc.OnJoin(p, j), "pchs-join"); break;
+            case "pchs_result": Complete("pchs:" + p.Id); break;
+            case "pchs_leave": Bg(() => PcPc.OnLeave(p), "pchs-leave"); break;
             case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name); break;
@@ -733,8 +737,8 @@ public static class Node
                 var routes = j["routes"] is JsonArray ra ? ra.Select(x => x?.GetValue<string>() ?? "").ToList() : null;
                 Bg(() => Race.Run(p, routes, Proto.B(j, "deep")), "race");
                 break;
-            case "race_progress": Say(Proto.S(j, "text")); break;
-            case "test_line": Say($"{p.Name}: {Proto.S(j, "text")}"); break;
+            case "race_progress": Budget.Progress(); Say(Proto.S(j, "text")); break;
+            case "test_line": Budget.Progress(); Say($"{p.Name}: {Proto.S(j, "text")}"); break;
             case "note": p.Add(new InfoItem($"{p.Name}: {Proto.S(j, "text")}", true)); break;
             case "route_state": OnRouteState(p, j); break;
             case "xfer_streams": Receiver.SetStreams(Proto.S(j, "xfer"), Proto.I(j, "n")); break;

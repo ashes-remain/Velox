@@ -22,7 +22,7 @@
                             <ContextMenu>
                                 <MenuItem Header="Copy" Command="ApplicationCommands.Copy"/>
                                 <MenuItem Header="Copy all" Click="OnCopyAll"/>
-                                <MenuItem Header="Delete" Click="OnDeleteText"/>
+                                <MenuItem Header="Delete (this PC)" Click="OnDeleteText"/>
                             </ContextMenu>
                         </TextBox.ContextMenu>
                     </TextBox>
@@ -127,7 +127,11 @@
                     Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1"
                     Cursor="Hand" ToolTip="Click for the whole log" MouseLeftButtonUp="OnResultClick">
                 <StackPanel>
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,0,0,0"
+                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}"/>
+                    </DockPanel>
                     <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0"/>
                     <TextBlock Text="{Binding TimeText, StringFormat={}{0} · click for the whole log}" FontSize="11" Foreground="{StaticResource TextLo}" Margin="0,4,0,0"/>
                 </StackPanel>
@@ -161,8 +165,10 @@
                     Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
                     <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="7,4" Margin="8,0,0,0"
+                        <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="7,4" Margin="6,0,0,0"
                                 Style="{StaticResource Btn}" Click="OnRemoveItem" ToolTip="Remove (stops it if it's running)"/>
+                        <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,4" Margin="8,0,0,0"
+                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
                         <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    MouseLeftButtonUp="OnCopyClick" Background="Transparent" Cursor="Hand" ToolTip="Click to copy the name">
                             <TextBlock.ContextMenu>
@@ -222,7 +228,12 @@
                     </StackPanel>
                     <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock x:Name="ReadyText" Text="Ready to receive" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                            <DockPanel>
+                                <!-- The rename pen (v0.2.0): the other devices update at once. -->
+                                <Button DockPanel.Dock="Right" Content="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="6,3" Margin="6,0,0,0"
+                                        Style="{StaticResource Btn}" Click="OnRename" ToolTip="Rename this PC" VerticalAlignment="Top"/>
+                                <TextBlock x:Name="ReadyText" Text="Ready to receive" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+                            </DockPanel>
                             <TextBlock x:Name="LinkText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                             <TextBlock x:Name="BtText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -287,7 +298,7 @@
                                     </Border>
                                     <Ellipse Width="11" Height="11" Fill="{StaticResource Green}" Stroke="{StaticResource Side}" StrokeThickness="2"
                                              HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-3"
-                                             Visibility="{Binding Online, Converter={StaticResource Vis}}"/>
+                                             Visibility="{Binding Reachable, Converter={StaticResource Vis}}"/>
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                     <DockPanel>
@@ -312,7 +323,7 @@
                                             <Ellipse Stroke="{StaticResource Orange}" StrokeThickness="2"/>
                                             <Ellipse Width="5" Height="5" Fill="{StaticResource Orange}"/>
                                         </Grid>
-                                        <TextBlock Text="&#xE702;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#5AA9FF" ToolTip="Nearby over Bluetooth"
+                                        <TextBlock Text="&#xE702;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="#5AA9FF" ToolTip="Found over Bluetooth"
                                                    Visibility="{Binding HasBluetooth, Converter={StaticResource Vis}}"/>
                                     </StackPanel>
                                 </StackPanel>
@@ -436,6 +447,11 @@
                             </Button>
                             <Button x:Name="TestBtn" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="0"/>
                         </DockPanel>
+                        <!-- A test with another device: only a small strip here (the panel belongs to the open chat). -->
+                        <Border x:Name="OtherTestBar" Visibility="Collapsed" Background="{StaticResource Surface1}" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
+                                CornerRadius="12" Padding="10,7" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonUp="OnOtherTest">
+                            <TextBlock x:Name="OtherTestText" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
+                        </Border>
                         <Border Background="{StaticResource Surface1}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,8">
                             <StackPanel>
                                 <TextBlock x:Name="BarsTitle" Text="LAST TEST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,10"/>

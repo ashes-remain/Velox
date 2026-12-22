@@ -774,6 +774,7 @@ object Routes {
         var joined: Joined? = null
         var ip = j.optString("ip", "192.168.137.1")
         var result = Proto.obj("t" to "hotspot_result", "ok" to false)
+        SpeedState.helping = p
         try {
             SpeedState.line("Joining the PC hotspot $ssid…")
             RouteSwitch.leaveLeftovers()
@@ -799,7 +800,7 @@ object Routes {
             val hint = wrongHotspot?.let { " · this phone was on another PC's hotspot ($it): in Wi-Fi settings, forget it or turn off its auto-connect" } ?: ""
             result = Proto.obj("t" to "hotspot_result", "ok" to false, "reason" to (e.message ?: e.toString()) + hint, "notseen" to (e is NotSeen))
             SpeedState.line("Hotspot route failed: ${result.optString("reason")}")
-        } finally { if (own) Budget.finish() }
+        } finally { if (own) Budget.finish(); SpeedState.helping = null }
         unbind()
         joined?.leave()
         // Back on the router: send it (again) there; the PC keeps the first copy.

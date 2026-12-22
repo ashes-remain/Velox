@@ -326,7 +326,7 @@ public static class Sender
                     ev.Status = "Connecting over Bluetooth…";
                     Node.Bg(() => AutoConnect(p), "autoconnect");
                 }
-                else if (!ev.Status.StartsWith("Connecting") || !p.BtNearby) ev.Status = $"Waiting for {p.Name}";
+                else if (!ev.Status.StartsWith("Connecting") || !p.BtNearby) { ev.Status = $"Waiting for {p.Name}"; if (!p.BtNearby) Beacon.EnsureBtOn(); }
             }
             if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);

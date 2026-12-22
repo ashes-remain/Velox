@@ -80,9 +80,13 @@ public sealed class ResultItem : EventItem
     public List<string> Log { get; }
     public string Body => string.Join("\n", Lines);
 
-    public static ResultItem From(JsonObject r, IEnumerable<string> log)
+    public static ResultItem From(JsonObject r, IEnumerable<string> log, Peer? p = null)
     {
         var w = Proto.S(r, "winner");
+        // Named directions (v0.2.0): "up" went from the device that measured ("a") to the other ("b").
+        var a = Proto.S(r, "a"); var b = Proto.S(r, "b");
+        if (a.Length == 0) a = Node.MyName;
+        if (b.Length == 0) b = p?.Name ?? "the other device";
         var lines = new List<string>();
         bool one = r["routes"] is JsonArray ra && ra.Count == 1;
         if (r["routes"] is JsonArray arr)
@@ -91,15 +95,17 @@ public sealed class ResultItem : EventItem
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
                 var name = Race.Label(route) + (route == w && !one ? " ⭐" : "");
+                var host = Proto.S(o, "host");
+                if (host.Length > 0) name = Race.Label(route) + $" · {host} hosts" + (route == w && !one ? " ⭐" : "");
                 lines.Add(Proto.B(o, "ok")
-                    ? $"{name}: up {Fmt.MB(Proto.D(o, "up"))} · down {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: not available ({Proto.S(o, "note")})");
             }
         if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
-        if (Proto.L(r, "secs") > 0) lines.Add($"Took {Proto.L(r, "secs")} s");
+        if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
         var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
-        return new ResultItem(title, lines, log.TakeLast(200).ToList());
+        return new ResultItem(title, lines, log.TakeLast(400).ToList());
     }
 }
 
@@ -375,6 +381,8 @@ public sealed class Peer : Notify
     /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
     public string RouteName => ViaItsHotspot && Route == "router" ? $"{Name}'s hotspot" : Proto.RouteLabel(Route);
     public bool Visible => Online || BtNearby;
+    /// <summary>v0.2.0: found over Bluetooth only counts as online too (the green dot, the Bluetooth mark).</summary>
+    public bool Reachable => Online || BtNearby;
     public bool Online => Control != null || Proto.NowMs() - Interlocked.Read(ref LastSeen) < 8000;
     public string DisplayName => Name;
     public string Glyph => Plat == "windows" ? "" : "";
@@ -390,7 +398,7 @@ public sealed class Peer : Notify
           : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
           : $"Online · {RouteName} now · {Proto.RouteLabel(ManualRoute)} chosen"
         : Online ? "Connecting…"
-        : BtNearby ? "Nearby via Bluetooth · " + Beacon.Describe(this) : "Offline";
+        : BtNearby ? "Online over Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
     {
         get
@@ -418,7 +426,7 @@ public sealed class Peer : Notify
                 RouteAskItem => "Choose how to send",
                 SwitchItem s => s.Text,
                 _ => Control != null ? $"Online · {RouteName}" : Online ? "Online"
-                    : BtNearby ? "Nearby · Bluetooth" : LastSeenText
+                    : BtNearby ? "Online · Bluetooth" : LastSeenText
             });
         }
     }

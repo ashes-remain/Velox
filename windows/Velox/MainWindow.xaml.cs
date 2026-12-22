@@ -36,7 +36,7 @@ public partial class MainWindow : Window
             LiveTest.End(); _showDetails = false;
             ShowRace(r); RefreshBars();
             // The results stay in that device's chat, with the whole log behind a click.
-            Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList()));
+            Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList(), Race.LastPeer));
         });
         Beacon.Redirect += (from, to) =>
         {
@@ -186,8 +186,16 @@ public partial class MainWindow : Window
         var p = _peer;
         if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; DetailsLink.Visibility = Visibility.Collapsed; return; }
         var sum = RouteSwitch.Summary(p);
-        bool live = LiveTest.Active && (Race.Running || _testing);
-        bool justRan = !live && LiveTest.Legs.Count > 0 && Race.LastPeer == p && Proto.NowMs() - LiveTest.EndedAt < 30 * 60_000;
+        // The panel belongs to the open chat (v0.2.0): a test with another device shows only a small strip.
+        var testWith = Race.Running ? Race.Current : null;
+        bool other = testWith != null && !ReferenceEquals(testWith, p);
+        OtherTestBar.Visibility = other ? Visibility.Visible : Visibility.Collapsed;
+        if (other) OtherTestText.Text = $"Testing with {testWith!.Name}… · Open";
+        bool live = LiveTest.Active && (Race.Running || _testing) && !other;
+        bool justRan = !live && !other && LiveTest.Legs.Count > 0 && Race.LastPeer == p && Proto.NowMs() - LiveTest.EndedAt < 30 * 60_000;
+        // "Last test" shows that test's own numbers (never blended averages).
+        System.Text.Json.Nodes.JsonObject? last = null;
+        try { var lt = Settings.Get("lastrace_" + p.Id); if (lt.Length > 0) last = System.Text.Json.Nodes.JsonNode.Parse(lt) as System.Text.Json.Nodes.JsonObject; } catch { }
         bool Fresh((string route, double mbps, bool ok, long at) x) => Proto.NowMs() - x.at < RouteSwitch.FreshMs;
         // Numbers per route in MB/s: (PC → phone, phone → PC), from this test while it runs, else the saved averages.
         var nums = new Dictionary<string, (double up, double down, bool ok, string state, string why, List<string> lines)>();
@@ -201,8 +209,18 @@ public partial class MainWindow : Window
                     continue;
                 }
                 var e = sum.FirstOrDefault(x => x.route == route);
+                double u, d;
+                var lo = (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.Select(x => x as System.Text.Json.Nodes.JsonObject).FirstOrDefault(x => x != null && Proto.S(x, "route") == route);
+                if (lo != null)
+                {
+                    // That test's numbers, as measured (up = this PC → the other device).
+                    u = Proto.B(lo, "ok") ? Proto.D(lo, "up") / 8 : 0; d = Proto.B(lo, "ok") ? Proto.D(lo, "down") / 8 : 0;
+                    var why0 = Proto.B(lo, "ok") ? "" : Proto.S(lo, "note");
+                    nums[route] = (u, d, Proto.B(lo, "ok"), Proto.B(lo, "ok") ? "done" : "failed", why0, justRan && leg != null ? leg.Lines.ToList() : new List<string>());
+                    continue;
+                }
                 var (du, dd) = RouteSwitch.Dirs(p, route);
-                double u = du / 8, d = dd / 8;
+                u = du / 8; d = dd / 8;
                 if (u <= 0 && d <= 0 && e.route != null && e.ok) u = d = e.mbps / 8;   // older result: one figure for both
                 var lines = justRan && leg != null ? leg.Lines.ToList() : new List<string>();
                 var why = justRan && leg?.State == "failed" ? leg.Why : e.route != null && !e.ok ? "didn't work last time" : "";
@@ -219,7 +237,7 @@ public partial class MainWindow : Window
                 .OrderByDescending(x => FastMetric.Score(x.Value.up, x.Value.down)).ToList();
             if (ranked.Count > 1) winner = ranked[0].Key;
         }
-        string pcName = "PC", phone = p.Name;
+        string pcName = Node.MyName, phone = p.Name;
         var bars = new List<RouteBar>();
         foreach (var route in Race.All)
         {
@@ -229,8 +247,10 @@ public partial class MainWindow : Window
             var dirs = new List<DirRow>();
             if (n.up > 0 || n.down > 0 || n.state != "next")
             {
-                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = GlyphPhone, ToName = phone, Value = Mb(n.up), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
-                dirs.Add(new DirRow { FromGlyph = GlyphPhone, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
+                // The other device's own icon: a PC gets the PC icon, never the phone's.
+                var otherGlyph = p.Plat == "windows" ? GlyphPc : GlyphPhone;
+                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = otherGlyph, ToName = phone, Value = Mb(n.up), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = otherGlyph, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
             }
             if (n.state is "failed" || (n.state == "next" && live)) dirs.Clear();
             bool running = live && n.state == "running";
@@ -249,7 +269,7 @@ public partial class MainWindow : Window
         bool anyLines = bars.Any(x => x.Lines.Count > 0);
         DetailsLink.Visibility = !live && anyLines ? Visibility.Visible : Visibility.Collapsed;
         DetailsLink.Text = _showDetails ? "Hide what happened" : "Show what happened";
-        long at = sum.Select(x => x.at).DefaultIfEmpty(0).Max();
+        long at = last != null ? Proto.L(last, "at") : sum.Select(x => x.at).DefaultIfEmpty(0).Max();
         LastTestAge.Text = live ? "" : at > 0 ? Ago(at) : "";
         VerdictText.Text = "";
     }
@@ -590,6 +610,83 @@ public partial class MainWindow : Window
 
     void OnSettings(object sender, RoutedEventArgs e) => new SettingsWindow { Owner = this }.ShowDialog();
 
+    /// <summary>The rename pen: this PC's name; the other devices update at once.</summary>
+    void OnRename(object sender, RoutedEventArgs e)
+    {
+        var res = Application.Current.Resources;
+        var w = new Window { Title = "Rename this PC", Owner = this, Width = 380, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = (Brush)res["Bg"] };
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        var box = new TextBox { Text = Node.MyName, FontSize = 14, Padding = new Thickness(6), MaxLength = 40 };
+        sp.Children.Add(new TextBlock { Text = "This PC's name on your other devices", Foreground = (Brush)res["TextLo"], Margin = new Thickness(0, 0, 0, 8) });
+        sp.Children.Add(box);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
+        var cancel = new Button { Content = "Cancel", Style = (Style)res["Btn"], Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = "Save", Style = (Style)res["YellowBtn"], IsDefault = true };
+        cancel.Click += (_, _) => w.Close();
+        ok.Click += (_, _) => { var n = box.Text.Trim(); w.Close(); if (n.Length > 0) Task.Run(() => Node.SetName(n)); ReadyText.Text = $"Ready to receive as {(n.Length > 0 ? n : Node.MyName)}"; };
+        row.Children.Add(cancel); row.Children.Add(ok);
+        sp.Children.Add(row);
+        w.Content = sp;
+        w.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        DarkFrameOf(w);
+        w.ShowDialog();
+    }
+
+    /// <summary>The ⋮ on a card: Copy (the whole item, a test's full log included) and Delete (this PC only).</summary>
+    void OnItemMenu(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || _peer is not { } p) return;
+        var item = fe.DataContext;
+        var cm = new ContextMenu { PlacementTarget = fe };
+        var copy = new MenuItem { Header = "Copy" };
+        copy.Click += (_, _) =>
+        {
+            string text = item switch
+            {
+                ResultItem r => string.Join("\n", new[] { r.Title }.Concat(r.Lines).Concat(new[] { "", "Full log:" }).Concat(r.Log)),
+                TransferItem x => string.Join("\n", new[] { x.Title, x.Summary, x.DetailText, x.RouteText }.Concat(x.Paths.Take(50)).Where(s => !string.IsNullOrEmpty(s))),
+                InfoItem i => i.Text,
+                _ => ""
+            };
+            if (text.Length == 0) return;
+            for (int k = 0; k < 5; k++) { try { Clipboard.SetText(text); break; } catch { Thread.Sleep(50); } }
+            ShowCopied();
+        };
+        var del = new MenuItem { Header = "Delete" };
+        del.Click += (_, _) =>
+        {
+            if (item is TransferItem t && !t.Finished) { OnRemoveItem(sender, e); return; }
+            // A file this PC received can also be deleted from the disk.
+            if (item is TransferItem got && got.Finished && got.Ok && !got.Mine && got.Paths.Any(File.Exists))
+            {
+                var q = MessageBox.Show(this, $"Delete {got.Title}?\n\nYes: also delete the {(got.Files == 1 ? "file" : $"{got.Files} files")} from this PC.\nNo: remove it from this chat only.",
+                    "Velox", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+                if (q == MessageBoxResult.Cancel) return;
+                if (q == MessageBoxResult.Yes)
+                {
+                    var paths = got.Paths.ToList(); var folder = got.Folder;
+                    Task.Run(() =>
+                    {
+                        int n = 0;
+                        foreach (var f in paths) try { if (File.Exists(f)) { File.Delete(f); n++; } } catch { }
+                        try { if (folder.Length > 0 && Directory.Exists(folder)) foreach (var d in Directory.GetDirectories(folder, "*", SearchOption.AllDirectories).OrderByDescending(x => x.Length).Append(folder)) if (!Directory.EnumerateFileSystemEntries(d).Any()) Directory.Delete(d); } catch { }
+                        Dbg.Log("files", $"deleted {n} of {paths.Count} received files ({got.Title})");
+                    });
+                }
+            }
+            if (item is EventItem ev) p.Remove(ev);
+        };
+        cm.Items.Add(copy); cm.Items.Add(del);
+        cm.IsOpen = true;
+    }
+
+    void OnOtherTest(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (Race.Current is { } q) PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, q));
+    }
+
+
     void OnFirewall(object sender, RoutedEventArgs e)
     {
         var exe = Environment.ProcessPath ?? "";
@@ -737,7 +834,7 @@ public partial class MainWindow : Window
             "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
             "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
             "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Deep test of Wi-Fi Direct (this PC keeps its internet over the cable)." : "Deep test of Wi-Fi Direct. The PC goes offline during this test.") : "Not available: this PC has no Wi-Fi adapter.",
-            _ => "Quick race over every route (at most 90 s). The winner is saved for automatic switching."
+            _ => "Every route, measured fresh (it waits while there's progress). This can take a few minutes. The winner is saved for automatic switching."
         };
     }
 
@@ -776,11 +873,11 @@ public partial class MainWindow : Window
         if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
-        if (route == "router" || (p.Plat != "android" && route != "current")) { OnFullTest(sender, e); return; }
+        if (route == "router" || (p.Plat != "android" && p.Plat != "windows" && route != "current")) { OnFullTest(sender, e); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
         OpenSpeed(); _speed.Clear(); SetTesting(true);
-        AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}. The PC may briefly switch Wi-Fi networks; it reconnects by itself."
-                                    : $"Testing {Race.Label(route)} with {p.Name}…");
+        AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
+                                    : $"Testing {Race.Label(route)} with {p.Name} (this can take a few minutes)…");
         if (route == "current") AddSpeedLine("Current link: measuring what connects you now…");
         var only = route == "all" ? null : new List<string> { route };
         Task.Run(() => { try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); } });
@@ -804,13 +901,14 @@ public partial class MainWindow : Window
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
                 var name = Race.Label(route) + (route == winner ? "  ·  FASTEST" : "");
+                string a = Proto.S(r, "a").Length > 0 ? Proto.S(r, "a") : Node.MyName, b = Proto.S(r, "b").Length > 0 ? Proto.S(r, "b") : (Race.LastPeer?.Name ?? "the other device");
                 AddSpeedLine(Proto.B(o, "ok")
-                    ? $"{name}: up {Fmt.MB(Proto.D(o, "up"))} · down {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: not available ({Proto.S(o, "note")})");
             }
         AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
         if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
-        if (Proto.L(r, "secs") > 0) AddSpeedLine($"Took {Proto.L(r, "secs")} s");
+        if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); AddSpeedLine(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
     }
 
     void OnFullTest(object sender, RoutedEventArgs e)

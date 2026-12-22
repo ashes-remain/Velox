@@ -821,6 +821,8 @@ public static class Race
     static int _running;
     /// <summary>The device the last test was with (for the results card in its chat).</summary>
     public static Peer? LastPeer;
+    /// <summary>The device the running test is with (the panel belongs to the open chat).</summary>
+    public static volatile Peer? Current;
     public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
@@ -848,8 +850,13 @@ public static class Race
     // Shares of the 90 s: router 10, hotspot 35, Wi-Fi Direct 40, 5 left to clean up and report.
     static JsonObject Leg(string route, bool deep, Func<JsonObject> f)
     {
-        try { return Budget.Step(deep ? 80_000 : route == "direct" ? 40_000 : Math.Max(35_000, Budget.Left() - 3000), f); }
-        catch (OutOfTimeException) when (!Budget.Stopped) { return Entry(route, false, note: "not in time"); }
+        try { return Budget.Step(deep ? 180_000 : route == "direct" ? 40_000 : Math.Max(35_000, Budget.Left() - 3000), f); }
+        catch (OutOfTimeException e) when (!Budget.Stopped)
+        {
+            var why = e.Message == "stalled" ? "nothing happened for 20 s" : "not in time";
+            Node.Say($"{Label(route)}: didn't work ({why})");
+            return Entry(route, false, note: why);
+        }
     }
 
     static JsonObject BtLeg(Peer p, string route, bool deep, Func<bool> link) => Leg(route, deep, () => BtLegRun(p, route, deep, link));
@@ -878,6 +885,7 @@ public static class Race
 
     static void Progress(Peer p, string s)
     {
+        Budget.Progress();
         Node.Say(s);
         // The phone shows the same log live; lines it can't get right now (the PC is switching networks) are kept
         // and sent in order when it's back, so both logs end up the same.
@@ -957,8 +965,13 @@ public static class Race
         if (lp != null) Node.SendAny(lp, Proto.Obj(("t", "test_stop")));
     }
 
-    /// <summary>Every test ends within this (agreed: more than 90 s makes the test impractical).</summary>
+    /// <summary>Quick tests (Auto's own, before a big job) end within this.</summary>
     public const int LimitMs = 90_000;
+    /// <summary>
+    /// v0.2.0 deep test (every test someone starts): aims to finish, waits while progress shows, gives up after ~20 s
+    /// with nothing happening. Typically 3–4 minutes; a hidden 6-minute safety net.
+    /// </summary>
+    public const int DeepMs = 360_000, IdleMs = 20_000;
 
     public static void Run(Peer p) => Run(p, null, false);
 
@@ -975,7 +988,7 @@ public static class Race
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
-        LabelPeer = p;
+        LabelPeer = p; Current = p;
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
@@ -983,9 +996,13 @@ public static class Race
         var routes = new JsonArray();
         var started = Proto.NowMs();
         bool own = !Budget.Active;
-        if (own) Budget.Start(LimitMs);
+        // A test someone started is a deep test (only Auto's own sprint is quick).
+        if (!_sprint) deep = true;
+        if (own) { Budget.Start(deep ? DeepMs : LimitMs); if (deep) Budget.Idle(IdleMs); }
         try
         {
+            if (deep) Progress(p, "This can take a few minutes");
+            if (p.Plat == "windows") { PcPc.RunTest(p, want, routes, msg => Progress(p, msg)); return; }
             if (p.Plat != "android") { Progress(p, "Hotspot and Wi-Fi Direct tests are between this PC and an Android phone."); return; }
             if (Node.ActiveBulk > 0) { Progress(p, "A transfer is running; test again when it ends."); return; }
             if (p.ManualRoute != null && p.ActiveRoute != null)
@@ -1040,7 +1057,7 @@ public static class Race
             int total = want.Count, k = 0;
             ChannelLines(p);
 
-            if (want.Contains("router")) Budget.Step(deep ? 40_000 : 10_000, () =>
+            if (want.Contains("router")) Budget.Step(deep ? 90_000 : 10_000, () =>
             {
                 Progress(p, $"Route {++k}/{total}: Router…");
                 var ip = p.Ip;
@@ -1074,7 +1091,7 @@ public static class Race
                 Node.AwaitControl(p, 10_000);
             }
         }
-        catch (OutOfTimeException e) { Progress(p, e.Message == "stopped" ? "Stopped." : "Time limit reached (90 s)"); }
+        catch (OutOfTimeException e) { Progress(p, e.Message switch { "stopped" => "Stopped.", "stalled" => "Nothing happened for 20 s: the test ended", _ => deep ? "The test reached its 6-minute safety limit" : "Time limit reached (90 s)" }); }
         catch (Exception e) { Progress(p, "Test error: " + e.Message); }
         finally
         {
@@ -1088,7 +1105,9 @@ public static class Race
                 var o = r!.AsObject();
                 RouteSwitch.SaveRace(p, o);
                 if (!Proto.B(o, "ok")) continue;
-                double score = Math.Min(Proto.D(o, "up"), Proto.D(o, "down"));
+                if (Proto.S(o, "route") == "router") RouterLimit.Note(p, FastMetric.Score(Proto.D(o, "up"), Proto.D(o, "down")));
+                // The winner: the best of each route's best, by the fastest-route setting (Most stable by default).
+                double score = FastMetric.Score(Proto.D(o, "up"), Proto.D(o, "down"));
                 if (score > best) { best = score; winner = Proto.S(o, "route"); }
                 if (Proto.I(o, "streams") > 0)
                 {
@@ -1096,8 +1115,9 @@ public static class Race
                     Settings.SetInt($"bs2_{p.Id}_{Proto.S(o, "route")}", Proto.I(o, "streams"));
                 }
             }
+            // "a" measured and sent "up" to "b" (the same text on both devices: one shared result).
             var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", winner), ("streams", streams),
-                ("secs", (Proto.NowMs() - started) / 1000));
+                ("secs", (Proto.NowMs() - started) / 1000), ("a", Node.MyName), ("b", p.Name));
             if (_btMode && routes.Count > 0)
             {
                 // Reconnect on the best link (your rule: hotspot if within 15%), then report.
@@ -1114,7 +1134,14 @@ public static class Race
                 // One route alone has nothing to beat: compare it with what the other routes measured before.
                 var verdict = routes.Count == 1 ? OneRouteVerdict(p, winner, best) : Verdict(p, winner, best);
                 if (verdict.Length > 0) { result["verdict"] = verdict; Progress(p, verdict); Settings.Set("verdict_" + p.Id, verdict); }
-                Node.Send(p, (JsonObject)result.DeepClone());
+                // The phone may still be coming back from the PC hotspot: if it can't get the result now, it gets it
+                // as soon as it's back (it hung ~1 min on "No result in time" before).
+                var copy = (JsonObject)result.DeepClone();
+                var pp = p;
+                if (!Node.Send(p, (JsonObject)copy.DeepClone()))
+                    Node.Bg(() => { if (Node.AwaitControl(pp, 30_000)) Node.Send(pp, copy); else Node.SendAny(pp, copy); Dbg.Log("test", "result sent again after reconnecting"); }, "result-again");
+                var keep = (JsonObject)result.DeepClone(); keep["at"] = Proto.NowMs();
+                Settings.Set("lastrace_" + p.Id, keep.ToJsonString());
                 var saved = (JsonObject)result.DeepClone();
                 saved["kind"] = "race"; saved["peer"] = p.Name; saved["at"] = Proto.NowMs();
                 Speed.Save(saved);
@@ -1123,6 +1150,7 @@ public static class Race
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
                     routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
             }
+            Current = null;
             Interlocked.Exchange(ref _running, 0);
         }
     }
@@ -1149,14 +1177,9 @@ public static class Race
             Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
             var pl = Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] as JsonObject;
             int mine = Proto.I(my, "linkMbps"), theirs = pl != null ? Proto.I(pl, "linkMbps") : 0;
-            if (winner == "router" && mine > 0 && theirs > 0)
-            {
-                var slow = mine <= theirs ? $"this PC's Wi-Fi link ({Fmt.Link(mine)})" : $"{p.Name}'s Wi-Fi link ({Fmt.Link(theirs)})";
-                return best < Math.Min(mine, theirs) * 0.35
-                    ? "Bottleneck: the router hop (both devices share one channel) or a busy network"
-                    : "Bottleneck: " + slow;
-            }
-            return $"Best: {Label(winner)} at {Fmt.N(best / 8)} MB/s";
+            // v0.2.0: no guessed "Bottleneck: Wi-Fi link"; a router known to cap every device here says so instead.
+            var lim = RouterLimit.Line();
+            return $"Best: {Label(winner)} at {Fmt.N(best / 8)} MB/s ({FastMetric.Label(FastMetric.Mode).ToLowerInvariant()})" + (lim.Length > 0 && winner != "router" ? " · " + lim : "");
         }
         catch { return ""; }
     }
@@ -1336,7 +1359,9 @@ public static class Race
             Proto.Learn(gip, "direct");
             // Windows can take 20 s or more to get an address on the group (seen in the logs): wait up to 30 s.
             var t0 = Proto.NowMs();
-            if (!Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000))) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : "no address on the direct link"); }
+            bool gotIp = false;
+            for (int w = 0; w < 30_000 && !Budget.Stopped && !gotIp; w += 5000) { Budget.Progress(); gotIp = Wlan.WaitForIp(Proto.Net(gip), Math.Min(5000, Budget.Cap(5000))); }
+            if (!gotIp) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : "no address on the direct link"); }
             Dbg.Log("direct", $"address after {(Proto.NowMs() - t0) / 1000.0:0.0} s; adapters: {Wlan.Addresses()}");
             Budget.Sleep(800);
             double rtt = Speed.TcpRttMs(gip);
@@ -1420,7 +1445,15 @@ public static class Race
                 Node.Send(p, Proto.Obj(("t", "hotspot_join"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"), ("deep", deep),
                     ("ms", Math.Max(5000, Budget.Cap(80_000) - 3000))));
                 Progress(p, $"Phone is joining {ssid}…");
-                r = Node.Await("hot:" + p.Id, t, 150_000);
+                // The phone reports its steps as it goes; keep waiting while it's still connected or talking (2.5 min at most).
+                long until = Proto.NowMs() + 150_000, t1 = Proto.NowMs();
+                while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped)
+                {
+                    if (p.Control != null || Proto.NowMs() - t1 < 60_000) Budget.Progress();
+                    t.Task.Wait(1000);
+                }
+                Node.Pending.TryRemove("hot:" + p.Id, out _);
+                r = t.Task.IsCompletedSuccessfully ? t.Task.Result : null;
                 if (r == null) return Entry("hotspot", false, note: Budget.Over ? "not in time" : "phone did not report back");
                 // The phone looked and couldn't see the hotspot on the air: restart it once (if there's time).
                 if (!Proto.B(r, "ok") && Proto.B(r, "notseen") && attempt == 0 && Budget.Left() > 15_000)
@@ -1700,6 +1733,8 @@ public static class RouteSwitch
     /// <summary>Before this PC sends a job (after duplicates are known). True if a faster route is now active.</summary>
     public static bool Prepare(Peer p, long bytes, bool sending)
     {
+        // Another PC: the PC ↔ PC hotspot route (v0.2.0); phones keep everything below.
+        if (p.Plat == "windows") return sending && PcPc.Prepare(p, bytes);
         if (p.ManualRoute != null && p.Plat == "android")
         {
             // The golden rule: the route you picked is set up before every transfer, through any connection.
@@ -2219,6 +2254,7 @@ public static class RouteSwitch
 
     public static void SetManual(Peer p, string route)
     {
+        if (p.Plat == "windows") { PcPc.SetManual(p, route); return; }
         WaitingForWifi.TryRemove(p.Id, out _);
         route = route.ToLowerInvariant();
         if (route == "auto")
@@ -2315,6 +2351,7 @@ public static class RouteSwitch
     /// </summary>
     public static void Deactivate(Peer p, bool rejoinHome, bool quiet = false)
     {
+        if (p.Plat == "windows") { if (p.ActiveRoute != null) PcPc.Down(p); return; }
         lock (Lock)
         {
             var r = p.ActiveRoute;

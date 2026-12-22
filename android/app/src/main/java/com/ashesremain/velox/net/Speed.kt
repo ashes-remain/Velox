@@ -293,6 +293,8 @@ object SpeedState {
 
     /** The device the running test is with: its log streams there live, line by line. */
     @Volatile var peer: Peer? = null
+    /** The PC whose test this phone is helping with right now (its hotspot leg). */
+    @Volatile var helping: Peer? = null
     /** The device the lines on screen belong to (v0.2.0: a chat shows only its own device's test). */
     @Volatile var linesFor: String? = null
     /** The same lines with the time each happened, for the timeline log. */
@@ -312,6 +314,8 @@ object SpeedState {
         LiveTest.feed(s)
         val p = peer
         if (mirror && p != null && running.value) Core.mirrorLine(p, s)
+        // Helping a PC's test (its hotspot leg): the PC sees each step, so its test waits while things happen.
+        else if (mirror && !running.value) helping?.let { Core.mirrorLine(it, s) }
     }
 
     /** The device running a test with us (its log shows here live, in the chat card and the test screen). */

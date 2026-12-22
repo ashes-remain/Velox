@@ -45,6 +45,27 @@ public static class Beacon
         }
     }, "beacon");
 
+    /// <summary>
+    /// Bluetooth off: Windows lets Velox turn it on directly (no dialog), just in time, when a device is needed and
+    /// can't be reached otherwise. At most once a minute; logs if Windows refuses.
+    /// </summary>
+    static long _btAskedAt;
+    public static void EnsureBtOn()
+    {
+        if (Proto.NowMs() - _btAskedAt < 60_000) return;
+        _btAskedAt = Proto.NowMs();
+        try
+        {
+            var ad = BluetoothAdapter.GetDefaultAsync().AsTask().GetAwaiter().GetResult();
+            var radio = ad?.GetRadioAsync().AsTask().GetAwaiter().GetResult();
+            if (radio == null || radio.State == Windows.Devices.Radios.RadioState.On) return;
+            var r = radio.SetStateAsync(Windows.Devices.Radios.RadioState.On).AsTask().GetAwaiter().GetResult();
+            Dbg.Log("radio", $"Bluetooth was off: turning it on: {r}");
+            if (r != Windows.Devices.Radios.RadioAccessStatus.Allowed) Node.Say("Bluetooth is off and Windows didn't let Velox turn it on: turn it on in Quick Settings");
+        }
+        catch (Exception e) { Dbg.Log("radio", "Bluetooth on: " + e.Message); }
+    }
+
     static async Task Tick()
     {
         var ad = await BluetoothAdapter.GetDefaultAsync();

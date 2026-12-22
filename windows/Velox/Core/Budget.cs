@@ -21,6 +21,8 @@ public static class Budget
         public readonly long End;
         public long StepEnd;
         public volatile bool Stopped, Done;
+        /// <summary>v0.2.0 deep tests: gives up only after this long with nothing happening (0: no such rule).</summary>
+        public long IdleMs, LastProgress = Proto.NowMs();
         public readonly ConcurrentBag<Action> Cleanups = new();
     }
     static readonly AsyncLocal<RunState?> Cur = new();
@@ -49,10 +51,20 @@ public static class Budget
         var r = R;
         if (r == null) return long.MaxValue / 4;
         if (r.Stopped) return 0;
-        return Math.Max(0, Math.Min(r.End, Interlocked.Read(ref r.StepEnd)) - Proto.NowMs());
+        long e = Math.Min(r.End, Interlocked.Read(ref r.StepEnd));
+        if (r.IdleMs > 0) e = Math.Min(e, Interlocked.Read(ref r.LastProgress) + r.IdleMs);
+        return Math.Max(0, e - Proto.NowMs());
     }
     public static bool Over => Stopped || Left() <= 0;
-    public static void Check() { if (Stopped) throw new OutOfTimeException("stopped"); if (Left() <= 0) throw new OutOfTimeException("not in time"); }
+    /// <summary>Ran out because nothing happened for the idle time (not the hard limit).</summary>
+    public static bool Stalled { get { var r = R; return r != null && r.IdleMs > 0 && Proto.NowMs() - Interlocked.Read(ref r.LastProgress) >= r.IdleMs; } }
+    public static void Check() { if (Stopped) throw new OutOfTimeException("stopped"); if (Left() <= 0) throw new OutOfTimeException(Stalled ? "stalled" : "not in time"); }
+
+    /// <summary>This run waits while something keeps happening and gives up after <paramref name="ms"/> of silence.</summary>
+    public static void Idle(long ms) { if (R is { } r) { r.IdleMs = ms; Interlocked.Exchange(ref r.LastProgress, Proto.NowMs()); } }
+
+    /// <summary>Something happened (a log line, bytes moving, a prompt still open): the idle clock starts again.</summary>
+    public static void Progress() { long t = Proto.NowMs(); foreach (var r in Runs.Keys) Interlocked.Exchange(ref r.LastProgress, t); }
 
     /// <summary>Caps a timeout to what's left.</summary>
     public static int Cap(int ms) => (int)Math.Max(0, Math.Min(ms, Left()));
