@@ -88,22 +88,22 @@ The hotspot has the PC's own Windows name, so if you save SuperX_HS on purpose t
 - Ownership: Velox remembers whether the hotspot was already on before it started. If you turned it on, Velox never turns it off, and the phone being on it is your choice. The route shows as "PC hotspot (yours)".
 - Android doesn't let apps read or delete saved networks, so Velox can't check this ahead of time. It can only see it when the phone joins by itself, and then it says so once: "Your phone joined SuperX_HS on its own (it's saved)."
 
-### 7c. Try it: Velox's hotspot gets its own name (test in 0.2.1; drop it if it misbehaves)
-Idea (user's): when Velox opens the PC hotspot itself, it runs under "Velox-" + the Windows name, e.g. Velox-SuperX_HS. Same password.
-- Why: Android matches saved networks by name. A SuperX_HS you saved for internet never matches Velox-SuperX_HS, so the phone can't hop onto Velox's hotspot, and Velox's hotspot never touches yours.
-- Only when Velox starts the hotspot. If you turned it on yourself, Velox uses it as it is, with your name (section 7b).
-- Put it back: the original name is saved before the change and restored when Velox turns the hotspot off. If Velox quits or crashes first, it restores the name on its next start. The Windows Settings page must never be left showing Velox-…
-- Names are capped at 32 bytes: if Velox- + the name is longer, the end of the original name is cut.
-- Log both steps: "hotspot named Velox-SuperX_HS for this test (yours: SuperX_HS)" and "name put back: SuperX_HS".
-- Test: the phone has SuperX_HS saved → run All routes → the phone must not join SuperX_HS by itself, during the test or after it. Then check Windows Settings → Mobile hotspot shows SuperX_HS again.
-- If renaming fails, misbehaves on some PCs, or Windows won't put the name back cleanly, drop the whole naming idea and keep 7b (turn off what Velox opened).
-- Rejected: a random hotspot name every time. Android asks you to approve an in-memory join once per name, so a new name means a new approval every test. Each Save fallback would also add one more saved network, and nobody could recognise the hotspot in Wi-Fi lists or logs. A fixed Velox- name gives the same protection.
+### 7c. Hotspot name: fixed or new each time (to try in 0.2.1, choice still open)
+What we know (user's point): the Save prompt joins at once only for a network the phone has never saved. With a name it already knows, Android answers "already saved" and doesn't move, so a fixed name works the first time only. After that the user has to refresh by hand (test 3).
 
-### 7d. With the Velox- name, Save becomes safe again (keep the fast first join)
-The Save prompt is the fastest join we have: Android's own Wi-Fi scans fresh and hops on at once. The only problem was that the network stayed saved. With 7c, what gets saved is Velox-SuperX_HS, and that name only exists while Velox's hotspot is on, which is exactly when the phone should be on it. Velox turns it off when it loses or after 10 idle minutes (section 5), so the saved entry can't pull the phone anywhere.
-- Velox- hotspot, first time: the Save prompt, as now.
-- Velox- hotspot, "already saved": don't stop there. Wait the promised 5 s for Android to hop on by itself. If it hasn't, use the in-memory join right away (no Wi-Fi panel).
-- Your own hotspot (yours, your name): never offer Save. In-memory join only, so Velox never adds to your saved networks.
-- The once-per-device cleanup (section 7) only needs to cover saved names without Velox-, like SuperX_HS and Velox-BQJW from 0.2.0.
-- If 7c is dropped, this goes too: then we're back to in-memory first and Save only as a fallback.
-- Watch: the Dell's Windows hotspot is already called Velox-BQJW (a leftover from an old 0.1.x build that renamed it). The saved-name rule can't tell that apart from Velox's own name. On a PC whose Windows name already starts with "Velox-", Velox offers once to give it a plain name (e.g. the PC's name + "_HS"), then uses the prefix rule as usual. Never Velox-Velox-….
+Option A: a new name every time Velox starts the hotspot, e.g. Velox-SuperX-7K2Q (Velox- + PC name + 4 random characters, max 32 bytes). Same password.
+- Plus: every join is a first join, so the Save prompt hops on at once, every time.
+- Plus: an old name never comes back, so a saved one is a dead entry and can never pull the phone anywhere. It can't clash with a SuperX_HS you saved for internet either.
+- Minus: saved networks pile up, one per hotspot test. Apps can't delete them, so now and then Velox says "N old Velox networks are saved" with [Open Wi-Fi settings].
+- Minus: Velox renames the Windows hotspot each time and must put your name back afterwards (on its next start, if it crashed first). Windows Settings must never be left showing Velox-…
+- Recognition is fine: Velox- and the PC's name stay in it.
+
+Option B: one fixed name, Velox-SuperX_HS.
+- Fast the first time only. After that, wait 5 s and then use the in-memory join, which hit the stale-scan problem on the Red Magic before (the reason Save came in v0.1.24). Needs testing.
+
+Either way:
+- Only when Velox starts the hotspot. If you turned it on yourself, Velox uses your name and never offers Save.
+- Velox turns off a hotspot it opened when it loses or after 10 idle minutes (section 5).
+- Log the rename and the name coming back.
+- If renaming misbehaves on any PC, drop the naming and keep "in-memory first, Save as fallback, turn off what Velox opened".
+- Watch: the Dell's Windows hotspot is already called Velox-BQJW (a leftover from an old 0.1.x build that renamed it). On a PC whose Windows name starts with "Velox-", Velox offers once to give it a plain name (e.g. the PC's name + "_HS"). Never Velox-Velox-….
