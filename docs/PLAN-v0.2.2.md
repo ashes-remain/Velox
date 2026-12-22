@@ -53,7 +53,7 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - Now (0.2.1): before a new group, Velox asks Android to remove the old one and waits for its "done" (up to 4 s) plus 0.8 s, and keeps at least 4 s after the last group ended. A fixed pause, not a check.
 - Fix: after removeGroup, ask Android for the group info until there's none (and the Wi-Fi Direct state is idle), up to ~6 s, then create the new group. Log how long it took. Keep the 4 s minimum only as a floor.
 - Same check on the joining side before it joins a new group.
-- **Still there after ~6 s:** never go on as if it worked, and never create a second group on top. Log "old group still up after 6 s", ask Android to remove it once more and wait again (up to ~6 s); if it's still there, reset Velox's Wi-Fi Direct connection to Android (close and reopen its channel) and check again. Only then, if it's still busy, the route says "didn't work (Wi-Fi Direct still busy with the old group)" on both devices and the test moves on.
+- **Still there after ~6 s:** never go on as if it worked, and never create a second group on top. Log "old group still up after 6 s", ask Android to remove it once more and wait again (up to ~6 s); if it's still there, reset Velox's Wi-Fi Direct connection to Android (close and reopen its channel) and check again. The reset is scoped: only when no device is using Wi-Fi Direct with this phone right now (no transfer, no kept link, no other test step). If something is, no reset: it goes straight to "didn't work (Wi-Fi Direct still busy)" and the running transfer is left alone. Only then, if it's still busy, the route says "didn't work (Wi-Fi Direct still busy with the old group)" on both devices and the test moves on.
 
 ## 7. Every result says what happened (from the review, 23 Dec)
 Principle (reviewer, agreed): Velox doesn't have to never fail; it has to know what failed, why, and what it does next.
@@ -61,4 +61,17 @@ Principle (reviewer, agreed): Velox doesn't have to never fail; it has to know w
   - `ok` (measured), `no_data` (set up, but nothing got through), `not_set_up` (the route couldn't be set up: with the reason), `impossible` (thrown out by the sanity check: the number and the limit it broke), `skipped` (by you, or why Velox skipped it), `stopped`.
 - The screen names it: "Router: impossible result thrown out (18,462 MB/s on a 150 MB/s link)", not just a missing bar.
 - The sanity caps (link ×1.2 on the router, ~500 MB/s elsewhere) are a plausibility boundary, not proof a result is right; the docs and the log say so.
+- **Unavailable is not untested.** Only `not_set_up` and `no_data` count against a route or host in the records Auto learns from. `skipped`, `stopped` and `impossible` change nothing: Auto never learns a route is bad because it wasn't tried (or the number was nonsense).
 - Every failure line in the log and on the card ends with what Velox does next ("… trying the other host", "… going on to the hotspot", "… staying on the router").
+
+## 8. Quit: no back door through notification actions (from the review)
+- Found while checking: the service's notification actions (Skip, Pause all, Cancel all, the "repost" when the running notification is swiped away) start the service with an intent, and only a start with NO intent checks the quit flag. An action that lands just after Quit (already on its way) would start Velox again; "repost" would even put the notification back.
+- Fix: every start of the service checks the flag first. Quit set: the action is ignored (logged "after Quit: ignored <action>"), the service stops, nothing is posted. Only Velox's screen opening clears the flag, and it does so before any background work starts.
+- Same for anything else that can wake Velox's code with the flag set (a share to Velox opens the screen, which is the user deciding).
+
+## 9. Test plan for 0.2.2 (the reviewer's demand)
+- A deliberately stubborn Wi-Fi Direct teardown: start a test right after another one (or toggle Wi-Fi Direct use from a second app), and collect the logs that show each step: "old group still up after 6 s", the second removal, the reset (or why it was skipped), and the final verdict on both devices.
+- A route skipped by you, then Auto: check that Auto's records didn't count it as a failure.
+- Quit, then tap a notification action that was still on screen: Velox must stay closed.
+
+Release notes credit (accepted by the reviewer): "Independent reviewer — specializes in asking what happens when the thing that should work doesn't."
