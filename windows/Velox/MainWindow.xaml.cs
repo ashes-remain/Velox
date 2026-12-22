@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Velox.Core.Wall.Attach(RootGrid, WallImage);   // v0.2.1: the Ghost V and black glass
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();
         // One firewall rule for every Velox version: Windows asks once for admin permission.

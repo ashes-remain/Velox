@@ -3,19 +3,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <SolidColorBrush x:Key="Bg" Color="#0E0E10"/>
-        <SolidColorBrush x:Key="Side" Color="#121215"/>
-        <SolidColorBrush x:Key="Surface1" Color="#17171B"/>
-        <SolidColorBrush x:Key="Surface2" Color="#1E1E23"/>
-        <SolidColorBrush x:Key="Line" Color="#2C2C33"/>
+        <SolidColorBrush x:Key="Bg" Color="#000000"/>
+        <SolidColorBrush x:Key="Side" Color="#000000"/>
+        <SolidColorBrush x:Key="Surface1" Color="#0A0403"/>
+        <SolidColorBrush x:Key="Surface2" Color="#1E0B08"/>
+        <SolidColorBrush x:Key="Line" Color="#59FF6A3D"/>
         <SolidColorBrush x:Key="TextHi" Color="#F4F2EC"/>
-        <SolidColorBrush x:Key="TextLo" Color="#A3A2AA"/>
+        <SolidColorBrush x:Key="TextLo" Color="#B8ADA8"/>
         <SolidColorBrush x:Key="Red" Color="#E5322B"/>
         <SolidColorBrush x:Key="Yellow" Color="#FFD21A"/>
         <SolidColorBrush x:Key="Orange" Color="#FF8A1F"/>
         <SolidColorBrush x:Key="Green" Color="#34D27B"/>
-        <SolidColorBrush x:Key="MineBg" Color="#1F1416"/>
-        <SolidColorBrush x:Key="MineLine" Color="#4A1F1C"/>
+        <SolidColorBrush x:Key="MineBg" Color="#2A0605"/>
+        <SolidColorBrush x:Key="MineLine" Color="#80C0281C"/>
 
         <Style x:Key="Btn" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource TextHi}"/>

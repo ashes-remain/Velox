@@ -89,28 +89,25 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val Bg = Color(0xFF0E0E10)
-val Surface1 = Color(0xFF17171B)
-val Surface2 = Color(0xFF1E1E23)
-val Line = Color(0xFF2C2C33)
+// v0.2.1: pure black, no grey anywhere. Surfaces are warm near-black, edges ember.
+val Bg = Color(0xFF000000)
+val Surface1 = Color(0xFF0A0403)
+val Surface2 = Color(0xFF1E0B08)
+val Line = Color(0x59FF6A3D)
 val TextHi = Color(0xFFF4F2EC)
-val TextLo = Color(0xFFA3A2AA)
+val TextLo = Color(0xFFB8ADA8)
 val Red = Color(0xFFE5322B)
 val Yellow = Color(0xFFFFD21A)
 val Orange = Color(0xFFFF8A1F)
 val Green = Color(0xFF34D27B)
 /** v0.2.0 acrylic: frosted glass over the Ghost V background (a light veil, a bright top edge, a faint border). */
-val Glass = Color(0x1FFFFFFF)
-val GlassLine = Color(0x24FFFFFF)
+val Glass = Color(0x59000000)
+val GlassLine = Ember
 val Cream = Color(0xD9F4F2EC)
 val BtCol = Color(0xFF5AA9FF)
 
-/** Frosted glass: a soft white veil that's brighter at the top, with a thin light border. */
-fun Modifier.acrylic(shape: androidx.compose.ui.graphics.Shape, dim: Boolean = false): Modifier =
-    this.clip(shape)
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(
-            if (dim) listOf(Color(0x14FFFFFF), Color(0x0AFFFFFF)) else listOf(Color(0x29FFFFFF), Color(0x12FFFFFF))))
-        .border(1.dp, GlassLine, shape)
+/** v0.2.1: every former "acrylic" card is black glass now (see Glass.kt). */
+fun Modifier.acrylic(shape: androidx.compose.ui.graphics.Shape, dim: Boolean = false): Modifier = this.glass(shape, dim = dim)
 
 sealed class Screen {
     data object Home : Screen()
@@ -151,12 +148,10 @@ fun VeloxUi(act: MainActivity) {
         )
         // Which chat is open, so its messages don't count as unseen.
         LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId }
+        // The Ghost V, drawn sharp at this screen's size: brighter at home, dimmer in chats (user's pick, v0.2.1).
+        LaunchedEffect(screen) { Wall.alpha.floatValue = if (screen == Screen.Home) 0.34f else 0.24f }
         Box(Modifier.fillMaxSize().background(Bg)) {
-            // The fire wallpaper, toned down: calm ember glow at home, darker in chats so files and messages read.
-            Image(
-                painterResource(if (screen == Screen.Home) com.ashesremain.velox.R.drawable.vx_wall_home else com.ashesremain.velox.R.drawable.vx_wall_chat),
-                null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
-            )
+            WallBackground()
             Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 if (setup) { Setup(act) { act.finishSetup(); setup = false; if (act.nearbyOk()) Prep.runIfDue() }; return@Box }
                 when (val s = screen) {
@@ -202,7 +197,7 @@ fun PathIcons(paths: List<String>) {
 fun DeviceGlyph(plat: String, online: Boolean) {
     Box {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)),
+            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x1FFF6A3D)),
             contentAlignment = Alignment.Center
         ) {
             Icon(if (plat == "windows") Icons.Filled.Laptop else Icons.Filled.PhoneAndroid, null, tint = TextHi)
@@ -543,7 +538,7 @@ fun RemoteTestCard(p: Peer, tick: Long, onOpen: () -> Unit) {
     if (remote != p.id || now() - SpeedState.remoteAt > 30_000) return
     Column(
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(Surface1).clickable { onOpen() }.padding(12.dp)
+            .glass(RoundedCornerShape(16.dp)).clickable { onOpen() }.padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Speed test running on ${p.name}", color = Yellow, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -605,7 +600,7 @@ fun StepsLine(lines: List<InfoEvent>, last: Boolean, tick: Long, p: Peer) {
     }
     if (open) Dialog(onDismissRequest = { open = false }) {
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 520.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xD9100A08))
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).glass(RoundedCornerShape(20.dp))
                 .border(1.dp, GlassLine, RoundedCornerShape(20.dp)).padding(16.dp)
         ) {
             val ctx = LocalContext.current
@@ -801,7 +796,7 @@ fun SpeedSheet(act: MainActivity, p: Peer, size: Int, top: Dp, onSize: (Int) -> 
         var drag by remember { mutableFloatStateOf(0f) }
         val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
         Column(
-            Modifier.fillMaxWidth().widthIn(max = 760.dp).height(h).clip(shape).background(Color(0xF2101014))
+            Modifier.fillMaxWidth().widthIn(max = 760.dp).height(h).glass(shape)
                 .border(1.dp, GlassLine, shape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
@@ -835,7 +830,7 @@ fun SpeedSheet(act: MainActivity, p: Peer, size: Int, top: Dp, onSize: (Int) -> 
 @Composable
 fun VChip(label: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(18.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(18.dp))
+        Modifier.glass(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -922,7 +917,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             Box {
                 Column(
-                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp)).background(if (e.mine) (if (e.pending) Color(0xFF6B2A27) else Red) else Surface1)
+                    Modifier.widthIn(max = 300.dp).glass(RoundedCornerShape(18.dp), mine = e.mine, dim = e.pending)
                         .onQuickTap { menu = true }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
@@ -950,8 +945,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
         is ResultEvent -> ResultEventCard(e, p)
         is SetupEvent -> Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1)
-                .border(1.dp, Line, RoundedCornerShape(16.dp)).padding(12.dp)
+            Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(12.dp)
         ) {
             tick.hashCode()     // redraw with the clock
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1379,7 +1373,7 @@ fun routeName(r: String) = when (r) { "all" -> "All routes"; "current" -> "Curre
 @Composable
 fun VCard(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(16.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp), content = content
     )
 }
@@ -1597,7 +1591,7 @@ fun Setup(act: MainActivity, onDone: () -> Unit) {
 @Composable
 fun SetupRow(title: String, sub: String, ok: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(14.dp))
             .clickable(enabled = !ok, onClick = onClick).padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1619,7 +1613,7 @@ fun RoutePicker(p: Peer) {
     val mode = p.manualRoute ?: "auto"
     Box(Modifier.padding(end = 6.dp)) {
         Row(
-            Modifier.clip(RoundedCornerShape(12.dp)).background(Surface1).border(1.dp, Line, RoundedCornerShape(12.dp))
+            Modifier.glass(RoundedCornerShape(12.dp))
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
