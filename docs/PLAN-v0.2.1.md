@@ -161,3 +161,10 @@ Fix (true acrylic, every Android version):
 - Same family on the PC later (WPF: blurred wallpaper brush behind cards, or Mica/Acrylic backdrop on Windows 11), not part of this item unless cheap.
 - Check on the Red Magic and the S9 with screenshots of home and a busy chat before release.
 - Mockups (home and chat, Now / Proposal / Stronger) were shown to the user on Dec 22; pick the wallpaper strength from them.
+
+### 11b. No grey, anywhere (user, Dec 22)
+The user hates grey. The glass is black glass on pure black:
+- Background (Bg) becomes pure black 0x000000, and the wallpaper is drawn over black (re-export vx_wall_home / vx_wall_chat over black, not 0x0E0E10).
+- No white veil, no grey gradient, no sheen. A glass card = the blurred wallpaper behind it, darkened toward black (dark glass 40–60 %), with faint grain and a thin edge. My bubbles: the same, tinted red.
+- Surface1/Surface2 greys (dialogs, sheets, chips) go too: black glass or pure black with a thin edge.
+- Mockups shown: Smoky black (60 %), Clear black (40 %), Clear black with an ember edge (40 %, warm red edge). Home 18 %, chat 12 %. Waiting for the user's pick.
