@@ -567,8 +567,16 @@ public static class Hotspot
         bool is5 = false;
         try { is5 = bandApi && cur.Band == TetheringWiFiBand.FiveGigahertz; } catch { }
         _orig = null;
+        // v0.2.1: a hotspot Velox started earlier (before a Bluetooth reconnect, say) is still Velox's: never "already on".
+        if (mgr.TetheringOperationalState == TetheringOperationalState.On && Settings.Get("hs_ours") == "1")
+        {
+            _reused = false;
+            Dbg.Log("hotspot", $"on, and Velox started it ({ssid})");
+            return new(null, ssid, pass, false);
+        }
         if (mgr.TetheringOperationalState == TetheringOperationalState.On)
         {
+            Settings.Set("hs_ours", "");
             // Already on (turned on by hand): it stays on afterwards. 5 GHz comes first: if it isn't set to 5 GHz,
             // restart it on 5 GHz (devices on it drop for a few seconds); if that fails, back to how it was.
             _reused = true;
@@ -595,6 +603,21 @@ public static class Hotspot
         _reused = false;
         _origBand = null;
         try { if (bandApi) _origBand = cur.Band; } catch { }
+        // v0.2.1: Velox's own hotspot runs as "Velox-" + your hotspot's name, so a phone that saved your hotspot for
+        // internet never hops onto Velox's by itself. Your name comes back when Velox turns it off.
+        if (!ssid.StartsWith("Velox-") && ssid.Length > 0)
+            try
+            {
+                var nn = "Velox-" + ssid; if (System.Text.Encoding.UTF8.GetByteCount(nn) > 32) nn = nn[..Math.Min(nn.Length, 32)];
+                while (System.Text.Encoding.UTF8.GetByteCount(nn) > 32) nn = nn[..^1];
+                var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Ssid = nn; await mgr.ConfigureAccessPointAsync(cfg);
+                Settings.Set("hs_orig_name", ssid);
+                Dbg.Log("hotspot", $"hotspot named {nn} for Velox (yours: {ssid})");
+                ssid = nn;
+            }
+            catch (Exception e) { Dbg.Log("hotspot", "rename: " + e.Message); }
+        else if (ssid.StartsWith("Velox-")) Dbg.Log("hotspot", $"this PC's hotspot is called {ssid} (an old Velox name): used as it is");
+        Settings.Set("hs_ours", "1");
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
         NetworkOperatorTetheringOperationResult r;
@@ -799,11 +822,33 @@ public static class Hotspot
         return false;
     }
 
+    /// <summary>Puts your hotspot's own name back (after Velox ran it as "Velox-…"). Also on the next start after a crash.</summary>
+    public static async Task RestoreName(NetworkOperatorTetheringManager? mgr = null)
+    {
+        var orig = Settings.Get("hs_orig_name");
+        if (orig.Length == 0) return;
+        try
+        {
+            if (mgr == null)
+            {
+                var prof = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+                if (prof == null) return;
+                mgr = NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof);
+                if (mgr.TetheringOperationalState == TetheringOperationalState.On) return;   // in use: next time
+            }
+            var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Ssid = orig; await mgr.ConfigureAccessPointAsync(cfg);
+            Settings.Set("hs_orig_name", "");
+            Dbg.Log("hotspot", $"name put back: {orig}");
+        }
+        catch (Exception e) { Dbg.Log("hotspot", "name back: " + e.Message); }
+    }
+
     public static async Task StopAsync()
     {
         var mgr = _mgr;
         if (mgr == null) return;
         if (!_reused) try { await mgr.StopTetheringAsync(); } catch { }
+        if (!_reused) { Settings.Set("hs_ours", ""); await RestoreName(mgr); }
         // Your band setting comes back (for a hotspot you turned on, it applies the next time it starts).
         if (_origBand is { } b)
             try { var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Band = b; await mgr.ConfigureAccessPointAsync(cfg); } catch { }
@@ -823,6 +868,8 @@ public static class Race
     public static Peer? LastPeer;
     /// <summary>The device the running test is with (the panel belongs to the open chat).</summary>
     public static volatile Peer? TestPeer;
+    /// <summary>The phone's own test with this PC ended (v0.2.1 test_end).</summary>
+    public static void RemoteEnded(Peer p) => Dbg.Log("test", $"{p.Name}: its test ended");
     public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
@@ -896,7 +943,40 @@ public static class Race
         Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams));
 
     /// <summary>Measures a route. Returns (up, down, best stream count), in Mbit/s.</summary>
+    /// <summary>
+    /// v0.2.1: every measurement passes a sanity check. Never this PC's own address (or a loopback, as a Bluetooth
+    /// relay looks), and on the router route nothing faster than this PC's Wi-Fi link can carry (×1.2): such a number
+    /// is thrown out, logged, and never saved or used to pick a winner. The log names the address measured.
+    /// </summary>
     public static (double up, double down, int streams) Measure(Peer p, string route, string ip, bool deep)
+    {
+        if (IsOwnAddress(ip)) { Progress(p, $"{Label(route)}: skipped ({ip} is this PC itself, not {p.Name})"); return (0, 0, 8); }
+        Dbg.Log("test", $"{Label(route)}: measured on {ip}");
+        var r = MeasureRaw(p, route, ip, deep);
+        var link = Wlan.Current()?.RxMbps ?? 0;
+        var top = Math.Max(r.up, r.down);
+        bool cable = Lan.HasCable();
+        if ((route == "router" && link > 0 && !cable && top > link * 1.2) || top > 8000)
+        {
+            Progress(p, $"{Label(route)}: impossible ({Fmt.N(top / 8)} MB/s on a {Fmt.N(link / 8.0)} MB/s link): thrown out");
+            return (0, 0, r.streams);
+        }
+        return r;
+    }
+
+    /// <summary>This PC's own addresses (and loopback).</summary>
+    public static bool IsOwnAddress(string ip)
+    {
+        if (ip.StartsWith("127.") || ip == "::1") return true;
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Any(a => a.Address.ToString() == ip);
+        }
+        catch { return false; }
+    }
+
+    static (double up, double down, int streams) MeasureRaw(Peer p, string route, string ip, bool deep)
     {
         // Measured the way transfers run: 8 streams (more if a test proved more), a few seconds each way, so the
         // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
@@ -1019,7 +1099,11 @@ public static class Race
                 // Hosting this PC's hotspot on top would make both radios hop between channels (seen: half speed).
                 if (only == null && want.Remove("hotspot")) Progress(p, $"PC hotspot: skipped (this PC is already on {p.Name}'s hotspot; both on at once halves the speed)");
             }
-            bool viaRouter = p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router" && p.ActiveRoute == null;
+            // v0.2.1: a real shared router only: not a Bluetooth relay (a loopback address), not this PC's own hotspot.
+            var cip = p.Control?.C.RemoteIp;
+            bool viaRouter = p.Control != null && cip != null && !IsOwnAddress(cip) && Proto.RouteOf(cip) == "router" && p.ActiveRoute == null;
+            if (p.Control != null && !viaRouter && want.Contains("router") && cip != null && IsOwnAddress(cip))
+                Dbg.Log("test", $"the link to {p.Name} is a relay ({cip}): no shared router");
             if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot" && p.ActiveRoute == null)
             {
                 // The phone already joined this PC's hotspot (by hand or by QR): test the link we're on.
@@ -1149,7 +1233,16 @@ public static class Race
                 Node.Send(p, RouteSwitch.TableMsg(p));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
                     routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
+                // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
+                // goes back to its router (and can't hop onto it later).
+                if (winner != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
+                {
+                    Node.Say("Closing this PC's hotspot (it didn't win): back to the router");
+                    if (p.ActiveRoute == "hotspot") RouteSwitch.Deactivate(p);
+                    try { Hotspot.StopAsync().Wait(6000); } catch { }
+                }
             }
+            Node.SendAny(p, Proto.Obj(("t", "test_end")));
             TestPeer = null;
             Interlocked.Exchange(ref _running, 0);
         }
@@ -1374,7 +1467,8 @@ public static class Race
             Node.OneShot(gip, Proto.Obj(("t", "p2p_end")));
             Wlan.Leave(ssid, restore);
             Thread.Sleep(1500);
-            if (p.Control == null) Node.Send(p, Proto.Obj(("t", "p2p_end")));
+            // v0.2.1: the group's own address fails when this PC never joined: tell the phone over the normal connection too.
+            Node.SendAny(p, Proto.Obj(("t", "p2p_end")));
         }
     }
 
@@ -2425,5 +2519,32 @@ public static class Owned
     public static List<(string profile, string ssid)> All()
     {
         lock (L) return Read().OfType<JsonObject>().Select(o => (Proto.S(o, "profile"), Proto.S(o, "ssid"))).Where(x => x.Item1.Length > 0).ToList();
+    }
+}
+
+
+/// <summary>
+/// v0.2.1 join pop-up: the phone waits for its user to join a network (no countdown). This PC shows
+/// "Waiting for … to join …" with Skip, and its test clock is held meanwhile.
+/// </summary>
+public static class JoinWait
+{
+    public static volatile string? PeerId, Ssid;
+    public static event Action? Changed;
+
+    public static void On(Peer p, string ssid, bool on)
+    {
+        if (!on) { if (PeerId == p.Id) { PeerId = null; Ssid = null; Changed?.Invoke(); } return; }
+        PeerId = p.Id; Ssid = ssid; Changed?.Invoke();
+        Node.Say($"Waiting for {p.Name} to join {ssid}… (no countdown)");
+        Task.Run(() => { while (PeerId == p.Id) { Budget.Hold(); Thread.Sleep(700); } });
+    }
+
+    /// <summary>Skip from this PC: ends the wait on both.</summary>
+    public static void Skip()
+    {
+        var id = PeerId; PeerId = null; Ssid = null; Changed?.Invoke();
+        var p = Node.AllPeers().FirstOrDefault(x => x.Id == id);
+        if (p != null) { Node.Say("Skipped by you on this PC"); Node.SendAny(p, Proto.Obj(("t", "join_skip"))); }
     }
 }

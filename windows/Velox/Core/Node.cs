@@ -642,6 +642,9 @@ public static class Node
                 if (nn.Length > 0 && nn != p.Name) { p.Name = nn; Publish(); History.Changed(p); }
                 break;
             }
+            case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), j["on"]?.GetValue<bool>() == true); break;
+            case "join_skip": JoinWait.PeerId = null; break;
+            case "test_end": Race.RemoteEnded(p); break;
             case "card": break;   // a phone's hosting report card: phones use it between themselves
             // PC ↔ PC through one PC's hotspot (v0.2.0)
             case "pchs_join": Bg(() => PcPc.OnJoin(p, j), "pchs-join"); break;

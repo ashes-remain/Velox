@@ -60,7 +60,25 @@ object Speed {
     /** 16 streams may be tried: both devices strong, and memory to spare here. */
     fun allow16() = peerStrong && strongLink(Platform.linkInfo()) && Runtime.getRuntime().maxMemory() >= 192L shl 20
 
+    /**
+     * v0.2.1: every measurement passes a sanity check. Never this device's own address, and nothing faster than this
+     * device's Wi-Fi link can carry (×1.2): such a number is thrown out, logged, and never saved or used to pick a winner.
+     */
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
+        val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
+        if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
+        Dbg.log("test", "$label: measured on $ip")
+        val r = measureRaw(ip, route, deep, label, factory, peerId)
+        val link = Platform.linkInfo().optInt("linkMbps")
+        val top = maxOf(r.first, r.second)
+        if (link > 0 && top > link * 1.2 && route != "direct" && route != "hotspot" || top > 4000.0) {
+            SpeedState.line("$label: impossible (${SpeedState.fmt(top / 8)} MB/s on a ${SpeedState.fmt(link / 8.0)} MB/s link): thrown out")
+            return Triple(0.0, 0.0, r.third)
+        }
+        return r
+    }
+
+    private fun measureRaw(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
         var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 8
         val saved = Core.ctx.prefs().getInt("bs2_${peerId}_$route", 0)
         // Measured the way transfers run: 8 streams (more if a test proved more), for a few seconds each way, so the

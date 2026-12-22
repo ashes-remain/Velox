@@ -450,6 +450,14 @@
                             </Button>
                             <Button x:Name="TestBtn" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="0"/>
                         </DockPanel>
+                        <!-- v0.2.1: the phone waits for you to join its network (no countdown): Skip from here too. -->
+                        <Border x:Name="JoinBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
+                                CornerRadius="12" Padding="10,8" Margin="0,0,0,8">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Skip" Style="{StaticResource Btn}" Padding="12,4" Margin="8,0,0,0" Click="OnJoinSkip" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="JoinText" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
                         <!-- A test with another device: only a small strip here (the panel belongs to the open chat). -->
                         <Border x:Name="OtherTestBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
                                 CornerRadius="12" Padding="10,7" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonUp="OnOtherTest">

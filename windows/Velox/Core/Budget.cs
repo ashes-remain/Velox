@@ -18,7 +18,7 @@ public static class Budget
     sealed class RunState
     {
         public RunState(long end) { End = end; StepEnd = end; }
-        public readonly long End;
+        public long End;
         public long StepEnd;
         public volatile bool Stopped, Done;
         /// <summary>v0.2.0 deep tests: gives up only after this long with nothing happening (0: no such rule).</summary>
@@ -91,10 +91,28 @@ public static class Budget
         }
     }
 
+    /// <summary>
+    /// v0.2.1: waiting for the user (the phone's join pop-up) is never on the clock: every run keeps at least 30 s
+    /// ahead and every wait in progress stretches while it's held.
+    /// </summary>
+    static long _heldUntil;
+    public static void Hold()
+    {
+        long t = Proto.NowMs();
+        Interlocked.Exchange(ref _heldUntil, t + 2500);
+        foreach (var r in Runs.Keys)
+        {
+            if (r.End < t + 30_000) r.End = t + 30_000;
+            if (Interlocked.Read(ref r.StepEnd) < t + 30_000) Interlocked.Exchange(ref r.StepEnd, t + 30_000);
+            Interlocked.Exchange(ref r.LastProgress, t);
+        }
+    }
+    static bool Held => Proto.NowMs() < Interlocked.Read(ref _heldUntil);
+
     public static void Sleep(int ms)
     {
         long until = Proto.NowMs() + Cap(ms);
-        while (Proto.NowMs() < until && !Stopped) Thread.Sleep((int)Math.Clamp(until - Proto.NowMs(), 1, 200));
+        while ((Proto.NowMs() < until || Held) && !Stopped) Thread.Sleep((int)Math.Clamp(until - Proto.NowMs(), 1, 200));
     }
 
     /// <summary>Waits for a task up to <paramref name="ms"/> (capped), in slices so Stop is immediate.</summary>
@@ -103,6 +121,7 @@ public static class Budget
         long until = Proto.NowMs() + Cap(ms);
         while (!Stopped)
         {
+            if (Held) until = Math.Max(until, Proto.NowMs() + 1000);
             long slice = Math.Min(200, until - Proto.NowMs());
             if (slice <= 0) return t.IsCompleted;
             try { if (t.Wait((int)slice)) return true; } catch { return true; }

@@ -1319,12 +1319,17 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
 @Composable
 fun TimelineLog(p: Peer, modifier: Modifier) {
     val st by SpeedState.stamped.collectAsState()
-    val logItems = remember(st, p.id) { if (SpeedState.linesFor == p.id) st.mapNotNull { (t, l) -> LiveTest.clean(l)?.let { t to it } } else emptyList() }
+    val allItems = remember(st, p.id) { if (SpeedState.linesFor == p.id) st.mapNotNull { (t, l) -> LiveTest.clean(l)?.let { t to it } } else emptyList() }
+    // v0.2.1: this test only (from its divider on); earlier lines fold into "Show previous logs". Copy follows what's shown.
+    var showOld by remember(p.id) { mutableStateOf(false) }
+    val cut = remember(allItems) { allItems.indexOfLast { it.second.contains("${Logs.DIVIDER} Test ") }.coerceAtLeast(0) }
+    LaunchedEffect(cut) { showOld = false }
+    val logItems = if (showOld) allItems else allItems.drop(cut)
     val state = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
     val atEnd by remember { derivedStateOf { val li = state.layoutInfo; li.totalItemsCount == 0 || (li.visibleItemsInfo.lastOrNull()?.index ?: 0) >= li.totalItemsCount - 1 } }
     LaunchedEffect(state.isScrollInProgress, atEnd) { if (state.isScrollInProgress) follow = atEnd else if (atEnd) follow = true }
-    LaunchedEffect(logItems.size, follow) { if (follow && logItems.isNotEmpty()) state.scrollToItem(logItems.size - 1) }
+    LaunchedEffect(logItems.size, follow) { if (follow && logItems.isNotEmpty()) state.scrollToItem(logItems.size - 1 + if (cut > 0 && !showOld) 1 else 0) }
     val fmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     Column(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1339,6 +1344,10 @@ fun TimelineLog(p: Peer, modifier: Modifier) {
         Box(Modifier.weight(1f).fillMaxWidth().acrylic(RoundedCornerShape(14.dp), dim = true)) {
             if (logItems.isEmpty()) Text("The log of the next test shows here.", color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
             LazyColumn(state = state, contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (cut > 0 && !showOld) item {
+                    Text("Show previous logs ($cut lines)", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showOld = true }.padding(vertical = 4.dp))
+                }
                 items(logItems.size) { i ->
                     val (t, l) = logItems[i]
                     val r = LiveTest.routeOf(l)

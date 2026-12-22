@@ -21,8 +21,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Velox.Core.Wall.Attach(RootGrid, WallImage);   // v0.2.1: the Ghost V and black glass
+        Velox.Core.JoinWait.Changed += () => Dispatcher.BeginInvoke(() =>
+        {
+            var id = Velox.Core.JoinWait.PeerId;
+            var who = id == null ? null : Velox.Core.Node.AllPeers().FirstOrDefault(x => x.Id == id)?.Name;
+            JoinBar.Visibility = id != null ? Visibility.Visible : Visibility.Collapsed;
+            if (id != null) JoinText.Text = $"Waiting for {who ?? "the phone"} to join {Velox.Core.JoinWait.Ssid} (no countdown)";
+        });
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();
+        _ = Velox.Core.Hotspot.RestoreName();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
         // One firewall rule for every Velox version: Windows asks once for admin permission.
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
@@ -182,6 +190,8 @@ public partial class MainWindow : Window
     /// The speed panel (v0.1.24): each route as a coloured capsule, a bar per direction with device names, one
     /// FASTEST (as "fastest" is set in Speed tests). During a test: live state, and the running route's own lines.
     /// </summary>
+    void OnJoinSkip(object sender, RoutedEventArgs e) => Task.Run(Velox.Core.JoinWait.Skip);
+
     void RefreshBars()
     {
         var p = _peer;

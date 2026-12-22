@@ -208,6 +208,9 @@ public static class Lan
         return list;
     }
 
+    /// <summary>A wired network adapter is up (then the PC never loses its internet to Wi-Fi Direct).</summary>
+    public static bool HasCable() => All().Any(x => x.Wired);
+
     /// <summary>The faster local address on the network of <paramref name="remote"/>, only when there's a choice.</summary>
     public static string? BestLocalFor(string remote)
     {
