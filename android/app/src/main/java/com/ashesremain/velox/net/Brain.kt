@@ -44,7 +44,9 @@ object Prep {
         Dbg.log("prep", "new Velox or Android (${stamp()}): join counters reset; this phone checks itself again")
     }
 
-    fun runIfDue() { if (due() && !running.value) run() }
+    @Volatile private var lastTry = 0L
+    /** Runs when due; an unfinished check (Wi-Fi off, Velox busy) tries again at most every 10 minutes. */
+    fun runIfDue() { if (due() && !running.value && now() - lastTry > 10 * 60_000L) { lastTry = now(); run() } }
 
     fun run() {
         if (running.value) return
