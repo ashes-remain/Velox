@@ -107,3 +107,11 @@ Either way:
 - Log the rename and the name coming back.
 - If renaming misbehaves on any PC, drop the naming and keep "in-memory first, Save as fallback, turn off what Velox opened".
 - Watch: the Dell's Windows hotspot is already called Velox-BQJW (a leftover from an old 0.1.x build that renamed it). On a PC whose Windows name starts with "Velox-", Velox offers once to give it a plain name (e.g. the PC's name + "_HS"). Never Velox-Velox-….
+
+## 8. S9 Ultra ↔ Red Magic, All routes (09:56, done in 3 min 39 s)
+Results (good): router 62.5 MB/s; router with TDLS 80.0 / 101 MB/s (kept for router sends); Wi-Fi Direct with the Red Magic hosting 90.6 / 87.8 MB/s on channel 36 (the winner); the Red Magic's group as a hotspot 88.1 / 85.6 MB/s.
+
+Problems:
+- **Join by hand gets 9 s again.** The S9's local hotspot AndroidShare_3631 opened at 10:00:05. The Red Magic's newest scan was 281 s old, so it opened the Wi-Fi panel at 10:00:11.5 and the step failed at 10:00:20.4. Same bug as the Dell's test 3. The "wait for you" rule in 7c covers EVERY join by hand (PC hotspot, phone hotspot, Wi-Fi Direct group joined as Wi-Fi), not just saved PC hotspots. No countdown: join, Skip this route, or Stop. Both phones show "Waiting for you to join AndroidShare_3631 on Eyad RM11…".
+- **Don't ask for a join that can't win.** Both cards already said the S9 opens its hotspot on 2.4 GHz, and the Red Magic had just measured 88 MB/s hosting on 5 GHz. A 2.4 GHz hotspot can't beat that, so skip that host with one line: "S9 hosts its hotspot on 2.4 GHz only: skipped (Eyad RM11's 5 GHz one measured 85.6 MB/s)". Fewer manual joins, shorter tests. Only when the card is sure (measured, not "unknown").
+- **Wi-Fi Direct with the S9 hosting: the host gave up first.** The S9 removed its group at 09:59:08.9, 18 s after making it. The Red Magic waits at least 20 s for an address (section Routes), so it was still waiting and failed at 09:59:11 with "joined the group but got no address in time". Rule: the host keeps its group open at least the joiner's address wait + 5 s (25 s), and the joiner says when it gives up, so the host doesn't close early. The S9 can host on channel 36 (its self-check worked), so this is timing, not hardware.
