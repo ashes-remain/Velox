@@ -29,3 +29,11 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - Design (user): the row's ember edge **glows** while it has unseen messages or files: a brighter ember border plus a soft ember glow around the card (outside it), gently pulsing. Not yellow any more.
 - **The count** sits on the row in the same ember colour: an ember pill with the number in white (99+ above 99). A stopped transfer keeps its own red "!".
 - Opening the chat clears it on that device, as now. The PC's device list gets the same glow and pill.
+
+## 4. A transfer fills its device's row like a progress bar (like Windows' taskbar copy)
+- On the home screen, while a transfer with a device runs (sending or receiving), that device's whole row fills from left to right with a semi-transparent ember fill (about 25–30 % over the glass), like the Windows taskbar button during a copy. The text stays on top and readable.
+- Both devices show it at the same time, each on the other's row, with the same percent (from the shared transfer progress).
+- Several files at once: the fill follows the whole batch (all bytes), not one file.
+- The subtitle shows the speed and what's left: "Sending 3 files · 62 % · 88 MB/s · 12 s left" (direction named as always, never upload/download).
+- Paused: the fill stays, dimmed, "Paused". Stopped or failed: it turns red for a moment, then the row shows the red "!" (section 3). Done: a short bright ember sweep, then it fades and the unseen count shows as usual.
+- The PC's device list does the same, and its taskbar button keeps its own progress as now.
