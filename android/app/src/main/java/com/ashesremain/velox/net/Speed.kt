@@ -175,7 +175,11 @@ object Speed {
                     try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
                     t0 = System.nanoTime()
                     val end = t0 + secs * 1_000_000_000L
-                    while (System.nanoTime() < end) { c.out.write(payload); w += payload.size }
+                    var tick = t0
+                    while (System.nanoTime() < end) {
+                        c.out.write(payload); w += payload.size
+                        if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
+                    }
                     c.out.flush()
                     c.socket.shutdownOutput()
                     c.socket.soTimeout = drain.toInt()
@@ -215,11 +219,13 @@ object Speed {
                     synchronized(socks) { socks += c.socket }
                     c.socket.soTimeout = 4_000
                     val buf = ByteArray(1 shl 20)
+                    var tick = System.nanoTime()
                     while (true) {
                         val n = c.inp.read(buf)
                         if (n < 0) break
                         if (first == 0L) first = System.nanoTime()
                         bytes.addAndGet(n.toLong())
+                        if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
                     }
                     c.close()
                 } catch (_: Exception) {
@@ -287,9 +293,22 @@ object SpeedState {
 
     /** The device the running test is with: its log streams there live, line by line. */
     @Volatile var peer: Peer? = null
+    /** The device the lines on screen belong to (v0.2.0: a chat shows only its own device's test). */
+    @Volatile var linesFor: String? = null
+    /** The same lines with the time each happened, for the timeline log. */
+    val stamped = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
+
+    private fun keep(s: String) {
+        lines.value = (lines.value + s).takeLast(400)
+        stamped.value = (stamped.value + (now() to s)).takeLast(400)
+    }
+
+    /** The device a test runs with right now (here or on the other device), or null. */
+    fun testingWith(): String? = if (running.value) peer?.id else remote.value?.takeIf { now() - remoteAt < 30_000 }
 
     fun line(s: String, mirror: Boolean = true) {
-        lines.value = (lines.value + s).takeLast(60); Dbg.log("test", s)
+        keep(s); Dbg.log("test", s)
+        Budget.progress()
         LiveTest.feed(s)
         val p = peer
         if (mirror && p != null && running.value) Core.mirrorLine(p, s)
@@ -302,12 +321,13 @@ object SpeedState {
     /** A line from the other device's test, shown here as it happens. */
     fun remoteLine(p: Peer, s: String, prefix: Boolean = true) {
         if (!running.value) {
-            if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList() }
-            remoteAt = now()
+            if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList(); stamped.value = emptyList() }
+            remoteAt = now(); linesFor = p.id
         }
         val t = if (prefix && running.value) "${p.name}: $s" else s
-        lines.value = (lines.value + t).takeLast(60); Dbg.log("test", "${p.name}: $s")
-        LiveTest.feed(s)
+        keep(t); Dbg.log("test", "${p.name}: $s")
+        Budget.progress()
+        LiveTest.feed(s, remote = !running.value)
     }
 
     /** Stop pressed on the card of a test the other device runs. */
@@ -327,6 +347,12 @@ object SpeedState {
         if (remote.value == p.id) remote.value = null
         race.value = j
         save(j)
+        // A PC's router result counts towards this router's limit too.
+        if (p.plat == "windows") j.optJSONArray("routes")?.let { a ->
+            for (i in 0 until a.length()) a.optJSONObject(i)?.takeIf { it.optString("route") == "router" && it.optBoolean("ok") }?.let {
+                RouterLimit.note(p, FastMetric.score(it.optDouble("up"), it.optDouble("down")), 0)
+            }
+        }
         // Remember the best stream counts the PC measured per route (used by automatic tuning).
         j.optJSONObject("streams")?.let { st ->
             val e = Core.ctx.prefs().edit()
@@ -338,7 +364,7 @@ object SpeedState {
         line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
-        p.add(ResultEvent.from(j, lines.value))
+        p.add(ResultEvent.from(j, lines.value, p))
         running.value = false
     }
 
@@ -365,8 +391,14 @@ object SpeedState {
      * The speed test. [route]: "all" (quick race over every route), or one of "router", "hotspot", "direct"
      * (a deeper test of just that route). Races are run by the Windows app.
      */
-    /** Every test ends within this (agreed: more than 90 s makes the test impractical). */
+    /** Quick tests (and the PC's race) end within this. */
     const val LIMIT_MS = 90_000L
+    /**
+     * v0.2.0 deep test (every test the user starts): aims to finish. It waits while progress shows and gives up after
+     * ~20 s with nothing happening; typically 3–4 minutes, with a hidden 6-minute safety net.
+     */
+    const val DEEP_MS = 360_000L
+    const val IDLE_MS = 20_000L
     @Volatile var startedAt = 0L
     @Volatile var limitSecs = 0
 
@@ -386,18 +418,21 @@ object SpeedState {
         peer = p
         startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
         if (route == "router" && p.plat == "windows") { runFull(p); return }
-        race.value = null; result.value = null; lines.value = emptyList()
+        race.value = null; result.value = null; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
+        limitSecs = 0
+        Quiet.touch()
         if (p.plat != "windows") {
-            // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot), within 90 s.
+            // Two phones: this phone runs the test itself (Router, Wi-Fi Direct and phone hotspot): a deep test.
             running.value = true
             // A numbered divider before every test, so logs show where each one starts.
             val pr = Core.ctx.prefs(); val n = pr.getInt("test_no", 0) + 1; pr.edit().putInt("test_no", n).apply()
             val what = if (route == "all") "All routes" else "${label(route)} only"
             line("${Logs.DIVIDER} Test $n · ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())} · $what ${Logs.DIVIDER}")
             thread(isDaemon = true) {
-                Budget.start(LIMIT_MS)
+                Budget.start(if (route == "current") LIMIT_MS else DEEP_MS)
+                if (route != "current") Budget.idle(IDLE_MS)
                 try { PhoneSwitch.runTest(p, route) }
-                catch (e: OutOfTime) { line(if (e.message == "stopped") "Stopped." else "Time limit reached (90 s)") }
+                catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 6-minute safety limit" }); LiveTest.end() }
                 catch (e: Exception) { line("Test failed: ${e.message}") }
                 finally { Budget.finish(); running.value = false }
             }
@@ -416,9 +451,13 @@ object SpeedState {
             line(if (route == "all") "Asking ${p.name} to test every route…" else "Asking ${p.name} to test ${label(route)}…")
             if (!Core.send(p, Proto.obj("t" to "race_start", "routes" to if (route == "all") JSONArray(listOf("router", "hotspot", "direct")) else JSONArray(listOf(route)),
                     "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }
-            // The PC keeps its race within 90 s; give its result a few seconds more to arrive.
-            val until = now() + LIMIT_MS + 15_000
-            while (now() < until && running.value && race.value == null) Thread.sleep(250)
+            // The PC runs a deep test too: wait while its progress shows (a line in the last 60 s), 6.5 minutes at most.
+            val until = now() + DEEP_MS + 30_000
+            var lastSeen = now(); var n = stamped.value.size
+            while (now() < until && running.value && race.value == null && now() - lastSeen < 60_000) {
+                Thread.sleep(250)
+                if (stamped.value.size != n) { n = stamped.value.size; lastSeen = now() }
+            }
             if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
         }
     }
@@ -495,8 +534,8 @@ object SpeedState {
         val link = links.minOrNull() ?: 0
         return when {
             disk in 1.0..net -> "Bottleneck: this phone's storage"
-            link > 0 && net < link * 0.35 -> "Bottleneck: network path (interference, router hop, or CPU)"
-            link > 0 -> "Bottleneck: Wi-Fi link (${link(link)})"
+            RouterLimit.limit() > 0 && net <= RouterLimit.limit() * 1.3 -> RouterLimit.line()
+            link > 0 && net < link * 0.35 -> "Network: ${mb(net)} (well under what the Wi-Fi links could carry)"
             else -> "Network: ${mb(net)}"
         }
     }

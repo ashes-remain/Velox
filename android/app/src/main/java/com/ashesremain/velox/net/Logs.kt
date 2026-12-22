@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -59,26 +58,37 @@ object Logs {
     /** A newer Velox on GitHub ("0.1.14"), or null. Checked once a start, quietly. */
     val newer = MutableStateFlow<String?>(null)
 
+    /**
+     * v0.2.0: GitHub's public release feed (not the API: its ~60 checks an hour are shared by every device on one
+     * connection). The newest release always wins; the file's address is built from the fixed file names.
+     */
     fun checkUpdate() = kotlin.concurrent.thread(isDaemon = true) {
         try {
             Thread.sleep(5000)
-            val c = URL("https://api.github.com/repos/ashes-remain/Velox/releases?per_page=5").openConnection() as HttpURLConnection
+            val c = URL("https://github.com/ashes-remain/Velox/releases.atom").openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
-            c.setRequestProperty("Accept", "application/vnd.github+json")
-            val a = JSONArray(c.inputStream.bufferedReader().readText())
-            var best: String? = null
-            for (i in 0 until a.length()) {
-                val r = a.getJSONObject(i)
-                val v = r.optString("tag_name").removePrefix("v").substringBefore("-")
-                if (newerThan(v, best ?: Proto.VERSION)) {
-                    best = v
-                    val assets = r.optJSONArray("assets")
-                    if (assets != null) for (k in 0 until assets.length()) assets.getJSONObject(k).let { if (it.optString("name").endsWith(".apk")) apkUrl = it.optString("browser_download_url") }
-                }
-            }
-            newer.value = best
-            Dbg.log("update", "latest on GitHub: ${best ?: "this one"}")
+            val xml = c.inputStream.bufferedReader().readText()
+            val tags = Regex("/releases/tag/(v[0-9][^\"<>/]*)").findAll(xml).map { it.groupValues[1] }.distinct().toList()
+            val newest = tags.maxWithOrNull { a, b -> if (newerThan(ver(a), ver(b))) 1 else if (newerThan(ver(b), ver(a))) -1 else 0 }
+            if (newest != null && newerThan(ver(newest), Proto.VERSION)) {
+                newer.value = ver(newest)
+                apkUrl = "https://github.com/ashes-remain/Velox/releases/download/$newest/Velox-${newest.removePrefix("v")}.apk"
+            } else newer.value = null
+            Dbg.log("update", "newest on GitHub: ${newest ?: "?"}${if (newer.value == null) " (this one or older)" else ""}")
         } catch (e: Exception) { Dbg.log("update", "check failed: ${e.message}") }
+    }
+
+    /** "v0.2.0-beta" → "0.2.0". */
+    fun ver(tag: String) = tag.removePrefix("v").substringBefore("-")
+
+    /** "Collect both logs" on the other device: this device keeps its own copy too. */
+    fun saveOwn(p: Peer) {
+        try {
+            val dir = Platform.receiveRoot().also { it.mkdirs() }
+            val name = "velox-log-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
+            File(dir, name).writeText("===== ${Core.myName} (collected by ${p.name}) =====\n${sections(Dbg.text(), false)}\n")
+            Dbg.log("logs", "saved this device's log as $name (asked by ${p.name})")
+        } catch (e: Exception) { Dbg.log("logs", "save: ${e.message}") }
     }
 
     /** The newer release's .apk on GitHub (the file itself, not the page). */

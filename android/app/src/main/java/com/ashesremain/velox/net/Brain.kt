@@ -1,0 +1,576 @@
+package com.ashesremain.velox.net
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CompletableFuture
+import kotlin.concurrent.thread
+
+/*
+ * v0.2.0 "the brain" (docs/PLAN-v0.2.0.md, section 1): each phone checks what it can host, says so in its hello
+ * (the hosting report card), and the pair decides who hosts from those cards and from per-host records, never from
+ * "the way that worked last time".
+ */
+
+private fun prefs() = Core.ctx.prefs()
+private fun chanOf(f: Int) = PhoneSwitch.chan(f)
+
+/** "Preparing this phone": what this phone can host, checked at setup and once after every Velox or Android update. */
+object Prep {
+    class Step(val key: String, val title: String) {
+        @Volatile var state = "next"      // next · running · done · failed · later
+        @Volatile var note = ""
+    }
+
+    val steps = MutableStateFlow<List<Step>>(emptyList())
+    val running = MutableStateFlow(false)
+    /** The checklist card on the home screen: while checking, and a few seconds after. */
+    val visible = MutableStateFlow(false)
+    val tick = MutableStateFlow(0L)
+
+    fun stamp() = "${Proto.VERSION}|${Build.VERSION.SDK_INT}|${Build.VERSION.INCREMENTAL}"
+    fun due() = prefs().getString("prep_stamp", "") != stamp()
+    val state: String get() = if (running.value) "running" else "done"
+
+    /** At start: a new Velox or Android starts the join counters from zero (a sticky counter skipped real joins). */
+    fun onStart() {
+        if (!due()) return
+        val e = prefs().edit()
+        for (k in prefs().all.keys) if (k.startsWith("jf_") || k == "join_fails2" || k == "p2p_noaddr") e.remove(k)
+        e.apply()
+        Dbg.log("prep", "new Velox or Android (${stamp()}): join counters reset; this phone checks itself again")
+    }
+
+    fun runIfDue() { if (due() && !running.value) run() }
+
+    fun run() {
+        if (running.value) return
+        running.value = true; visible.value = true
+        val list = listOf(Step("phone", "Reading this phone"), Step("direct", "Wi-Fi Direct on the router's channel"), Step("hotspot", "Hotspot: band and Wi-Fi"))
+        steps.value = list
+        announce()
+        thread(isDaemon = true, name = "velox-prep") {
+            var complete = true
+            try {
+                stepPhone(list[0])
+                complete = stepDirect(list[1]) and complete
+                complete = stepHotspot(list[2], atSetup = true) and complete
+            } catch (e: Throwable) { Dbg.log("prep", e.toString()); complete = false }
+            finally {
+                if (complete) prefs().edit().putString("prep_stamp", stamp()).apply()
+                Dbg.log("prep", if (complete) "done" else "not finished: runs again when it can")
+                running.value = false; tick.value = now()
+                announce()
+                thread(isDaemon = true) { Thread.sleep(8000); if (!running.value) visible.value = false }
+            }
+        }
+    }
+
+    private fun upd(s: Step, state: String, note: String) { s.state = state; s.note = note; tick.value = now(); Dbg.log("prep", "${s.title}: $state${if (note.isNotEmpty()) " · $note" else ""}") }
+
+    private fun stepPhone(s: Step) {
+        upd(s, "running", "")
+        val chip = if (Build.VERSION.SDK_INT >= 31) listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL).filter { it.isNotBlank() && it != "unknown" }.joinToString(" ") else Build.HARDWARE
+        val li = Platform.linkInfo()
+        val wifi = listOf(li.optString("standard"), PhoneSwitch.bandText(li.optInt("freq"))).filter { it.isNotEmpty() }.joinToString(" · ")
+        upd(s, "done", listOf("${Build.MANUFACTURER} ${Build.MODEL}", "Android ${Build.VERSION.RELEASE}", chip, wifi.ifEmpty { "not on Wi-Fi" }).filter { it.isNotBlank() }.joinToString(" · "))
+    }
+
+    /** Busy with something real (a transfer, a test, a link): checks wait. */
+    fun busyNow() = Core.activeBulk.get() > 0 || SpeedState.running.value || Routes.hosting || Routes.joinedP2p ||
+        PhoneHotspot.hosting || Core.peers.value.any { it.activeRoute != null }
+
+    /** Hosts a group for a moment: on the router's channel (yes/no), or which channel otherwise. */
+    fun stepDirect(s: Step): Boolean {
+        if (Build.VERSION.SDK_INT < 29) { upd(s, "failed", "needs Android 10 or newer"); return true }
+        if (!Radios.wifiOn()) { upd(s, "later", "Wi-Fi is off: checked once it's on"); return false }
+        if (busyNow()) { upd(s, "later", "checked when Velox is free"); return false }
+        val rf = Platform.linkInfo().optInt("freq")
+        upd(s, "running", if (rf > 0) "router on channel ${chanOf(rf)}" else "")
+        Budget.start(15_000)
+        val j: JSONObject? = try {
+            val f = CompletableFuture<JSONObject>()
+            Routes.hostP2p { f.complete(it) }
+            f.getNow(null) ?: Budget.await(f, 12_000)
+        } catch (e: Exception) { Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "error")) } finally { Budget.finish() }
+        if (j?.optString("t") != "p2p_ready") {
+            val why = j?.optString("reason") ?: "no answer from Android"
+            try { Routes.removeP2p() } catch (_: Exception) {}
+            upd(s, "failed", why)
+            return !why.contains("Location", true) && !why.contains("permission", true)
+        }
+        val freq = j.optInt("freq")
+        try { Routes.removeP2p() } catch (_: Exception) {}
+        if (freq > 0) { prefs().edit().putInt("cd_any", freq).apply(); if (rf > 0) prefs().edit().putInt("cd_$rf", freq).apply() }
+        var note = when {
+            rf <= 0 -> "can host a group (${PhoneSwitch.bandText(freq)}); no router to compare with"
+            freq == rf -> "yes, on the router's channel ${chanOf(rf)}"
+            freq > 0 -> "not on the router's channel ${chanOf(rf)}: ${PhoneSwitch.bandText(freq)}"
+            else -> "can host a group (channel unknown)"
+        }
+        if (rf > 0 && !KeepAlive.online()) note += " · Internet: down (provider), Velox doesn't need it"
+        upd(s, "done", note)
+        return true
+    }
+
+    /** Opens Android's local hotspot for a moment: its band, and whether this phone stays on its Wi-Fi meanwhile. */
+    fun stepHotspot(s: Step, atSetup: Boolean): Boolean {
+        if (!Radios.wifiOn()) { upd(s, "later", "Wi-Fi is off: checked once it's on"); return false }
+        val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val keeps = Build.VERSION.SDK_INT >= 30 && try { wm.isStaApConcurrencySupported } catch (_: Throwable) { false }
+        if (!keeps && atSetup) {
+            prefs().edit().putBoolean("prep_hs_due", true).apply()
+            upd(s, "later", "checked later (keeps your internet safe)")
+            return true
+        }
+        if (busyNow()) { upd(s, "later", "checked when Velox is free"); prefs().edit().putBoolean("prep_hs_due", true).apply(); return true }
+        upd(s, "running", "")
+        val linkedBefore = Platform.linkInfo().optInt("linkMbps") > 0
+        Budget.start(15_000)
+        val j: JSONObject? = try {
+            val f = CompletableFuture<JSONObject>()
+            PhoneHotspot.host("lohs") { f.complete(it) }
+            f.getNow(null) ?: Budget.await(f, 12_000)
+        } catch (e: Exception) { Proto.obj("t" to "lohs_failed", "reason" to (e.message ?: "error")) } finally { Budget.finish() }
+        if (j?.optString("t") != "lohs_ready") {
+            try { PhoneHotspot.stopHosting() } catch (_: Exception) {}
+            upd(s, "failed", j?.optString("reason") ?: "Android didn't open it")
+            prefs().edit().remove("prep_hs_due").apply()
+            return true
+        }
+        val band = PhoneHotspot.lohsBand()
+        // The safety net: if the router link drops anyway, close at once and save "no".
+        var dropped = false
+        if (linkedBefore) for (i in 0 until 6) { Thread.sleep(500); if (!Radios.routerLink()) { dropped = true; break } }
+        try { PhoneHotspot.stopHosting() } catch (_: Exception) {}
+        val e = prefs().edit().remove("prep_hs_due")
+        if (band.isNotEmpty()) e.putString("hs_band", band)
+        e.putBoolean("hs_keeps", linkedBefore && !dropped && keeps)
+        e.apply()
+        upd(s, "done", (if (band.isNotEmpty()) "opens on $band GHz" else "opens (band picked by Android)") +
+            if (!linkedBefore) "" else if (dropped) " · Wi-Fi dropped while it was open: closed at once" else " · keeps Wi-Fi")
+        return true
+    }
+
+    /** A group this phone really hosted (outside the check): its channel answers the router-channel question too. */
+    fun sawGroup(routerFreq: Int, freq: Int) {
+        if (routerFreq <= 0 || freq <= 0) return
+        if (prefs().getInt("cd_$routerFreq", -1) == freq) return
+        prefs().edit().putInt("cd_$routerFreq", freq).putInt("cd_any", freq).apply()
+        Dbg.log("prep", "hosted a group on ${PhoneSwitch.bandText(freq)} with the router on channel ${chanOf(routerFreq)}: saved")
+        announce()
+    }
+
+    /** The other phone joined this phone's hotspot and reported its channel. */
+    fun sawHotspot(freq: Int) {
+        if (freq <= 0) return
+        val b = if (freq >= 4900) "5" else "2.4"
+        if (prefs().getString("hs_band", "") == b) return
+        prefs().edit().putString("hs_band", b).apply()
+        Dbg.log("prep", "this phone's hotspot opened on $b GHz: saved")
+        announce()
+    }
+
+    /** 1 can host on the router's channel, 0 can't, -1 unknown. */
+    fun canHostOnRouter(rf: Int): Int {
+        if (rf <= 0) return -1
+        val v = prefs().getInt("cd_$rf", -1)
+        return if (v < 0) -1 else if (v == rf) 1 else 0
+    }
+    fun hsBand(): String = prefs().getString("hs_band", "") ?: ""
+
+    /** The hosting report card, sent in the hello and whenever it changes. */
+    fun card(): JSONObject {
+        val rf = Platform.linkInfo().optInt("freq")
+        val keeps = if (prefs().contains("hs_keeps")) (if (prefs().getBoolean("hs_keeps", false)) 1 else 0) else -1
+        return JSONObject().put("prep", state).put("rf", rf).put("dRouter", canHostOnRouter(rf)).put("dFreq", prefs().getInt("cd_any", 0))
+            .put("hsBand", hsBand()).put("keeps", keeps).put("sdk", Build.VERSION.SDK_INT)
+    }
+
+    fun announce() {
+        val c = card()
+        for (p in Core.peers.value) if (p.control != null && p.plat == "android") Core.send(p, Proto.obj("t" to "card", "card" to c))
+    }
+
+    fun onCard(p: Peer, j: JSONObject?) {
+        if (j == null) return
+        val before = p.card?.toString()
+        p.card = j
+        if (before != j.toString()) Dbg.log("prep", "${p.name}'s card: " + describe(p.name, j))
+    }
+
+    fun describe(who: String, c: JSONObject): String {
+        val rf = c.optInt("rf")
+        val d = when (c.optInt("dRouter", -1)) { 1 -> "hosts Wi-Fi Direct on the router's channel ${chanOf(rf)}"; 0 -> "can't host on the router's channel ${chanOf(rf)}"; else -> "Wi-Fi Direct on this channel not checked" }
+        val h = c.optString("hsBand").let { if (it.isEmpty()) "hotspot band unknown" else "hotspot on $it GHz" }
+        val k = when (c.optInt("keeps", -1)) { 1 -> "keeps Wi-Fi while hosting"; 0 -> "loses Wi-Fi while hosting"; else -> "" }
+        return listOf(d, h, k).filter { it.isNotEmpty() }.joinToString(" · ") + if (c.optString("prep") == "running") " · still checking" else ""
+    }
+
+    /** Sending waits until both phones have finished their checks (at most 90 s). */
+    fun waitReady(p: Peer, ev: TransferEvent) {
+        val until = now() + 90_000
+        var waited = false
+        while (now() < until && !ev.finished) {
+            val mine = running.value
+            val theirs = p.plat == "android" && p.card?.optString("prep") == "running"
+            if (!mine && !theirs) break
+            waited = true
+            ev.status = if (mine) "Waiting for this phone to finish setting up…" else "Waiting for ${p.name} to finish setting up…"
+            Thread.sleep(500)
+        }
+        if (waited && ev.status.endsWith("setting up…")) ev.status = "Queued"
+    }
+
+    /** A new router or channel with no answer yet: checked quietly when Velox is free (from the quiet loop). */
+    @Volatile private var quietAt = 0L
+    fun quietRecheck() {
+        if (running.value || busyNow() || Build.VERSION.SDK_INT < 29 || !Radios.wifiOn()) return
+        val rf = Platform.linkInfo().optInt("freq")
+        if (rf <= 0 || prefs().contains("cd_$rf") || now() - quietAt < 10 * 60_000L) return
+        quietAt = now()
+        Dbg.log("prep", "new router channel ${chanOf(rf)}: checking Wi-Fi Direct quietly")
+        stepDirect(Step("direct", "Wi-Fi Direct on the router's channel"))
+        announce()
+    }
+
+    /** The hotspot check this phone deferred: run while the phone is idle (screen off, nothing going on, no call). */
+    fun deferredHotspot() {
+        if (!prefs().getBoolean("prep_hs_due", false) || running.value || busyNow() || Routes.screenOn() || Radios.inCall()) return
+        Dbg.log("prep", "phone idle: running the hotspot check now")
+        stepHotspot(Step("hotspot", "Hotspot: band and Wi-Fi"), atSetup = false)
+        announce()
+    }
+}
+
+/**
+ * Who hosts (Wi-Fi Direct and the phone ↔ phone hotspot) and the per-host records: band, best speed each way, and
+ * failures. A saved "can host on the router's channel" first, then a 5 GHz record, then the first try checks its band.
+ */
+object Hosts {
+    private fun key(p: Peer) = "hr_${p.id}"
+    fun all(p: Peer): JSONObject = try { JSONObject(prefs().getString(key(p), "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+    fun rec(p: Peer, route: String, host: String): JSONObject? = all(p).optJSONObject(route)?.optJSONObject(host)
+    fun other(h: String) = if (h == "us") "them" else "us"
+    fun name(p: Peer, h: String) = if (h == "us") Core.myName else p.name
+    private fun label(r: String) = if (r == "direct") "Wi-Fi Direct" else "hotspot"
+
+    @Synchronized private fun put(p: Peer, route: String, host: String, f: (JSONObject) -> Unit) {
+        val a = all(p); val r = a.optJSONObject(route) ?: JSONObject(); val h = r.optJSONObject(host) ?: JSONObject()
+        f(h); r.put(host, h); a.put(route, r)
+        prefs().edit().putString(key(p), a.toString()).apply()
+    }
+
+    /** A setup with [host] hosting worked: its band; failures start again from zero. */
+    fun up(p: Peer, route: String, host: String, freq: Int) = put(p, route, host) {
+        if (freq > 0) it.put("band", freq); it.put("fails", 0); it.put("at", now())
+    }
+
+    fun failed(p: Peer, route: String, host: String) {
+        var n = 0
+        put(p, route, host) { n = it.optInt("fails") + 1; it.put("fails", n); it.put("failAt", now()) }
+        Dbg.log("route", "${label(route)} with ${name(p, host)} hosting failed${if (n >= 2) " twice in a row: its record is stale and gets checked again" else ""}")
+    }
+
+    /** Measured with [host] hosting: [up] this phone → the other, [down] back. The best each way is kept. */
+    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int) {
+        if (up <= 0 && down <= 0) return
+        put(p, route, host) { h ->
+            h.put("fails", 0); if (freq > 0) h.put("band", freq); h.put("at", now())
+            if (up > h.optDouble("fwd", 0.0)) h.put("fwd", up)
+            if (down > h.optDouble("back", 0.0)) h.put("back", down)
+            h.put("lastFwd", up); h.put("lastBack", down)
+        }
+        // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
+        if (up > 0 && down > 0) {
+            val toward = if (host == "them") up else down
+            val away = if (host == "them") down else up
+            val pr = prefs(); val n = pr.getInt("tw_n_${p.id}", 0) + 1; val y = pr.getInt("tw_y_${p.id}", 0) + if (toward > away) 1 else 0
+            pr.edit().putInt("tw_n_${p.id}", n).putInt("tw_y_${p.id}", y).apply()
+            Dbg.log("route", "toward the host: ${if (toward > away) "faster" else "not faster"} this time · faster $y of $n with ${p.name}")
+        }
+    }
+
+    /** The other phone's records arrive from its point of view: its "us" is our "them", its "fwd" our "back". */
+    fun adoptFrom(p: Peer, j: JSONObject?) {
+        if (j == null) return
+        for (route in listOf("direct", "hotspot")) {
+            val r = j.optJSONObject(route) ?: continue
+            for (theirHost in listOf("us", "them")) {
+                val h = r.optJSONObject(theirHost) ?: continue
+                val mine = other(theirHost)
+                put(p, route, mine) { m ->
+                    if (h.optInt("band") > 0) m.put("band", h.optInt("band"))
+                    if (h.optDouble("back", 0.0) > m.optDouble("fwd", 0.0)) m.put("fwd", h.optDouble("back"))
+                    if (h.optDouble("fwd", 0.0) > m.optDouble("back", 0.0)) m.put("back", h.optDouble("fwd"))
+                    if (h.optLong("at") > m.optLong("at")) { m.put("at", h.optLong("at")); m.put("fails", h.optInt("fails")) }
+                }
+            }
+        }
+    }
+
+    private fun usable(p: Peer, route: String, h: String) = (rec(p, route, h)?.optInt("fails", 0) ?: 0) < 2
+    fun band(p: Peer, route: String, h: String) = if (usable(p, route, h)) rec(p, route, h)?.optInt("band", 0) ?: 0 else 0
+    fun speed(p: Peer, route: String, h: String): Double {
+        if (!usable(p, route, h)) return 0.0
+        val r = rec(p, route, h) ?: return 0.0
+        if (now() - r.optLong("at") > 30 * 86_400_000L) return 0.0
+        return FastMetric.score(r.optDouble("fwd", 0.0), r.optDouble("back", 0.0))
+    }
+
+    /** The order to try hosts in ("us" / "them"), with the reason in the log. Same rules in Auto and by hand. */
+    fun order(p: Peer, route: String): List<String> {
+        val rf = Platform.linkInfo().optInt("freq")
+        var first: String? = null; var why = ""
+        val their = p.card
+        if (route == "direct") {
+            val mine = Prep.canHostOnRouter(rf)
+            val theirs = their?.takeIf { rf > 0 && it.optInt("rf") == rf }?.optInt("dRouter", -1) ?: -1
+            when {
+                mine == 1 && theirs != 1 -> { first = "us"; why = "this phone can host on the router's channel ${chanOf(rf)}" + if (theirs == 0) ", ${p.name} can't" else "" }
+                theirs == 1 && mine != 1 -> { first = "them"; why = "${p.name} can host on the router's channel ${chanOf(rf)}" + if (mine == 0) ", this phone can't" else "" }
+                mine == 1 && theirs == 1 -> {
+                    val su = speed(p, route, "us"); val st = speed(p, route, "them")
+                    first = if (su > st) "us" else "them"
+                    why = "both can host on the router's channel" + if (su > 0 || st > 0) "; ${name(p, first)} was faster" else ""
+                }
+            }
+        } else {
+            val mine = Prep.hsBand(); val theirs = their?.optString("hsBand") ?: ""
+            if (mine == "5" && theirs != "5") { first = "us"; why = "this phone's hotspot comes up on 5 GHz" }
+            else if (theirs == "5" && mine != "5") { first = "them"; why = "${p.name}'s hotspot comes up on 5 GHz" }
+        }
+        if (first == null) {
+            val on5 = listOf("them", "us").filter { band(p, route, it) >= 4900 }
+            if (on5.size == 1) { first = on5[0]; why = "its ${label(route)} came up on 5 GHz before" }
+            else {
+                val s = listOf("them", "us").maxByOrNull { speed(p, route, it) }!!
+                if (speed(p, route, s) > 0) { first = s; why = "the faster host before (${SpeedState.mb(speed(p, route, s))})" }
+            }
+        }
+        if (first == null) { first = "them"; why = "no record yet: the first try checks its band" }
+        // One failure in a row from the recorded host: the other device hosts this time (the record stays).
+        if ((rec(p, route, first)?.optInt("fails", 0) ?: 0) == 1) {
+            why = "${name(p, first)} failed to host last time, so ${name(p, other(first))} hosts this time"
+            first = other(first)
+        }
+        val text = "${if (route == "direct") "Wi-Fi Direct" else "Hotspot"} host: ${name(p, first)} first ($why)"
+        Dbg.log("route", text)
+        if (SpeedState.running.value) SpeedState.line(text)
+        return listOf(first, other(first))
+    }
+
+    fun forget(p: Peer) { prefs().edit().remove(key(p)).remove("tw_n_${p.id}").remove("tw_y_${p.id}").apply() }
+}
+
+/**
+ * Per router: several devices stuck at the same low ceiling (seen: ~20 MB/s on the D-Link DWR-2000M for every PC)
+ * is the router's limit, not theirs: Velox then prefers a direct link there.
+ */
+object RouterLimit {
+    private fun key() = "rl_" + Beacon.wifiSsid().ifEmpty { "none" }
+    private fun load() = try { JSONObject(prefs().getString(key(), "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+
+    /** A router measurement with [p] ([mbps], Mbit/s) and the slower Wi-Fi link of the two ([linkMbps], 0 unknown). */
+    fun note(p: Peer, mbps: Double, linkMbps: Int) {
+        if (mbps <= 0) return
+        val o = load()
+        // Stuck: under ~30 MB/s while the links could carry well over 50 MB/s.
+        if (mbps < 240 && (linkMbps == 0 || linkMbps >= 400)) o.put(p.id, JSONObject().put("m", mbps).put("at", now()))
+        else o.remove(p.id)
+        prefs().edit().putString(key(), o.toString()).apply()
+    }
+
+    /** The limit in Mbit/s (two or more devices within 30% of each other in the last 2 weeks), or 0. */
+    fun limit(): Double {
+        val o = load()
+        val v = o.keys().asSequence().mapNotNull { o.optJSONObject(it) }.filter { now() - it.optLong("at") < 14 * 86_400_000L }.map { it.optDouble("m") }.toList()
+        if (v.size < 2) return 0.0
+        return if ((v.maxOrNull() ?: 0.0) <= (v.minOrNull() ?: 0.0) * 1.3) v.average() else 0.0
+    }
+
+    fun line(): String {
+        val l = limit()
+        return if (l > 0) "Router limit: about ${SpeedState.fmt(l / 8)} MB/s for this device here; Velox uses a direct link instead." else ""
+    }
+}
+
+/**
+ * A question on both devices (first meeting, a route that failed): no countdown, whoever answers first settles it for
+ * both. Files wait; nothing is lost. A locked phone gets a quiet notification.
+ */
+object SharedAsk {
+    fun ask(p: Peer, text: String, opts: List<AskOption>): String {
+        val aid = java.util.UUID.randomUUID().toString()
+        val e = RouteAskEvent(text, opts, aid = aid)
+        p.add(e)
+        Alerts.routeAsk(p)
+        val oj = JSONArray()
+        for (o in opts) oj.put(Proto.obj("key" to o.key, "label" to o.label, "detail" to o.detail, "enabled" to o.enabled, "star" to o.star))
+        Core.send(p, Proto.obj("t" to "ask_show", "aid" to aid, "text" to text, "options" to oj))
+        val choice = try { e.answer.get() } catch (_: Exception) { "cancel" } finally { Core.remove(p, e); Alerts.doneRouteAsk() }
+        Core.send(p, Proto.obj("t" to "ask_done", "aid" to aid, "key" to choice))
+        Dbg.log("route", "asked \"${text.take(60)}…\": $choice${if (e.answeredThere) " (answered on ${p.name})" else ""}")
+        return choice
+    }
+
+    /** The other phone asks: show the same question here; an answer here goes back to it. */
+    fun onShow(p: Peer, j: JSONObject) {
+        val (text, opts) = RouteAsk.fromJson(j)
+        val aid = j.optString("aid")
+        val e = RouteAskEvent(text, opts, aid = aid, remote = true)
+        p.add(e)
+        Alerts.routeAsk(p)
+        thread(isDaemon = true) {
+            val key = try { e.answer.get() } catch (_: Exception) { "" }
+            Core.remove(p, e); Alerts.doneRouteAsk()
+            if (!e.closed && key.isNotEmpty()) Core.send(p, Proto.obj("t" to "ask_answer", "aid" to aid, "key" to key))
+        }
+    }
+
+    fun onAnswer(p: Peer, j: JSONObject) {
+        val e = p.events.value.filterIsInstance<RouteAskEvent>().firstOrNull { it.aid == j.optString("aid") && !it.remote } ?: return
+        e.answeredThere = true
+        e.answer.complete(j.optString("key"))
+    }
+
+    fun onDone(p: Peer, j: JSONObject) {
+        val e = p.events.value.filterIsInstance<RouteAskEvent>().firstOrNull { it.aid == j.optString("aid") && it.remote } ?: return
+        e.closed = true
+        e.answer.complete("")
+    }
+}
+
+/** Wi-Fi and Bluetooth: is it on, and Android's own one-tap prompts, shown just in time. */
+object Radios {
+    private fun wm() = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    fun wifiOn(): Boolean = try { wm().isWifiEnabled } catch (_: Exception) { true }
+
+    fun btOn(): Boolean = try {
+        (Core.ctx.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter?.isEnabled == true
+    } catch (_: Exception) { false }
+
+    /** Wi-Fi associated and the router answering (a refused connection counts: something answered). */
+    fun routerLink(): Boolean {
+        if (Platform.linkInfo().optInt("linkMbps") <= 0) return false
+        val gw = try {
+            @Suppress("DEPRECATION") val d = wm().dhcpInfo?.gateway ?: 0
+            if (d == 0) null else "${d and 0xff}.${d shr 8 and 0xff}.${d shr 16 and 0xff}.${d shr 24 and 0xff}"
+        } catch (_: Exception) { null } ?: return true
+        return try {
+            java.net.Socket().use { it.connect(java.net.InetSocketAddress(gw, 53), 800) }; true
+        } catch (e: java.net.ConnectException) { true } catch (_: Exception) { false }
+    }
+
+    fun inCall(): Boolean = try {
+        val am = Core.ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+    } catch (_: Exception) { false }
+
+    @Volatile private var wifiAskedAt = 0L
+    @Volatile private var btAskedAt = 0L
+
+    /**
+     * Wi-Fi is off: Android's Wi-Fi sheet over Velox (apps can't switch Wi-Fi on themselves). Waits up to [waitMs] for
+     * Wi-Fi to come on. True if it's on.
+     */
+    fun needWifi(waitMs: Long = 45_000): Boolean {
+        if (wifiOn()) return true
+        if (now() - wifiAskedAt > 20_000) {
+            wifiAskedAt = now()
+            Dbg.log("radio", "Wi-Fi is off: showing Android's Wi-Fi panel")
+            try { Core.ctx.startActivity(Routes.wifiPanelIntent()) } catch (e: Exception) { Dbg.log("radio", "Wi-Fi panel: ${e.message}") }
+        }
+        val until = now() + waitMs
+        while (now() < until) { if (wifiOn()) { Thread.sleep(2500); return true }; Thread.sleep(400) }
+        return wifiOn()
+    }
+
+    /** Bluetooth is off: Android's one-tap "Allow" prompt (no silent switching on Android 13+). True if it's on. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun needBt(waitMs: Long = 30_000): Boolean {
+        if (btOn()) return true
+        if (now() - btAskedAt > 20_000) {
+            btAskedAt = now()
+            Dbg.log("radio", "Bluetooth is off: asking Android to turn it on")
+            try {
+                Core.ctx.startActivity(android.content.Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e: Exception) { Dbg.log("radio", "Bluetooth prompt: ${e.message}") }
+        }
+        val until = now() + waitMs
+        while (now() < until) { if (btOn()) return true; Thread.sleep(400) }
+        return btOn()
+    }
+
+    /** The honest home-screen line for Wi-Fi ("" when on a network). */
+    fun wifiLine(): String = if (!wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "not on a Wi-Fi network (Bluetooth still finds devices)"
+}
+
+/**
+ * TDLS (Android pairs on the same router): a direct link between two clients of the router, on its channel. Tried
+ * before plain router mode in a test; kept only if it's faster. Falls back silently.
+ */
+object Tdls {
+    private fun wm() = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    fun supported(): Boolean = Build.VERSION.SDK_INT >= 30 && try { wm().isTdlsSupported } catch (_: Throwable) { false }
+
+    @Suppress("DEPRECATION")
+    fun set(ip: String, on: Boolean): Boolean = try { wm().setTdlsEnabled(java.net.InetAddress.getByName(ip), on); true }
+        catch (e: Throwable) { Dbg.log("tdls", "${if (on) "on" else "off"} for $ip: ${e.message}"); false }
+
+    fun kept(p: Peer) = prefs().getBoolean("tdls_${p.id}", false)
+    fun keep(p: Peer, on: Boolean) = prefs().edit().putBoolean("tdls_${p.id}", on).apply()
+
+    /** The other phone asks for TDLS towards it (or off). */
+    fun onAsk(j: JSONObject) {
+        val ip = j.optString("ip"); if (ip.isEmpty() || !supported()) return
+        set(ip, j.optBoolean("on"))
+    }
+
+    /** Before an Auto send over the router: switch TDLS on with [p] if a test showed it's faster. */
+    fun before(p: Peer, theirIp: String, myIp: String?) {
+        if (!kept(p) || !supported() || myIp == null) return
+        set(theirIp, true)
+        Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to myIp))
+        Dbg.log("tdls", "TDLS on with ${p.name} for this send (faster in its last test)")
+    }
+}
+
+/**
+ * Quiet mode (battery): the CPU and Wi-Fi locks only during transfers, tests and setups. After ~10 idle minutes with
+ * Velox off screen: Bluetooth scans and adverts in low power, a discovery ping every 25 s, and no new links dialled.
+ */
+object Quiet {
+    @Volatile var quiet = false
+    @Volatile private var lastActive = now()
+
+    /** Something happened (a message, an offer, Velox on screen): out of quiet mode. */
+    fun touch() {
+        lastActive = now()
+        if (quiet) { quiet = false; Dbg.log("quiet", "awake"); Beacon.lowPower(false) }
+    }
+
+    /** Velox is doing real work now: transfers, a test, a setup, a link or the self-check. */
+    fun busy(): Boolean = Core.activeBulk.get() > 0 || SpeedState.running.value || Budget.anyActive() || Prep.running.value ||
+        Core.peers.value.any { it.activeRoute != null || it.queue.isNotEmpty() } || Routes.manualJoin.value != null
+
+    fun start() = thread(isDaemon = true, name = "velox-quiet") {
+        var n = 0
+        while (true) {
+            Thread.sleep(3000)
+            try {
+                if (busy() || Alerts.foreground) lastActive = now()
+                val idle = now() - lastActive
+                if (!quiet && idle > 10 * 60_000L) {
+                    quiet = true
+                    Dbg.log("quiet", "idle for 10 minutes: low-power Bluetooth, slow discovery")
+                    Beacon.lowPower(true)
+                } else if (quiet && idle < 5000) touch()
+                if (++n % 10 == 0) { Prep.quietRecheck(); Prep.deferredHotspot() }
+            } catch (e: Throwable) { Dbg.log("quiet", e.toString()) }
+        }
+    }
+}

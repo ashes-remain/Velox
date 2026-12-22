@@ -8,6 +8,8 @@ class Leg(val route: String) {
     @Volatile var up = 0.0                // MB/s, as the line says "up"
     @Volatile var down = 0.0
     @Volatile var why = ""
+    /** The host that gave the best result ("S9"), when the test names it. */
+    @Volatile var host = ""
     val lines = mutableListOf<String>()
 }
 
@@ -20,11 +22,15 @@ object LiveTest {
     @Volatile var current: String? = null
     @Volatile var active = false
     @Volatile var endedAt = 0L
+    /** The test was measured on the other device: its "up" is the other device → this one. */
+    @Volatile var remoteMeasured = false
+    /** The device this test is with (a chat shows only its own device's test). */
+    @Volatile var peerId: String? = null
     val tick = MutableStateFlow(0L)
 
     private val div = Regex("━ Test \\d+")
     private val routeStart = Regex("Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
-    private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
+    private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\(([^)]*)\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
     private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped) \\((.*)\\)\\s*$")
     private val streams = Regex(" · \\d+ streams|\\s*\\(best with \\d+ streams\\)")
 
@@ -43,22 +49,25 @@ object LiveTest {
 
     fun begin() = synchronized(legs) {
         legs.clear(); for (r in listOf("router", "direct", "hotspot")) legs[r] = Leg(r)
-        current = null; active = true; tick.value = now()
+        current = null; active = true; peerId = SpeedState.linesFor; tick.value = now()
     }
 
     fun end() { synchronized(legs) { active = false; current = null; endedAt = now() }; tick.value = now() }
 
-    fun feed(raw: String) {
-        if (div.containsMatchIn(raw)) { begin(); return }
+    fun feed(raw: String, remote: Boolean = false) {
+        if (div.containsMatchIn(raw)) { begin(); remoteMeasured = remote; return }
         if (!active) return
         synchronized(legs) {
             routeStart.find(raw)?.let { m -> current = key(m.groupValues[1]); legs[current!!]?.state = "running"; tick.value = now(); return }
             result.find(raw)?.let { m ->
-                legs[key(m.groupValues[1])]?.let { l -> l.up = m.groupValues[2].toDoubleOrNull() ?: 0.0; l.down = m.groupValues[3].toDoubleOrNull() ?: 0.0; l.state = "done" }
+                legs[key(m.groupValues[1])]?.let { l ->
+                    l.up = m.groupValues[3].toDoubleOrNull() ?: 0.0; l.down = m.groupValues[4].toDoubleOrNull() ?: 0.0; l.state = "done"
+                    l.host = m.groupValues[2].removeSuffix(" hosts").takeIf { m.groupValues[2].endsWith(" hosts") } ?: ""
+                }
                 tick.value = now(); return
             }
             fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = m.groupValues[2] }; tick.value = now(); return }
-            if (raw.contains("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:")) {
+            if (raw.startsWith("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:") || raw.startsWith("Done in ")) {
                 active = false; current = null; endedAt = now(); tick.value = now(); return
             }
             val c = clean(raw) ?: return

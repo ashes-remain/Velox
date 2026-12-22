@@ -24,6 +24,9 @@ object Budget {
         @Volatile var stepEnd = end
         @Volatile var stopped = false
         @Volatile var done = false
+        /** v0.2.0 deep tests: the run gives up only after this long with nothing happening (0: no such rule). */
+        @Volatile var idleMs = 0L
+        @Volatile var lastProgress = now()
         val cleanups = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     }
     private val cur = InheritableThreadLocal<Run?>()
@@ -33,6 +36,8 @@ object Budget {
     fun start(totalMs: Long) { val r = Run(now() + totalMs); cur.set(r); runs += r }
     fun finish() { cur.get()?.let { it.done = true; it.cleanups.clear(); runs -= it }; cur.set(null) }
     val active get() = run() != null
+    /** Any run going on, on any thread (a setup or a test): for quiet mode. */
+    fun anyActive() = runs.any { !it.done && !it.stopped }
     val stopped get() = run()?.stopped == true
 
     /** Runs [block] with at most [ms] of the run's time; the next step can't be eaten into. */
@@ -43,9 +48,23 @@ object Budget {
         try { return block() } finally { r.stepEnd = prev }
     }
 
-    fun left(): Long { val r = run() ?: return Long.MAX_VALUE / 4; return if (r.stopped) 0 else (minOf(r.end, r.stepEnd) - now()).coerceAtLeast(0) }
+    fun left(): Long {
+        val r = run() ?: return Long.MAX_VALUE / 4
+        if (r.stopped) return 0
+        var e = minOf(r.end, r.stepEnd)
+        if (r.idleMs > 0) e = minOf(e, r.lastProgress + r.idleMs)
+        return (e - now()).coerceAtLeast(0)
+    }
     fun over() = stopped || left() <= 0
-    fun check() { if (stopped) throw OutOfTime("stopped"); if (left() <= 0) throw OutOfTime("not in time") }
+    /** Ran out because nothing happened for the idle time (not the hard limit). */
+    fun stalled(): Boolean { val r = run() ?: return false; return r.idleMs > 0 && now() - r.lastProgress >= r.idleMs && now() < minOf(r.end, r.stepEnd) }
+    fun check() { if (stopped) throw OutOfTime("stopped"); if (left() <= 0) throw OutOfTime(if (stalled()) "stalled" else "not in time") }
+
+    /** This run waits as long as something keeps happening, and gives up after [ms] of silence. */
+    fun idle(ms: Long) { run()?.let { it.idleMs = ms; it.lastProgress = now() } }
+
+    /** Something happened (a log line, bytes moving, a prompt still open): the idle clock starts again. */
+    fun progress() { val t = now(); for (r in runs) r.lastProgress = t }
 
     /** Caps a timeout to what's left. */
     fun cap(ms: Long): Long = minOf(ms, left())
@@ -98,11 +117,43 @@ object Budget {
 object Dbg {
     private val lines = ArrayDeque<String>()
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val day = SimpleDateFormat("yyyyMMdd", Locale.US)
+    /** v0.2.0: the log is also written to a file per day and kept for a day, so it survives restarts, Quit and updates. */
+    private val disk = java.util.concurrent.Executors.newSingleThreadExecutor()
+    @Volatile private var loaded = false
+
+    private fun dir(): java.io.File? = try { java.io.File(Core.ctx.filesDir, "logs").also { it.mkdirs() } } catch (_: Throwable) { null }
+
+    /** Reads what earlier runs wrote today and yesterday (the last ~1500 lines), once, at start. */
+    fun load() {
+        if (loaded) return
+        loaded = true
+        disk.execute {
+            try {
+                val d = dir() ?: return@execute
+                // Older than a day: gone.
+                d.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 26 * 3600_000L) it.delete() }
+                val old = d.listFiles()?.sortedBy { it.name }?.flatMap { f -> f.readLines().map { (if (f.name.contains(day.format(Date()))) "" else f.name.substring(4, 12) + " ") + it } } ?: emptyList()
+                synchronized(lines) {
+                    val now = lines.toList(); lines.clear()
+                    for (l in old.takeLast(1500)) lines.addLast(l)
+                    if (old.isNotEmpty()) lines.addLast("${fmt.format(Date())} [log] ──── Velox started again (lines above are from before) ────")
+                    for (l in now) lines.addLast(l)
+                    while (lines.size > 3000) lines.removeFirst()
+                }
+            } catch (_: Throwable) {}
+        }
+    }
 
     fun log(tag: String, msg: String) {
         val l = "${fmt.format(Date())} [$tag] $msg"
-        synchronized(lines) { lines.addLast(l); while (lines.size > 1500) lines.removeFirst() }
+        synchronized(lines) { lines.addLast(l); while (lines.size > 3000) lines.removeFirst() }
         android.util.Log.d("Velox", l)
+        try {
+            disk.execute {
+                try { dir()?.let { java.io.File(it, "vlx-${day.format(Date())}.log").appendText(l + "\n") } } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     fun text(): String {

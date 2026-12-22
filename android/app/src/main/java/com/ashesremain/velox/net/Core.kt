@@ -40,25 +40,34 @@ class ResumeEvent(val xfer: String, val title: String, override val time: Long =
  */
 class ResultEvent(val title: String, val lines: List<String>, val log: List<String>, override val time: Long = now()) : Event() {
     companion object {
-        /** Builds the card from a race result and the log as it was shown. */
-        fun from(j: JSONObject, log: List<String>): ResultEvent {
+        /**
+         * Builds the card from a race result and the log as it was shown. v0.2.0: named directions ("Red Magic → S9"),
+         * the same text on both devices (one shared result), each route's best host named.
+         */
+        fun from(j: JSONObject, log: List<String>, p: Peer? = null): ResultEvent {
             val w = j.optString("winner")
             val out = mutableListOf<String>()
             val rs = j.optJSONArray("routes")
             val one = (rs?.length() ?: 0) == 1
+            // "up" is from the measuring device (a) to the other (b); a PC measures and reports "up" as PC → phone.
+            val pc = p?.plat == "windows"
+            val a = j.optString("a").ifEmpty { if (pc) p?.name ?: "PC" else Core.myName }
+            val b = j.optString("b").ifEmpty { if (pc) Core.myName else p?.name ?: "other" }
             if (rs != null) for (i in 0 until rs.length()) {
                 val o = rs.getJSONObject(i)
-                val r = o.optString("route"); val name = Proto.routeLabel(r) + if (r == w && !one) " ⭐" else ""
+                val r = o.optString("route")
+                val host = o.optString("host").takeIf { it.isNotEmpty() }?.let { " · $it hosts" } ?: ""
+                val name = Proto.routeLabel(r) + host + if (r == w && !one) " ⭐" else ""
                 out += if (o.optBoolean("ok"))
-                    "$name: up ${SpeedState.mb(o.optDouble("up"))} · down ${SpeedState.mb(o.optDouble("down"))}" +
+                    "$name: $a → $b ${SpeedState.mb(o.optDouble("up"))} · $b → $a ${SpeedState.mb(o.optDouble("down"))}" +
                         (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
                         (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
                 else "$name: not available (${o.optString("note")})"
             }
             j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
-            if (j.optLong("secs") > 0) out += "Took ${j.optLong("secs")} s"
+            if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(200))
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400))
         }
     }
 }
@@ -168,6 +177,8 @@ class Peer(val id: String) {
     @Volatile var unread = 0
     /** The Velox version the other device runs (from its hello). */
     @Volatile var version = ""
+    /** Its hosting report card (v0.2.0): what it can host, from its own checks. Null: an older Velox or a PC. */
+    @Volatile var card: JSONObject? = null
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
     @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
@@ -308,9 +319,13 @@ object Core {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
             mcLock = wm.createMulticastLock("velox").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
+        Dbg.load()
         History.load()
         Resume.load()
+        Prep.onStart()
         publish()
+        Platform.watchWifi()
+        Quiet.start()
         // Wi-Fi Direct connects and drops are announced by Android: notice a group that ended.
         try {
             val f = android.content.IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
@@ -343,6 +358,8 @@ object Core {
     fun setName(n: String) {
         myName = n
         ctx.getSharedPreferences("velox", Context.MODE_PRIVATE).edit().putString("name", n).apply()
+        // The other devices update at once (not only at the next discovery ping).
+        for (p in peerMap.values) if (p.control != null) send(p, Proto.obj("t" to "name", "name" to n))
     }
 
     /** Pings every live link; a link silent for 15 s is dead and gets dropped (no more "connected" ghosts). */
@@ -358,7 +375,7 @@ object Core {
     }
 
     /** Whether this side should dial now. Normally the lower id dials; after 5 s stuck, either side does. */
-    fun shouldDial(p: Peer) = p.control == null && !p.dialing && (myId < p.id || now() - p.lostAt > 5000)
+    fun shouldDial(p: Peer) = p.control == null && !p.dialing && (myId < p.id || now() - p.lostAt > 5000) && !Quiet.quiet
 
     /** Tells each connected device the pair's route state when it changed (both devices always show the same). */
     private fun shareStates() {
@@ -392,8 +409,11 @@ object Core {
 
     private fun publishOnly() {
         // Hide Bluetooth placeholders once the real device (same id prefix) is known.
-        val real = peerMap.values.filter { !it.id.startsWith("bt-") }
-        val list = peerMap.values.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
+        // A device never lists itself (an old entry of this phone, e.g. from a backup, under another id).
+        val pr = ctx.prefs()
+        val all = peerMap.values.filter { it.id != myId && (myHw.isEmpty() || pr.getString("hw_${it.id}", "") != myHw) }
+        val real = all.filter { !it.id.startsWith("bt-") }
+        val list = all.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
         peers.value = list.sortedWith(compareBy({ !(it.online || it.btNearby) }, { it.name }))
     }
 
@@ -401,7 +421,8 @@ object Core {
 
     fun hello(once: Boolean = false) = Proto.obj(
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
-        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at
+        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at,
+        "card" to Prep.card()
     )
 
     // ---------------- server ----------------
@@ -504,7 +525,8 @@ object Core {
                         for (addr in broadcastAddrs()) {
                             try { ds.send(DatagramPacket(b, b.size, addr, Proto.DISCOVERY_PORT)) } catch (_: Exception) {}
                         }
-                        Thread.sleep(2000)
+                        // Quiet mode: a ping every 25 s instead of every 2 s.
+                        if (Quiet.quiet) { var w = 0; while (w < 25_000 && Quiet.quiet) { Thread.sleep(500); w += 500 } } else Thread.sleep(2000)
                     }
                 }
             } catch (e: Exception) { Thread.sleep(2000) }
@@ -635,6 +657,7 @@ object Core {
             p.name = j.optString("name", p.name)
             p.plat = j.optString("plat", p.plat)
             p.version = j.optString("ver", p.version)
+            Prep.onCard(p, j.optJSONObject("card"))
             cc.peer = p
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
             // What "fastest" means: the pair agrees on the one set last (the golden rule).
@@ -688,9 +711,20 @@ object Core {
         }
         val p = cc.peer ?: return
         p.lastSeen = now()
+        if (t != "ka" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
         when (t) {
             "ka" -> {}
+            // v0.2.0
+            "card" -> Prep.onCard(p, j.optJSONObject("card"))
+            "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
+            "ask_show" -> SharedAsk.onShow(p, j)
+            "ask_answer" -> SharedAsk.onAnswer(p, j)
+            "ask_done" -> SharedAsk.onDone(p, j)
+            "tdls" -> thread(isDaemon = true) { Tdls.onAsk(j) }
+            "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
+            "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
+            "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name)
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
             "pref_sync" -> if (j.optString("key") == "fast_metric") FastMetric.set(j.optString("value"), from = p)
@@ -751,7 +785,11 @@ object Core {
             "xfer_streams" -> Receiver.setStreams(j.optString("xfer"), j.optInt("n"))
             "race_result" -> SpeedState.onRaceResult(p, j)
             "results_table" -> SpeedState.onTable(p, j)
-            "log_req" -> cc.send(Proto.obj("t" to "log_resp", "text" to Dbg.text()))
+            "log_req" -> thread(isDaemon = true) {
+                cc.send(Proto.obj("t" to "log_resp", "text" to Dbg.text()))
+                // v0.2.0: "Collect both logs" saves a copy on each device, so an offline one can send its part later.
+                if (j.optBoolean("save", true)) Logs.saveOwn(p)
+            }
             "log_resp" -> pending["log:" + p.id]?.complete(j)
             "clean_done" -> pending["clean:" + p.id]?.complete(j)
             "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
@@ -787,19 +825,14 @@ object Core {
         KeepAlive.touch(p)
         if (!send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
             e.pending = true
-            if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { Sender.autoConnect(p) }
+            if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { if (Radios.needWifi()) Sender.autoConnect(p) }
         }
         p.add(e)
     }
 
-    /** Deletes a message here; your own message is deleted on the other device too (now, or when it's back). */
+    /** Deletes a message on this device only (v0.2.0: only "Clear chat" affects both devices). */
     fun deleteText(p: Peer, e: TextEvent) {
         remove(p, e)
-        if (!e.mine || e.pending) return
-        if (!send(p, Proto.obj("t" to "msg_delete", "id" to e.id))) {
-            val q = ctx.prefs().getString("mdel_${p.id}", "") ?: ""
-            ctx.prefs().edit().putString("mdel_${p.id}", if (q.isEmpty()) e.id else "$q,${e.id}").apply()
-        }
     }
 
     private fun flushDeletes(p: Peer) {
@@ -847,6 +880,10 @@ object Core {
         if (p.plat == "android") {
             try {
                 val f = java.io.File(ctx.applicationInfo.sourceDir)
+                // Never queue the same installer twice.
+                if (p.events.value.any { it is TransferEvent && it.mine && !it.finished && it.title == "Velox ${Proto.VERSION}.apk" }) {
+                    p.add(InfoEvent("Velox ${Proto.VERSION} is already on its way to ${p.name}")); return
+                }
                 Sender.enqueue(p, "Velox ${Proto.VERSION}.apk", listOf(Src("Velox-${Proto.VERSION}.apk", f.length(), f.lastModified(), false, null, f)))
                 p.add(InfoEvent("Sending ${p.name} Velox ${Proto.VERSION}: open the file there to update"))
             } catch (e: Exception) { p.add(InfoEvent("Couldn't send the installer (${e.message}); asked ${p.name} to update from Releases")) }

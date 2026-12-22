@@ -146,13 +146,18 @@ object Alerts {
         val done = live.sumOf { it.second.shown() }
         val pct = (done * 100 / total).toInt().coerceIn(0, 100)
         val allPaused = live.all { it.second.paused }
-        val gone = live.filter { it.first.control == null }.map { it.first.name }.distinct()
+        // v0.2.0: a transfer with nothing moving for 10 s counts as stalled: its notification becomes swipeable too.
+        val t = now()
+        for ((_, e) in live) { val m = moved[e]; val sh = e.shown(); if (m == null || m.first != sh) moved[e] = sh to t }
+        moved.keys.retainAll(live.map { it.second }.toSet())
+        val stalled = live.filter { !it.second.paused && t - (moved[it.second]?.second ?: t) >= 10_000 }.map { it.first.name }.distinct()
+        val gone = (live.filter { it.first.control == null }.map { it.first.name } + stalled).distinct()
         val title = if (live.size == 1) live[0].second.title else "${live.size} transfers"
         val who = live.map { it.first.name }.distinct().joinToString(", ")
         // Nothing moving (paused, or the other device is away): post it once, swipeable, and don't bring it back
         // until something changes (seen: a swiped "paused" notification came back every second).
         if (allPaused || gone.size == live.map { it.first.name }.distinct().size) {
-            val line = if (gone.isNotEmpty()) "Waiting for ${gone.joinToString(", ")} · $pct% · continues when it's back" else "Paused · $pct% · $who"
+            val line = if (gone.isNotEmpty()) "Waiting for ${gone.joinToString(", ")} · $pct%" else "Paused at ${Platform.size(done)} · $pct% · $who"
             val key = "$title|$line"
             if (key == idleKey) return
             idleKey = key
@@ -200,6 +205,7 @@ object Alerts {
     }
 
     private var idleKey = ""
+    private val moved = java.util.WeakHashMap<TransferEvent, Pair<Long, Long>>()
 
     /** A paused or waiting transfer: not ongoing (you can swipe it away), with Resume and Stop. */
     private fun idle(title: String, line: String, one: Boolean, p: Peer) {

@@ -186,6 +186,7 @@ object Sender {
         if (chunk > 0) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer }.forEach { Core.remove(p, it) }
         p.add(ev)
         val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
+        Quiet.touch()
         jobs[ev.xfer] = p to job
         p.queue.add(job)
         startWorker(p)
@@ -229,19 +230,28 @@ object Sender {
         }
         val offer = Proto.obj("t" to "offer", "xfer" to xfer, "files" to arr, "streams" to streams, "chunk" to chunk, "resume" to (job.resumeChunk > 0))
 
+        // Both phones finish "Preparing this phone" first (v0.2.0).
+        Prep.waitReady(p, ev)
         // Offer / wait loop
         var reply: JSONObject
+        var radiosAsked = false
         while (true) {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
             var tried = false
             while (!Core.awaitControl(p, 5_000)) {
                 if (ev.finished) return
-                if (ev.wantRetry) { ev.wantRetry = false; tried = false }
+                if (ev.wantRetry) { ev.wantRetry = false; tried = false; radiosAsked = false }
+                // Just in time (v0.2.0): Wi-Fi off → Android's Wi-Fi sheet; Bluetooth off → its one-tap Allow.
+                if (!radiosAsked) {
+                    radiosAsked = true
+                    if (!Radios.wifiOn()) { ev.status = "Wi-Fi is off: turn it on to connect (no network needed)"; Radios.needWifi(30_000) }
+                    if (!p.btNearby && !Radios.btOn()) { ev.status = "Bluetooth is off: allow it to find ${p.name}"; Radios.needBt(20_000) }
+                }
                 if (!tried && p.btNearby) {
                     tried = true
                     ev.status = "Connecting over Bluetooth…"
                     thread(isDaemon = true) { autoConnect(p) }
-                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = "Waiting for ${p.name}"
+                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
             }
             if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()
@@ -262,7 +272,9 @@ object Sender {
                     ev.detail = "nothing to send (${ev.files} file${if (ev.files == 1) "" else "s"} already there)"
                     History.touch(); return
                 }
-                "wait", "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
+                // The sender's card says why it's waiting.
+                "wait" -> { ev.status = "Waiting: ${reply.optString("why").ifEmpty { "${p.name} is busy with another transfer" }}"; Thread.sleep(2000) }
+                "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
                 else -> { p.offerOutstanding = false; fail(ev, reply.optString("reason", "Declined")); return }
             }
         }
@@ -382,6 +394,8 @@ object Sender {
                     return
                 }
                 // Keep the record: the receiver keeps its half-file, and both get "Continue?" next time.
+                // A failing send tells the receiver (v0.2.0): its card ends too, instead of waiting for bytes.
+                Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg))
                 ev.status = "Interrupted: $errMsg"; ev.finished = true; ev.ok = false; ev.endMs = now()
                 ev.detail = "you'll be asked to continue when ${p.name} is back"
                 return
@@ -560,8 +574,10 @@ object Receiver {
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
         incoming[xfer]?.let { return }
+        Quiet.touch()
         if (Core.activeBulk.get() > 0 || (p.offerOutstanding && Core.myId < p.id)) {
-            cc.send(Proto.obj("t" to "wait", "xfer" to xfer)); return
+            val why = if (incoming.isNotEmpty()) "${Core.myName} is receiving another transfer" else if (Core.activeBulk.get() > 0) "${Core.myName} is busy with another transfer" else "both sent at once; this one goes next"
+            cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to why)); return
         }
         try {
             val root = Platform.receiveRoot()
@@ -661,17 +677,9 @@ object Receiver {
             if (reuse == null || !p.events.value.contains(ev)) p.add(ev)
             Resume.saveIn(inc)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip, "have" to haveJ))
-            // Watchdog: accepted but nothing arrives for 10 s → say so (the two cards must agree), and log it.
-            val accAt = now(); val base = ev.done.get()
-            thread(isDaemon = true, name = "xfer-watchdog") {
-                Thread.sleep(10_000)
-                if (!ev.finished && !ev.paused && ev.done.get() <= base) {
-                    Dbg.log("xfer", "accepted from ${p.name} ${(now() - accAt) / 1000} s ago, nothing has arrived yet")
-                    ev.status = "Waiting for ${p.name} to start sending…"; Core.tick.value = now()
-                    while (!ev.finished && ev.done.get() <= base) Thread.sleep(500)
-                    if (!ev.finished && ev.status.startsWith("Waiting for")) { ev.status = "Receiving"; Core.tick.value = now() }
-                }
-            }
+            // Watchdog (v0.2.0, ghost transfers): nothing arriving for 10 s says so; for 30 s it checks with the sender,
+            // and a transfer the sender no longer has ends as "Stopped" (the resume record stays).
+            thread(isDaemon = true, name = "xfer-watchdog") { watch(p, inc) }
             thread(isDaemon = true, name = "velox-progress") {
                 var n = 0
                 while (!inc.finished.get()) {
@@ -684,6 +692,40 @@ object Receiver {
         } catch (e: Exception) {
             cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Receiver error: ${e.message}"))
         }
+    }
+
+    private fun watch(p: Peer, inc: Incoming) {
+        val ev = inc.ev
+        var last = ev.done.get(); var since = now(); var said = false
+        while (!inc.finished.get()) {
+            Thread.sleep(1000)
+            val d = ev.done.get()
+            if (d != last || ev.paused) { last = d; since = now(); if (said && !ev.finished && ev.status.startsWith("Waiting for")) { ev.status = "Receiving"; said = false; Core.tick.value = now() }; continue }
+            val quiet = now() - since
+            if (quiet >= 10_000 && !said) {
+                said = true
+                Dbg.log("xfer", "nothing from ${p.name} for ${quiet / 1000} s")
+                ev.status = if (d <= ev.skipped) "Waiting for ${p.name} to start sending…" else "Waiting for ${p.name}…"; Core.tick.value = now()
+            }
+            if (quiet >= 30_000) {
+                val f = CompletableFuture<JSONObject>()
+                Core.pending["alive:${inc.xfer}"] = f
+                val asked = Core.send(p, Proto.obj("t" to "xfer_alive", "xfer" to inc.xfer))
+                val a = if (asked) try { f.get(6, TimeUnit.SECONDS) } catch (_: Exception) { null } else null
+                Core.pending.remove("alive:${inc.xfer}")
+                if (a?.optBoolean("alive") == true) { Dbg.log("xfer", "${p.name} still has it: waiting on"); since = now(); continue }
+                Dbg.log("xfer", "${p.name} ${if (a == null) "didn't answer" else "no longer has it"}: stopping (the record stays to continue later)")
+                fail(inc, "Stopped: nothing arrived for 30 s", notifyPeer = asked)
+                return
+            }
+        }
+    }
+
+    /** The sender's transfer failed on its side: end this card now (the half-files and the record stay). */
+    fun stopped(xfer: String, reason: String, who: String) {
+        val inc = incoming[xfer] ?: return
+        Dbg.log("xfer", "$who stopped sending ($reason)")
+        fail(inc, "Stopped on $who${if (reason.isNotEmpty()) ": $reason" else ""}", notifyPeer = false)
     }
 
     fun handleData(c: Proto.Conn, pre: JSONObject) {
@@ -805,7 +847,7 @@ object Receiver {
             Resume.saveIn(inc)
         }
         inc.ev.applyPause(false)
-        inc.ev.status = if (cancelled) msg else "Interrupted: $msg"
+        inc.ev.status = if (cancelled || msg.startsWith("Stopped")) msg else "Interrupted: $msg"
         if (!cancelled) inc.ev.detail = "kept ${Platform.size(inc.ev.done.get())}; you'll be asked to continue"
         inc.ev.finished = true; inc.ev.ok = false; inc.ev.endMs = now()
         History.touch()

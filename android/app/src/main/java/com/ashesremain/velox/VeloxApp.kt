@@ -84,10 +84,16 @@ class VeloxService : Service() {
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") {
-            // Closing Velox closes its links properly: everything goes back to how it was.
+            // Quit really ends Velox (v0.2.0): links closed, notifications gone, the process ends (no ghosts).
+            com.ashesremain.velox.net.Dbg.log("service", "Quit: closing links and ending Velox")
             kotlin.concurrent.thread(isDaemon = true) {
                 try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
+                try { for (p in Core.peers.value) p.control?.close() } catch (_: Exception) {}
+                try { androidx.core.app.NotificationManagerCompat.from(this).cancelAll() } catch (_: Exception) {}
+                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
                 stopSelf()
+                Thread.sleep(700)
+                android.os.Process.killProcess(android.os.Process.myPid())
             }
             return START_NOT_STICKY
         }
@@ -110,10 +116,27 @@ class VeloxService : Service() {
         if (wifiLock == null) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            wifiLock = wm.createWifiLock(mode, "velox").apply { setReferenceCounted(false); acquire() }
-            hpLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "velox-hp").apply { setReferenceCounted(false); acquire() }
+            wifiLock = wm.createWifiLock(mode, "velox").apply { setReferenceCounted(false) }
+            hpLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "velox-hp").apply { setReferenceCounted(false) }
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "velox:run").apply { acquire() }
+            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "velox:run").apply { setReferenceCounted(false) }
+            // Quiet mode (v0.2.0): the CPU and Wi-Fi locks only while something real happens (a transfer, a test, a
+            // setup, a link, or Velox on screen); released 30 s after it all ends.
+            kotlin.concurrent.thread(isDaemon = true, name = "velox-locks") {
+                var held = false; var idleSince = 0L
+                while (true) {
+                    try {
+                        val want = com.ashesremain.velox.net.Quiet.busy() || Alerts.foreground
+                        if (want) idleSince = 0L else if (idleSince == 0L) idleSince = System.currentTimeMillis()
+                        if (want && !held) { wifiLock?.acquire(); hpLock?.acquire(); wake?.acquire(); held = true; com.ashesremain.velox.net.Dbg.log("quiet", "locks on") }
+                        else if (!want && held && System.currentTimeMillis() - idleSince > 30_000) {
+                            try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}; try { wake?.release() } catch (_: Exception) {}
+                            held = false; com.ashesremain.velox.net.Dbg.log("quiet", "nothing going on: locks off")
+                        }
+                    } catch (_: Throwable) {}
+                    Thread.sleep(2000)
+                }
+            }
         }
         return START_STICKY
     }
@@ -126,9 +149,9 @@ class VeloxService : Service() {
     }
 
     override fun onDestroy() {
-        try { wifiLock?.release() } catch (_: Exception) {}
-        try { wake?.release() } catch (_: Exception) {}
-        try { hpLock?.release() } catch (_: Exception) {}
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        try { if (wake?.isHeld == true) wake?.release() } catch (_: Exception) {}
+        try { if (hpLock?.isHeld == true) hpLock?.release() } catch (_: Exception) {}
         super.onDestroy()
     }
 }

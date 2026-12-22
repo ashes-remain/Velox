@@ -16,6 +16,25 @@ import kotlin.math.abs
 
 @Suppress("DEPRECATION")
 object Platform {
+    /** When this phone's Wi-Fi (the router) last came up: a link that just reconnected needs ~15 s before measuring. */
+    @Volatile var wifiUpAt = 0L
+
+    fun watchWifi() {
+        try {
+            val cm = Core.ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val req = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
+            cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { wifiUpAt = System.currentTimeMillis(); Dbg.log("wifi", "a Wi-Fi network came up") }
+            })
+        } catch (e: Exception) { Dbg.log("wifi", "watch: ${e.message}") }
+    }
+
+    /** Deletes a received file (a path or a content address). True if it's gone. */
+    fun delete(path: String): Boolean = try {
+        if (path.startsWith("content://")) Core.ctx.contentResolver.delete(android.net.Uri.parse(path), null, null) > 0
+        else { val f = File(path); !f.exists() || f.delete() }
+    } catch (e: Exception) { Dbg.log("files", "delete $path: ${e.message}"); false }
+
     fun hasAllFiles(): Boolean = when {
         Build.VERSION.SDK_INT >= 30 -> Environment.isExternalStorageManager()
         else -> Core.ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED

@@ -70,6 +70,18 @@ object Beacon {
     /** Addresses advertising the Velox GATT service (a PC's connectable advert), with the id prefix if it carries one. */
     private val svcAddrs = ConcurrentHashMap<String, Pair<Long, String>>()
     @Volatile private var running = false
+    /** Quiet mode (v0.2.0): scans and adverts in low power. */
+    @Volatile private var low = false
+
+    /** Quiet mode on or off: the scan and the advert restart in the new mode on the next tick. */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun lowPower(on: Boolean) {
+        if (low == on) return
+        low = on
+        try { adapter?.bluetoothLeScanner?.stopScan(scanCb) } catch (_: Exception) {}
+        running = false; lastPayload = ""
+        thread(isDaemon = true) { try { tick() } catch (_: Exception) {} }
+    }
 
     fun start(c: Context) {
         ctx = c.applicationContext
@@ -132,7 +144,7 @@ object Beacon {
         val name = utf8(Core.myName, 14)
         val routes = myRoutes()
         val ssid = utf8(wifiSsid(), 22)
-        val key = "${Core.myName}|$routes|${wifiSsid()}"
+        val key = "${Core.myName}|$routes|${wifiSsid()}|$low"
         if (key == lastPayload) return
         try { adv.stopAdvertising(advCallback) } catch (_: Exception) {}
         val main = byteArrayOf(0x56, 0x58, 1, 1, routes.toByte()) + idBytes() + name
@@ -140,8 +152,8 @@ object Beacon {
         val resp = AdvertiseData.Builder().setIncludeDeviceName(false)
             .addManufacturerData(COMPANY_WIFI, byteArrayOf(0x56, 0x57) + ssid).build()
         val settings = AdvertiseSettings.Builder()
-            .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+            .setAdvertiseMode(if (low) AdvertiseSettings.ADVERTISE_MODE_LOW_POWER else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+            .setTxPowerLevel(if (low) AdvertiseSettings.ADVERTISE_TX_POWER_LOW else AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
             .setConnectable(true).build()
         try {
             adv.startAdvertising(settings, data, resp, advCallback)
@@ -161,7 +173,7 @@ object Beacon {
         val sc = a.bluetoothLeScanner ?: return false
         val f = ScanFilter.Builder().setManufacturerData(COMPANY, byteArrayOf(0x56, 0x58), byteArrayOf(-1, -1)).build()
         val f2 = ScanFilter.Builder().setServiceUuid(android.os.ParcelUuid(SERVICE)).build()
-        val st = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build()
+        val st = ScanSettings.Builder().setScanMode(if (low) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_BALANCED).build()
         return try { sc.startScan(listOf(f, f2), st, scanCb); true }
         catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission"; false }
     }

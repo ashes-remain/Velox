@@ -8,8 +8,11 @@ import java.util.concurrent.CompletableFuture
 data class AskOption(val key: String, val label: String, val detail: String, val enabled: Boolean, val star: Boolean)
 
 /** A question in the chat: the route you picked can't be set up, so what now? Nothing is sent until you answer. */
-class RouteAskEvent(val text: String, val options: List<AskOption>, override val time: Long = now()) : Event() {
+class RouteAskEvent(val text: String, val options: List<AskOption>, override val time: Long = now(), val aid: String = "", val remote: Boolean = false) : Event() {
     val answer = CompletableFuture<String>()
+    /** Shown on both devices (v0.2.0): answered on the other one, or closed there. */
+    @Volatile var answeredThere = false
+    @Volatile var closed = false
 }
 
 /** A route being set up: what it's doing, a countdown bar that fills up to the time limit, and Skip. */
@@ -64,6 +67,15 @@ object RouteAsk {
             "direct" -> if (android.os.Build.VERSION.SDK_INT < 29) "needs Android 10 or newer" else if (wifiOff) "this phone's Wi-Fi is off" else if (!connected && !p.btNearby) "not connected to this phone" else null
             "hotspot" -> if (wifiOff) "this phone's Wi-Fi is off" else if (!connected && !p.btNearby) "not connected to this phone" else null
             else -> null
+        }
+        // v0.2.0: Wi-Fi Direct failed both ways round: one plain question, on both phones.
+        if (failed == "direct") {
+            val hs = unavailable("hotspot"); val rt = unavailable("router")
+            val o = mutableListOf(AskOption("hotspot", "Use hotspot", hs ?: last("hotspot")?.let { "last ${SpeedState.mb(it.first)} · ${age(it.third)}" } ?: "", hs == null, hs == null))
+            if (rt == null) o += AskOption("router", "Use router", last("router")?.let { "last ${SpeedState.mb(it.first)} · ${age(it.third)}" } ?: "the shared Wi-Fi", true, hs != null)
+            o += AskOption("cancel", "Cancel", "", true, false)
+            val why = PhoneSwitch.lastFail
+            return "Wi-Fi Direct didn't work either way${if (why.isNotEmpty()) " ($why)" else ""}. Try the hotspot instead?" to o
         }
         val others = listOf("router", "direct", "hotspot").filter { it != failed }
         var star: String? = null

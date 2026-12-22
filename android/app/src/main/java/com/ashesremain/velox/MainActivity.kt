@@ -29,6 +29,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
+        com.ashesremain.velox.net.Quiet.touch()
+        // "Preparing this phone": at setup and once after every Velox or Android update (permissions granted first).
+        if (setupDone() && nearbyOk()) com.ashesremain.velox.net.Prep.runIfDue()
         if (chaining) window.decorView.postDelayed({ chainNext() }, 600)
     }
 
