@@ -38,3 +38,11 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - Paused: the fill stays, dimmed, "Paused". Stopped or failed: it turns red for a moment, then the row shows the red "!" (section 3). Done: a short bright ember sweep, then it fades and the unseen count shows as usual.
 - The PC's device list does the same, and its taskbar button keeps its own progress as now.
 - Mockup approved by the user (23 Dec, home_states.png): sending fill at 62 % with the percent on the right, unseen glow with the ember count pill, paused fill dimmed, offline dimmed. Build it as shown.
+
+## 5. Offline devices fold away (a cleaner home screen)
+- The home screen shows only the devices that are online (router, Wi-Fi Direct, hotspot or Bluetooth) at the top, so they get the attention.
+- Offline devices move to the bottom, folded into one line: "Show offline devices (3)" ▾. Tapping it opens the list; tapping again folds it. Folded by default, and it stays folded however many devices were connected before.
+- An offline device with something unseen (new files, a stopped transfer) still shows its glow and count on the folded line ("Show offline devices (3) · 1 new"), so nothing gets missed.
+- A device that comes online moves up by itself; one that goes offline moves down into the fold.
+- Nothing online at all: a short line "No devices online right now" above the fold, so the screen isn't empty.
+- The PC's device list does the same.
