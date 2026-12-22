@@ -3,7 +3,7 @@
 This file is the single source for v0.2.0. Anything decided in chat goes here; if a note and this file disagree, this file wins.
 Written 22 Dec 2026, after a full day of testing v0.1.25 (Red Magic 11 Pro, Galaxy Tab S9 Ultra, OneXPlayer SuperX, Dell AIO).
 
-**Status:** planned, not built. Building starts only when the owner says the word "build".
+**Status:** built 22 Dec 2026 as v0.2.0-beta. Not in this build (moved to the next one): IPv6 link-local for Wi-Fi Direct (2), the PC panel as a checklist (3), the PC swapping its exe (7).
 
 ---
 

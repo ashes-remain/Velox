@@ -1,4 +1,4 @@
-**Velox 0.1.25 beta: the fixes from today's tests, and the new look**
+**Velox 0.2.0 beta: the route brain, deep tests, and the 22 Dec fixes**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
@@ -6,40 +6,57 @@
 
 **Done (in this build)**
 
-*Fixes*
-- **No more out-of-memory crash when sending.** Android gives each app ~256 MB, whatever the phone's RAM; 16 streams × 8 MB pieces (held twice) used all of it. Pieces are now 1–2 MB, read and written in small slices, inside a ~64 MB budget. If memory still runs low, a stream bows out and the others carry on.
-- **Velox picks streams and piece sizes itself.** 8 streams by default; 16 only when both devices have a strong Wi-Fi 6 link (5/6 GHz, ~80 MB/s link or more; a PC on a cable counts) and 16 wins a deep test by more than 5%.
-- **A fair stream test:** the first round is "warming up" and isn't counted; then 8 → 16 → 16 → 8, so a slide over time hits both alike.
-- **No "Save this network?" for a phone's Wi-Fi Direct group** (only for a PC's hotspot). A saved group made the phone's Wi-Fi jump onto it and fight the real Wi-Fi Direct join. If a phone is already on the other phone's group as normal Wi-Fi, Velox uses that link instead of a second join.
-- **Wi-Fi Direct timing:** each way round gets its own time (up to 15 s each, 30 s in all). The host keeps its group open until the other phone reports back. After a failed try Velox waits a moment, and retries the router's channel (36) before taking another one.
-- **The real "same router" check:** both phones' addresses on the router itself, not the path the background connection happens to use. The router test measures the router address directly and always says why it's skipped.
-- **Every test starts from zero, on both phones,** and so does each route in an All routes test: links, groups and hotspots from before are closed (a picked route too; it's set up again when you send), the connection goes back to the router, then a short pause.
+*The route brain (phones)*
+- **"Preparing this phone":** at setup, and once after every Velox or Android update, each phone checks itself in an open checklist on the home screen. It reads the phone and chip, hosts a Wi-Fi Direct group for a moment (on the router's channel: yes or no; otherwise which channel), and checks its hotspot band. The hotspot check runs at setup only on phones that keep their Wi-Fi while hosting; on the others it waits until the phone is idle (screen off, nothing going on, no call) or runs at the real hotspot step. If Wi-Fi drops during the check anyway, the hotspot closes at once and "no" is saved. Sending waits until both phones have finished ("Waiting for X to finish setting up…").
+- **The hosting report card** goes in the hello, so two phones meeting for the first time already know who should host. It's re-checked quietly on a new router channel.
+- **Who hosts:** a saved "can host on the router's channel" first, then a 5 GHz record, then the first try checks its band (2.4 GHz → the other phone tries once, the better band stays). The same in Auto and by hand. "The way that worked last time" is gone.
+- **Records per host:** band, best speed each way and failures. One failure → the other phone hosts this time; two in a row → the record is stale and is checked again. Big transfers refine the records. "Toward the host is faster" is only logged (n of n), not used yet.
+- **Router limit:** several devices stuck at the same ceiling on a router (like ~20 MB/s on the D-Link) is remembered as the router's limit; Velox then prefers a direct link there and says so.
+- **First big send (1 GB or more) to a new phone:** both phones ask once: run the full test, or let Velox decide. No countdown; whoever answers settles it for both. Files wait.
+- **Manual Wi-Fi Direct failed both ways:** "Wi-Fi Direct didn't work either way. Try the hotspot instead?" [Use hotspot] [Use router] [Cancel], on both phones.
+- A picked route sets itself up over any working connection, not only "both on the same Wi-Fi". A Wi-Fi Direct group is no longer rebuilt just because it landed on another channel.
 
-*New look (phone; logo on the PC too)*
-- **The fire wallpaper**, toned down to a calm ember glow at home and darker in chats.
-- **The new logo:** the V with the red-and-gold "elox".
-- **Home:** one plain status line, devices on glass rows with their route tag, and a bottom bar: **Scan code** (camera), **My code**, **Settings**.
-- **The speed test pops up from the bottom** at half the screen. Drag it up for the full log, down to shrink or close, or tap the chat to close it. Routes are chips instead of a dropdown.
-- **A tidy chat:** files and messages stay; each run of status lines folds into one small line ("… · 9 steps ›"), one live line while something is happening, failures in red. Tap one: the steps in a see-through pop-up; tap outside to close. Same on the PC.
-- Settings: the Lab stream and chunk pickers and the "Half-finished files" row are gone (half-files still clean themselves up after 3 days).
+*Connection fixes*
+- The joining phone gets at least 20 s for its Wi-Fi Direct address; the log says "address after N s" and what Android reported while waiting. Two "no address" failures in a row → "Wi-Fi Direct looks stuck: turn Wi-Fi off and on".
+- The join-by-hand counter is kept per network and reset after updates (the sticky counter is gone). Joining by hand during a test warns first that it disconnects you from the router.
+- "Wi-Fi is busy" waits for Wi-Fi to settle (up to ~8 s) instead of failing. Wi-Fi switched off says so plainly ("Wi-Fi is off: turn it on to connect (no network needed)").
+- The hotspot step never repeats a method that just failed (no group-as-hotspot from a group that failed for Wi-Fi Direct).
+- PC hotspot: waits while Wi-Fi is switching; "already saved" joins straight away; no made-up "Approve hotspot" hint. The phone sends its result before leaving the PC hotspot and again once back on the router; the PC also resends its result when the phone is back.
+- No bookkeeping lines ("works as 'them'") in a test's log.
+
+*Speed tests*
+- **Every test you start is a deep test:** it tests every route fresh (nothing is skipped for having failed before), every host for Wi-Fi Direct and the phone hotspot, waits while progress shows and gives up only after ~20 s with nothing happening. Usually 3–4 minutes; a hidden 6-minute safety net. It says "This can take a few minutes".
+- After Wi-Fi reconnects, the test waits ~15 s before measuring.
+- Each route shows its best host, named ("Wi-Fi Direct · S9 hosts"); the winner follows your fastest-route setting.
+- **One shared result:** the device that measures builds it once and sends it; both devices show the same numbers, with named directions ("Red Magic → S9"). The PC's "Last test" shows that test's numbers, not averages.
+- **TDLS (two phones on the same router):** after the plain router, a direct link between the two phones on the router's channel is tried, and kept for sends over the router only if it's faster.
+- **The test sheet (phone):** checklist cards (green ✓, red ✕ with the reason, spinning yellow ring, grey circle), the running route's steps, and a timeline log. Any test start raises it to full height, below the chat header (tap the strip above it to close). The cards and Stop stay put; only the log scrolls, following the newest step until you scroll up ("↓ Latest").
+- The speed panel belongs to the open chat: a test with another device shows only "Testing with X… · Open".
+
+*Reliability and battery*
+- **Ghost transfers:** Quit really ends Velox. A transfer with nothing arriving for 30 s checks with the sender and ends as "Stopped" (you can still continue it). A failing send tells the receiver. The sender's card says why it's waiting. A stalled transfer's notification can be swiped away. The same installer is never queued twice.
+- **Quiet mode:** the CPU and Wi-Fi locks only during transfers, tests and setups. After ~10 idle minutes: low-power Bluetooth and a discovery ping every 25 s.
+- **Logs that survive:** the debug log is saved to a file and kept for a day (restarts, Quit and updates included). "Collect both logs" also saves a copy on the other device.
+
+*New: PC ↔ PC*
+- Two PCs can use a fast route: one PC hosts Windows' Mobile Hotspot (5 GHz) and the other joins it. It's measured in the test, used when picked by hand, and used by Auto for big sends when the test showed it clearly faster than the router.
+
+*Look and chat*
+- **Ghost V:** black with a giant faded V (dimmer in chats); frosted-glass rows and cards; the sharper logo; lists stay a comfortable width on tablets.
+- **⋮ on chat items:** Copy (the whole item, a test's full log included) and Delete (this device only; only Clear chat affects both). Deleting a received file asks: remove it from the chat, or also delete the files.
+- **Rename pen** next to this device's name (phone home screen, PC sidebar); the other devices update at once.
+- **Bluetooth-only devices are online** (with the Bluetooth mark); a route tag only for a real link. Wi-Fi off: Android's Wi-Fi sheet pops up when you connect or send; Bluetooth off: Android's one-tap Allow. The PC turns Bluetooth on by itself when it needs it.
+- A device never lists itself (old names and old IDs included).
+- **PC updates:** always the newest release, downloaded as the .exe directly (the Releases page opens only if that fails, with the reason). Phones and PCs read GitHub's public release feed instead of the API.
 
 **Planned (not built yet)**
-- Updates in one tap (check on start, ask, download once, open the installer; the PC swaps its exe).
-- "Keep Velox on this PC" with Start menu and desktop shortcuts.
-- A [Keep internet] button; cable and Bluetooth at once; resuming a dropped transfer where it stopped.
-- Speeds by direction between two phones.
-- A sharper, bigger logo file (this one is cut from a small picture).
+- IPv6 link-local addressing for Wi-Fi Direct on Android 13+ (skips DHCP; the 20 s wait covers the failure seen on 22 Dec).
+- The PC's speed panel as a checklist to match the phone's sheet.
+- The PC swaps its exe and restarts into the new version.
+- Windows Wi-Fi Direct hosting (PC ↔ PC and PC hosting for phones), encryption, Arabic, iOS, an installer.
 
 **Known limitations**
-- The same-router check and clean start per route are for phone ↔ phone tests; the PC's own test already starts clean.
-- A route you picked by hand is closed during a test and set up again when you send.
-
-**Test checklist**
-1. **On the Red Magic, forget DIRECT-vx-SK4D** in Wi-Fi ▸ saved networks first.
-2. **Send a big folder** Red Magic → S9 on Wi-Fi Direct: no crash; the log never shows OutOfMemoryError.
-3. **Wi-Fi Direct only** test, phone ↔ phone, both ways: it connects, ideally on channel 36; no "Save this network?" for DIRECT-vx-….
-4. **Router only** right after a Wi-Fi Direct test: it measures (no "no working route" in 0 s).
-5. **All routes** phone ↔ phone: "Closed leftovers" between routes when something was open; the first stream round says "warming up".
-6. **Speed test pop-up:** half screen, drag up (full log), drag down, tap outside to close.
-7. **Chat:** status lines fold into one; tap → steps pop-up; tap outside closes. On the PC: click → pop-up.
-8. **Home:** logo, status line, glass rows with route tags, bottom bar (Scan code opens the camera, My code shows the QR).
+- The PC that joins another PC's hotspot leaves its own Wi-Fi network while it's on it (a cable keeps it online).
+- TDLS depends on both phones' Wi-Fi chips and the router; on many it isn't offered, and Velox falls back silently.
+- The hotspot band check reads Android's setting where Android shares it; otherwise the band is learned the first time another phone joins.
+- Battery in quiet mode isn't measured yet (test 12 on the checklist).

@@ -189,6 +189,10 @@ object PhoneSwitch {
         if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         val mbps = bytes * 8.0 / ms / 1000.0
         if (route == "direct" || route == "hotspot") {
+            // v0.2.0: the transfer refines the host's record too (this phone's direction only).
+            val host = if (p.linkHow.startsWith("us")) "us" else if (p.linkHow.startsWith("them")) "them" else ""
+            if (host.isNotEmpty()) { val mine = p.events.value.lastOrNull { it is TransferEvent && it.finished }?.let { (it as TransferEvent).mine } ?: true
+                if (mine) Hosts.measured(p, route, host, mbps, 0.0, p.linkFreq) else Hosts.measured(p, route, host, 0.0, mbps, p.linkFreq) }
             val old = load("rs_${p.id}").optJSONObject(route)
             val v = if (old != null && old.optBoolean("ok") && old.optDouble("score") > 0) (old.optDouble("score") + mbps) / 2 else mbps
             saveRoute(p, route, true, v)
