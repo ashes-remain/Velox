@@ -238,3 +238,11 @@ Turning Wi-Fi off and on is how the user makes the Red Magic scan again and see 
 - The test stays on the same step, with the idle rule and safety net paused, and doesn't count it as a failed attempt or a join failure (no jf_ counter bump).
 - The other device shows "Eyad RM11 is switching Wi-Fi…" and keeps its hotspot or group open.
 - When Wi-Fi comes back, Velox checks the network straight away: the right one → "Joined ✓"; the router again → keeps waiting quietly.
+
+## 14. Windows gets the same look (added by the owner after closing, 22 Dec 23:25)
+Today the PC app has no wallpaper at all: a plain Bg, grey Surface1 cards, grey Line borders and a grey Side panel (MainWindow.xaml). It gets everything from section 11:
+- **Pure black** window and side panel. No grey: Surface1, Surface2, Line and Side go, as on the phone.
+- **The Ghost V wallpaper as vector art** (the same source as the phone, section 11c), drawn as WPF geometry (DrawingImage / Path), so it's sharp at any window size, any DPI and on 4K screens. Glows are blur effects drawn at render time, not baked images. A landscape layout for the wide window, the V placed so the device list and the chat don't sit on its brightest part. Full strength in the file, opacity set in code (home ~34 %, chat ~24 %, tuned on the SuperX and the Dell).
+- **Glass cards, ember edge, 80 % see-through:** the wallpaper rendered blurred at the window's size (redone when the window is resized, debounced), drawn behind each card lined up with its place, darkened 20 %, faint grain, 1 px ember edge. Same for device rows, chat bubbles, file cards, the speed panel and dialogs. My bubbles very dark red glass.
+- If a PC is slow at it (the Dell), the blur is made once per resize, never per frame. Check scrolling stays smooth.
+- The dark title bar stays. Windows 11 Mica behind the window is optional, only if it doesn't add grey.
