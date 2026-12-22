@@ -21,6 +21,11 @@ Started 22 Dec 2026 while testing v0.2.0-beta. **Status:** notes only. Building 
   - Never measure or dial an address that belongs to this device.
   - Sanity check on every result: faster than the slower device's Wi-Fi link (×1.2) is impossible: thrown out, logged as "impossible: X MB/s on a Y MB/s link", and never saved or used to pick a winner.
   - The log names the address each route was measured on.
+- Test 8 confirmed it: "Router: 22,874 MB/s" won again. The real winner was the PC hotspot again (58.4 / 82.5 MB/s, ahead of Wi-Fi Direct 68.1 / 44.0).
+- Why there was no router: the PC hotspot Velox opened in test 6 (the Bluetooth reconnect "on the best link") stayed on, and the Red Magic stayed on it (192.168.137.214). Later tests then said "Using the Mobile Hotspot that is already on", as if it were yours.
+- That leftover hotspot also slowed Wi-Fi Direct (68 / 44 MB/s in test 8 against 98 / 65 in test 7). The PC even warned: "Your Windows Mobile Hotspot is on… slows Wi-Fi Direct".
+- Fix (with the above): Velox remembers a hotspot it opened itself, and never calls it "already on". When Velox's own hotspot is the only link between the two devices, the test runs the Bluetooth way: each route set up in turn, and the hotspot closed while Wi-Fi Direct is measured.
+- Small one: the PC's lines can reach the phone out of order after a network switch (the phone's log showed "Wi-Fi Direct: measuring…" twice, in between results). Lines get numbers and are shown in order.
 
 ## 3. Good signs from the same tests (keep)
 - The result was sent again after reconnecting (the old "No result in time" fix works).
