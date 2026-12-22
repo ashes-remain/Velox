@@ -41,8 +41,9 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 
 ## 5. Offline devices fold away (a cleaner home screen)
 - The home screen shows only the devices that are online (router, Wi-Fi Direct, hotspot or Bluetooth) at the top, so they get the attention.
-- Offline devices move to the bottom, folded into one line: "Show offline devices (3)" ▾. Tapping it opens the list; tapping again folds it. Folded by default, and it stays folded however many devices were connected before.
-- An offline device with something unseen (new files, a stopped transfer) still shows its glow and count on the folded line ("Show offline devices (3) · 1 new"), so nothing gets missed.
+- Offline devices move to the bottom, folded into one plain line: "Show offline devices (3)" with a small chevron. Just words in the quiet text colour: no card, no bubble, no pill (user: it mustn't draw attention). Tapping it opens the list ("Hide offline devices (3)"); tapping again folds it. Always folded by default, also after restarting Velox.
+- An offline device with something unseen adds a few words in ember after it, still no pill: "Show offline devices (3) · 1 new". Opened, that device's row glows with its count as usual.
+- Mockup approved by the user (23 Dec, home_fold.jpg, second version).
 - A device that comes online moves up by itself; one that goes offline moves down into the fold.
 - Nothing online at all: a short line "No devices online right now" above the fold, so the screen isn't empty.
 - The PC's device list does the same.
