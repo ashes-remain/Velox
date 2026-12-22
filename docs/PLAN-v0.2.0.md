@@ -158,6 +158,8 @@ Written 22 Dec 2026, after a full day of testing v0.1.25 (Red Magic 11 Pro, Gala
 - Tablets and wide screens: limit the list width.
 - **⋮ menu** on every chat item: Copy (the whole item, a test's full log included) and Delete. Delete affects this device only (only "clear chat" affects both). Deleting a received file asks: [Remove from chat] [Also delete the files] [Cancel]. "Also delete" only for files Velox received.
 - **Rename pen ✏️** next to this device's name: PC header and phone home screen. The other devices update at once.
+- **Bluetooth-only devices count as online:** a device found only over Bluetooth goes under **Online now**, marked with the Bluetooth icon (not under a separate "Nearby" list that looks like Offline). A route tag (Router / Wi-Fi Direct / Hotspot) shows only when a real link on that route exists.
+- When Wi-Fi is switched off, say so honestly: "Wi-Fi is off: turn it on to connect (no network needed)", with a button that opens Android's Wi-Fi panel, instead of "Group creation failed (Wi-Fi is busy)".
 - A device never lists itself (the SuperX showed its old name as an offline device).
 - The device list line shows the last real message/file/test, never a stale "Now on Hotspot".
 - The PC's empty screen stops saying "same Wi-Fi" (Bluetooth finds devices).
