@@ -22,3 +22,10 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
   - "Later" hides it until Velox is next opened, never for good. It's back for every new version.
 - Once per new version, a silent notification too ("Velox 0.2.2 is ready to install"), tapping it opens the card.
 - When another device already runs a newer Velox, its row says so ("S9 has 0.2.2") and the card offers to get it from that device directly (the APK is sent over the fast link, no internet needed).
+
+## 3. New messages and files light up their device's row (ember glow + count)
+- Seen (v0.2.1 videos, Red Magic home screen): the theme looks right, but a device that sent new files shows only its name and the file name. No unread count, nothing that stands out. Notifications outside Velox work.
+- Likely cause (check first): the count goes up (`p.unread++` + `Core.publish()`), but the home list doesn't redraw for it. `Core.peers` is a StateFlow; publishing the same list doesn't emit, so a row only updates when something else changes (opening the chat). Same root as section 1: the fix there (a redraw tick / a version number in the published state) covers this too.
+- Design (user): the row's ember edge **glows** while it has unseen messages or files: a brighter ember border plus a soft ember glow around the card (outside it), gently pulsing. Not yellow any more.
+- **The count** sits on the row in the same ember colour: an ember pill with the number in white (99+ above 99). A stopped transfer keeps its own red "!".
+- Opening the chat clears it on that device, as now. The PC's device list gets the same glow and pill.
