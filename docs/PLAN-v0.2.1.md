@@ -229,3 +229,12 @@ Rules everywhere:
   - Wi-Fi off and on: still waiting, no error.
 - **Sends don't wait for you.** If a send triggers the switch, the file starts on the current route right away and moves to the hotspot once you've joined (the mid-transfer switch from 0.1.15). Cancel just leaves it on the current route.
 - Locked or Velox off screen: the silent notification with the same single button.
+
+### 13c. Wi-Fi off and on while the pop-up waits is normal, not a crisis
+Turning Wi-Fi off and on is how the user makes the Red Magic scan again and see the new hotspot. While a join pop-up is open, this phone's Wi-Fi going off is expected, so:
+- No "Wi-Fi is off, turn it on" prompt and no Wi-Fi panel pop-up (section 1 is for other times).
+- The link to the other device moves to Bluetooth and comes back. It isn't "lost": no "went offline", no error, no new test.
+- A transfer that was running pauses ("waiting for Wi-Fi") and resumes. The 30 s stuck-transfer watchdog and the stalled notification wait too.
+- The test stays on the same step, with the idle rule and safety net paused, and doesn't count it as a failed attempt or a join failure (no jf_ counter bump).
+- The other device shows "Eyad RM11 is switching Wi-Fi…" and keeps its hotspot or group open.
+- When Wi-Fi comes back, Velox checks the network straight away: the right one → "Joined ✓"; the router again → keeps waiting quietly.
