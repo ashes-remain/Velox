@@ -26,3 +26,8 @@ Started 22 Dec 2026 while testing v0.2.0-beta. **Status:** notes only. Building 
 - The result was sent again after reconnecting (the old "No result in time" fix works).
 - The self-check found the Red Magic can't host on channel 36 at first (landed on 149) and its hotspot opens on 2.4 GHz; in test 7 it hosted on 36 and the record updated itself ("saved").
 - PC on the Red Magic's group: address after 1.0 s.
+
+## 4. Logs show this test only
+- The log shows only the current test (or the last one, until a new test starts), so you can focus on what's happening now.
+- Everything before it is folded into one line, "Show previous logs"; tapping it shows the earlier lines.
+- Applies to the phone's test sheet and the PC's log panel, on both devices. Copy follows what's shown (this test by default; earlier lines only once opened).
