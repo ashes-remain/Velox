@@ -87,3 +87,13 @@ The hotspot has the PC's own Windows name, so if you save SuperX_HS on purpose t
 - Hopping: Android jumps onto a saved network only while it's on. So the real fix is section 5: Velox turns off a hotspot it opened as soon as it isn't the winner, or after 10 idle minutes.
 - Ownership: Velox remembers whether the hotspot was already on before it started. If you turned it on, Velox never turns it off, and the phone being on it is your choice. The route shows as "PC hotspot (yours)".
 - Android doesn't let apps read or delete saved networks, so Velox can't check this ahead of time. It can only see it when the phone joins by itself, and then it says so once: "Your phone joined SuperX_HS on its own (it's saved)."
+
+### 7c. Try it: Velox's hotspot gets its own name (test in 0.2.1; drop it if it misbehaves)
+Idea (user's): when Velox opens the PC hotspot itself, it runs under "Velox-" + the Windows name, e.g. Velox-SuperX_HS. Same password.
+- Why: Android matches saved networks by name. A SuperX_HS you saved for internet never matches Velox-SuperX_HS, so the phone can't hop onto Velox's hotspot, and Velox's hotspot never touches yours.
+- Only when Velox starts the hotspot. If you turned it on yourself, Velox uses it as it is, with your name (section 7b).
+- Put it back: the original name is saved before the change and restored when Velox turns the hotspot off. If Velox quits or crashes first, it restores the name on its next start. The Windows Settings page must never be left showing Velox-…
+- Names are capped at 32 bytes: if Velox- + the name is longer, the end of the original name is cut.
+- Log both steps: "hotspot named Velox-SuperX_HS for this test (yours: SuperX_HS)" and "name put back: SuperX_HS".
+- Test: the phone has SuperX_HS saved → run All routes → the phone must not join SuperX_HS by itself, during the test or after it. Then check Windows Settings → Mobile hotspot shows SuperX_HS again.
+- If renaming fails, misbehaves on some PCs, or Windows won't put the name back cleanly, drop the whole naming idea and keep 7b (turn off what Velox opened).
