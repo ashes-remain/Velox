@@ -47,3 +47,4 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - A device that comes online moves up by itself; one that goes offline moves down into the fold.
 - Nothing online at all: a short line "No devices online right now" above the fold, so the screen isn't empty.
 - The PC's device list does the same.
+- Check on the device after the build (agreed): if the line sits over the bright part of the V and is hard to read, make its text a touch brighter (never a background). Wording stays "Show offline devices (3)" unless it feels long on the device; "Offline (3)" is the fallback.
