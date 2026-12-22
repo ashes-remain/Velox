@@ -58,3 +58,25 @@ Started 22 Dec 2026 while testing v0.2.0-beta. **Status:** notes only. Building 
 - **PC hotspot:** the Dell can't host on 5 GHz (Windows: WiFiDeviceOff), so 2.4 GHz at 3.1 / 7.6 MB/s. Remember "this PC hosts 2.4 GHz only" and say so in the result.
 - **Saved PC hotspots are a trap:** the phone saved Velox-BQJW ("Save this network?"), just like SuperX_HS, so Android jumps onto it whenever it's on. That's what kept the Red Magic off the router after test 8. Fix: Velox's joins of a PC hotspot must not leave it saved on the phone (use networks Velox owns and removes afterwards, or the in-app join), and an old saved one is offered for removal once.
 - Leftover from before the test: the Wi-Fi Direct link picked by hand with the SuperX dropped at 07:42 ("stopped answering… Route: Router (chosen)"), two minutes before the Dell test started.
+
+## 7. The saved hotspot breaks the next join (Dell test 3, 07:48, Hotspot only)
+
+What happened:
+- Test 1 saved Velox-BQJW through "Save this network?". In test 3 Android answered "already saved".
+- Velox then gave up on the prompt at once (`return null` at Routes.kt saveFirst, code 2), although its own comment promises 5 s to let Android join by itself.
+- Android didn't join by itself: the phone was on the router with internet, and Android won't leave that for a saved network without internet.
+- The automatic way couldn't help: the newest scan was 108 s old and Velox-BQJW (started 2 s earlier on 2.4 GHz) wasn't in it. The Wi-Fi panel opened, nobody joined, and the route failed after 15 s.
+- The password isn't the cause: Windows uses the same name and password every time (Routes.cs Credentials).
+
+Minimum fix:
+- "Already saved" must not be a dead end. Join with the in-memory request (WifiNetworkSpecifier, the way the Dell joins Wi-Fi Direct), which scans for itself and saves nothing. Keep the Save prompt only as the fallback.
+- When the phone uses the Save fallback, the test ends with one honest line: "Android saved Velox-BQJW. Forget it in Wi-Fi settings, or your phone may jump onto it later." [Open Wi-Fi settings]. Apps can't delete a network the user saved, so the button is the most Velox can do.
+
+Bigger picture:
+- PC hotspots are never saved by default. A temporary in-memory join also ends when Velox lets go, so "back to the router" (section 5) happens by itself.
+- The Save prompt came in v0.1.24 because the Red Magic's stale scan broke in-memory joins. So: in-memory first with a fresh scan request; Save only if that fails; then the reminder above.
+- Once per device, Velox lists any Velox-* or PC hotspot networks it caused to be saved (it knows the names) and offers to open Wi-Fi settings to forget them. SuperX_HS and Velox-BQJW are on the Red Magic now.
+
+Also from this log:
+- Wi-Fi Direct on channel 36 worked for the Dell: address in 2.4 s, 58.7 / 34.5 MB/s. So channel 149 was the problem in test 1, which backs the rebuild-on-the-router's-channel retry in section 6.
+- "Closed leftovers first" cleaned up the group that test 1 left open. The leftover bug in section 6 still needs fixing; this only shows the safety net works.
