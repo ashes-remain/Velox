@@ -94,9 +94,13 @@ What we know (user's point): the Save prompt joins at once only for a network th
 Rejected: a new name each time (saved networks would pile up on the phone). Never.
 
 Plan: one fixed name, Velox-SuperX_HS.
-- Fast the first time only (Save prompt). "Already saved" after that: wait 5 s, then the in-memory join (WifiNetworkSpecifier), which runs Android's own scan, not Velox's throttled one. It hit the stale-scan problem on the Red Magic before (the reason Save came in v0.1.24), so log how long it takes and test it on purpose.
-- If the in-memory join also fails: the Wi-Fi panel, which scans fresh when it opens, with one line: "Tap Velox-SuperX_HS". One tap, never a manual refresh.
-
+- Fast the first time only (Save prompt). "Already saved" after that: give Android 5 s to hop on by itself (other makers may do it; only the Red Magic is known not to).
+- If it hasn't: open the Wi-Fi panel and WAIT for you to join by hand. No countdown and no moving on. Test 3 gave only 9 s (07:48:10 → 07:48:19), not enough to turn Wi-Fi off and on to find the network.
+  - The idle rule (20 s) and the 360 s safety net don't count while it waits for you. The only ways out are joining, [Skip this route], or Stop.
+  - Turning Wi-Fi off and on during the wait is expected: it's not a failure, and the test stays on the hotspot step. The PC keeps the hotspot on and talks over Bluetooth meanwhile.
+  - The phone sees the join itself (the right PC at 192.168.137.1) and the test moves on at once.
+  - Both devices show it: the phone "Join Velox-SuperX_HS in the Wi-Fi panel. Tip: turn Wi-Fi off and on if it isn't listed." The PC "Waiting for you to join Velox-SuperX_HS on Eyad RM11…". A silent notification if the phone is locked.
+- Record it per phone: "joins a saved hotspot by itself: yes/no". A phone that does it never gets the wait, and the logs show whether it's only a Red Magic problem.
 Either way:
 - Only when Velox starts the hotspot. If you turned it on yourself, Velox uses your name and never offers Save.
 - Velox turns off a hotspot it opened when it loses or after 10 idle minutes (section 5).
