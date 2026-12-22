@@ -80,3 +80,10 @@ Bigger picture:
 Also from this log:
 - Wi-Fi Direct on channel 36 worked for the Dell: address in 2.4 s, 58.7 / 34.5 MB/s. So channel 149 was the problem in test 1, which backs the rebuild-on-the-router's-channel retry in section 6.
 - "Closed leftovers first" cleaned up the group that test 1 left open. The leftover bug in section 6 still needs fixing; this only shows the safety net works.
+
+### 7b. When you saved the PC hotspot yourself (for internet)
+The hotspot has the PC's own Windows name, so if you save SuperX_HS on purpose to use the PC's internet, the phone has it saved no matter what Velox does.
+- Joining: the in-memory join doesn't care whether a network is saved, so tests and transfers still work.
+- Hopping: Android jumps onto a saved network only while it's on. So the real fix is section 5: Velox turns off a hotspot it opened as soon as it isn't the winner, or after 10 idle minutes.
+- Ownership: Velox remembers whether the hotspot was already on before it started. If you turned it on, Velox never turns it off, and the phone being on it is your choice. The route shows as "PC hotspot (yours)".
+- Android doesn't let apps read or delete saved networks, so Velox can't check this ahead of time. It can only see it when the phone joins by itself, and then it says so once: "Your phone joined SuperX_HS on its own (it's saved)."
