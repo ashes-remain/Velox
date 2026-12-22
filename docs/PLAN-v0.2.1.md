@@ -169,3 +169,19 @@ The user hates grey. The glass is black glass on pure black:
 - Surface1/Surface2 greys (dialogs, sheets, chips) go too: black glass or pure black with a thin edge.
 - Mockups shown: Smoky black (60 %), Clear black (40 %), Clear black with an ember edge (40 %, warm red edge). Home 18 %, chat 12 %. Waiting for the user's pick.
 - Round 2 (user): glass 70 % SEE-THROUGH (only 30 % darkening toward black), wallpaper brighter, my bubbles very dark red glass, equally see-through. Mockups: home 26 % / chat 18 %, and home 34 % / chat 24 % with a light or an ember edge. Waiting for the pick.
+
+## 12. Quit means quit, and no icon in the status bar
+User: "I keep quitting and it keeps coming back to the status bar." Quit must end Velox until the user opens it again, even if that means the other device can't reach this phone in the meantime (accepted).
+
+What Quit does now (VeloxApp.kt "stop"): close links, cancel notifications, stopForeground, stopSelf, then killProcess after 0.7 s, all on a side thread. The quit button also calls finishAndRemoveTask. Ways it can come back:
+- Every other start returns START_STICKY, so if the cleanup hangs (closing a Wi-Fi Direct group, a hotspot) and the process dies before stopSelf lands, Android restarts the service by itself, with the notification.
+- MainActivity starts the service on every resume, so if Android rebuilds the activity after the kill (recents, or a notification tap that's still around), Velox is back.
+Fix:
+- Quit writes a "quit" flag first, then stopSelf, then cleans up (with a 3 s limit), then ends the process.
+- With the flag set, a restart by Android (null intent) stops at once with START_NOT_STICKY and shows nothing. Only opening Velox yourself (the launcher, or a share to Velox) clears the flag.
+- Every start is logged with its reason: "started: you opened Velox" / "started: Android restarted the service (quit flag set: stopped again)".
+
+Status bar while Velox runs:
+- Android requires a notification while Velox runs in the background, but it doesn't have to show an icon. The "Velox is running" channel moves to IMPORTANCE_MIN (a new channel id, since Android doesn't let an app change a channel's importance). Then there's no status-bar icon: it sits folded at the bottom of the shade with Stop.
+- Transfer, test and "needs a tap" notifications keep their own channels and stay visible while they matter.
+- After Quit: nothing at all, no notification, no icon, until the user opens Velox again.
