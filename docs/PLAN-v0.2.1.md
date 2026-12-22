@@ -91,15 +91,11 @@ The hotspot has the PC's own Windows name, so if you save SuperX_HS on purpose t
 ### 7c. Hotspot name: fixed or new each time (to try in 0.2.1, choice still open)
 What we know (user's point): the Save prompt joins at once only for a network the phone has never saved. With a name it already knows, Android answers "already saved" and doesn't move, so a fixed name works the first time only. After that the user has to refresh by hand (test 3).
 
-Option A: a new name every time Velox starts the hotspot, e.g. Velox-SuperX-7K2Q (Velox- + PC name + 4 random characters, max 32 bytes). Same password.
-- Plus: every join is a first join, so the Save prompt hops on at once, every time.
-- Plus: an old name never comes back, so a saved one is a dead entry and can never pull the phone anywhere. It can't clash with a SuperX_HS you saved for internet either.
-- Minus: saved networks pile up, one per hotspot test. Apps can't delete them, so now and then Velox says "N old Velox networks are saved" with [Open Wi-Fi settings].
-- Minus: Velox renames the Windows hotspot each time and must put your name back afterwards (on its next start, if it crashed first). Windows Settings must never be left showing Velox-…
-- Recognition is fine: Velox- and the PC's name stay in it.
+Rejected: a new name each time (saved networks would pile up on the phone). Never.
 
-Option B: one fixed name, Velox-SuperX_HS.
-- Fast the first time only. After that, wait 5 s and then use the in-memory join, which hit the stale-scan problem on the Red Magic before (the reason Save came in v0.1.24). Needs testing.
+Plan: one fixed name, Velox-SuperX_HS.
+- Fast the first time only (Save prompt). "Already saved" after that: wait 5 s, then the in-memory join (WifiNetworkSpecifier), which runs Android's own scan, not Velox's throttled one. It hit the stale-scan problem on the Red Magic before (the reason Save came in v0.1.24), so log how long it takes and test it on purpose.
+- If the in-memory join also fails: the Wi-Fi panel, which scans fresh when it opens, with one line: "Tap Velox-SuperX_HS". One tap, never a manual refresh.
 
 Either way:
 - Only when Velox starts the hotspot. If you turned it on yourself, Velox uses your name and never offers Save.
