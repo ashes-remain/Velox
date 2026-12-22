@@ -113,7 +113,7 @@ Results (good): router 62.5 MB/s; router with TDLS 80.0 / 101 MB/s (kept for rou
 
 Problems:
 - **Join by hand gets 9 s again.** The S9's local hotspot AndroidShare_3631 opened at 10:00:05. The Red Magic's newest scan was 281 s old, so it opened the Wi-Fi panel at 10:00:11.5 and the step failed at 10:00:20.4. Same bug as the Dell's test 3. The "wait for you" rule in 7c covers EVERY join by hand (PC hotspot, phone hotspot, Wi-Fi Direct group joined as Wi-Fi), not just saved PC hotspots. No countdown: join, Skip this route, or Stop. Both phones show "Waiting for you to join AndroidShare_3631 on Eyad RM11…".
-- **Don't ask for a join that can't win.** Both cards already said the S9 opens its hotspot on 2.4 GHz, and the Red Magic had just measured 88 MB/s hosting on 5 GHz. A 2.4 GHz hotspot can't beat that, so skip that host with one line: "S9 hosts its hotspot on 2.4 GHz only: skipped (Eyad RM11's 5 GHz one measured 85.6 MB/s)". Fewer manual joins, shorter tests. Only when the card is sure (measured, not "unknown").
+- **Don't ask for a join that can't win.** Both cards already said the S9 opens its hotspot on 2.4 GHz, and the Red Magic had just measured 88 MB/s hosting on 5 GHz. A 2.4 GHz hotspot can't beat that, so skip that host with one line: "S9 hosts its hotspot on 2.4 GHz only: skipped (Eyad RM11's 5 GHz one measured 85.6 MB/s)". Fewer manual joins, shorter tests. Only when the card is sure (measured, not "unknown"). Only in quick tests (the automatic pick, the first-meeting test, sprint). A deep test (All routes, or one route by hand) measures every host, 2.4 GHz included, because it's the test that answers everything.
 - **Wi-Fi Direct with the S9 hosting: the host gave up first.** The S9 removed its group at 09:59:08.9, 18 s after making it. The Red Magic waits at least 20 s for an address (section Routes), so it was still waiting and failed at 09:59:11 with "joined the group but got no address in time". Rule: the host keeps its group open at least the joiner's address wait + 5 s (25 s), and the joiner says when it gives up, so the host doesn't close early. The S9 can host on channel 36 (its self-check worked), so this is timing, not hardware.
 
 ## 9. Skip while waiting on the other device, and the Stop that wouldn't go away
@@ -204,10 +204,10 @@ When a phone must join a network by hand (a PC hotspot, a phone hotspot, a Wi-Fi
 - **[Open Wi-Fi]** opens Android's Wi-Fi panel. Tip line: "Not listed? Turn Wi-Fi off and on."
 - **No countdown.** The test doesn't move on, and the idle rule and the 360 s safety net are paused.
 - **It closes by itself** the moment the phone is on the right device's network (checked by address and identity), with "Joined ✓", and the test carries on.
-- **[Skip hotspot]** skips only this host or route. The rest of the test goes on, and the result says "Hotspot: skipped by you".
-- **[Stop test]** ends the whole test. Routes already measured are kept and shown.
-- **Both devices show it.** The other device (PC or phone) shows "Waiting for Eyad RM11 to join Velox-SuperX_HS…" with the same two buttons. A tap on either device applies to both (section 9).
-- **Locked or Velox not on screen:** a silent notification "Join Velox-SuperX_HS to continue the test" with Skip and Stop. Tapping it opens the pop-up.
+- **[Skip hotspot]** is the only button. It skips this host or route, the rest of the test goes on, and the result says "Hotspot: skipped by you".
+- **No Stop in the pop-up:** the test's own Stop button already does that, so the pop-up must not cover it. It's a card inside the test sheet (or a bottom panel above the Stop row), not a full-screen modal. Stopping keeps the routes already measured.
+- **Both devices show it.** The other device (PC or phone) shows "Waiting for Eyad RM11 to join Velox-SuperX_HS…" with the same Skip. A tap on either device applies to both (section 9).
+- **Locked or Velox not on screen:** a silent notification "Join Velox-SuperX_HS to continue the test" with Skip. Tapping it opens the pop-up.
 - **It's the last resort.** First the automatic ways (Save prompt the first time, 5 s for Android to hop by itself). The pop-up only shows if those didn't join. Phones that join by themselves never see it (recorded per phone, 7c).
-- **Not for hosts that can't win.** A host known to open only 2.4 GHz is skipped before this (section 8).
+- **Not for hosts that can't win, in quick tests only.** A quick test skips a host known to open only 2.4 GHz (section 8). A deep test asks for it too.
 This replaces the "Join … by hand" line and its 9 s limit everywhere.
