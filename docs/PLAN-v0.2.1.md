@@ -128,3 +128,18 @@ Fix:
 - Stop shows only while a test is really running: this device's own `running`, or a `test_start` from the other device with no `test_end` yet. Not "a line came in recently".
 - The sheet reads that state directly instead of a cached value that waits for a tick.
 - Same check on the PC panel (Race.TestPeer and the OtherTestBar strip).
+
+## 10. Battery: 6 h 9 min of wake locks today (Android's battery page, Dec 22)
+The page: total 7 h 6 min (screen on 26 min, background 6 h 40 min), wake locks 6 h 9 min, CPU 1 h 4 min, Wi-Fi 42.3 million packets (roughly 60 GB: the tests), Bluetooth scanning once.
+
+What holds the CPU awake (VeloxApp.kt, velox-locks thread): one partial wake lock plus two Wi-Fi locks (low latency and high performance), taken when `Quiet.busy()` or Velox is on screen, released 30 s after both stop. busy() = a transfer, a speed test, any unfinished Budget, the self-check, a peer on Wi-Fi Direct or hotspot, a queue, or a join by hand waiting.
+
+Likely part of the answer: the day's count started at midnight. 0.2.0 went on at 07:25 (the log starts there). 0.1.25 and earlier held the lock the whole time the service ran, so the hours before 07:25 belong to the old build. Today's tests (07:25 → 10:00) add about 2.5 h more, which is expected. Check again on a full day of 0.2.0+.
+
+Still fix in 0.2.1, because one stuck busy() reason would keep it on for hours:
+- The log says WHY: "locks on: speed test", "locks on: Wi-Fi Direct link with Samsung SM-X916B", "locks on: on screen". Once an hour while held: "locks still on (reason, for 47 min)".
+- No CPU wake lock just for being on screen: the screen keeps the CPU awake anyway. On screen takes only the Wi-Fi locks.
+- A link that's only open (Wi-Fi Direct or hotspot kept after a test) doesn't hold the CPU. Only moving bytes does. Section 5's 10-minute revert closes such links anyway.
+- A Budget left unfinished can't count forever: busy() ignores any Budget older than its 360 s safety net, and the log names it.
+- Hard cap: the wake lock is taken with a timeout (10 min) and renewed while busy, so a missed release can't run for hours.
+- Settings → Battery card (the self-check report): "Velox kept this phone awake 12 min today" from Velox's own count, so you don't need Android's page.
