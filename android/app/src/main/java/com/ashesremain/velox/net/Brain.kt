@@ -479,15 +479,22 @@ object Radios {
      * Wi-Fi is off: Android's Wi-Fi sheet over Velox (apps can't switch Wi-Fi on themselves). Waits up to [waitMs] for
      * Wi-Fi to come on. True if it's on.
      */
-    fun needWifi(waitMs: Long = 45_000): Boolean {
+    fun needWifi(waitMs: Long = 45_000, forWhat: String = ""): Boolean {
         if (wifiOn()) return true
         if (now() - wifiAskedAt > 20_000) {
             wifiAskedAt = now()
-            Dbg.log("radio", "Wi-Fi is off: showing Android's Wi-Fi panel")
-            try { Core.ctx.startActivity(Routes.wifiPanelIntent()) } catch (e: Exception) { Dbg.log("radio", "Wi-Fi panel: ${e.message}") }
+            // v0.2.1: on screen (or allowed over other apps): the panel. Locked or in the background: a silent
+            // notification that opens it.
+            if (Alerts.foreground || Routes.canOverlay()) {
+                Dbg.log("radio", "Wi-Fi is off: showing Android's Wi-Fi panel")
+                try { Core.ctx.startActivity(Routes.wifiPanelIntent()) } catch (e: Exception) { Dbg.log("radio", "Wi-Fi panel: ${e.message}") }
+            } else { Dbg.log("radio", "Wi-Fi is off: asking with a notification"); Alerts.wifiOff(forWhat) }
+            if (forWhat.isNotEmpty()) SpeedState.line("Waiting for ${Core.myName} to turn Wi-Fi on (for $forWhat)…")
         }
         val until = now() + waitMs
-        while (now() < until) { if (wifiOn()) { Thread.sleep(2500); return true }; Thread.sleep(400) }
+        try {
+            while (now() < until) { if (wifiOn()) { Thread.sleep(2500); return true }; Budget.hold(); Thread.sleep(400) }
+        } finally { Alerts.wifiOffDone() }
         return wifiOn()
     }
 
@@ -556,8 +563,25 @@ object Quiet {
     }
 
     /** Velox is doing real work now: transfers, a test, a setup, a link or the self-check. */
-    fun busy(): Boolean = Core.activeBulk.get() > 0 || SpeedState.running.value || Budget.anyActive() || Prep.running.value ||
-        Core.peers.value.any { it.activeRoute != null || it.queue.isNotEmpty() } || Routes.manualJoin.value != null
+    fun busy(): Boolean = reason() != null || Core.peers.value.any { it.activeRoute != null }
+
+    /** v0.2.1: why the CPU must stay awake right now (null: it needn't). An open link alone isn't a reason: only work is. */
+    fun reason(): String? = when {
+        Core.activeBulk.get() > 0 -> "a transfer"
+        SpeedState.running.value -> "a speed test"
+        Routes.manualJoin.value != null -> "waiting for you to join a network"
+        Prep.running.value -> "the self-check"
+        Core.peers.value.any { it.queue.isNotEmpty() } -> "files waiting to send"
+        Budget.anyActive() -> "a route setup"
+        else -> null
+    }
+
+    /** Today's total time Velox kept the CPU awake (shown in the self-check card). */
+    fun addAwake(ms: Long) {
+        val pr = Core.ctx.prefs(); val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val k = "awake_$day"; pr.edit().putLong(k, pr.getLong(k, 0L) + ms).apply()
+    }
+    fun awakeToday(): Long { val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()); return Core.ctx.prefs().getLong("awake_$day", 0L) }
 
     fun start() = thread(isDaemon = true, name = "velox-quiet") {
         var n = 0

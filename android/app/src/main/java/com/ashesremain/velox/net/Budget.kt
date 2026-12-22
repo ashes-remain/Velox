@@ -20,13 +20,14 @@ class OutOfTime(msg: String) : Exception(msg)
  * a message arriving meanwhile) is never cut short by the test's clock.
  */
 object Budget {
-    private class Run(val end: Long) {
+    private class Run(@Volatile var end: Long) {
         @Volatile var stepEnd = end
         @Volatile var stopped = false
         @Volatile var done = false
         /** v0.2.0 deep tests: the run gives up only after this long with nothing happening (0: no such rule). */
         @Volatile var idleMs = 0L
         @Volatile var lastProgress = now()
+        val started = now()
         val cleanups = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     }
     private val cur = InheritableThreadLocal<Run?>()
@@ -37,7 +38,7 @@ object Budget {
     fun finish() { cur.get()?.let { it.done = true; it.cleanups.clear(); runs -= it }; cur.set(null) }
     val active get() = run() != null
     /** Any run going on, on any thread (a setup or a test): for quiet mode. */
-    fun anyActive() = runs.any { !it.done && !it.stopped }
+    fun anyActive() = runs.any { !it.done && !it.stopped && now() - it.started < 7 * 60_000L && now() < it.end + 30_000 }   // v0.2.1: a forgotten run can't keep the phone awake
     val stopped get() = run()?.stopped == true
 
     /** Runs [block] with at most [ms] of the run's time; the next step can't be eaten into. */
@@ -65,6 +66,20 @@ object Budget {
 
     /** Something happened (a log line, bytes moving, a prompt still open): the idle clock starts again. */
     fun progress() { val t = now(); for (r in runs) r.lastProgress = t }
+
+    /**
+     * v0.2.1: waiting for the user (the join pop-up) is never on the clock. Called in the wait loop: every run going on
+     * keeps at least 30 s ahead, and the idle clock starts again, so the test resumes with its time intact.
+     */
+    @Volatile private var heldUntil = 0L
+    fun hold() {
+        val t = now()
+        heldUntil = t + 2_500
+        for (r in runs) { if (r.end < t + 30_000) r.end = t + 30_000; if (r.stepEnd < t + 30_000) r.stepEnd = t + 30_000; r.lastProgress = t }
+    }
+
+    /** v0.2.1: this run has at least [ms] left (a host keeps its group open until the joiner has really given up). */
+    fun atLeast(ms: Long) { val r = run() ?: return; val t = now() + ms; if (r.end < t) r.end = t; if (r.stepEnd < t) r.stepEnd = t; r.lastProgress = now() }
 
     /** Caps a timeout to what's left. */
     fun cap(ms: Long): Long = minOf(ms, left())
@@ -101,9 +116,11 @@ object Budget {
 
     /** Waits for [f] up to [ms] (capped), in small slices so Stop is immediate. Null on timeout. */
     fun <T> await(f: Future<T>, ms: Long): T? {
-        val until = now() + cap(ms)
+        var until = now() + cap(ms)
         while (true) {
             if (stopped) return null
+            // A wait for the user (the join pop-up, here or on the other device) holds every wait meanwhile.
+            if (now() < heldUntil) until = maxOf(until, now() + 1_000)
             val slice = minOf(200L, until - now())
             if (slice <= 0) return null
             try { return f.get(slice, TimeUnit.MILLISECONDS) }

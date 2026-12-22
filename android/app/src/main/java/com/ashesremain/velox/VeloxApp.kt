@@ -55,9 +55,10 @@ class VeloxService : Service() {
      */
     private fun note(): Notification {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) try { nm.deleteNotificationChannel("velox") } catch (_: Exception) {}   // the old, low one
+        if (Build.VERSION.SDK_INT >= 26) for (old in listOf("velox", "velox_run")) try { nm.deleteNotificationChannel(old) } catch (_: Exception) {}
+        // v0.2.1: the lowest importance: no icon in the status bar; it sits folded at the bottom of the shade, with Stop.
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(
-            NotificationChannel("velox_run", "Velox is running", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel("velox_run2", "Velox is running", NotificationManager.IMPORTANCE_MIN).apply {
                 setSound(null, null); enableVibration(false); setShowBadge(false)
                 description = "Shows while Velox runs (with Stop). Silent."
             }
@@ -65,12 +66,12 @@ class VeloxService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, VeloxService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val repost = PendingIntent.getService(this, 2, Intent(this, VeloxService::class.java).setAction("repost"), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, "velox_run")
+        return NotificationCompat.Builder(this, "velox_run2")
             // The bolt, not an upload arrow: nothing is being sent (arrows show only on real transfers).
             .setSmallIcon(com.ashesremain.velox.R.drawable.ic_stat_velox)
             .setContentTitle("Velox is running")
             .setContentText("Visible to nearby devices · tap Stop to quit")
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -86,20 +87,32 @@ class VeloxService : Service() {
         if (intent?.action == "stop") {
             // Quit really ends Velox (v0.2.0): links closed, notifications gone, the process ends (no ghosts).
             com.ashesremain.velox.net.Dbg.log("service", "Quit: closing links and ending Velox")
+            // v0.2.1: Quit means quit. The flag first (so Android restarting the service can't bring Velox back), then
+            // the service stops, then the cleanup (3 s at most), then the process ends.
+            getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", true).commit()
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+            stopSelf()
             kotlin.concurrent.thread(isDaemon = true) {
-                try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
-                try { for (p in Core.peers.value) p.control?.close() } catch (_: Exception) {}
+                val t = kotlin.concurrent.thread(isDaemon = true) {
+                    try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
+                    try { for (p in Core.peers.value) p.control?.close() } catch (_: Exception) {}
+                }
+                t.join(3000)
                 try { androidx.core.app.NotificationManagerCompat.from(this).cancelAll() } catch (_: Exception) {}
-                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-                stopSelf()
-                Thread.sleep(700)
+                Thread.sleep(300)
                 android.os.Process.killProcess(android.os.Process.myPid())
             }
             return START_NOT_STICKY
         }
+        // Android restarting the service after Quit (no intent): stop again at once, showing nothing.
+        if (intent == null && getSharedPreferences("velox", MODE_PRIVATE).getBoolean("quit", false)) {
+            com.ashesremain.velox.net.Dbg.log("service", "started: Android restarted the service (after Quit: stopped again)")
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (intent?.action == null) com.ashesremain.velox.net.Dbg.log("service", if (intent == null) "started: Android restarted the service" else "started: you opened Velox")
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
         if (intent?.action == "cancel_all") { com.ashesremain.velox.net.Alerts.cancelAll(); return START_STICKY }
-        if (intent?.action == "join_skip") { com.ashesremain.velox.net.Routes.manualJoin.value = null; return START_STICKY }
+        if (intent?.action == "join_skip") { kotlin.concurrent.thread(isDaemon = true) { com.ashesremain.velox.net.Routes.skipJoin() }; return START_STICKY }
         if (intent?.action == "repost") {
             // The service notification was swiped away (Android 14+ allows it): it comes straight back. Stop is the
             // only way to end Velox from here.
@@ -123,15 +136,32 @@ class VeloxService : Service() {
             // Quiet mode (v0.2.0): the CPU and Wi-Fi locks only while something real happens (a transfer, a test, a
             // setup, a link, or Velox on screen); released 30 s after it all ends.
             kotlin.concurrent.thread(isDaemon = true, name = "velox-locks") {
-                var held = false; var idleSince = 0L
+                // v0.2.1: the CPU lock only for real work (a transfer, a test, a setup), never just for being on screen
+                // or for an idle open link; taken for 10 minutes at a time and renewed, so a missed release can't run
+                // for hours. The Wi-Fi locks follow work, an open fast link, or Velox on screen. The log says why.
+                var wifiHeld = false; var cpuWhy: String? = null; var idleSince = 0L; var cpuAt = 0L; var heldSince = 0L; var hourly = 0L
+                val log = { m: String -> com.ashesremain.velox.net.Dbg.log("quiet", m) }
                 while (true) {
                     try {
-                        val want = com.ashesremain.velox.net.Quiet.busy() || Alerts.foreground
-                        if (want) idleSince = 0L else if (idleSince == 0L) idleSince = System.currentTimeMillis()
-                        if (want && !held) { wifiLock?.acquire(); hpLock?.acquire(); wake?.acquire(); held = true; com.ashesremain.velox.net.Dbg.log("quiet", "locks on") }
-                        else if (!want && held && System.currentTimeMillis() - idleSince > 30_000) {
-                            try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}; try { wake?.release() } catch (_: Exception) {}
-                            held = false; com.ashesremain.velox.net.Dbg.log("quiet", "nothing going on: locks off")
+                        val why = com.ashesremain.velox.net.Quiet.reason()
+                        val wantWifi = why != null || com.ashesremain.velox.net.Quiet.busy() || Alerts.foreground
+                        val t = System.currentTimeMillis()
+                        if (wantWifi) idleSince = 0L else if (idleSince == 0L) idleSince = t
+                        if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; log("Wi-Fi locks on: " + (why ?: if (Alerts.foreground) "on screen" else "a fast link is open")) }
+                        else if (!wantWifi && wifiHeld && t - idleSince > 30_000) {
+                            try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}
+                            wifiHeld = false; log("nothing going on: Wi-Fi locks off")
+                        }
+                        if (why != null) {
+                            if (cpuWhy == null || t - cpuAt > 9 * 60_000L) { wake?.acquire(10 * 60_000L); cpuAt = t; if (cpuWhy == null) { heldSince = t; hourly = t; log("CPU awake: $why") } }
+                            if (cpuWhy != null && why != cpuWhy) log("CPU awake: $why")
+                            cpuWhy = why
+                            if (t - hourly > 3_600_000L) { hourly = t; log("CPU still awake ($why, for ${(t - heldSince) / 60_000} min)") }
+                        } else if (cpuWhy != null) {
+                            try { wake?.release() } catch (_: Exception) {}
+                            val mins = (t - heldSince) / 60_000
+                            com.ashesremain.velox.net.Quiet.addAwake(t - heldSince)
+                            cpuWhy = null; log("CPU lock off (it was on ${mins} min)")
                         }
                     } catch (_: Throwable) {}
                     Thread.sleep(2000)

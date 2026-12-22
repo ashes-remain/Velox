@@ -323,8 +323,16 @@ object SpeedState {
     @Volatile var remoteAt = 0L
 
     /** A line from the other device's test, shown here as it happens. */
+    /** v0.2.1: when each device's test last ended here. Its late lines never switch "Stop the test" back on. */
+    private val endedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** The other device's test ended (its result, or its test_end message). */
+    fun remoteEnded(p: Peer) { endedAt[p.id] = now(); if (remote.value == p.id) remote.value = null }
+
     fun remoteLine(p: Peer, s: String, prefix: Boolean = true) {
-        if (!running.value) {
+        if (s.contains(Logs.DIVIDER)) endedAt.remove(p.id)          // a new test starts over there
+        val ended = now() - (endedAt[p.id] ?: 0L) < 20_000
+        if (!running.value && !ended) {
             if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList(); stamped.value = emptyList() }
             remoteAt = now(); linesFor = p.id
         }
@@ -348,7 +356,7 @@ object SpeedState {
 
     fun onRaceResult(p: Peer, j: JSONObject) {
         j.put("kind", "race"); j.put("peer", p.name); j.put("at", now())
-        if (remote.value == p.id) remote.value = null
+        remoteEnded(p)
         race.value = j
         save(j)
         // A PC's router result counts towards this router's limit too.
@@ -438,7 +446,7 @@ object SpeedState {
                 try { PhoneSwitch.runTest(p, route) }
                 catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 6-minute safety limit" }); LiveTest.end() }
                 catch (e: Exception) { line("Test failed: ${e.message}") }
-                finally { Budget.finish(); running.value = false }
+                finally { Budget.finish(); running.value = false; Core.send(p, Proto.obj("t" to "test_end")) }
             }
             return
         }

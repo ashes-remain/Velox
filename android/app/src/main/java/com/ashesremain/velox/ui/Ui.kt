@@ -372,6 +372,7 @@ fun PrepCard() {
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (run) "Preparing this phone…" else "This phone is ready", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         if (run) Text("Checking what it can host, so the fastest way is picked without trial and error. Sending waits until this is done.", color = TextLo, fontSize = 12.sp)
+        if (!run) Text("Velox kept this phone awake ${Quiet.awakeToday() / 60_000} min today", color = TextLo, fontSize = 12.sp)
         for (st in steps) Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.padding(top = 1.dp)) { Mark(st.state) }
             Spacer(Modifier.width(10.dp))
@@ -1154,7 +1155,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     val result by SpeedState.result.collectAsState()
     val endurance by SpeedState.endurance.collectAsState()
     val tk by Core.tick.collectAsState()
-    val testWith = remember(running, remote, tk / 1000) { SpeedState.testingWith() }
+    val testWith = SpeedState.testingWith().also { tk.hashCode(); running.hashCode(); remote.hashCode() }   // v0.2.1: read live, not cached
     val mine = testWith == p.id
     val other = testWith != null && !mine
     val here = running && mine
@@ -1749,29 +1750,59 @@ fun ShareVeloxDialog(act: MainActivity, onClose: () -> Unit) {
 }
 
 // ---------------------------------------------------------------- joining a network by hand
-/** Shown when Android's join screen can't find the PC hotspot (some phones): the user joins it in Wi-Fi settings. */
+/**
+ * The join pop-up (v0.2.1, owner's design): a card (not a full-screen dialog, so the test's own Stop stays in reach)
+ * with the network to join in big letters, its password, [Open Wi-Fi] and one button: Skip in a test, Cancel
+ * otherwise. No countdown. It closes by itself once this phone is on the right network. The other device shows
+ * "Waiting for … to join" with the same Skip.
+ */
 @Composable
 fun ManualJoinBanner() {
     val mj by Routes.manualJoin.collectAsState()
-    val v = mj ?: return
+    val rj by Routes.remoteJoin.collectAsState()
+    val note by Routes.joinNote.collectAsState()
+    val running by SpeedState.running.collectAsState()
     val ctx = LocalContext.current
+    val shape = RoundedCornerShape(18.dp)
+    if (mj == null && rj != null) {
+        val (id, ssid) = rj!!
+        val who = Core.peers.value.firstOrNull { it.id == id }?.name ?: "the other device"
+        Row(Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Waiting for $who to join", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(ssid, color = Yellow, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("No countdown: the test goes on once it's joined.", color = TextLo, fontSize = 12.sp)
+            }
+            BigButton("Skip", Surface2, Modifier.height(44.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+        }
+        return
+    }
+    val v = mj ?: return
     Column(
-        Modifier.padding(12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Yellow).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Join ${v.first} in Wi-Fi settings", color = Color(0xFF17140A), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-        Text("Password: ${v.second}\nVelox carries on by itself as soon as you're connected.", color = Color(0xFF17140A), fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17140A), contentColor = Yellow)) { Text("Open Wi-Fi settings") }
-            Button(onClick = {
+        Text(if (running) "Join this network to test the hotspot route" else "Join this network for the faster link", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        Text(v.first, color = Yellow, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Password: ${v.second}", color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Text("Copy", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("password", v.second))
                 Toast.makeText(ctx, "Password copied", Toast.LENGTH_SHORT).show()
-            }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF17140A), contentColor = Yellow)) { Text("Copy password") }
+            }.padding(8.dp))
         }
-        Text("Cancel", color = Color(0xFF17140A), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { Routes.manualJoin.value = null })
+        if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text("Not listed? Turn Wi-Fi off and on. No countdown: Velox goes on by itself once you're connected.", color = TextLo, fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton("Open Wi-Fi", Yellow, Modifier.weight(1f).height(46.dp), dark = true) {
+                try { ctx.startActivity(Routes.wifiPanelIntent()) } catch (_: Exception) {
+                    try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+                }
+            }
+            BigButton(if (running) "Skip hotspot" else "Cancel", Surface2, Modifier.weight(1f).height(46.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+        }
     }
 }
 

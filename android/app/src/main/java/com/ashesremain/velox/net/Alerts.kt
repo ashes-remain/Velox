@@ -263,21 +263,37 @@ object Alerts {
     /** Banner over any app: tap opens the Wi-Fi pop-up to join [ssid]; swiping it away is a "no". No countdown. */
     fun askToJoin(ssid: String, pc: Boolean) {
         try {
-            val open = PendingIntent.getActivity(ctx, 11, Routes.wifiPanelIntent(), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            // v0.2.1: tapping opens Velox (the join pop-up is there), with Skip right here. Swiping it away is not a "no".
+            val open = PendingIntent.getActivity(ctx, 11, Intent(ctx, com.ashesremain.velox.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val skip = PendingIntent.getService(ctx, 12, Intent(ctx, VeloxService::class.java).setAction("join_skip"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val n = NotificationCompat.Builder(ctx, CH_ASK)
                 .setSmallIcon(R.drawable.ic_stat_velox)
-                .setContentTitle(if (pc) "⚡ Tap to join the PC's hotspot" else "⚡ Tap to join the faster link")
-                .setContentText("Faster transfer: pick $ssid in the Wi-Fi list")
+                .setContentTitle("⚡ Join $ssid to continue")
+                .setContentText(if (com.ashesremain.velox.net.SpeedState.running.value) "The test waits for you (no countdown)" else "For the faster link (no countdown)")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setAutoCancel(true).setColor(YELLOW)
-                .setContentIntent(open).setDeleteIntent(skip)
+                .setSilent(true).setOngoing(true).setColor(YELLOW)
+                .setContentIntent(open)
+                .addAction(0, if (com.ashesremain.velox.net.SpeedState.running.value) "Skip hotspot" else "Cancel", skip)
                 .build()
             nm().notify(ID_JOIN, n)
         } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
     }
+
+    private const val ID_WIFI_OFF = 15
+    /** v0.2.1: the other device needs this phone's Wi-Fi and Velox can't show the panel here: a silent notification. */
+    fun wifiOff(forWhat: String) {
+        try {
+            val open = PendingIntent.getActivity(ctx, 15, Routes.wifiPanelIntent(), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm().notify(ID_WIFI_OFF, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle("⚡ Turn on Wi-Fi" + if (forWhat.isNotEmpty()) " for $forWhat" else "")
+                .setContentText("Tap to open the Wi-Fi panel").setSilent(true).setAutoCancel(true).setColor(YELLOW)
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(open).build())
+        } catch (_: Exception) {}
+    }
+    fun wifiOffDone() { try { nm().cancel(ID_WIFI_OFF) } catch (_: Exception) {} }
 
     fun doneJoining() { try { nm().cancel(ID_JOIN) } catch (_: Exception) {} }
 

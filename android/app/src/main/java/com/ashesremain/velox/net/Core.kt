@@ -722,6 +722,10 @@ object Core {
             "ask_answer" -> SharedAsk.onAnswer(p, j)
             "ask_done" -> SharedAsk.onDone(p, j)
             "tdls" -> thread(isDaemon = true) { Tdls.onAsk(j) }
+            // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
+            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"))
+            "test_end" -> SpeedState.remoteEnded(p)
+            "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.manualJoin.value = null; Routes.remoteJoin.value = null }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name)

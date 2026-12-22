@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Core.start(this)
         if (!updateChecked) { updateChecked = true; com.ashesremain.velox.net.Logs.checkUpdate() }
+        // You opened Velox: a Quit before is over.
+        getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", false).apply()
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
         if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }

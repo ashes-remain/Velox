@@ -270,7 +270,7 @@ object PhoneSwitch {
             if (p.activeRoute == "direct" && only == null) { if (Core.reachable(p)) return true; p.routeIp = null; p.activeRoute = null }
             if (p.activeRoute != null) deactivate(p, say = false)
             if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("Wi-Fi Direct between phones needs Android 10 or newer")
-            if (!Radios.wifiOn()) throw IllegalStateException("Wi-Fi is off: turn it on to connect (no network needed)")
+            if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // v0.2.0: any working connection can set it up (not only "both on the same Wi-Fi").
             val shared = sameRouter(p) || p.control != null
             noRouterHold = !sameRouter(p)
@@ -361,7 +361,9 @@ object PhoneSwitch {
         Budget.onStop { Routes.removeP2p() }
         // The other phone gets our remaining time minus a margin, so it always answers (joined or not) before we
         // give up; we keep the group open until it does.
-        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to (Budget.left() - 2_500).coerceAtLeast(5_000)), 30_000)
+        // v0.2.1: the joiner waits up to ~34 s (connect + at least 20 s for an address): the group stays open longer.
+        Budget.atLeast(40_000)
+        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to (Budget.left() - 2_500).coerceAtLeast(34_000)), 45_000)
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "direct", null)) {
             Routes.removeP2p()
@@ -395,7 +397,7 @@ object PhoneSwitch {
             real.routeFactory = null
         } catch (e: Exception) {
             p.add(InfoEvent("Wi-Fi Direct connect failed (${e.message}); joining the group as Wi-Fi…"))
-            val jn = Routes.joinWifi(creds.getString("ssid"), creds.getString("pass"), pc = false, allowManual = !allRace)
+            val jn = Routes.joinWifi(creds.getString("ssid"), creds.getString("pass"), pc = false, allowManualAsked = !allRace)
             val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
             PhoneHotspot.adopt(real, jn, host)
             real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
@@ -443,7 +445,7 @@ object PhoneSwitch {
         try {
             if (p.activeRoute == "hotspot" && onlyHost == null) { if (Core.reachable(p)) return true; PhoneHotspot.end(p) }
             if (p.activeRoute != null) deactivate(p, say = false)
-            if (!Radios.wifiOn()) throw IllegalStateException("Wi-Fi is off: turn it on to connect (no network needed)")
+            if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // Any working connection can set it up (v0.2.0); the router is only needed when there's no other.
             if (p.control == null) Core.awaitControl(p, 6_000)
             if (p.control == null) throw IllegalStateException("no connection to ${p.name} to set the hotspot up (use Scan ▸ QR)")
@@ -1132,7 +1134,7 @@ object PhoneSwitch {
 
     /** The other phone ran a test with us: keep its results as ours (its "they host" is our "we host"). */
     fun onRaceShare(p: Peer, j: JSONObject) {
-        if (SpeedState.remote.value == p.id) SpeedState.remote.value = null
+        SpeedState.remoteEnded(p)
         val routes = j.optJSONArray("routes") ?: return
         p.add(ResultEvent.from(j, SpeedState.lines.value, p))
         LiveTest.end()
@@ -1286,7 +1288,7 @@ object PhoneHotspot {
     fun joinAndUse(p: Peer, creds: JSONObject, allowManual: Boolean) {
         val ssid = creds.getString("ssid"); val pass = creds.getString("pass")
         joined?.leave(); joined = null
-        val jn = Routes.joinWifi(ssid, pass, pc = false, allowManual = allowManual)
+        val jn = Routes.joinWifi(ssid, pass, pc = false, allowManualAsked = allowManual)
         Budget.onStop { jn.leave() }
         val host = jn.gateway ?: creds.optString("ip").ifEmpty { null }
             ?: run { jn.leave(); throw IllegalStateException("joined, but found no host address") }
@@ -1318,7 +1320,7 @@ object PhoneHotspot {
         if (own) Budget.start(j.optLong("ms", 25_000).coerceIn(5_000, 90_000))
         try {
             joined?.leave(); joined = null
-            val jn = Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManual = j.optBoolean("manual", true))
+            val jn = Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true))
             val host = jn.gateway ?: j.optString("ip").ifEmpty { null } ?: throw IllegalStateException("joined, but found no host address")
             adopt(p, jn, host)
             if (!Core.reachable(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }
