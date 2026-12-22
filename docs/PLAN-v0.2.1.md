@@ -106,3 +106,4 @@ The Save prompt is the fastest join we have: Android's own Wi-Fi scans fresh and
 - Your own hotspot (yours, your name): never offer Save. In-memory join only, so Velox never adds to your saved networks.
 - The once-per-device cleanup (section 7) only needs to cover saved names without Velox-, like SuperX_HS and Velox-BQJW from 0.2.0.
 - If 7c is dropped, this goes too: then we're back to in-memory first and Save only as a fallback.
+- Watch: the Dell's Windows hotspot is already called Velox-BQJW (a leftover from an old 0.1.x build that renamed it). The saved-name rule can't tell that apart from Velox's own name. On a PC whose Windows name already starts with "Velox-", Velox offers once to give it a plain name (e.g. the PC's name + "_HS"), then uses the prefix rule as usual. Never Velox-Velox-….
