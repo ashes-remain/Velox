@@ -53,3 +53,12 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - Now (0.2.1): before a new group, Velox asks Android to remove the old one and waits for its "done" (up to 4 s) plus 0.8 s, and keeps at least 4 s after the last group ended. A fixed pause, not a check.
 - Fix: after removeGroup, ask Android for the group info until there's none (and the Wi-Fi Direct state is idle), up to ~6 s, then create the new group. Log how long it took. Keep the 4 s minimum only as a floor.
 - Same check on the joining side before it joins a new group.
+- **Still there after ~6 s:** never go on as if it worked, and never create a second group on top. Log "old group still up after 6 s", ask Android to remove it once more and wait again (up to ~6 s); if it's still there, reset Velox's Wi-Fi Direct connection to Android (close and reopen its channel) and check again. Only then, if it's still busy, the route says "didn't work (Wi-Fi Direct still busy with the old group)" on both devices and the test moves on.
+
+## 7. Every result says what happened (from the review, 23 Dec)
+Principle (reviewer, agreed): Velox doesn't have to never fail; it has to know what failed, why, and what it does next.
+- A measurement that's thrown out isn't just "0": each route result carries a state and a reason, kept in the saved record, the log and the shared result:
+  - `ok` (measured), `no_data` (set up, but nothing got through), `not_set_up` (the route couldn't be set up: with the reason), `impossible` (thrown out by the sanity check: the number and the limit it broke), `skipped` (by you, or why Velox skipped it), `stopped`.
+- The screen names it: "Router: impossible result thrown out (18,462 MB/s on a 150 MB/s link)", not just a missing bar.
+- The sanity caps (link ×1.2 on the router, ~500 MB/s elsewhere) are a plausibility boundary, not proof a result is right; the docs and the log say so.
+- Every failure line in the log and on the card ends with what Velox does next ("… trying the other host", "… going on to the hotspot", "… staying on the router").
