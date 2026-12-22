@@ -822,7 +822,7 @@ public static class Race
     /// <summary>The device the last test was with (for the results card in its chat).</summary>
     public static Peer? LastPeer;
     /// <summary>The device the running test is with (the panel belongs to the open chat).</summary>
-    public static volatile Peer? Current;
+    public static volatile Peer? TestPeer;
     public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
@@ -988,7 +988,7 @@ public static class Race
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
-        LabelPeer = p; Current = p;
+        LabelPeer = p; TestPeer = p;
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
@@ -1150,7 +1150,7 @@ public static class Race
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
                     routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
             }
-            Current = null;
+            TestPeer = null;
             Interlocked.Exchange(ref _running, 0);
         }
     }

@@ -187,7 +187,7 @@ public partial class MainWindow : Window
         if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; DetailsLink.Visibility = Visibility.Collapsed; return; }
         var sum = RouteSwitch.Summary(p);
         // The panel belongs to the open chat (v0.2.0): a test with another device shows only a small strip.
-        var testWith = Race.Running ? Race.Current : null;
+        var testWith = Race.Running ? Race.TestPeer : null;
         bool other = testWith != null && !ReferenceEquals(testWith, p);
         OtherTestBar.Visibility = other ? Visibility.Visible : Visibility.Collapsed;
         if (other) OtherTestText.Text = $"Testing with {testWith!.Name}… · Open";
@@ -683,7 +683,7 @@ public partial class MainWindow : Window
 
     void OnOtherTest(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (Race.Current is { } q) PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, q));
+        if (Race.TestPeer is { } q) PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, q));
     }
 
 
