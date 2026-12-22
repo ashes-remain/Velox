@@ -168,4 +168,4 @@ The user hates grey. The glass is black glass on pure black:
 - No white veil, no grey gradient, no sheen. A glass card = the blurred wallpaper behind it, darkened toward black (dark glass 40–60 %), with faint grain and a thin edge. My bubbles: the same, tinted red.
 - Surface1/Surface2 greys (dialogs, sheets, chips) go too: black glass or pure black with a thin edge.
 - Mockups shown: Smoky black (60 %), Clear black (40 %), Clear black with an ember edge (40 %, warm red edge). Home 18 %, chat 12 %. Waiting for the user's pick.
-- Round 2 (user): glass 70 % (darker), wallpaper brighter, my bubbles very dark red glass at the same 70 %. Mockups: home 26 % / chat 18 %, and home 34 % / chat 24 % with a light or an ember edge. Waiting for the pick.
+- Round 2 (user): glass 70 % SEE-THROUGH (only 30 % darkening toward black), wallpaper brighter, my bubbles very dark red glass, equally see-through. Mockups: home 26 % / chat 18 %, and home 34 % / chat 24 % with a light or an ember edge. Waiting for the pick.
