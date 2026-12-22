@@ -143,3 +143,19 @@ Still fix in 0.2.1, because one stuck busy() reason would keep it on for hours:
 - A Budget left unfinished can't count forever: busy() ignores any Budget older than its 360 s safety net, and the log names it.
 - Hard cap: the wake lock is taken with a timeout (10 min) and renewed while busy, so a missed release can't run for hours.
 - Settings → Battery card (the self-check report): "Velox kept this phone awake 12 min today" from Velox's own count, so you don't need Android's page.
+
+## 11. Look: bring back real glass on chat rows and chat items (keep the new background)
+The user loves the 0.2.0 background (Ghost V). Home rows, chat bubbles and file cards look opaque again, and that has to change.
+
+Why they look opaque:
+- 0.1.25: bright fire wallpaper behind dark tinted glass (0xA80E0806), so the fire showed through the cards.
+- 0.2.0: the Ghost V wallpaper at opacity 0.07 (home) / 0.04 (chat), which is almost black. Cards use `Modifier.acrylic`, a thin white veil (0x29 → 0x12) with a border. A see-through veil over near-black has nothing to show, so it reads as a flat grey slab.
+- Compose can't blur what's behind a card (RenderEffect blurs the card itself, not the backdrop), so there was never a real frosted look. Only a tint.
+
+Fix (true acrylic, every Android version):
+- Ship a pre-blurred copy of each wallpaper (vx_wall_home_blur, vx_wall_chat_blur: about 40 px blur, slightly brighter). Each glass card draws that copy behind itself, lined up with the card's place on screen (onGloballyPositioned + the same Crop maths as the wallpaper), clipped to its shape. It looks exactly like the wallpaper blurred behind the card, also while scrolling.
+- On top: a dark tint (around 45–55 %) so text reads, a faint noise grain (acrylic texture, 2–3 %), a top-to-bottom light sheen, and a 1 px light top edge.
+- Chats: my bubbles get a warm tint of the accent over the glass; theirs neutral glass. File cards and the chat bar use the same glass. Dimmed rows (offline devices) use less sheen, not an opaque fill.
+- Raise the wallpaper a little where cards sit (home around 0.12, chat around 0.08) so the glass has something to show. Check that text stays readable.
+- Same family on the PC later (WPF: blurred wallpaper brush behind cards, or Mica/Acrylic backdrop on Windows 11), not part of this item unless cheap.
+- Check on the Red Magic and the S9 with screenshots of home and a busy chat before release.
