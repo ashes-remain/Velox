@@ -37,3 +37,4 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - The subtitle shows the speed and what's left: "Sending 3 files · 62 % · 88 MB/s · 12 s left" (direction named as always, never upload/download).
 - Paused: the fill stays, dimmed, "Paused". Stopped or failed: it turns red for a moment, then the row shows the red "!" (section 3). Done: a short bright ember sweep, then it fades and the unseen count shows as usual.
 - The PC's device list does the same, and its taskbar button keeps its own progress as now.
+- Mockup approved by the user (23 Dec, home_states.png): sending fill at 62 % with the percent on the right, unseen glow with the ember count pill, paused fill dimmed, offline dimmed. Build it as shown.
