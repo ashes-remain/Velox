@@ -48,3 +48,8 @@ Carried over from v0.2.1 (not built there): the pre-test question for a PC witho
 - Nothing online at all: a short line "No devices online right now" above the fold, so the screen isn't empty.
 - The PC's device list does the same.
 - Check on the device after the build (agreed): if the line sits over the bright part of the V and is hard to read, make its text a touch brighter (never a background). Wording stays "Show offline devices (3)" unless it feels long on the device; "Offline (3)" is the fallback.
+
+## 6. Wi-Fi Direct: wait for the old group to really be gone (from the review questions, 23 Dec)
+- Now (0.2.1): before a new group, Velox asks Android to remove the old one and waits for its "done" (up to 4 s) plus 0.8 s, and keeps at least 4 s after the last group ended. A fixed pause, not a check.
+- Fix: after removeGroup, ask Android for the group info until there's none (and the Wi-Fi Direct state is idle), up to ~6 s, then create the new group. Log how long it took. Keep the 4 s minimum only as a floor.
+- Same check on the joining side before it joins a new group.
