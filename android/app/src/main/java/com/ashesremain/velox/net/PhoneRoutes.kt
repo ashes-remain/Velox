@@ -1253,7 +1253,9 @@ object PhoneHotspot {
     /** The band Android opened the local hotspot on ("5", "2.4", or "" when it doesn't say). */
     fun lohsBand(): String = try {
         if (Build.VERSION.SDK_INT < 30) "" else {
-            val b = reservation?.softApConfiguration?.band ?: 0
+            // getBand() isn't public on every Android: read it if it's there.
+            val c = reservation?.softApConfiguration
+            val b = try { c?.javaClass?.getMethod("getBand")?.invoke(c) as? Int ?: 0 } catch (_: Throwable) { 0 }
             when { b == 0 -> ""; b and 2 != 0 && b and 1 == 0 -> "5"; b == 1 -> "2.4"; else -> "" }
         }
     } catch (_: Throwable) { "" }

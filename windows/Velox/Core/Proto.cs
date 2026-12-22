@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.1.25";
+    public const string Version = "0.2.0";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;

@@ -126,6 +126,7 @@ public static class Node
     {
         if (_started) return;
         _started = true;
+        Dbg.Load();
         Settings.Load();
         MyId = Settings.Get("id");
         MyHw = HwId();
@@ -176,7 +177,28 @@ public static class Node
     public static bool ShouldDial(Peer p) => p.Control == null && !p.Dialing &&
         (string.CompareOrdinal(MyId, p.Id) < 0 || Proto.NowMs() - Interlocked.Read(ref p.LostAt) > 5000);
 
-    public static void SetName(string n) { MyName = n; Settings.Set("name", n); }
+    /// <summary>The rename pen: the new name here, and the other devices update at once.</summary>
+    public static void SetName(string n)
+    {
+        if (n == MyName) return;
+        // Old names of this PC: an old entry under one of them is this PC itself, never listed.
+        var old = Settings.Get("my_old_names");
+        Settings.Set("my_old_names", string.Join("|", old.Split('|', StringSplitOptions.RemoveEmptyEntries).Append(MyName).Distinct().TakeLast(10)));
+        MyName = n; Settings.Set("name", n);
+        foreach (var p in PeerMap.Values) if (p.Control != null) Send(p, Proto.Obj(("t", "name"), ("name", n)));
+        Dbg.Log("pc", "renamed to " + n);
+        Publish();
+    }
+
+    /// <summary>An entry that is really this PC (its hardware, or one of its old names on Windows), never listed.</summary>
+    static bool IsMe(Peer p)
+    {
+        if (p.Id == MyId) return true;
+        if (MyHw.Length > 0 && Settings.Get("hw_" + p.Id) == MyHw) return true;
+        if (p.Plat == "windows" && !p.Online && (p.Name == MyName || Settings.Get("my_old_names").Split('|').Contains(p.Name))) return true;
+        if (p.Id.StartsWith("bt-") && MyId.Replace("-", "").StartsWith(p.Id[3..])) return true;
+        return false;
+    }
 
     public static void Bg(Action a, string name = "velox")
     {
@@ -194,9 +216,10 @@ public static class Node
         var real = PeerMap.Values.Where(p => !p.Id.StartsWith("bt-")).ToList();
         var sorted = PeerMap.Values
             .Where(p => !p.Id.StartsWith("bt-") || !real.Any(r => r.Id.Replace("-", "").StartsWith(p.Id[3..])))
-            // Never list this PC itself (an old identity of it, or its own Bluetooth signal).
-            .Where(p => !(p.Plat == "windows" && p.Name == MyName && !p.Online))
-            .OrderBy(p => p.Online ? 0 : p.BtNearby ? 1 : 2).ThenBy(p => p.Name).ToList();
+            // Never list this PC itself (an old identity of it, an old name, or its own Bluetooth signal).
+            .Where(p => !IsMe(p))
+            // v0.2.0: found over Bluetooth only counts as online (marked with the Bluetooth icon).
+            .OrderBy(p => p.Online || p.BtNearby ? 0 : 2).ThenBy(p => p.Name).ToList();
         foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
         {
@@ -612,6 +635,17 @@ public static class Node
         switch (t)
         {
             case "ka": break;
+            // v0.2.0
+            case "name":
+            {
+                var nn = Proto.S(j, "name");
+                if (nn.Length > 0 && nn != p.Name) { p.Name = nn; Publish(); History.Changed(p); }
+                break;
+            }
+            case "card": break;   // a phone's hosting report card: phones use it between themselves
+            case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))))); break;
+            case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
+            case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name); break;
             case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;
             case "pong":
                 if (Pings.TryGetValue(Proto.I(j, "n"), out var pt))
@@ -676,17 +710,20 @@ public static class Node
                 break;
             case "update_please":
             {
-                // The other device runs a newer Velox and asks this PC to update: the update bar opens Releases here.
+                // The other device runs a newer Velox and asks this PC to update. v0.2.0: the update is always the
+                // newest release on GitHub (checked now), never the asking device's version.
                 var v = Proto.S(j, "ver");
                 if (Logs.NewerThan(v, Proto.Version))
                 {
-                    if (Logs.Newer == null || Logs.NewerThan(v, Logs.Newer)) Logs.Newer = v;
-                    p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (tap the yellow bar to download it)"));
+                    p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (the yellow bar downloads the newest release)"));
+                    Logs.CheckUpdate(0);
                 }
                 break;
             }
             case "clean_done": Complete("clean:" + p.Id); break;
-            case "log_req": cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); break;
+            case "log_req":
+                Bg(() => { cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); Logs.SaveOwn(p); }, "log");
+                break;
             case "log_resp": Complete("log:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
@@ -717,19 +754,8 @@ public static class Node
         p.Add(e);
     }
 
-    /// <summary>
-    /// Deletes a message here. Your own message is deleted on the other device too (now, or when it's back).
-    /// </summary>
-    public static void DeleteText(Peer p, TextItem t)
-    {
-        p.Remove(t);
-        if (!t.Mine || t.Pending) return;
-        if (!Send(p, Proto.Obj(("t", "msg_delete"), ("id", t.Id))))
-        {
-            var q = Settings.Get("mdel_" + p.Id);
-            Settings.Set("mdel_" + p.Id, q.Length == 0 ? t.Id : q + "," + t.Id);
-        }
-    }
+    /// <summary>Deletes a message on this PC only (v0.2.0: only "Clear chat" affects both devices).</summary>
+    public static void DeleteText(Peer p, TextItem t) => p.Remove(t);
 
     /// <summary>Deletes of your own messages made while the other device was away.</summary>
     static void FlushDeletes(Peer p)

@@ -347,7 +347,9 @@ public static class Sender
                 History.Touch();
                 return;
             }
-            if (t == "wait" || t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
+            // The card says why it's waiting (v0.2.0).
+            if (t == "wait") { var why = Proto.S(reply, "why"); ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer"); Thread.Sleep(2000); continue; }
+            if (t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
             p.OfferOutstanding = false;
             Fail(ev, Proto.S(reply, "reason", "Declined"));
             return;
@@ -494,6 +496,8 @@ public static class Sender
                     return;
                 }
                 // Keep the record: the phone keeps its half-file, and both get "Continue?" next time.
+                // A failing send tells the receiver (v0.2.0): its card ends too, instead of waiting for bytes.
+                Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err)));
                 ev.Status = "Interrupted: " + err; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
                 ev.Detail = $"you'll be asked to continue when {p.Name} is back";
                 return;
@@ -681,7 +685,8 @@ public static class Receiver
         if (Active.ContainsKey(xfer)) return;
         if (Node.ActiveBulk > 0 || (p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
-            cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer))); return;
+            var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
+            cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", why))); return;
         }
         try
         {
@@ -794,19 +799,9 @@ public static class Receiver
             if (!shown) p.Add(inc.Ev);
             Resume.SaveIn(inc);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
-            // Watchdog: accepted but nothing arrives for 10 s → say so (the two cards must agree), and log it.
-            var evW = inc.Ev; var accAt = Proto.NowMs();
-            Node.Bg(() =>
-            {
-                Thread.Sleep(10_000);
-                if (!evW.Finished && !evW.Paused && Interlocked.Read(ref evW.Done) <= total - need)
-                {
-                    Dbg.Log("xfer", $"accepted {Fmt.Size(need)} from {p.Name} {(Proto.NowMs() - accAt) / 1000} s ago, nothing has arrived yet");
-                    evW.Status = $"Waiting for {p.Name} to start sending…"; evW.Refresh();
-                    while (!evW.Finished && Interlocked.Read(ref evW.Done) <= total - need) Thread.Sleep(500);
-                    if (!evW.Finished && evW.Status.StartsWith("Waiting for")) { evW.Status = "Receiving"; evW.Refresh(); }
-                }
-            }, "xfer-watchdog");
+            // Watchdog (v0.2.0, ghost transfers): nothing arriving for 10 s says so; for 30 s it checks with the sender,
+            // and a transfer the sender no longer has ends as "Stopped" (the resume record stays).
+            Node.Bg(() => Watch(p, inc, total - need), "xfer-watchdog");
             Node.Bg(() =>
             {
                 int n = 0;
@@ -932,6 +927,49 @@ public static class Receiver
             ("datesFailed", inc.DatesFailed), ("renamed", inc.Renamed), ("error", ok ? null : "incomplete")));
     }
 
+    static void Watch(Peer p, Incoming inc, long baseBytes)
+    {
+        var ev = inc.Ev;
+        long last = Interlocked.Read(ref ev.Done), since = Proto.NowMs(); bool said = false;
+        while (Volatile.Read(ref inc.Finished) == 0)
+        {
+            Thread.Sleep(1000);
+            long d = Interlocked.Read(ref ev.Done);
+            if (d != last || ev.Paused)
+            {
+                last = d; since = Proto.NowMs();
+                if (said && !ev.Finished && ev.Status.StartsWith("Waiting for")) { ev.Status = "Receiving"; ev.Refresh(); said = false; }
+                continue;
+            }
+            long quiet = Proto.NowMs() - since;
+            if (quiet >= 10_000 && !said)
+            {
+                said = true;
+                Dbg.Log("xfer", $"nothing from {p.Name} for {quiet / 1000} s");
+                ev.Status = d <= baseBytes ? $"Waiting for {p.Name} to start sending…" : $"Waiting for {p.Name}…"; ev.Refresh();
+            }
+            if (quiet >= 30_000)
+            {
+                var t = Node.Expect("alive:" + inc.Xfer);
+                bool asked = Node.Send(p, Proto.Obj(("t", "xfer_alive"), ("xfer", inc.Xfer)));
+                var a = asked ? Node.Await("alive:" + inc.Xfer, t, 6000) : null;
+                if (!asked) Node.Pending.TryRemove("alive:" + inc.Xfer, out _);
+                if (a != null && Proto.B(a, "alive")) { Dbg.Log("xfer", $"{p.Name} still has it: waiting on"); since = Proto.NowMs(); continue; }
+                Dbg.Log("xfer", $"{p.Name} {(a == null ? "didn't answer" : "no longer has it")}: stopping (the record stays to continue later)");
+                Fail(inc, "Stopped: nothing arrived for 30 s", notifyPeer: asked);
+                return;
+            }
+        }
+    }
+
+    /// <summary>The sender's transfer failed on its side: end this card now (the half-files and the record stay).</summary>
+    public static void Stopped(string xfer, string reason, string who)
+    {
+        if (!Active.TryGetValue(xfer, out var inc)) return;
+        Dbg.Log("xfer", $"{who} stopped sending ({reason})");
+        Fail(inc, $"Stopped on {who}" + (reason.Length > 0 ? ": " + reason : ""), notifyPeer: false);
+    }
+
     static void Fail(Incoming inc, string msg, bool notifyPeer = true)
     {
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
@@ -947,7 +985,7 @@ public static class Receiver
             inc.Ev.Detail = $"kept {Fmt.Size(Interlocked.Read(ref inc.Ev.Done))}; you'll be asked to continue";
         }
         inc.Ev.SetPaused(false);
-        inc.Ev.Status = cancelled ? msg : "Interrupted: " + msg;
+        inc.Ev.Status = cancelled || msg.StartsWith("Stopped") ? msg : "Interrupted: " + msg;
         inc.Ev.Finished = true; inc.Ev.Ok = false; inc.Ev.EndMs = Proto.NowMs();
         History.Touch();
         if (notifyPeer) Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", false), ("error", msg)));

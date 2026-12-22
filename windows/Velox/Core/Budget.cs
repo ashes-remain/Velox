@@ -110,11 +110,45 @@ public static class Budget
 public static class Dbg
 {
     static readonly LinkedList<string> Lines = new();
+    /// <summary>v0.2.0: also written to a file per day (kept for a day), so it survives restarts, Quit and updates.</summary>
+    static readonly System.Collections.Concurrent.BlockingCollection<string> Disk = new();
+    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "logs");
+    static int _started;
+
+    /// <summary>Reads what earlier runs wrote (today and yesterday, the last ~1500 lines) and starts the file writer.</summary>
+    public static void Load()
+    {
+        if (Interlocked.Exchange(ref _started, 1) == 1) return;
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            foreach (var f in Directory.GetFiles(Dir, "vlx-*.log"))
+                if (DateTime.Now - File.GetLastWriteTime(f) > TimeSpan.FromHours(26)) try { File.Delete(f); } catch { }
+            var today = $"vlx-{DateTime.Now:yyyyMMdd}.log";
+            var old = Directory.GetFiles(Dir, "vlx-*.log").OrderBy(f => f)
+                .SelectMany(f => File.ReadAllLines(f).Select(l => (Path.GetFileName(f) == today ? "" : Path.GetFileName(f).Substring(4, 8) + " ") + l)).ToList();
+            lock (Lines)
+            {
+                var now = Lines.ToList(); Lines.Clear();
+                foreach (var l in old.Skip(Math.Max(0, old.Count - 1500))) Lines.AddLast(l);
+                if (old.Count > 0) Lines.AddLast($"{DateTime.Now:HH:mm:ss.fff} [log] ──── Velox started again (lines above are from before) ────");
+                foreach (var l in now) Lines.AddLast(l);
+                while (Lines.Count > 3000) Lines.RemoveFirst();
+            }
+        }
+        catch { }
+        new Thread(() =>
+        {
+            foreach (var l in Disk.GetConsumingEnumerable())
+                try { File.AppendAllText(Path.Combine(Dir, $"vlx-{DateTime.Now:yyyyMMdd}.log"), l + "\n"); } catch { }
+        }) { IsBackground = true, Name = "log-file" }.Start();
+    }
 
     public static void Log(string tag, string msg)
     {
         var l = $"{DateTime.Now:HH:mm:ss.fff} [{tag}] {msg}";
-        lock (Lines) { Lines.AddLast(l); while (Lines.Count > 1500) Lines.RemoveFirst(); }
+        lock (Lines) { Lines.AddLast(l); while (Lines.Count > 3000) Lines.RemoveFirst(); }
+        try { Disk.Add(l); } catch { }
     }
 
     public static string Text()

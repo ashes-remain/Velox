@@ -61,39 +61,55 @@ public static class Logs
     static int _downloading;
 
     /// <summary>
-    /// Downloads the newest Velox for Windows straight into Downloads\Velox (the file, not the Releases page) and
-    /// shows it in Explorer. [say] gets the progress. Falls back to the page if GitHub can't be reached.
+    /// v0.2.0: the newest release from GitHub's public release feed (not the API: its ~60 checks an hour are shared by
+    /// every device on one connection). Returns its tag ("v0.2.0-beta") or null.
+    /// </summary>
+    static async Task<string?> NewestTag(HttpClient http)
+    {
+        var xml = await http.GetStringAsync("https://github.com/ashes-remain/Velox/releases.atom");
+        string? best = null;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(xml, "/releases/tag/(v[0-9][^\"<>/]*)"))
+        {
+            var t = m.Groups[1].Value;
+            if (best == null || NewerThan(Ver(t), Ver(best))) best = t;
+        }
+        return best;
+    }
+
+    /// <summary>"v0.2.0-beta" → "0.2.0".</summary>
+    public static string Ver(string tag) => tag.TrimStart('v').Split('-')[0];
+
+    /// <summary>The newest release's tag, from the last check.</summary>
+    public static volatile string? NewestTagName;
+
+    /// <summary>
+    /// Downloads the newest Velox for Windows (always the newest release, never "the next one" or another device's
+    /// version) straight into Downloads\Velox and shows it in Explorer. The link is built from the fixed file names.
+    /// The Releases page opens only if the download itself fails, with the reason.
     /// </summary>
     public static void DownloadExe(Action<string> say) => Task.Run(async () =>
     {
         if (Interlocked.Exchange(ref _downloading, 1) == 1) { say("The update is already downloading…"); return; }
+        string? tag = null;
         try
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Velox/" + Proto.Version);
-            var a = JsonNode.Parse(await http.GetStringAsync("https://api.github.com/repos/ashes-remain/Velox/releases?per_page=5")) as JsonArray;
-            string? best = null, url = null, name = null;
-            if (a != null)
-                foreach (var r in a)
-                {
-                    var v = (r?["tag_name"]?.GetValue<string>() ?? "").TrimStart('v').Split('-')[0];
-                    if (best != null && !NewerThan(v, best)) continue;
-                    if (r?["assets"] is JsonArray assets)
-                        foreach (var x in assets)
-                        {
-                            var n = x?["name"]?.GetValue<string>() ?? "";
-                            if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) { best = v; name = n; url = x?["browser_download_url"]?.GetValue<string>(); }
-                        }
-                }
-            if (url == null || name == null || best == null) { say("No Windows file found on GitHub; opening Releases"); OpenReleases(); return; }
-            if (!NewerThan(best, Proto.Version)) { say($"This PC already runs the newest Velox ({Proto.Version})"); return; }
+            tag = await NewestTag(http) ?? NewestTagName;
+            if (tag == null) { say("Couldn't read GitHub's release list; opening Releases"); OpenReleases(); return; }
+            NewestTagName = tag;
+            var best = Ver(tag);
+            if (!NewerThan(best, Proto.Version)) { say($"This PC already runs the newest Velox ({Proto.Version})"); Newer = null; return; }
+            var name = $"Velox-{tag.TrimStart('v')}-win-x64.exe";
+            var url = $"https://github.com/ashes-remain/Velox/releases/download/{tag}/{name}";
             Directory.CreateDirectory(Files.ReceiveRoot);
             var dest = Path.Combine(Files.ReceiveRoot, name);
             var tmp = dest + ".part";
             say($"Downloading Velox {best} into Downloads\\Velox…");
+            Dbg.Log("update", "downloading " + url);
             using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
             {
-                resp.EnsureSuccessStatusCode();
+                if (!resp.IsSuccessStatusCode) throw new Exception($"GitHub answered {(int)resp.StatusCode} for {name}");
                 long total = resp.Content.Headers.ContentLength ?? 0, got = 0; int lastPct = 0;
                 await using var src = await resp.Content.ReadAsStreamAsync();
                 await using (var dst = File.Create(tmp))
@@ -115,29 +131,36 @@ public static class Logs
         finally { Interlocked.Exchange(ref _downloading, 0); }
     });
 
-    /// <summary>A newer Velox on GitHub ("0.1.14"), or null. Checked quietly once at start.</summary>
+    /// <summary>A newer Velox on GitHub ("0.1.14"), or null. Checked quietly at start (and when a device says so).</summary>
     public static volatile string? Newer;
 
-    public static void CheckUpdate() => Task.Run(async () =>
+    public static void CheckUpdate(int delayMs = 5000) => Task.Run(async () =>
     {
         try
         {
-            await Task.Delay(5000);
+            await Task.Delay(delayMs);
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Velox/" + Proto.Version);
-            var a = JsonNode.Parse(await http.GetStringAsync("https://api.github.com/repos/ashes-remain/Velox/releases?per_page=5")) as JsonArray;
-            string? best = null;
-            if (a != null)
-                foreach (var r in a)
-                {
-                    var v = (r?["tag_name"]?.GetValue<string>() ?? "").TrimStart('v').Split('-')[0];
-                    if (NewerThan(v, best ?? Proto.Version)) best = v;
-                }
-            Newer = best;
-            Dbg.Log("update", "latest on GitHub: " + (best ?? "this one"));
+            var tag = await NewestTag(http);
+            NewestTagName = tag;
+            Newer = tag != null && NewerThan(Ver(tag), Proto.Version) ? Ver(tag) : null;
+            Dbg.Log("update", "newest on GitHub: " + (tag ?? "?") + (Newer == null ? " (this one or older)" : ""));
         }
         catch (Exception e) { Dbg.Log("update", "check failed: " + e.Message); }
     });
+
+    /// <summary>"Collect both logs" on the other device: this PC keeps its own copy too.</summary>
+    public static void SaveOwn(Peer p)
+    {
+        try
+        {
+            Directory.CreateDirectory(Files.ReceiveRoot);
+            var f = Path.Combine(Files.ReceiveRoot, $"velox-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            File.WriteAllText(f, $"===== {Node.MyName} (collected by {p.Name}) =====\n{Sections(Dbg.Text(), false)}\n");
+            Dbg.Log("logs", $"saved this PC's log as {Path.GetFileName(f)} (asked by {p.Name})");
+        }
+        catch (Exception e) { Dbg.Log("logs", "save: " + e.Message); }
+    }
 
     /// <summary>"0.1.14" &gt; "0.1.13" (numbers compared, not text).</summary>
     public static bool NewerThan(string a, string b)
