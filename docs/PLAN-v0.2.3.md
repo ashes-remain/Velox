@@ -225,7 +225,7 @@ The user's idea: a big transfer is slow on the router and Wi-Fi Direct is known 
 1. **The transfer keeps running on the router while Wi-Fi Direct is set up next to it.** Today it's paused first and stands still for the whole setup (about 4 s to a PC, 11 s and more between phones).
 2. Link up and answering → a short data check → then the pieces go over it (a pause of about a second).
 3. Setup fails → the transfer never stopped; one log line, nothing in the chat.
-4. After ~10 s: not faster than the router was → back to the router, once.
+4. After ~10 s: slower than the router was → back to the router, once (section 16d).
 5. One automatic try per transfer. After that only the question, by today's rules. So no going back and forth.
 6. The card says it: "Moved to Wi-Fi Direct · 12 → 58 MB/s", with [Back to the router]; pressing that counts as a pick by hand.
 7. When the transfer ends the link closes after the usual idle time and Auto goes on.
@@ -250,9 +250,9 @@ Considered: moving big files (over 200 MB) by itself even with Router picked by 
 - Same for any other route picked by hand.
 
 ### 16d. Moved by itself, and Wi-Fi Direct turns out slower (user, 21:53)
-- **The check:** the router's speed over the last ~10 s before the move against Wi-Fi Direct's from second 3 to 13 (the first 3 s are speeding up). At least 10 % faster → it stays. Slower or about the same → back to the router: it's the simpler link.
+- **The check:** the router's speed over the last ~10 s before the move against Wi-Fi Direct's from second 3 to 13 (the first 3 s are speeding up). **Any gain → it stays (user, 21:55: "even if it's 5 megabytes more")**, as long as nobody loses internet. Only below the router's speed → back to the router. No 10 % margin.
 - **Going back is quick** (about a second): the router link was never closed. Pieces already sent stay sent. Then Wi-Fi Direct is closed, so the radio doesn't hop and the battery rests.
 - **It says so, in one line on the card:** "Back on the router: Wi-Fi Direct was slower here (9 against 12 MB/s)".
 - **It learns:** the next transfer with this device on this network starts and stays on the router. Forgotten after 24 h, on another network or channel, or when a test the user starts says otherwise (the user's rule in section 3: a manual test always replaces it).
-- **Good at first, bad later** (someone walks away): under the router's earlier speed for 15 s → back to the router, once.
+- **Good at first, bad later** (someone walks away): under the router's earlier speed for 15 s in a row → back to the router, once. A dip of a few seconds doesn't count.
 - After going back, no more moves by itself in that transfer. At most two moves in total: there and back.
