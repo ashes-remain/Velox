@@ -58,3 +58,20 @@ Worked: the join pop-up stayed until joined (46 s, by hand); every old group was
 - **Agreed (user, 11:39): the same link is measured once.** Only when Velox can see it's the same: same host, joined as ordinary Wi-Fi both times, same channel, same test. The result shows for both ("Wi-Fi Direct joined as Wi-Fi: same link as this hotspot, measured once"). Any difference: measured again.
 - Android's local hotspot is a fallback, tried only when the host's 5 GHz group doesn't work.
 - Show "about N min left" during a test.
+
+## 4. A faster deep test (user, 23 Dec 11:40): cut only what can't make a step fail
+Every wait in the test was checked against the logs of 22 and 23 Dec. The user's own time at a pop-up is never touched.
+
+**Cut**
+- **Joining a Wi-Fi Direct group: tell Android the group's exact channel.** `joinP2p` builds its config without a frequency, so Android scans every channel: the S9 needs 9.9-11.5 s to join, and the RM11 never got there in 20 s (3 of 3). Android's docs for `setGroupOperatingFrequency`: a joining phone then scans only that frequency. We already get it (`p2p_ready.freq`); add `freq` to `p2p_join` and the QR. Expected: a few seconds. **It may also be the fix for the RM11 joining the S9's group (section 2)**; unproven, so the join-as-Wi-Fi fallback stays. If Android refuses the exact channel, once more without it.
+- **Repeating the router's channel for a group:** 10 repeats after an "internal error" in the logs, none ever worked (4 s each). One repeat after 2 s instead of two after 4 s. Saves about 6 s each time it happens.
+- **TDLS:** all five rounds (37 s) even when it's clearly slower. After its first counted round: more than 10% slower than the router's 8-stream result → stop there. Saves about 22 s (today); a TDLS that wins runs in full.
+- **Warm-up round (not counted):** 3-4 s each way → 2 s each way, on phones and PC. If the speed is still climbing by more than 15% in the last second, one second more. A link that looks slow (under 15 MB/s) still gets its full round, because that one is the result.
+
+**Kept, on purpose**
+- The counted rounds (3 s each way, 8 → 16 → 16 → 8): shorter ones make the numbers jump, and the winner with them.
+- 4 s after closing a group before making a new one: without it Android gives "internal error" and the group lands on channel 149.
+- Up to 15 s for Wi-Fi to settle after a reconnect before the router is measured: earlier it gave fake low numbers.
+- 3 s after switching TDLS on, the time a hotspot needs to open, the wait for the devices to find each other again (this one gets longer: 6 → 20 s).
+
+**Expected:** about 4-5 min → about 3 min 30 s to 4 min; a phone and a PC about 2 min. Bad days gain the most.
