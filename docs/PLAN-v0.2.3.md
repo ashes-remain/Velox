@@ -138,5 +138,13 @@ Seen: a device's row on the home screen said something about Wi-Fi Direct (the l
 - A test's result doesn't count as unseen and doesn't make the row glow.
 - **Questions (user, 12:08): only the ones that hold something up.** Shown: "Choose how to send" (the transfer waits), "Continue …?" (it's stopped), a join the test or transfer waits for ("Waiting for you to join …"). Not shown: "Switch to a faster route?", "Leave your router?", "Run a speed test?" (the transfer goes on; they stay in the chat).
 - **A running test fills the row like a copy does**, on both devices, with "Speed test · about N min left". It vanishes the moment the test ends, is stopped or fails: no sweep, no leftover line. It must also vanish when the "test ended" message was lost (section 2).
-- Claude's note, to confirm: the fill yes, but the ember glow stays reserved for something unseen, so a glowing row always means "look here".
+- **Agreed (user, 12:11):** no glow during a test. Filling = something is running; glowing = something unseen, come and look.
 - Nothing sent yet: "Online · Router", as now. The route is said in one place only: the badge.
+
+## 10. Speed test results in the chat (user, 23 Dec 12:11, two screenshots)
+Seen: the result card is one block of text; long device names repeat and wrap, so it reads like a paragraph. The user wants it like the speed test page: divided and organized per route, the host beside the route, the speed next to it.
+- Drawings sent 23 Dec, waiting for the user's choice: A = a section per route with a bar per direction; B = a small table (route, to S9, to Red Magic). "Details" opens every way that was tried, per host, with failures and reasons in plain words. Claude's pick: B in the chat, details on tap.
+- In every version: one line per route, the host under or beside it, FASTEST once, no channel numbers or milliseconds outside the details, "1 failed · 1 not tried" at the bottom.
+- The red "… failed" lines around a test's card go into its details; no separate lines in the chat.
+- **Bug on the speed test page:** "both directions about 84.1 MB/s" while it was 104 and 84.1 (and 6.0 for 6.0 / 9.7): it shows the slower one as both. Show both directions. FASTEST must not replace the number.
+- Shorter default names: use the device's own name from Android ("Galaxy Tab S9 Ultra") instead of "Samsung SM-X916B"; a name the user typed always wins.
