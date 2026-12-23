@@ -109,3 +109,23 @@ Problems:
   - The same totals once a day: "Battery (yesterday): …".
 - The self-check card shows today's line in short: "Velox today: about 25 mAh (estimate) · beacon 14 h · 1,900 checks".
 - Decision after a day or two of logs: if Velox's share really is that small (well under 1 % a day), quiet mode stays as it is. Only if it's clearly more do the checks slow to every 5 minutes (with instant checks on screen-on, Velox opening, a Wi-Fi change, the beacon seeing a known device, or a Bluetooth request).
+
+## 13. PC: install itself, start with Windows, live in the tray (user, 23 Dec)
+Today (checked in code): the PC app is portable only. It runs from wherever the exe is (often Downloads), never copies itself anywhere, has no tray icon and nothing that starts it with Windows. Updates download a new exe but don't swap the running one (planned since 0.2.0).
+
+**Install (one copy, a fixed place)**
+- First run from anywhere else: a small card "Install Velox on this PC" [Install] [Keep it portable]. Install copies the exe to `%LocalAppData%\Programs\Velox\Velox.exe` (per user, no admin prompt, the place VS Code, Discord and others use), adds a Start menu shortcut, an entry in Windows' installed apps (uninstall removes the copy, the shortcut, the start-with-Windows entry and, if you say so, its data), then restarts from there. The downloaded exe can be deleted.
+- (ProgramData is for shared data, not programs, and Program Files needs admin: both rejected unless the user prefers them.)
+- Updates: the installed copy downloads the new exe next to itself and swaps on the next restart (closes, replaces, starts again), so the start-with-Windows entry keeps pointing at the right file.
+- Settings and logs stay in `%AppData%\Velox` as now.
+
+**Start with Windows**
+- A switch, offered once after installing ("Start Velox with Windows, in the tray?" [Yes] [No]) and in Settings: writes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` → `"…\Velox.exe" --tray`. Only for the installed copy (a portable copy can't promise its path).
+- `--tray`: starts hidden in the tray, beacon and discovery on, no window.
+
+**The tray**
+- Minimize and the window's ✕ both send Velox to the tray (first time: a short toast "Velox is still running in the tray"). The taskbar button goes away while it's there.
+- The tray icon: the V. Unseen messages: the ember dot on the icon (section 3's look). A transfer: the tooltip shows progress ("Sending to S9 · 62 % · 88 MB/s").
+- Left-click: open. Right-click menu: Open Velox · Send files to… (devices online) · Quit.
+- Quit (tray menu or the window's menu) means quit, as on the phone: everything closes; with "start with Windows" on, it comes back only at the next sign-in.
+- Notifications keep working from the tray (Windows toasts as now).
