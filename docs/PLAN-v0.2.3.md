@@ -74,7 +74,7 @@ Every wait in the test was checked against the logs of 22 and 23 Dec. The user's
 - Up to 15 s for Wi-Fi to settle after a reconnect before the router is measured: earlier it gave fake low numbers.
 - 3 s after switching TDLS on, the time a hotspot needs to open, the wait for the devices to find each other again (this one gets longer: 6 → 20 s).
 
-**Expected:** about 4-5 min → about 4 to 4 min 30 s; a phone and a PC about 2 min. Bad days gain the most.
+**Expected (with section 6):** about 4-5 min → about 3 min 30 s; a phone and a PC about 2 min. Bad days gain the most.
 
 ## 5. TDLS against the router: the comparison isn't fair yet (user, 23 Dec 11:43)
 The user: TDLS was faster before; the router had one high number and one low one. Checked, best stream count, MB/s:
@@ -92,3 +92,11 @@ One win each, so nothing may be cut on "TDLS is slower".
 - **Fix:** TDLS off on both phones (and a 3 s wait) before the router rounds; take turns (router, TDLS, TDLS, router) so a changing signal hits both alike; a plain router result well above what the link can relay is labelled "probably already direct". Switch TDLS off after a send or test too, unless it's the kept winner.
 - Show both directions and the average for each, so the user can check the winner.
 - TDLS rounds aren't cut until fair tests show a clear pattern.
+
+## 6. DECISION: TDLS is simply on (user, 23 Dec 11:46-11:48). Replaces the fix in section 5
+Why switch it off at all? Two people sending files are normally in the same room (within Bluetooth range); if they're far apart, Wi-Fi Direct and the hotspot suffer too. Close together, one hop beats two.
+- Between two Android devices on the same router, TDLS is on by default for every transfer, with no test needed first, and it stays on afterwards. If the phones, the router or the distance don't allow it, the data goes through the router as usual.
+- The test measures the router once, with TDLS on: that's what transfers use. No separate plain-router rounds. Saves about 40 s: the whole test about 3 min 30 s (3-4 min).
+- Android never confirms that TDLS is really up. The number tells: near what a relay can reach (about half the link) = "through the router"; well above it = "direct". The result says which.
+- Safety for far apart (same router, different rooms, no Bluetooth): when a router transfer over TDLS stays slow (under 15 MB/s for ~15 s), Velox switches TDLS off once, compares ~5 s, and keeps the faster one for that transfer. Logged, no question to the user.
+- `tdls_<id>` (kept or not from old tests) is no longer used. PCs: unchanged.
