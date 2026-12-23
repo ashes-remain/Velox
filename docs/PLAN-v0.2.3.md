@@ -120,7 +120,7 @@ Why switch it off at all? Two people sending files are normally in the same room
 - Windows has no public call for TDLS. Microsoft's driver documentation leaves room for it "in the IHV component": the Wi-Fi maker's driver does it, or nobody does.
 - TDLS needs only one side to ask; the other side's driver has to answer. Android can ask for any address on the network, a PC's too. **So Velox can try it from the phone, with no Windows code at all.** Never tried: Velox asks only for phones today.
 - MediaTek MT7925 (the likely SuperX family, model to be confirmed): works on Linux since a fix in 2026, about 750 Mbit/s (94 MB/s) direct with a Samsung phone that started it by itself. Before the fix it dropped to 6 Mbit/s. MediaTek has its own TDLS code in its closed driver; whether the Windows driver answers isn't documented anywhere we found.
-- Intel AC 8260 (Dell): not Wi-Fi Alliance certified for TDLS; driver out of support. Don't expect it.
+- Intel AC 8260 (Dell): not Wi-Fi Alliance certified for TDLS; driver out of support. **But (user, 24 Dec 00:02): all six Intel driver files on the Dell (Netwtw02, 04, 04, 06, 06, 08) contain the word TDLS**, so the driver knows it. Whether it's switched on and answers a phone isn't known: worth the test after all. Only matters while the Dell is on Wi-Fi: on a cable it has no Wi-Fi link to the router to shortcut.
 - Windows 11's second Wi-Fi connection (dual-STA) keeps the primary's network company during roaming; the docs give apps no way to choose another network for it. Not a way out for now; log whether the PC has it.
 
 **Plan**
@@ -267,3 +267,4 @@ Agreed for v0.2.0: "⋮ menu on every chat item". On the PC only file cards and 
   - **On an empty place in the bubble** (or ⋮): the menu for the whole message: Copy all, Delete.
   - Now on the PC: dragging with a mouse works, but a long press by finger anywhere opens the whole-message menu with a grey Copy, so with a finger no part can be taken at all. The phone already selects a word by long press; its quick tap on the words opens the whole-message menu: that moves to the empty place and ⋮.
   - WPF has no finger handles of its own: draw them (ember, big enough for a finger). A selection stays until a tap elsewhere.
+- **Bug: line breaks get lost when a message is copied on the PC (24 Dec 00:02).** Three commands sent from the phone arrived as three lines, but pasted into Command Prompt as one ("driversreg query"). Text from a phone ends its lines with LF only; Command Prompt and some older programs drop that. Copy, Copy all, Ctrl+C and every "Copy log" must put CR+LF on the clipboard.
