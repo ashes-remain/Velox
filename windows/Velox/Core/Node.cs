@@ -531,8 +531,9 @@ public static class Node
             if (st == p.SentState) continue;
             p.SentState = st;
             bool mset = p.ManualRoute != p.SentManual;
+            if (mset) Interlocked.Exchange(ref p.ManualAt, Proto.NowMs());
             p.SentManual = p.ManualRoute;
-            cc.Send(Proto.Obj(("t", "route_state"), ("route", p.ActiveRoute ?? ""), ("manual", p.ManualRoute ?? ""), ("mset", mset), ("how", p.LinkHow), ("freq", p.LinkFreq)));
+            cc.Send(Proto.Obj(("t", "route_state"), ("route", p.ActiveRoute ?? ""), ("manual", p.ManualRoute ?? ""), ("mset", mset), ("how", p.LinkHow), ("freq", p.LinkFreq), ("mat", Interlocked.Read(ref p.ManualAt))));
         }
     }
 
@@ -540,8 +541,10 @@ public static class Node
     {
         var r = Proto.S(j, "route");
         p.PeerRoute = r.Length > 0 ? r : null;
-        if (Proto.B(j, "mset"))
+        // After being apart, the pick made last counts (the two route menus could differ after a restart).
+        if (Proto.B(j, "mset") || Proto.L(j, "mat") > Interlocked.Read(ref p.ManualAt) + 2000)
         {
+            Interlocked.Exchange(ref p.ManualAt, Math.Max(Proto.L(j, "mat"), Interlocked.Read(ref p.ManualAt)));
             var m = Proto.S(j, "manual");
             string? manual = m.Length > 0 ? m : null;
             if (manual != p.ManualRoute) { p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }

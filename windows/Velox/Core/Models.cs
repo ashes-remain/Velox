@@ -409,6 +409,8 @@ public sealed class Peer : Notify
     public volatile int LinkFreq;
     public volatile string SentState = "";
     public volatile string? SentManual;
+    /// <summary>When the pick by hand was made: after being apart, the newer one counts on both devices.</summary>
+    public long ManualAt;
     /// <summary>Notes that happened while the other device was away: sent when it's back.</summary>
     public readonly System.Collections.Concurrent.ConcurrentQueue<string> PendingNotes = new();
     /// <summary>Test log lines the other device hasn't got yet.</summary>

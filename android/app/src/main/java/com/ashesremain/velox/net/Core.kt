@@ -193,6 +193,8 @@ class Peer(val id: String) {
     @Volatile var sentState: String = ""
     /** The pick by hand as last agreed with the other device (only a change of it is passed on). */
     @Volatile var sentManual: String? = null
+    /** When that pick was made: after being apart, the newer pick counts on both devices (v0.2.2). */
+    @Volatile var manualAt = 0L
     /** Messages and transfers from this device you haven't seen (a batch counts once). */
     @Volatile var unread = 0
     /** The PC said its link closes 5 min after the last transfer (it's offline while the link is open). */
@@ -429,8 +431,9 @@ object Core {
             if (st == p.sentState) continue
             p.sentState = st
             val mset = p.manualRoute != p.sentManual
+            if (mset) p.manualAt = now()
             p.sentManual = p.manualRoute
-            cc.send(Proto.obj("t" to "route_state", "route" to (p.activeRoute ?: ""), "manual" to (p.manualRoute ?: ""), "mset" to mset, "how" to p.linkHow, "freq" to p.linkFreq))
+            cc.send(Proto.obj("t" to "route_state", "route" to (p.activeRoute ?: ""), "manual" to (p.manualRoute ?: ""), "mset" to mset, "how" to p.linkHow, "freq" to p.linkFreq, "mat" to p.manualAt))
         }
     }
 
@@ -438,7 +441,9 @@ object Core {
     private fun onRouteState(p: Peer, j: JSONObject) {
         p.peerRoute = j.optString("route").ifEmpty { null }
         // Only a pick the other device just made changes ours (never an old value sent for another reason).
-        if (j.optBoolean("mset")) {
+        // After being apart, the pick made last counts (a phone opened again showed Auto while the PC kept the pick).
+        if (j.optBoolean("mset") || j.optLong("mat") > p.manualAt + 2_000) {
+            p.manualAt = maxOf(j.optLong("mat"), p.manualAt)
             val manual = j.optString("manual").ifEmpty { null }
             if (manual != p.manualRoute) { p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
             p.sentManual = manual

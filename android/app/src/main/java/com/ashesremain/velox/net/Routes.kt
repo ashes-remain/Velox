@@ -551,11 +551,11 @@ object Routes {
     } catch (_: Exception) { emptyList() }
 
     /** The channel (MHz) of this phone's own Wi-Fi network, the one with a router: never the side link Velox joined. */
-    fun routerFreq(): Int = try {
+    fun routerFreq(side: Network? = RouteSwitch.sideNetwork()): Int = try {
         if (Build.VERSION.SDK_INT < 31) Platform.linkInfo().optInt("freq")
         else cm().allNetworks.mapNotNull { n ->
             val c = cm().getNetworkCapabilities(n)
-            if (c == null || !c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) null
+            if (n == side || c == null || !c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) null
             else (c.transportInfo as? android.net.wifi.WifiInfo)?.frequency
         }.firstOrNull { it > 0 } ?: 0
     } catch (_: Exception) { 0 }
@@ -972,6 +972,7 @@ object RouteSwitch {
     fun hotspotFreq(): Int = joined?.freq() ?: 0
     /** Joined next to the phone's own Wi-Fi, not instead of it. */
     fun sideBySide() = joined?.inMemory == true
+    fun sideNetwork(): Network? = if (joined?.inMemory == true) joined?.network else null
 
     /** "Leave your router for this transfer": the phone's whole Wi-Fi moves onto the PC's hotspot. False: as it was. */
     fun moveFully(p: Peer): Boolean {
@@ -979,7 +980,7 @@ object RouteSwitch {
         // The PC keeps its hotspot open while this phone is between networks.
         Core.sendAny(p, Proto.obj("t" to "route_hold", "ms" to 240_000))
         val old = joined; joined = null
-        p.routeFactory = null
+        p.routeFactory = null; p.routeIp = null
         old?.leave()
         Thread.sleep(1500)
         fun use(jn: Routes.Joined): Boolean {

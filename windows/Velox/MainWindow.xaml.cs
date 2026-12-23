@@ -730,6 +730,7 @@ public partial class MainWindow : Window
             Hide();
             if (!Settings.GetBool("tray_told", false)) { Settings.SetBool("tray_told", true); ToastText("Velox is still running", "It's next to the clock. Quit from its menu there."); }
         };
+        Closed += (_, _) => CloseTray();
         IsVisibleChanged += (_, _) => Seen();
         StateChanged += (_, _) => Seen();
         Seen();

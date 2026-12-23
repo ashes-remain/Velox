@@ -164,6 +164,8 @@ fun VeloxUi(act: MainActivity) {
                     is Screen.Test -> Chat(act, s.peerId, onBack = { screen = Screen.Home }, startTest = true)
                     Screen.Prefs -> Prefs(act, onBack = { screen = Screen.Home })
                 }
+                // The join pop-up shows wherever you are in Velox (v0.2.2), not only in the chat.
+                if (screen == Screen.Home || screen == Screen.Prefs) Box(Modifier.align(Alignment.TopCenter).padding(top = 60.dp).widthIn(max = 560.dp)) { ManualJoinBanner() }
             }
         }
     }
