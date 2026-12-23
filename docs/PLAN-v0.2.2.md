@@ -128,3 +128,13 @@ Today (checked in code): the PC app is portable only. It runs from wherever the 
 - The window's ✕ sends Velox to the tray by default, and Velox keeps running. The first time, a short toast: "Velox is still running in the tray. Quit from its menu." A switch in Settings: "Close button: Hide to tray / Quit Velox".
 - The tray icon (always there while Velox runs): the V; the ember dot for unseen messages; the tooltip shows a transfer ("Sending to S9 · 62 % · 88 MB/s"). Left-click opens; right-click: Open Velox · Quit.
 - Quit (tray or menu) means quit, as on the phone. With "start with Windows" on, it's back only at the next sign-in.
+
+### 10b. Second 0.2.1 log (Red Magic + SuperX, 23 Dec 08:51)
+Worked:
+- The PC renamed its hotspot for Velox ("hotspot named Velox-SuperX_HS for Velox (yours: SuperX_HS)") and started it on 5 GHz.
+- The phone joined Velox-SuperX_HS by itself in 22 s, no pop-up needed: Save prompt answered "saved" but Android didn't move off the router within 10 s; the automatic way (in-memory join) then saw it on 5180 MHz and joined in 11 s. The right PC was confirmed. Transfer ran (08:51:44–08:52:28).
+To fix / look at:
+- **When Android says "saved", join right away the automatic way** instead of waiting 10 s for it to hop (it doesn't while the router has internet). Saves ~10 s on every hotspot switch.
+- **"Eyad RM11 has no internet with the link up"** on the PC hotspot, although the PC hotspot is meant to share its internet. The PC was on a different network this time (192.168.100.x). Check which connection Windows shares (the tethering manager is made from the internet profile at start) and log it: "sharing <network>'s internet". If the phone has none, say so on the phone ("No internet on Velox-SuperX_HS while the transfer runs").
+- The route tag is inserted mid-word in the log header too ("rm[Hotspot] net_data0", "Wi-Fi 3 (Wire[Hotspot] less80211)"): the header lines must never get tags (with the fix in section 10).
+- Still to check: Windows shows "SuperX_HS" again after Velox turns the hotspot off.
