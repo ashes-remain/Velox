@@ -1,7 +1,7 @@
 # Velox v0.2.2: notes for the next build
 
 The single source for v0.2.2. Anything decided in chat goes here; if a note and this file disagree, this file wins.
-Started 23 Dec 2026 while testing v0.2.1-beta. **Status:** notes only. Building starts when the owner says "build".
+Started 23 Dec 2026 while testing v0.2.1-beta. **Status:** notes closed (23 Dec, 08:42), one build. Test results from 0.2.1 may still move items between "must" and "can wait" before building. Building starts when the owner says "build".
 
 Carried over from v0.2.1 (not built there): the pre-test question for a PC without a cable, the 10-minute idle revert to the router, the once-per-device saved-network cleanup, numbered mirrored lines.
 
