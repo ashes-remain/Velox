@@ -375,11 +375,11 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 All fields are optional: an older Velox ignores them.
 - `offer.title`: the batch's name as the sender shows it (the folder, or "first file + 2 more").
 - `pause.moving` ("Wi-Fi Direct"): the pause is Velox moving the transfer to that route, not the user's. The next `pause {on:false}` or resume clears it.
-- `route_hold {ms}` (phone → PC): the phone's join pop-up is open; the PC's setup limit stands still. Repeated while it's open; 0 ends it.
+- `route_hold {ms}` (phone → PC): the phone is moving its whole Wi-Fi onto the PC's hotspot ("Leave your router"), so the PC keeps the hotspot open for up to `ms` (4 min) while the phone is between networks. It ends when the phone connects over the hotspot.
 - `route_state.mat`: when the route was picked by hand (ms). After being apart, the newer pick counts on both devices.
 - Discovery `q: 1`: every device answers at once, also one that is keeping quiet to save battery. Sent every 5 s while the home screen is showing, and when a device's network changes.
 - Result entries carry `state`: `ok`, `no_data`, `not_set_up`, `impossible`, `skipped`, `stopped`. Only `ok`, `no_data` and `not_set_up` count for Auto.
-- `p2p_ready.asked`: the joining phone showed its user a prompt, so that time doesn't count as slow.
+- `p2p_ready.asked`: the channel (MHz) Android accepted for the group, 0 if it refused the question. A group that landed elsewhere after a refusal says nothing about whether the phone can host on the router's channel.
 - **Joining:** about 10 s quietly in memory; then the pop-up, with no countdown, until the phone is on the network or someone presses Skip/Cancel on either device. A failure is reported only then.
 - **"Leave your router for this transfer?"**: asked when the phone is on the router and the PC's hotspot at once, on different channels, with 1 GB or more left, under 40 MB/s. After the transfer the phone goes back to the router.
 - **Windows, one Velox at a time:** the running one writes its version to `running.txt`. Opening the same version shows its window; a newer one asks it to close and takes over.
