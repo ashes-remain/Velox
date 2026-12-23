@@ -190,3 +190,5 @@ Found in the code:
 - The yellow "Allow Velox through the firewall" button looks at `fw_done`, which the automatic rule never sets, so it can stay visible when all is fine. Show it only when a rule is missing or blocked.
 - Log at start: network type (Private/Public) per card, Velox's rule yes/no, block rules yes/no.
 - Rules stay on for Private and Public: a Wi-Fi Direct group or hotspot is often marked Public by Windows.
+- User (09:28): the pop-up came only the first time, not with each version, and he allowed it, so the shared rule seems to work across versions. Agreed: Velox checks the firewall's state by itself. Someone who picks the wrong answer must never be left wondering what to do: the line says what's wrong in plain words ("Windows is blocking Velox, so your phone can't reach this PC") with [Fix].
+- PC look with the new wallpaper: approved by the user ("really cool"). Keep it as it is.
