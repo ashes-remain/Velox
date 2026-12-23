@@ -90,3 +90,4 @@ Problems:
 - **Transfers leave no summary in the log.** Add one line per transfer: "Sent 3 files (1.2 GB) to Samsung SM-X916B in 14 s · 88 MB/s · Wi-Fi Direct (joined as Wi-Fi)". Same on the receiver ("Received …").
 - **Header with no Wi-Fi:** the S9's log says "Wi-Fi: link up to 0.0 MB/s" when it's on no network. Say "Wi-Fi: not on a network (Wi-Fi Direct only)".
 - **Old log lines get the route tag in the wrong place:** "07:2[Direct] 5:59.458". The tag is put at a fixed character position, which is wrong once lines start with a date ("20261222 07:25:59…"). Put it after the time, wherever the time is.
+- Result of that 05:39 transfer (user's screenshot): 2 files, 7.82 GB, Red Magic → S9 in 1 min 7 s at 125 MB/s. Its card says "via Hotspot", but it was the S9's Wi-Fi Direct group joined as Wi-Fi: name it that way on the card and in the summary line ("via Wi-Fi Direct · joined as Wi-Fi"), so results stay comparable.
