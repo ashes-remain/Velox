@@ -65,7 +65,7 @@ Every wait in the test was checked against the logs of 22 and 23 Dec. The user's
 **Cut**
 - **Joining a Wi-Fi Direct group: tell Android the group's exact channel.** `joinP2p` builds its config without a frequency, so Android scans every channel: the S9 needs 9.9-11.5 s to join, and the RM11 never got there in 20 s (3 of 3). Android's docs for `setGroupOperatingFrequency`: a joining phone then scans only that frequency. We already get it (`p2p_ready.freq`); add `freq` to `p2p_join` and the QR. Expected: a few seconds. **It may also be the fix for the RM11 joining the S9's group (section 2)**; unproven, so the join-as-Wi-Fi fallback stays. If Android refuses the exact channel, once more without it.
 - **Repeating the router's channel for a group:** 10 repeats after an "internal error" in the logs, none ever worked (4 s each). One repeat after 2 s instead of two after 4 s. Saves about 6 s each time it happens.
-- **TDLS:** all five rounds (37 s) even when it's clearly slower. After its first counted round: more than 10% slower than the router's 8-stream result → stop there. Saves about 22 s (today); a TDLS that wins runs in full.
+- ~~TDLS: stop early when it's slower~~ **Withdrawn (user, 11:43), see section 5.** TDLS always runs in full.
 - **Warm-up round (not counted):** 3-4 s each way → 2 s each way, on phones and PC. If the speed is still climbing by more than 15% in the last second, one second more. A link that looks slow (under 15 MB/s) still gets its full round, because that one is the result.
 
 **Kept, on purpose**
@@ -74,4 +74,21 @@ Every wait in the test was checked against the logs of 22 and 23 Dec. The user's
 - Up to 15 s for Wi-Fi to settle after a reconnect before the router is measured: earlier it gave fake low numbers.
 - 3 s after switching TDLS on, the time a hotspot needs to open, the wait for the devices to find each other again (this one gets longer: 6 → 20 s).
 
-**Expected:** about 4-5 min → about 3 min 30 s to 4 min; a phone and a PC about 2 min. Bad days gain the most.
+**Expected:** about 4-5 min → about 4 to 4 min 30 s; a phone and a PC about 2 min. Bad days gain the most.
+
+## 5. TDLS against the router: the comparison isn't fair yet (user, 23 Dec 11:43)
+The user: TDLS was faster before; the router had one high number and one low one. Checked, best stream count, MB/s:
+
+| Test | Link | S9 → RM11 | RM11 → S9 | average |
+|---|---|---|---|---|
+| 22 Dec 09:56 | router (8) | 62.5 | 95.0 | 78.7 |
+| | TDLS (16) | 83.7 | 105 | 94.3 |
+| 23 Dec 11:24 | router (16) | 84.1 | 104 | 94.0 |
+| | TDLS (16) | 66.9 | 80.0 | 73.4 |
+
+One win each, so nothing may be cut on "TDLS is slower".
+- **Bug: Velox never switches TDLS off before it measures the plain router.** When TDLS wins, or was used for a send, it's left on (`tryTdls`, `Tdls.before`).
+- **Today's "router" result was very likely a direct link already.** Through a router on one channel every byte goes over the air twice, so two phones on 80 MHz Wi-Fi 6 (1200 Mbit/s at most) should reach roughly 50-60 MB/s. 104 MB/s fits a direct link; 22 Dec's 62.5 MB/s fits the real router. Not proven: Wi-Fi chips can also start TDLS by themselves.
+- **Fix:** TDLS off on both phones (and a 3 s wait) before the router rounds; take turns (router, TDLS, TDLS, router) so a changing signal hits both alike; a plain router result well above what the link can relay is labelled "probably already direct". Switch TDLS off after a send or test too, unless it's the kept winner.
+- Show both directions and the average for each, so the user can check the winner.
+- TDLS rounds aren't cut until fair tests show a clear pattern.
