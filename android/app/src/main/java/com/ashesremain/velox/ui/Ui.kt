@@ -406,7 +406,7 @@ fun Mark(state: String, size: Dp = 18.dp) {
         "failed" -> Icon(Icons.Filled.Cancel, "Failed", tint = Red, modifier = Modifier.size(size))
         "running" -> CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(size - 2.dp))
         "later" -> Icon(Icons.Filled.Schedule, "Later", tint = Yellow, modifier = Modifier.size(size))
-        else -> Icon(Icons.Filled.RadioButtonUnchecked, "Next", tint = Color(0x66FFFFFF), modifier = Modifier.size(size))
+        else -> Icon(Icons.Filled.RadioButtonUnchecked, "Next", tint = Color(0x80FFC2A8), modifier = Modifier.size(size))
     }
 }
 
@@ -786,7 +786,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                         .padding(horizontal = 12.dp, vertical = 8.dp))
             }
             RoutePicker(p)
-            RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, bg = Color(0x14FFFFFF), onClick = onTest)
+            RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, bg = Color(0x1FFF6A3D), onClick = onTest)
             ChatMenu(p)
         }
         // Both devices should run the same Velox (the way they talk changes between versions).
@@ -857,7 +857,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { if (text.isNotBlank()) { val t = text; text = ""; Thread { Core.sendText(p, t) }.start() } }),
                 colors = OutlinedTextFieldDefaults.colors(focusedTextColor = TextHi, unfocusedTextColor = TextHi, focusedBorderColor = Yellow, unfocusedBorderColor = Line,
-                    focusedContainerColor = Color(0x14FFFFFF), unfocusedContainerColor = Color(0x14FFFFFF))
+                    focusedContainerColor = Color(0xFF0A0403), unfocusedContainerColor = Color(0xCC0A0403))
             )
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.AutoMirrored.Filled.Send, "Send", tint = Color(0xFF17140A), bg = Yellow) {
@@ -901,7 +901,7 @@ fun SpeedSheet(act: MainActivity, p: Peer, size: Int, top: Dp, onSize: (Int) -> 
                     ) { _, dy -> drag += dy }
                 }.padding(top = 8.dp)
             ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x40FFFFFF)))
+                Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x66FF6A3D)))
                 Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Speed test", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 18.sp)
@@ -1269,8 +1269,8 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                     val sel = route == r
                     Text(routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Yellow else Color(0x0DFFFFFF))
-                            .border(1.dp, if (sel) Yellow else Color(0x1FFFFFFF), RoundedCornerShape(50))
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Yellow else Color(0x14FF6A3D))
+                            .border(1.dp, if (sel) Yellow else Line, RoundedCornerShape(50))
                             .then(if (off || here || there) Modifier else Modifier.clickable { route = r }).padding(horizontal = 13.dp, vertical = 8.dp))
                 }
             }
@@ -1459,7 +1459,7 @@ fun TimelineLog(p: Peer, modifier: Modifier) {
                     Row(Modifier.copyOnLongPress(l), verticalAlignment = Alignment.Top) {
                         Text(fmt.format(Date(t)), color = Color(0xFF8E8A93), fontSize = 11.sp)
                         Spacer(Modifier.width(8.dp))
-                        Box(Modifier.padding(top = 5.dp).size(6.dp).clip(CircleShape).background(if (r.isEmpty()) Color(0x55FFFFFF) else routeCol(r)))
+                        Box(Modifier.padding(top = 5.dp).size(6.dp).clip(CircleShape).background(if (r.isEmpty()) Color(0x80FFC2A8) else routeCol(r)))
                         Spacer(Modifier.width(8.dp))
                         Text(l, color = c, fontSize = 12.sp)
                     }
