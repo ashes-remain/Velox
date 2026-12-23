@@ -131,3 +131,10 @@ Why switch it off at all? Two people sending files are normally in the same room
 5. If it doesn't work: the PC's hotspot while the phone stays on the router is the same idea and works today (22 Dec: 81-121 MB/s on the SuperX, both keep the internet). With "Router" chosen and a slow router, offer it. A cable on the PC removes one of the two hops.
 
 **Check on the SuperX (read-only):** does its driver know TDLS? Two commands given to the user on 23 Dec: `reg query` on the network class key for "TDLS", and `findstr` for "TDLS" in the mtk*/netwtw* driver files.
+
+## 9. The home rows show files and messages only (user, 23 Dec 12:07)
+Seen: a device's row on the home screen said something about Wi-Fi Direct (the last speed test's result) while its badge said Router. That looks like a contradiction.
+- The line under the name shows the latest **file or message**, never a speed test's result, on the phone and in the PC's device list. The result stays in the chat and the speed panel.
+- A test's result doesn't count as unseen and doesn't make the row glow.
+- While a test runs the row may say "Speed test running…" (live, gone when it ends). A question that waits for an answer still shows ("Choose how to send", "Continue …?").
+- Nothing sent yet: "Online · Router", as now. The route is said in one place only: the badge.
