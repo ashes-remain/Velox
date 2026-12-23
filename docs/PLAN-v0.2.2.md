@@ -123,8 +123,8 @@ Today (checked in code): the PC app is portable only. It runs from wherever the 
 - Turning the switch off removes the Run entry (the copy can stay; it's never started by itself).
 - `--tray`: starts hidden in the tray, beacon and discovery on, no window.
 
-**Minimize: taskbar or tray (a switch)**
-- Settings: "Minimize to: Taskbar / Tray". Taskbar is the normal Windows minimize (quick to get back); Tray hides it to the tray.
-- The window's ✕: closes to the tray while Velox is meant to keep running (start with Windows on), with a short toast the first time ("Velox is still running in the tray"). Otherwise ✕ quits, as now. (To confirm with the user.)
+**Minimize and close (user's plan, agreed)**
+- Minimize always goes to the taskbar, the normal Windows way (quick to get back). No switch.
+- The window's ✕ sends Velox to the tray by default, and Velox keeps running. The first time, a short toast: "Velox is still running in the tray. Quit from its menu." A switch in Settings: "Close button: Hide to tray / Quit Velox".
 - The tray icon (always there while Velox runs): the V; the ember dot for unseen messages; the tooltip shows a transfer ("Sending to S9 · 62 % · 88 MB/s"). Left-click opens; right-click: Open Velox · Quit.
 - Quit (tray or menu) means quit, as on the phone. With "start with Windows" on, it's back only at the next sign-in.
