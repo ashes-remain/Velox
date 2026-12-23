@@ -141,4 +141,6 @@ To fix / look at:
   - The PC side: start its hotspot on the channel of its own router link when it can (Windows follows the link's band; log what it got), and say when they differ.
 - **"Eyad RM11 has no internet with the link up"** on the PC hotspot, although the PC hotspot is meant to share its internet. The PC was on a different network this time (192.168.100.x). Check which connection Windows shares (the tethering manager is made from the internet profile at start) and log it: "sharing <network>'s internet". If the phone has none, say so on the phone ("No internet on Velox-SuperX_HS while the transfer runs").
 - The route tag is inserted mid-word in the log header too ("rm[Hotspot] net_data0", "Wi-Fi 3 (Wire[Hotspot] less80211)"): the header lines must never get tags (with the fix in section 10).
-- Still to check: Windows shows "SuperX_HS" again after Velox turns the hotspot off.
+- **Confirmed (user):** after switching back to the router, Windows showed the hotspot's own name (SuperX_HS) again. The Velox- naming works both ways.
+- The speed hit, in numbers (user's screenshot, 08:52): 7.82 GB to the SuperX over the hotspot at **22.8 MB/s** (8 %, ~5 min 37 s left), against 58–121 MB/s in the 0.2.0 tests. No Wi-Fi icon in the phone's status bar: the in-memory (app-only) link, with the phone still on its router. Fits the hopping explanation above.
+- Old chat cards from 0.2.0 still show "Router at 22874 MB/s". When drawing a saved result, apply today's sanity check too: "Router: impossible result (thrown out in 0.2.1)" instead of the number.
