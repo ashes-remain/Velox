@@ -217,7 +217,7 @@ Seen: the phone downloads the update, Android blocks installing, the user allows
 ## 16. Moving to Wi-Fi Direct by itself when nobody loses internet (user, 23 Dec 21:39)
 The user's idea: a big transfer is slow on the router and Wi-Fi Direct is known to be faster → if both devices keep their internet, switch without asking; if it fails, back to the router "like nothing happened". Agreed; today Velox always asks.
 **When (all of these)**
-- Route on Auto. A route picked by hand still gets the question (Manual always wins). *(Claude's condition, to confirm)*
+- Route on Auto. A route picked by hand still gets the question (Manual always wins). **Confirmed by the user, 21:42: "the golden rule of the manual stays golden".**
 - Both keep their internet: phone ↔ phone (Wi-Fi Direct runs next to their Wi-Fi); a phone and a PC on a cable. A PC on Wi-Fi only goes offline → it asks, as now.
 - No Android or Windows pop-up is needed. If one would be (joining as ordinary Wi-Fi for the first time) → ask instead.
 - Same speed rule as the question today: under 40 MB/s for about 10 s, Wi-Fi Direct with this device measured clearly faster (25 % or more), at least 30 s of transfer left. No fixed 15 MB/s: a 25 MB/s router with a 60 MB/s Wi-Fi Direct gains too.
@@ -231,3 +231,14 @@ The user's idea: a big transfer is slow on the router and Wi-Fi Direct is known 
 7. When the transfer ends the link closes after the usual idle time and Auto goes on.
 - The question (PC on Wi-Fi, hand-picked route) uses the same way: set up first, then move.
 - Best case: the Dell on its 100 Mbit/s cable: 12 → 57-66 MB/s, and it keeps its internet.
+
+### 16b. The hole in that rule, found by the user (21:42), and the way out
+As written it could almost never happen: on Auto, a known faster Wi-Fi Direct is used from the start, so the transfer is never slow on the router; without a record the rule didn't apply; on a hand-picked router it asks. It would only have helped after a failed or dropped Wi-Fi Direct.
+**So on Auto it becomes the normal way to start (when nobody loses internet, 200 MB or more):**
+1. The transfer **starts at once over the router** (between phones with TDLS on), no waiting for a link.
+2. Next to it, Velox sets up the fastest known route; with no record, Wi-Fi Direct. Not when the router (or TDLS) already runs at 40 MB/s or more.
+3. Ready and answering → the transfer moves, and the 10-second check decides whether it stays. That check also is the measurement for a pair that was never tested: no speed test needed first.
+4. Not ready → it simply goes on over the router.
+- Same with a route that drops halfway: on over the router, one try to get the fast one back.
+- PC on Wi-Fi only: as today (it has to leave the router to join, so nothing can run next to it).
+- **To test:** route on Auto, no results deleted, send 1 GB or more. The card starts with "Router" and a few seconds later says "Moved to Wi-Fi Direct · 12 → 58 MB/s". The log gets: started on the router, link ready after … s, moved, speed before and after.
