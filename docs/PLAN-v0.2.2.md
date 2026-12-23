@@ -98,3 +98,14 @@ Problems:
 - If something is running: Velox keeps going and finishes it, its notification says "Velox closes when this transfer is done", and then it quits by itself. A new send from the other device in the meantime isn't accepted ("Velox on Eyad RM11 is closing").
 - The log says "Removed from recents: quitting" or "Removed from recents: finishing the transfer first, then quitting".
 - Trade-off (accepted): after a swipe the other devices can't reach this phone in the background until you open Velox again, exactly like after Quit.
+
+## 12. Measure Velox's idle battery use before changing anything (agreed 23 Dec)
+- Keep quiet mode as it is for now: the Wi-Fi "anyone there?" check about every 25–30 s and the low-power Bluetooth beacon (sending and listening).
+- New: an hourly line in the log while Velox runs:
+  "Battery (last hour): 132 checks, beacon on 60 min, CPU awake 2 min · Velox's share about 1.6 mAh (estimate) · phone used 58 mAh in total (Android's own counter), screen off 55 min"
+  - Counts from Velox itself: checks sent, beacon minutes (and its mode), CPU-awake minutes and why (section 10 of 0.2.1).
+  - Velox's estimate uses fixed figures: ~0.005 mAh per check, ~1.2 mA for the beacon, ~50 mA while it keeps the CPU awake. It's labelled an estimate.
+  - The real number: Android's battery charge counter (BatteryManager CHARGE_COUNTER, µAh) at the start and end of the hour, and the charging state. Hours spent charging are skipped. If the phone doesn't report the counter, the battery % change is used instead and the line says so.
+  - The same totals once a day: "Battery (yesterday): …".
+- The self-check card shows today's line in short: "Velox today: about 25 mAh (estimate) · beacon 14 h · 1,900 checks".
+- Decision after a day or two of logs: if Velox's share really is that small (well under 1 % a day), quiet mode stays as it is. Only if it's clearly more do the checks slow to every 5 minutes (with instant checks on screen-on, Velox opening, a Wi-Fi change, the beacon seeing a known device, or a Bluetooth request).
