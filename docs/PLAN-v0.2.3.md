@@ -211,5 +211,5 @@ Seen: the phone downloads the update, Android blocks installing, the user allows
 - **Then the next step in plain words, in the same place:**
   - PC: "Downloaded. Velox closes and opens again as 0.2.3. Your chats and settings stay." [Restart now] [Later]. If a transfer or test runs: after it ends. If it can't start by itself: the steps by hand (close this one, open this file) and [Show the file].
   - Phone: "Downloaded. Tap Install when Android asks." If blocked: "Allow Velox to install apps", [Open the setting].
-- PROPOSED: once the new version runs, offer to delete the old Velox downloads (the Dell had rows of 15 old versions). Only files Velox downloaded itself, never the running one.
+- **AGREED (user, 21:31):** once the new version runs, offer to delete the old Velox downloads (the Dell had rows of 15 old versions). Only files Velox downloaded itself, never the running one.
 - Note: 0.2.2 → 0.2.3 still uses 0.2.2's updater. The new one shows from 0.2.3 on.
