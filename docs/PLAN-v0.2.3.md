@@ -130,6 +130,8 @@ Why switch it off at all? Two people sending files are normally in the same room
 4. Log: PC's Wi-Fi card, driver version, dual-STA yes/no.
 5. If it doesn't work: the PC's hotspot while the phone stays on the router is the same idea and works today (22 Dec: 81-121 MB/s on the SuperX, both keep the internet). With "Router" chosen and a slow router, offer it. A cable on the PC removes one of the two hops.
 
+**Dell, checked (24 Dec 00:05):** Intel Dual Band Wireless-AC 8260, driver 22.100.0.3 of 18-10-2021, the "06" family (IntelIHVRouter06.dll), so the driver in use is most likely one of the files with TDLS in it. Registry: 0 matches for TDLS, so no setting to read or switch; Velox can't turn it on there. Only the phone asking will show it.
+
 **Check on the SuperX (read-only):** does its driver know TDLS? Two commands given to the user on 23 Dec: `reg query` on the network class key for "TDLS", and `findstr` for "TDLS" in the mtk*/netwtw* driver files.
 
 ## 9. The home rows show files and messages only (user, 23 Dec 12:07)
