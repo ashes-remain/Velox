@@ -18,3 +18,26 @@ The single source for v0.2.3. Started 23 Dec 2026 while testing v0.2.2-beta. **S
 
 **Quit in the tray: yes, the whole process ends** (App.Quit → OnExit closes links and our hotspot, at most 12 s, then Environment.Exit; the Bluetooth beacon lives in the process). The same Quit ran in the take-over test and the old process ended; that machine had no Bluetooth.
 - Gap: Quit on the PC during a transfer stops it at once, without asking (it can be continued later). The phone finishes first. Fix: "A transfer is running: [Finish, then quit] [Quit now]".
+
+## 2. First 0.2.2 tests, RM11 ↔ S9 (log + photo, 23 Dec 11:22-11:30)
+Tests 16 (all routes) and 17 (Wi-Fi Direct only), home router, channel 36.
+
+| Route | RM11 → S9 | S9 → RM11 | Note |
+|---|---|---|---|
+| Router | 104 MB/s | 84.1 MB/s | the winner |
+| Wi-Fi Direct, RM11 hosts (test 16) | 55.1 | 47.6 | channel 149, hopping |
+| Wi-Fi Direct, RM11 hosts (test 17) | 71.6 | 71.6 | channel 36, no hopping |
+| Wi-Fi Direct, S9 hosts | failed | failed | twice, 20 s each |
+| Hotspot, S9 hosts | 6.0 | 9.7 | 2.4 GHz |
+| Hotspot, RM11 hosts | not tried | not tried | see below |
+
+Worked: the join pop-up stayed until joined (46 s, by hand); every old group was gone in 0.1-0.6 s; the self-check no longer saves a false "can't host", and got its yes at 11:28:38.
+
+- **MUST: "joined the group but got no address" (RM11 joining the S9's group).** All three tries so far (22 Dec 09:58, 23 Dec 11:25 and 11:29) ended with "group formed: false" for the full wait: the RM11 never joined, so the message is wrong too. The other direction worked every time (address after 9.9-11.5 s). The RM11 did join the same S9 group as ordinary Wi-Fi in under a second (05:39). In 0.2.2 that way round is used only after "internal error", only over Bluetooth; `directThem` and `onJoinRequest` don't have it at all. Fix: no group after ~14 s → join as Wi-Fi right away, in every path; after two such failures the phone starts with Wi-Fi (same counter as `noteConnectError`). Say "Android never joined the group". Check whether the RM11 keeps its router next to it; if not, prefer RM11 as host.
+- **MUST: "Waiting for … to join" stays on the other device.** `join_wait {on:false}` is sent once, exactly while the joining phone changes networks, so it's lost, and nothing else clears `remoteJoin` (its thread also keeps holding the test clock). Fix: clear it when a link with that device comes up, on its next test step, on test end / Stop / Skip on either side, and when a new test starts; repeat `on:true` every 3 s while waiting, and drop the card after 10 s without one. Same on the PC.
+- **MUST: "Stop the test on …" stays after the test.** `test_end` is sent once with the connection down (test 16 ended 11:28:16, the devices were back at 11:28:18); the queued log lines arrived after it and set "a test is running" again, until its 30 s ran out. Fix: `test_end` goes through the same queue as the lines, after them; the final result and the "Done in" line also end it; lines that arrive late never start it.
+- **Hotspot, RM11 hosts: skipped without a try** ("no connection to Samsung…"). It was back on the router at 11:28:14 and gave up at 11:28:16: 6 s from the end of the last leg is too short after changing networks. Wait up to 20 s. This is the fast one (88 MB/s on 22 Dec).
+- The self-check (11:24:25) ran into the start of test 16 and made groups during the router measurement. A test must stop or wait for it.
+- "Same channel as the router (6): no hopping" was wrong: the RM11 had left the router, and the S9 (router on 36, hotspot on 6) was the one hopping. Use the host's router channel too.
+- A Wi-Fi-Direct-only test shows Router and Hotspot as "next" on the other device. Show only the routes in the test.
+- RM11 refuses channel 36 for a group ("internal error") at 11:22-11:26, accepts it from 11:28:37. Cause unknown. Log more around it: time on this Wi-Fi, country code, what ran before.
