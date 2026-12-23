@@ -43,7 +43,7 @@ fun batchTitle(paths: List<String>): String {
 }
 
 /** One log line per finished transfer: what, how much, how long, how fast, over which link. */
-private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.mine) "Sent" else "Received"} ${ev.files} file${if (ev.files == 1) "" else "s"} (${Platform.size(ev.total)}) ${if (ev.mine) "to" else "from"} $who in ${SpeedState.dur(ev.activeMs())} · ${SpeedState.mb(ev.mbps())} · ${ev.via}" +
+private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.mine) "Sent" else "Received"} ${ev.files} file${if (ev.files == 1) "" else "s"} (${Platform.size(ev.total)}) ${if (ev.mine) "to" else "from"} $who in ${SpeedState.dur(ev.activeMs())}${if (ev.mbps() > 0) " · ${SpeedState.mb(ev.mbps())}" else ""} · ${ev.via}" +
     (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
 
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */

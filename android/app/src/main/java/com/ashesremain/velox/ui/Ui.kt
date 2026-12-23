@@ -284,7 +284,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                         modifier = Modifier.padding(top = 3.dp))
                 }
             }
-            items(online, key = { it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            items(online, key = { it.id }) { PeerRow(it) { onOpen(it.id) } }
             // Offline devices fold away behind one plain line (always folded at first).
             if (offline.isNotEmpty()) {
                 item {
@@ -296,7 +296,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                         if (fresh > 0 && !showOffline) Text(" · $fresh new", color = EmberHot, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-                if (showOffline) items(offline, key = { "off" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+                if (showOffline) items(offline, key = { "off" + it.id }) { PeerRow(it) { onOpen(it.id) } }
             }
         }
         // Bottom bar, where the thumb is.
@@ -449,7 +449,10 @@ fun SectionLabel(s: String) = Text(
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
+fun PeerRow(p: Peer, onClick: () -> Unit) {
+    // The row reads the clock and the change counter itself: Compose skips a row whose parameters look the same.
+    Core.tick.collectAsState().value
+    Core.rev.collectAsState().value
     val events by p.events.collectAsState()
     // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go stale,
     // so with no messages the line shows the live status instead.
@@ -615,7 +618,8 @@ fun TableCard(p: Peer) {
 
 /** The other device is running a speed test with this one: its log, live, with Stop. Tap for the full log. */
 @Composable
-fun RemoteTestCard(p: Peer, tick: Long, onOpen: () -> Unit) {
+fun RemoteTestCard(p: Peer, onOpen: () -> Unit) {
+    Core.tick.collectAsState().value
     val remote by SpeedState.remote.collectAsState()
     val lines by SpeedState.lines.collectAsState()
     if (remote != p.id || now() - SpeedState.remoteAt > 30_000) return
@@ -840,7 +844,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                 }
             }
         }
-        RemoteTestCard(p, tick, onTest)
+        RemoteTestCard(p, onTest)
         Row(Modifier.fillMaxWidth().background(Color(0xB30A0605)).padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             VChip("Files", Icons.Filled.AttachFile) { pickFiles.launch(arrayOf("*/*")) }
             VChip("Folder", Icons.Filled.Folder) { pickFolder.launch(null) }

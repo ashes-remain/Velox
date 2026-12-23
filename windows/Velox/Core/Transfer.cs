@@ -109,7 +109,7 @@ public static class Files
 
     /// <summary>One log line per finished transfer: what, how much, how long, how fast, over which link.</summary>
     public static void Summary(TransferItem ev, string who) => Dbg.Log("xfer",
-        $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)} · {Fmt.MB(ev.Mbps)} · {Proto.RouteLabel(ev.Route)}" +
+        $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)}{(ev.Mbps > 0 ? " · " + Fmt.MB(ev.Mbps) : "")} · {Proto.RouteLabel(ev.Route)}" +
         (Interlocked.Read(ref ev.Skipped) > 0 ? $" · {Fmt.Size(Interlocked.Read(ref ev.Skipped))} was already there" : "") + $" · {ev.Title}");
 
     public static List<Src> Gather(IEnumerable<string> paths)
