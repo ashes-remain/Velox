@@ -242,3 +242,9 @@ As written it could almost never happen: on Auto, a known faster Wi-Fi Direct is
 - Same with a route that drops halfway: on over the router, one try to get the fast one back.
 - PC on Wi-Fi only: as today (it has to leave the router to join, so nothing can run next to it).
 - **To test:** route on Auto, no results deleted, send 1 GB or more. The card starts with "Router" and a few seconds later says "Moved to Wi-Fi Direct · 12 → 58 MB/s". The log gets: started on the router, link ready after … s, moved, speed before and after.
+
+### 16c. Router picked by hand: Velox only asks (user, 21:44-21:47)
+Considered: moving big files (over 200 MB) by itself even with Router picked by hand. **Decided: no.** Router means router; the automatic move is for Auto only.
+- A big transfer that is slow there (the rule of section 16) gets one question in the chat: **[Move this one]** (only this transfer; the pick stays Router), **[Use Auto from now on]** (moves it and sets Auto, on both devices), **[Keep the router]** (not asked again during this transfer; replaces "asks again after 2 minutes").
+- After "Move this one" the files go on over the router until the new link works (section 16). When the transfer ends: back to Router.
+- Same for any other route picked by hand.
