@@ -88,7 +88,7 @@ The user: TDLS was faster before; the router had one high number and one low one
 
 One win each, so nothing may be cut on "TDLS is slower".
 - **Bug: Velox never switches TDLS off before it measures the plain router.** When TDLS wins, or was used for a send, it's left on (`tryTdls`, `Tdls.before`).
-- **Today's "router" result was very likely a direct link already.** Through a router on one channel every byte goes over the air twice, so two phones on 80 MHz Wi-Fi 6 (1200 Mbit/s at most) should reach roughly 50-60 MB/s. 104 MB/s fits a direct link; 22 Dec's 62.5 MB/s fits the real router. Not proven: Wi-Fi chips can also start TDLS by themselves.
+- **Today's "router" result was very likely a direct link already.** Through a router on one channel every byte goes over the air twice, so two phones on 80 MHz Wi-Fi 6 (1200 Mbit/s at most) should reach roughly 50-60 MB/s. 104 MB/s fits a direct link. Also: this same router gives a phone and a PC only 18-24 MB/s, so even 22 Dec's 62.5 MB/s was probably (partly) direct. Not proven. Wi-Fi chips can start TDLS by themselves; Samsung phones are reported to do so.
 - **Fix:** TDLS off on both phones (and a 3 s wait) before the router rounds; take turns (router, TDLS, TDLS, router) so a changing signal hits both alike; a plain router result well above what the link can relay is labelled "probably already direct". Switch TDLS off after a send or test too, unless it's the kept winner.
 - Show both directions and the average for each, so the user can check the winner.
 - TDLS rounds aren't cut until fair tests show a clear pattern.
@@ -111,4 +111,23 @@ Why switch it off at all? Two people sending files are normally in the same room
 - A fast route that measures slower than the router lost: Auto doesn't use it. In the results it says "slower than the router", not "failed" (failed = it didn't work).
 - Not the same thing: **direct over the router's network (TDLS)** doesn't pass through the router, needs no setup and keeps the internet. It counts as a fast route.
 - Still first choice on the plain router: small files (under 200 MB, setup takes longer than the transfer) and a PC on a cable when the numbers say so.
-- PROPOSED, not yet agreed: two Android devices on the same router with no test yet → start at once with TDLS instead of setting up Wi-Fi Direct first (today from 200 MB). At 40 MB/s or more it stays; slower → the usual offer to move to Wi-Fi Direct or the hotspot.
+- **AGREED (user, 11:57):** two Android devices on the same router with no test yet → start at once with TDLS instead of setting up Wi-Fi Direct first (today from 200 MB). At 40 MB/s or more it stays; slower → the usual offer to move to Wi-Fi Direct or the hotspot.
+
+- **AGREED (11:57): TDLS goes on when the chat opens**, if the two are on the router (Auto or chosen), and is asked for again when Send is pressed. By the time the files are picked it's up.
+
+## 8. TDLS with a Windows PC (user, 23 Dec 11:57: "go really, really deep")
+**Facts**
+- Windows has no public call for TDLS. Microsoft's driver documentation leaves room for it "in the IHV component": the Wi-Fi maker's driver does it, or nobody does.
+- TDLS needs only one side to ask; the other side's driver has to answer. Android can ask for any address on the network, a PC's too. **So Velox can try it from the phone, with no Windows code at all.** Never tried: Velox asks only for phones today.
+- MediaTek MT7925 (the likely SuperX family, model to be confirmed): works on Linux since a fix in 2026, about 750 Mbit/s (94 MB/s) direct with a Samsung phone that started it by itself. Before the fix it dropped to 6 Mbit/s. MediaTek has its own TDLS code in its closed driver; whether the Windows driver answers isn't documented anywhere we found.
+- Intel AC 8260 (Dell): not Wi-Fi Alliance certified for TDLS; driver out of support. Don't expect it.
+- Windows 11's second Wi-Fi connection (dual-STA) keeps the primary's network company during roaming; the docs give apps no way to choose another network for it. Not a way out for now; log whether the PC has it.
+
+**Plan**
+1. Router test with a PC: the phone asks for TDLS towards the PC's address, 3 s wait, measure; next to one round without. Clearly above what this router gives (18-24 MB/s) = it works.
+2. Works → on when the chat opens, as between phones. Doesn't → remembered per PC and driver version, tried again after a driver update.
+3. **Guard:** a half-working driver can make it far slower (6 Mbit/s on Linux). In a transfer with a PC: speed falls under half of before within 5 s of switching it on → off at once.
+4. Log: PC's Wi-Fi card, driver version, dual-STA yes/no.
+5. If it doesn't work: the PC's hotspot while the phone stays on the router is the same idea and works today (22 Dec: 81-121 MB/s on the SuperX, both keep the internet). With "Router" chosen and a slow router, offer it. A cable on the PC removes one of the two hops.
+
+**Check on the SuperX (read-only):** does its driver know TDLS? Two commands given to the user on 23 Dec: `reg query` on the network class key for "TDLS", and `findstr` for "TDLS" in the mtk*/netwtw* driver files.
