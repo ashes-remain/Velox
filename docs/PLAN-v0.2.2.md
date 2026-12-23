@@ -144,3 +144,10 @@ To fix / look at:
 - **Confirmed (user):** after switching back to the router, Windows showed the hotspot's own name (SuperX_HS) again. The Velox- naming works both ways.
 - The speed hit, in numbers (user's screenshot, 08:52): 7.82 GB to the SuperX over the hotspot at **22.8 MB/s** (8 %, ~5 min 37 s left), against 58–121 MB/s in the 0.2.0 tests. No Wi-Fi icon in the phone's status bar: the in-memory (app-only) link, with the phone still on its router. Fits the hopping explanation above.
 - Old chat cards from 0.2.0 still show "Router at 22874 MB/s". When drawing a saved result, apply today's sanity check too: "Router: impossible result (thrown out in 0.2.1)" instead of the number.
+
+## 14. MUST: the join pop-up never showed (Red Magic + SuperX, test 9, 23 Dec 08:57)
+- PC side worked: hotspot renamed Velox-SuperX_HS, started on 5 GHz, name put back afterwards (08:53 and 08:58).
+- Phone side: "already saved" → 5 s → the in-memory join (Android's "Connect?") → "Android didn't join Velox-SuperX_HS in time" after 10 s → the route failed at once. No pop-up.
+- Cause (code, Routes.kt joinWifi catch): the pop-up is only offered `if (allowManual && !Budget.over())`. The test's hotspot step had used its share of time (~16 s), so `Budget.over()` was true and it threw instead. The same cap also cut Android's own join to 10 s.
+- Fix: the pop-up is offered whenever a join fails or times out, budget or not (it holds the clock itself, Budget.hold). Only Stop or Skip end it. Android's in-memory join gets its full time (~30 s, it may be waiting for the user's tap on "Connect?"), not the step's leftover.
+- The router was on channel 132 (radar) at 08:57: Velox said so ("hotspots and groups can't use it … the devices hop"). That backs the hopping explanation for the 22.8 MB/s transfer (section 10b).
