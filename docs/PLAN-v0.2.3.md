@@ -256,3 +256,10 @@ Considered: moving big files (over 200 MB) by itself even with Router picked by 
 - **It learns:** the next transfer with this device on this network starts and stays on the router. Forgotten after 24 h, on another network or channel, or when a test the user starts says otherwise (the user's rule in section 3: a manual test always replaces it).
 - **Good at first, bad later** (someone walks away): under the router's earlier speed for 15 s in a row → back to the router, once. A dip of a few seconds doesn't count.
 - After going back, no more moves by itself in that transfer. At most two moves in total: there and back.
+
+## 17. The ⋮ menu on text messages too (user, photo, 23 Dec 23:53)
+Agreed for v0.2.0: "⋮ menu on every chat item". On the PC only file cards and speed tests got it; text messages never did, only a right-click / long-press menu (Copy, Copy all, Delete). It didn't disappear, it was missed.
+- Put the same ⋮ on every message bubble, on the PC and on the phone, sent and received, in the same corner as on the cards. Always visible, no hovering: the Dell and the SuperX have touch screens.
+- Items: Copy, Delete (this device). Right-click and long press stay as the second way, with the same items.
+- With a mouse or finger selection inside the text, Copy takes only the selected part.
+- The menu opens beside the bubble, not on top of its text (in the photo it covers the message).
