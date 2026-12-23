@@ -157,3 +157,10 @@ Seen: the result card is one block of text; long device names repeat and wrap, s
   - "This test" is the test on that card, also when it's an old one (today's page only knows "latest test"): found by its number and time in both devices' logs. Logs already gone (kept about a day), or the other device away: the log saved with the card is used, and the message says so.
   - "60 s endurance" stays on the speed test page only: it starts a test, it isn't a log.
 - **The compare bar remembers (user, 12:26).** Open it on one test and it's open on every test, in every chat, old ones and new ones, also after a restart; close it on any of them and it's closed everywhere. Per device (not synced). An old test opened from its bubble compares with the one before it. The first test has no bar.
+
+## 11. Dell AIO, first start of 0.2.2 (user, 23 Dec 21:00, photo)
+- **Windows' firewall pop-up came anyway**, with "Private" off and "Public" on, and Velox's own line said "Windows is blocking Velox" at the same time. The release notes promised no pop-up. To check in the log: the `[firewall]` line at start ("Velox's rule: yes/no").
+  - Likely cause: `fw_asked` is kept from an older version, so 0.2.2 never asked for its rule again and started listening without it. Fix: when the rule is missing, ask once per version, not once ever.
+  - If the log says the rule was there: a port rule doesn't stop the pop-up on Windows 10. Then add a program rule for the exe too (same admin question).
+- While Windows' pop-up is open, its temporary block rule makes Velox say "blocked". Check again every few seconds while the line shows, so it goes away by itself after "Allow access".
+- The speed test with the RM11 found no working route in that state. Not a route problem: test again after the fix.
