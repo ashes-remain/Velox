@@ -213,3 +213,21 @@ Seen: the phone downloads the update, Android blocks installing, the user allows
   - Phone: "Downloaded. Tap Install when Android asks." If blocked: "Allow Velox to install apps", [Open the setting].
 - **AGREED (user, 21:31):** once the new version runs, offer to delete the old Velox downloads (the Dell had rows of 15 old versions). Only files Velox downloaded itself, never the running one.
 - Note: 0.2.2 → 0.2.3 still uses 0.2.2's updater. The new one shows from 0.2.3 on.
+
+## 16. Moving to Wi-Fi Direct by itself when nobody loses internet (user, 23 Dec 21:39)
+The user's idea: a big transfer is slow on the router and Wi-Fi Direct is known to be faster → if both devices keep their internet, switch without asking; if it fails, back to the router "like nothing happened". Agreed; today Velox always asks.
+**When (all of these)**
+- Route on Auto. A route picked by hand still gets the question (Manual always wins). *(Claude's condition, to confirm)*
+- Both keep their internet: phone ↔ phone (Wi-Fi Direct runs next to their Wi-Fi); a phone and a PC on a cable. A PC on Wi-Fi only goes offline → it asks, as now.
+- No Android or Windows pop-up is needed. If one would be (joining as ordinary Wi-Fi for the first time) → ask instead.
+- Same speed rule as the question today: under 40 MB/s for about 10 s, Wi-Fi Direct with this device measured clearly faster (25 % or more), at least 30 s of transfer left. No fixed 15 MB/s: a 25 MB/s router with a 60 MB/s Wi-Fi Direct gains too.
+**How**
+1. **The transfer keeps running on the router while Wi-Fi Direct is set up next to it.** Today it's paused first and stands still for the whole setup (about 4 s to a PC, 11 s and more between phones).
+2. Link up and answering → a short data check → then the pieces go over it (a pause of about a second).
+3. Setup fails → the transfer never stopped; one log line, nothing in the chat.
+4. After ~10 s: not faster than the router was → back to the router, once.
+5. One automatic try per transfer. After that only the question, by today's rules. So no going back and forth.
+6. The card says it: "Moved to Wi-Fi Direct · 12 → 58 MB/s", with [Back to the router]; pressing that counts as a pick by hand.
+7. When the transfer ends the link closes after the usual idle time and Auto goes on.
+- The question (PC on Wi-Fi, hand-picked route) uses the same way: set up first, then move.
+- Best case: the Dell on its 100 Mbit/s cable: 12 → 57-66 MB/s, and it keeps its internet.
