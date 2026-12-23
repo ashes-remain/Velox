@@ -169,4 +169,4 @@ To fix:
 - **Live speed vs average.** The card shows the average since the start, so the first burst lifts it: it read 64.9 → 48.1 MB/s while the phone's own meter had already settled at 42 MB/s, and "time left" went up from 1 min 21 s to 1 min 37 s. Use the last ~5 s for the live speed and the time left; keep the average for the finished card.
 - Settled speed 42 MB/s against the 44.0 MB/s saved the day before: the saved result was a good prediction.
 - Why the router was slow there: channel 132, Wi-Fi 5, link 40-45 MB/s, and both devices share it, so every byte crosses the air twice (at most about half).
-- Not proven yet: both runs were stopped by the user after ~15-20 s on Wi-Fi Direct. One full 7.82 GB run should be left to finish.
+- Both runs were stopped by the user after ~15-20 s on Wi-Fi Direct. Bigger transfers already held on earlier builds, without running out of memory (user). The user is resuming this one from 3.54 GB to see it finish after a mid-transfer switch.
