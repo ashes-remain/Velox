@@ -75,3 +75,18 @@ Principle (reviewer, agreed): Velox doesn't have to never fail; it has to know w
 - Quit, then tap a notification action that was still on screen: Velox must stay closed.
 
 Release notes credit (accepted by the reviewer): "Independent reviewer — specializes in asking what happens when the thing that should work doesn't."
+
+## 10. From the first 0.2.1 log (Red Magic + S9, 23 Dec 00:32 and 05:39)
+Good signs (keep):
+- Quit held: Quit at 00:59 and 01:03, next start 05:38 "started: you opened Velox". Nothing came back by itself.
+- Battery: "CPU awake: a transfer … CPU lock off (it was on 1 min)", "Wi-Fi locks on: on screen". The reasons show and the locks end.
+- Update between phones: the S9 downloaded 0.2.1 and sent it to the Red Magic.
+- 05:39, no router on the S9: Wi-Fi Direct connect failed on the Red Magic ("internal error"), Velox fell back to joining the S9's group as Wi-Fi, got in within 6 s and the transfer ran.
+
+Problems:
+- **The Red Magic's self-check saved a wrong "no".** Right after an install or start (07:26, 00:32), createGroup on channel 36 fails with "internal error" three times (with the 4 s pauses too), so the group lands on 149 and the card says "can't host on the router's channel 36". The S9 then believes it. But the same phone hosted on 36 fine minutes later (07:31, 07:36, 07:47, 09:57). "Internal error" there means Wi-Fi Direct isn't ready yet, not "can't".
+  Fix: the self-check waits until Wi-Fi Direct reports ready (its "enabled" broadcast, and a quick peer discovery that succeeds) before the first group. An "internal error" never saves a "no": the result stays "not checked yet" and the check runs again a minute later (or at the next real Wi-Fi Direct step, which updates the card). Only a group that was asked for channel 36 and accepted, but came up elsewhere, counts as "can't".
+- **Red Magic: Wi-Fi Direct connect "internal error"** (05:39, 18 s after its own group check). Per phone: after this error, the next tries go straight to "join the group as Wi-Fi" (which worked) and the record says so; checked again after an update.
+- **Transfers leave no summary in the log.** Add one line per transfer: "Sent 3 files (1.2 GB) to Samsung SM-X916B in 14 s · 88 MB/s · Wi-Fi Direct (joined as Wi-Fi)". Same on the receiver ("Received …").
+- **Header with no Wi-Fi:** the S9's log says "Wi-Fi: link up to 0.0 MB/s" when it's on no network. Say "Wi-Fi: not on a network (Wi-Fi Direct only)".
+- **Old log lines get the route tag in the wrong place:** "07:2[Direct] 5:59.458". The tag is put at a fixed character position, which is wrong once lines start with a date ("20261222 07:25:59…"). Put it after the time, wherever the time is.
