@@ -44,3 +44,13 @@ Worked: the join pop-up stayed until joined (46 s, by hand); every old group was
 - Hotspot order and wording (user's question, 11:34): the fast hotspot first, a 2.4 GHz one last. A way that never ran says "not tried: the devices weren't connected yet", not "didn't work".
 - **MUST: the S9's hotspot was on 2.4 GHz (channel 6) for no good reason** (user, 11:34). Velox skipped the S9's fast way, its 5 GHz group used as a hotspot, because "it just failed for Wi-Fi Direct" (`activateHotspot`, the `failedNow("direct:…")` filter). But what failed was the RM11's Wi-Fi Direct connect, not the S9's group; the RM11 joins that group fine as ordinary Wi-Fi (05:39). Fix: skip the group only when the host couldn't create it, not when the join failed.
 - When Android's local hotspot is used after all: ask for 5 GHz. Android 16 (API 36) has a public call for it, `startLocalOnlyHotspotWithConfiguration` with `BAND_5GHZ` (needs compileSdk 36; both phones run Android 16). Ask for the router's channel first when it isn't a radar channel. Older Android, or a refusal: as today, labelled "2.4 GHz, slow".
+
+## 3. RULE: a test you start tries everything (user, 23 Dec 11:36)
+"No test should account for older tests. I'm doing a test to see if anything changed." Agreed. For every test started by hand, on phones and PC:
+- Every route, every host and every way in is tried, whatever failed before: earlier tests, earlier steps of the same test, saved records. Remembered failures may change only the order, never leave something out.
+- Memory a manual test must ignore: `failedNow` (3 min, group as hotspot and hotspot plans), `connectBroken` (Wi-Fi Direct connect gives errors: try it, then as Wi-Fi), the PC's remembered 5 GHz hotspot refusal (`hs5fail_`, 7 days), "skipped" or stale host records.
+- Left out only when it can't exist right now, and the test says so: Wi-Fi off, Android too old, no Wi-Fi card, the PC already on that phone's own hotspot, not on the same router. Or when the user presses Skip.
+- Its results replace the old records. If something that failed before works now, the old failure is forgotten.
+- Memory stays for normal transfers and Velox's own background checks: there it saves the user from waiting for something that just failed.
+- Cost: a dead end takes about 15-20 s each. Skip is always there, and a way fails as soon as Android says no, not at the end of its time.
+- One short round on a very slow link (under 15 MB/s) stays: that's this test's own measurement, not a memory.
