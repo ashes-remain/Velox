@@ -98,5 +98,10 @@ Why switch it off at all? Two people sending files are normally in the same room
 - Between two Android devices on the same router, TDLS is on by default for every transfer, with no test needed first, and it stays on afterwards. If the phones, the router or the distance don't allow it, the data goes through the router as usual.
 - The test measures the router once, with TDLS on: that's what transfers use. No separate plain-router rounds. Saves about 40 s: the whole test about 3 min 30 s (3-4 min).
 - Android never confirms that TDLS is really up. The number tells: near what a relay can reach (about half the link) = "through the router"; well above it = "direct". The result says which.
-- Safety for far apart (same router, different rooms, no Bluetooth): when a router transfer over TDLS stays slow (under 15 MB/s for ~15 s), Velox switches TDLS off once, compares ~5 s, and keeps the faster one for that transfer. Logged, no question to the user.
+- Safety for far apart (same router, different rooms). Reworked after the user's question (11:50): many routers give under 15 MB/s, so a fixed speed would blame TDLS for a slow router. The rules:
+  - Never when the two devices see each other over Bluetooth: they're close, TDLS isn't the problem.
+  - Otherwise, a router transfer that stays slow (under 15 MB/s for ~15 s) gets one check, ~5 s without TDLS. At most once per transfer, so it can't go back and forth.
+  - The plain router is kept only if it's more than 25% faster; otherwise TDLS goes back on and stays on.
+  - The answer is remembered for this pair on this router: "no difference" or "TDLS better" → not checked again for 7 days. "Plain router better" → the next transfer starts that way, until Bluetooth sees them close again.
+  - The transfer never pauses for it, and nothing is asked. One log line with both speeds.
 - `tdls_<id>` (kept or not from old tests) is no longer used. PCs: unchanged.
