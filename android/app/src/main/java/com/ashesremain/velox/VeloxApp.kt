@@ -31,6 +31,9 @@ class VeloxApp : Application() {
             try { com.ashesremain.velox.net.Dbg.log("crash", "${t.name}: $e") } catch (_: Throwable) {}
             if (t === android.os.Looper.getMainLooper().thread) prev?.uncaughtException(t, e)
         }
+        // After Quit, something can still start this process (an old notification's button): then nothing of Velox runs.
+        // Only opening Velox's screen ends a Quit (v0.2.2).
+        if (quitFlag(this)) { Core.ctx = applicationContext; return }
         Core.start(this)
         try {
             if (crashFile.exists()) {
@@ -40,6 +43,9 @@ class VeloxApp : Application() {
         } catch (_: Exception) {}
     }
 }
+
+/** Quit was the last thing said: Velox stays closed until its screen is opened. */
+fun quitFlag(c: Context) = c.getSharedPreferences("velox", Context.MODE_PRIVATE).getBoolean("quit", false)
 
 /** Keeps Velox reachable and Wi-Fi at full power while the app is open or transferring. */
 class VeloxService : Service() {
@@ -70,7 +76,7 @@ class VeloxService : Service() {
             // The bolt, not an upload arrow: nothing is being sent (arrows show only on real transfers).
             .setSmallIcon(com.ashesremain.velox.R.drawable.ic_stat_velox)
             .setContentTitle("Velox is running")
-            .setContentText("Visible to nearby devices · tap Stop to quit")
+            .setContentText(if (Core.closing) "Velox closes when this transfer is done" else "Visible to nearby devices · tap Stop to quit")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -84,31 +90,16 @@ class VeloxService : Service() {
     @SuppressLint("WakelockTimeout")
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == "stop") {
-            // Quit really ends Velox (v0.2.0): links closed, notifications gone, the process ends (no ghosts).
-            com.ashesremain.velox.net.Dbg.log("service", "Quit: closing links and ending Velox")
-            // v0.2.1: Quit means quit. The flag first (so Android restarting the service can't bring Velox back), then
-            // the service stops, then the cleanup (3 s at most), then the process ends.
-            getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", true).commit()
-            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        // v0.2.2: every start looks at the Quit flag first, also a notification button that lands just after Quit.
+        if (quitFlag(this)) {
+            com.ashesremain.velox.net.Dbg.log("service", "after Quit: ignored ${intent?.action ?: if (intent == null) "Android's restart" else "a start"}")
             stopSelf()
-            kotlin.concurrent.thread(isDaemon = true) {
-                val t = kotlin.concurrent.thread(isDaemon = true) {
-                    try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
-                    try { for (p in Core.peers.value) p.control?.close() } catch (_: Exception) {}
-                }
-                t.join(3000)
-                try { androidx.core.app.NotificationManagerCompat.from(this).cancelAll() } catch (_: Exception) {}
-                Thread.sleep(300)
-                android.os.Process.killProcess(android.os.Process.myPid())
-            }
+            try { androidx.core.app.NotificationManagerCompat.from(this).cancelAll() } catch (_: Exception) {}
+            // Nothing of Velox may linger, unless its screen is being opened right now (that clears the flag).
+            kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(1500); if (quitFlag(applicationContext)) android.os.Process.killProcess(android.os.Process.myPid()) }
             return START_NOT_STICKY
         }
-        // Android restarting the service after Quit (no intent): stop again at once, showing nothing.
-        if (intent == null && getSharedPreferences("velox", MODE_PRIVATE).getBoolean("quit", false)) {
-            com.ashesremain.velox.net.Dbg.log("service", "started: Android restarted the service (after Quit: stopped again)")
-            stopSelf(); return START_NOT_STICKY
-        }
+        if (intent?.action == "stop") { quit("Quit: closing links and ending Velox"); return START_NOT_STICKY }
         if (intent?.action == null) com.ashesremain.velox.net.Dbg.log("service", if (intent == null) "started: Android restarted the service" else "started: you opened Velox")
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
         if (intent?.action == "cancel_all") { com.ashesremain.velox.net.Alerts.cancelAll(); return START_STICKY }
@@ -169,6 +160,58 @@ class VeloxService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    /**
+     * Quit really ends Velox: the flag first (so nothing can bring it back), then the service, then the links (3 s at
+     * most), then the process.
+     */
+    private fun quit(why: String) {
+        com.ashesremain.velox.net.Dbg.log("service", why)
+        getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", true).commit()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        stopSelf()
+        val app = applicationContext
+        kotlin.concurrent.thread(isDaemon = true) {
+            val t = kotlin.concurrent.thread(isDaemon = true) {
+                try { com.ashesremain.velox.net.PhoneSwitch.closeAll() } catch (_: Exception) {}
+                try { for (p in Core.peers.value) p.control?.close() } catch (_: Exception) {}
+            }
+            t.join(3000)
+            try { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() } catch (_: Exception) {}
+            Thread.sleep(300)
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
+
+    /** What Velox must finish before a swipe-away may end it (null: nothing). */
+    private fun unfinished(): String? = when {
+        Core.activeBulk.get() > 0 -> "the transfer"
+        com.ashesremain.velox.net.SpeedState.testingWith() != null -> "the speed test"
+        com.ashesremain.velox.net.Routes.manualJoin.value != null -> "the network join"
+        com.ashesremain.velox.net.Sender.waitingFor() != null -> "the files waiting for ${com.ashesremain.velox.net.Sender.waitingFor()}"
+        else -> null
+    }
+
+    /** Velox swiped out of the recent apps (v0.2.2): that's Quit. If something is running, it finishes first. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (quitFlag(this) || Core.closing) return
+        val busy = unfinished()
+        if (busy == null) { quit("Removed from recents: quitting"); return }
+        com.ashesremain.velox.net.Dbg.log("service", "Removed from recents: finishing $busy first, then quitting")
+        Core.closing = true
+        fun post() { try { (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(7, note()) } catch (_: Exception) {} }
+        post()
+        kotlin.concurrent.thread(isDaemon = true, name = "velox-closing") {
+            var free = 0
+            while (Core.closing) {
+                Thread.sleep(1000)
+                if (unfinished() != null) free = 0 else if (++free >= 3) { quit("Done: quitting, as asked by the swipe"); break }
+            }
+            // Opened again meanwhile: Velox stays.
+            if (!Core.closing) post()
+        }
     }
 
     /** Android asked a time-limited service to stop: stop properly (never let Android end the app for it). */

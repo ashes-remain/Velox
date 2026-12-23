@@ -62,7 +62,7 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
                     "$name: $a → $b ${SpeedState.mb(o.optDouble("up"))} · $b → $a ${SpeedState.mb(o.optDouble("down"))}" +
                         (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
                         (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-                else "$name: not available (${o.optString("note")})"
+                else "$name: ${Outcome.words(o)}"
             }
             j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
@@ -75,7 +75,7 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
 class InfoEvent(val text: String, override val time: Long = now(), val remote: Boolean = false) : Event()
 class TransferEvent(
     val xfer: String, val mine: Boolean, val title: String, val total: Long, val files: Int,
-    override val time: Long = now()
+    override var time: Long = now()
 ) : Event() {
     val done = AtomicLong(0)
     /** Bytes the receiver has confirmed (sender side only); -1 until the first report. */
@@ -102,6 +102,26 @@ class TransferEvent(
     @Volatile var note = ""
     /** Bytes that were already on the other side (skipped): shown in progress, not in speed. */
     @Volatile var skipped = 0L
+    /** v0.2.2: being moved to this route right now ("Wi-Fi Direct"): paused by Velox for a few seconds, not by you. */
+    @Volatile var moving = ""
+    /** How the link was made, when the route's name alone would mislead ("Wi-Fi Direct · joined as Wi-Fi"). */
+    @Volatile var how = ""
+    /** The files' names (the first 200), so the card can say what was sent. */
+    @Volatile var names: List<String> = emptyList()
+    val via: String get() = how.ifEmpty { Proto.routeLabel(route) }
+
+    private val samples = ArrayDeque<LongArray>()
+    /** The speed over the last ~5 s (Mbit/s): what the card and "time left" show while it runs. The average is for the end. */
+    @Synchronized fun liveMbps(): Double {
+        if (finished || startMs == 0L) return mbps()
+        val t = now(); val s = shown()
+        if (paused) { samples.clear(); return 0.0 }
+        if (samples.isNotEmpty() && s < samples.last()[1]) samples.clear()
+        if (samples.isEmpty() || t - samples.last()[0] >= 400) samples.addLast(longArrayOf(t, s))
+        while (samples.size > 2 && t - samples.first()[0] > 5_000) samples.removeFirst()
+        val a = samples.first(); val dt = t - a[0]
+        return if (dt < 1_500) mbps() else (s - a[1]).coerceAtLeast(0) * 8.0 / dt / 1000.0
+    }
 
     // ---- "⚡ Slower than 50 MB/s · [Run a speed test]" (v0.1.22): once per transfer, never for a chosen route ----
     @Volatile var slowDismissed = false
@@ -137,7 +157,7 @@ class TransferEvent(
     }
     fun applyPause(on: Boolean) {
         if (on == paused) return
-        if (on) pauseStart = now() else { if (pauseStart > 0) pausedMs += now() - pauseStart; pauseStart = 0 }
+        if (on) pauseStart = now() else { if (pauseStart > 0) pausedMs += now() - pauseStart; pauseStart = 0; moving = "" }
         paused = on
         if (!finished) status = if (on) "Paused" else if (mine) "Sending" else "Receiving"
     }
@@ -175,6 +195,8 @@ class Peer(val id: String) {
     @Volatile var sentManual: String? = null
     /** Messages and transfers from this device you haven't seen (a batch counts once). */
     @Volatile var unread = 0
+    /** The PC said its link closes 5 min after the last transfer (it's offline while the link is open). */
+    @Volatile var closesIdle = false
     /** The Velox version the other device runs (from its hello). */
     @Volatile var version = ""
     /** Its hosting report card (v0.2.0): what it can host, from its own checks. Null: an older Velox or a PC. */
@@ -237,6 +259,13 @@ class Peer(val id: String) {
     }
 }
 
+/** Moves a card to the end of its chat (a continued transfer): one card, now the newest thing there. */
+fun Peer.toBottom(e: TransferEvent) {
+    e.time = now()
+    synchronized(this) { val l = events.value; if (l.lastOrNull() !== e && l.any { it === e }) events.value = l.filter { it !== e } + e }
+    History.changed(this)
+}
+
 class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     @Volatile var peer: Peer? = null
     @Volatile var lastRx = now()
@@ -291,6 +320,10 @@ object Core {
     private val peerMap = ConcurrentHashMap<String, Peer>()
     val peers = MutableStateFlow<List<Peer>>(emptyList())
     val tick = MutableStateFlow(0L)
+    /** Goes up with every change the home screen should show (the list itself often holds the same devices). */
+    val rev = MutableStateFlow(0L)
+    /** v0.2.2: Velox was swiped away while something ran: it finishes that, takes nothing new, then quits. */
+    @Volatile var closing = false
     val activeBulk = AtomicInteger(0)
     val pending = ConcurrentHashMap<String, CompletableFuture<JSONObject>>()
     private val pings = ConcurrentHashMap<Int, CompletableFuture<Long>>()
@@ -352,6 +385,17 @@ object Core {
             }
         }
         thread(name = "velox-keepalive", isDaemon = true) { keepAlive() }
+        // v0.2.2: while the home screen can be seen, every device is checked about every 5 s and the list redrawn.
+        thread(name = "velox-home", isDaemon = true) {
+            while (true) {
+                Thread.sleep(5000)
+                try {
+                    if (!Alerts.foreground) continue
+                    for (p in peerMap.values) if (p.control != null && activeBulk.get() == 0) thread(isDaemon = true) { if (ping(p) == null) Dbg.log("net", "${p.name} didn't answer a quick check") }
+                    publishOnly()
+                } catch (_: Throwable) {}
+            }
+        }
         Beacon.start(ctx)
     }
 
@@ -415,6 +459,7 @@ object Core {
         val real = all.filter { !it.id.startsWith("bt-") }
         val list = all.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
         peers.value = list.sortedWith(compareBy({ !(it.online || it.btNearby) }, { it.name }))
+        rev.value = rev.value + 1
     }
 
     fun peerFor(id: String): Peer = peerMap.getOrPut(id) { Peer(id) }
@@ -487,7 +532,13 @@ object Core {
                             if (j.optString("app") != "velox") continue
                             val id = j.getString("id")
                             if (id == myId) continue
-                            onDiscovered(id, j, p.address.hostAddress ?: continue)
+                            val from = p.address.hostAddress ?: continue
+                            // Someone is looking at their home screen: answer at once, also in quiet mode (v0.2.2).
+                            if (j.optInt("q") == 1 && Quiet.quiet) try {
+                                val b = pingJson(false).toString().toByteArray()
+                                ds.send(DatagramPacket(b, b.size, p.address, Proto.DISCOVERY_PORT))
+                            } catch (_: Exception) {}
+                            onDiscovered(id, j, from)
                         } catch (_: Exception) {}
                     }
                 }
@@ -513,20 +564,30 @@ object Core {
         return JSONArray(s.toList())
     }
 
+    private fun pingJson(ask: Boolean) = Proto.obj("app" to "velox", "v" to 1, "id" to myId, "name" to myName,
+        "plat" to "android", "port" to Proto.PORT, "paths" to myPaths(), "q" to if (ask) 1 else 0)
+
+    @Volatile private var pokeN = 0
+    /** This phone's network changed (or Velox came on screen): the other devices hear it at once, not at the next ping. */
+    fun announceNow(why: String) { pokeN = 3; Dbg.log("net", "telling the other devices: $why") }
+
     private fun discoveryTx() {
         while (true) {
             try {
                 DatagramSocket().use { ds ->
                     ds.broadcast = true
                     while (true) {
-                        val j = Proto.obj("app" to "velox", "v" to 1, "id" to myId, "name" to myName,
-                            "plat" to "android", "port" to Proto.PORT, "paths" to myPaths())
+                        val j = pingJson(Alerts.foreground)
                         val b = j.toString().toByteArray()
                         for (addr in broadcastAddrs()) {
                             try { ds.send(DatagramPacket(b, b.size, addr, Proto.DISCOVERY_PORT)) } catch (_: Exception) {}
                         }
                         // Quiet mode: a ping every 25 s instead of every 2 s.
-                        if (Quiet.quiet) { var w = 0; while (w < 25_000 && Quiet.quiet) { Thread.sleep(500); w += 500 } } else Thread.sleep(2000)
+                        // A change here (v0.2.2): three quick pings, a second apart.
+                        Battery.checks.incrementAndGet()
+                        if (pokeN > 0) { pokeN--; Thread.sleep(1000) }
+                        else if (Quiet.quiet) { var w = 0; while (w < 25_000 && Quiet.quiet && pokeN == 0) { Thread.sleep(500); w += 500 } }
+                        else { var w = 0; while (w < 2000 && pokeN == 0) { Thread.sleep(250); w += 250 } }
                     }
                 }
             } catch (e: Exception) { Thread.sleep(2000) }
@@ -725,7 +786,7 @@ object Core {
             // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
             "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"))
             "test_end" -> SpeedState.remoteEnded(p)
-            "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.manualJoin.value = null; Routes.remoteJoin.value = null }
+            "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip() }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name)
@@ -745,7 +806,11 @@ object Core {
             "accept", "wait", "reject", "already" -> pending[xfer]?.complete(j)
             "done" -> pending["done:$xfer"]?.complete(j)
             "progress" -> Sender.onProgress(j)
-            "pause" -> { val on = j.optBoolean("on"); Sender.setPaused(p, xfer, on); Receiver.setPaused(xfer, on) }
+            "pause" -> {
+                val on = j.optBoolean("on")
+                (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.moving = if (on) j.optString("moving") else ""
+                Sender.setPaused(p, xfer, on); Receiver.setPaused(xfer, on)
+            }
             "cancel" -> {
                 Receiver.cancel(xfer, notify = false)
                 Sender.cancelRemote(xfer, p.name)
@@ -784,7 +849,10 @@ object Core {
             // Stops any measuring on this side at once (also the hotspot leg a PC asked for).
             "test_stop" -> { Budget.stop(); SpeedState.stop(p) }
             "test_line" -> SpeedState.remoteLine(p, j.optString("text"))
-            "note" -> p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
+            "note" -> {
+                if (j.optString("text").contains("It closes 5 min after")) p.closesIdle = true
+                p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
+            }
             "route_state" -> onRouteState(p, j)
             "xfer_streams" -> Receiver.setStreams(j.optString("xfer"), j.optInt("n"))
             "race_result" -> SpeedState.onRaceResult(p, j)
@@ -872,7 +940,9 @@ object Core {
     }
 
     /** This phone runs the older Velox: ask [p] (newer) to send its app now; with no answer, GitHub's file. */
+    @Volatile var apkAskedAt = 0L
     fun requestApk(p: Peer, c: Context) {
+        apkAskedAt = now()
         if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: it arrives as a file here, open it to update"))
         else android.os.Handler(android.os.Looper.getMainLooper()).post { Logs.downloadApk(c) }
     }

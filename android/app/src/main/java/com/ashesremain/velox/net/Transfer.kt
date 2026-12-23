@@ -33,6 +33,22 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     var retried = false
 }
 
+/** A batch in one line, the same on both devices: its folder, or the first file's name and how many more (never just "2 files"). */
+fun batchTitle(paths: List<String>): String {
+    val n = paths.size
+    if (n == 0) return "files"
+    if (n == 1) return paths[0].substringAfterLast('/')
+    val top = paths[0].substringBefore('/', "")
+    return if (top.isNotEmpty() && paths.all { it.startsWith("$top/") }) "$top ($n files)" else "${paths[0].substringAfterLast('/')} + ${n - 1} more"
+}
+
+/** One log line per finished transfer: what, how much, how long, how fast, over which link. */
+private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.mine) "Sent" else "Received"} ${ev.files} file${if (ev.files == 1) "" else "s"} (${Platform.size(ev.total)}) ${if (ev.mine) "to" else "from"} $who in ${SpeedState.dur(ev.activeMs())} · ${SpeedState.mb(ev.mbps())} · ${ev.via}" +
+    (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
+
+/** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
+private fun howText(p: Peer, route: String) = if (route == "hotspot" && p.linkHow.endsWith("_group")) "Wi-Fi Direct · joined as Wi-Fi" else ""
+
 /** Largest single file read or write (see Sender.stream). */
 private const val SLICE = 256 shl 10
 
@@ -98,13 +114,14 @@ object Sender {
     }
 
     /** The user pressed Pause/Resume on this device (works on both sending and receiving cards). */
-    fun userPause(p: Peer, ev: TransferEvent, on: Boolean) {
+    fun userPause(p: Peer, ev: TransferEvent, on: Boolean, moving: String = "") {
         if (ev.finished) {
             // An interrupted card: Resume continues from what was kept.
             if (!on && Resume.canContinue(ev.xfer)) Resume.continueNow(p, ev.xfer)
             return
         }
-        Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on))
+        ev.moving = if (on) moving else ""
+        Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on, "moving" to ev.moving))
         if (ev.mine) { if (on) ev.applyPause(true) else unpark(p, ev) }
         else Receiver.userPause(p, ev, on)
     }
@@ -114,6 +131,7 @@ object Sender {
         ev.applyPause(false)
         val (pp, job) = parked.remove(ev.xfer) ?: return
         ev.status = "Continuing…"
+        pp.toBottom(ev)     // a continued transfer is the newest thing in the chat again (v0.2.2)
         jobs[ev.xfer] = pp to job
         pp.queue.add(job)
         startWorker(pp)
@@ -161,6 +179,9 @@ object Sender {
         active[j.optString("xfer")]?.confirmed?.set(j.optLong("done"))
     }
 
+    /** A connected device that files are queued for (a device that's away doesn't count), or null. */
+    fun waitingFor(): String? = jobs.values.firstOrNull { !it.second.ev.finished && !it.second.ev.paused && it.first.control != null }?.first?.name
+
     fun isBusy(xfer: String) = active.containsKey(xfer) || jobs.containsKey(xfer) || parked.containsKey(xfer)
 
     /** Connected again: a job resumed while the other device was away goes on now. */
@@ -183,6 +204,7 @@ object Sender {
         val ev = TransferEvent(xfer, true, title, files.sumOf { it.size }, files.size)
         ev.status = if (chunk > 0) "Continuing…" else "Queued"
         ev.paths = files.take(500).map { it.file?.absolutePath ?: it.uri.toString() }
+        ev.names = files.take(200).map { it.path }
         if (chunk > 0) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer }.forEach { Core.remove(p, it) }
         p.add(ev)
         val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
@@ -228,7 +250,7 @@ object Sender {
             if (s.dir) o.put("dir", true) else o.put("size", s.size)
             arr.put(o)
         }
-        val offer = Proto.obj("t" to "offer", "xfer" to xfer, "files" to arr, "streams" to streams, "chunk" to chunk, "resume" to (job.resumeChunk > 0))
+        val offer = Proto.obj("t" to "offer", "xfer" to xfer, "files" to arr, "streams" to streams, "chunk" to chunk, "resume" to (job.resumeChunk > 0), "title" to ev.title)
 
         // Both phones finish "Preparing this phone" first (v0.2.0).
         Prep.waitReady(p, ev)
@@ -349,7 +371,9 @@ object Sender {
         ev.status = "Sending"
         ev.startMs = now(); ev.pausedMs = 0; ev.pauseStart = 0
         ev.route = p.route
-        if (ev.route == "router") MidSwitch.watch(p, ev)
+        ev.how = howText(p, ev.route)
+        Hop.log(p)
+        MidSwitch.watch(p, ev)
         val readers = ConcurrentHashMap<Int, Reader>()
         val error = AtomicBoolean(false)
         val pausedStop = AtomicBoolean(false)
@@ -410,6 +434,7 @@ object Sender {
             if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
             PhoneSwitch.busy()
             ev.finished = true
+            if (ev.ok) summary(ev, p.name) else Dbg.log("xfer", "sending ${ev.title} to ${p.name} failed: ${r.optString("error")}")
             ev.status = if (ev.ok) "Delivered" else "Failed: ${r.optString("error")}"
             if (ev.ok) {
                 val parts = mutableListOf<String>()
@@ -536,6 +561,7 @@ object Receiver {
     /** Paused transfers whose streams have stopped: the card stays, the half-files and record are kept. */
     private val parked = ConcurrentHashMap<String, TransferEvent>()
     fun busy(xfer: String) = incoming.containsKey(xfer) || parked.containsKey(xfer)
+    fun isParked(xfer: String) = parked.containsKey(xfer)
 
     /** The sender changed the stream count after the offer (its route switched). */
     fun setStreams(xfer: String, n: Int) { if (n > 0) incoming[xfer]?.let { it.streams = n; it.ev.streams = n } }
@@ -574,6 +600,8 @@ object Receiver {
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
         incoming[xfer]?.let { return }
+        // Swiped away while something ran: it finishes that and quits; nothing new comes in (v0.2.2).
+        if (Core.closing) { cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Velox on ${Core.myName} is closing")); return }
         Quiet.touch()
         if (Core.activeBulk.get() > 0 || (p.offerOutstanding && Core.myId < p.id)) {
             val why = if (incoming.isNotEmpty()) "${Core.myName} is receiving another transfer" else if (Core.activeBulk.get() > 0) "${Core.myName} is busy with another transfer" else "both sent at once; this one goes next"
@@ -636,7 +664,9 @@ object Receiver {
                     "reason" to "Not enough space on ${Core.myName}: needs ${Platform.size(need)}, ${Platform.size(free)} free"))
                 return
             }
-            val title = if (count == 1) arr.getJSONObject(0).getString("path").substringAfterLast('/') else "$count files"
+            // The sender's own name for the batch (v0.2.2); an older Velox doesn't send one.
+            val names = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { !it.optBoolean("dir") }.map { it.optString("path") }
+            val title = if (count == 1) names.firstOrNull()?.substringAfterLast('/') ?: "file" else j.optString("title").ifEmpty { batchTitle(names) }
             if (count > 0 && files.isEmpty() && dirs.isEmpty()) {
                 // Everything is already here: say so, nothing to receive.
                 val ev = TransferEvent(xfer, false, title, total, count)
@@ -649,6 +679,7 @@ object Receiver {
             // Continuing a paused transfer: keep the same card.
             val reuse = parked.remove(xfer)
             val ev = reuse ?: TransferEvent(xfer, false, title, total, count)
+            ev.names = names.take(200)
             if (reuse != null) { ev.applyPause(false); ev.pausedMs = 0; ev.pauseStart = 0; ev.confirmed.set(-1) }
             ev.done.set(total - need)
             ev.skipped = total - need
@@ -674,7 +705,7 @@ object Receiver {
                 if (top.isNotEmpty()) ev.folder = File(root, Platform.safeRel(top)).absolutePath
             }
             if (rec != null) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer && it !== ev }.forEach { Core.remove(p, it) }
-            if (reuse == null || !p.events.value.contains(ev)) p.add(ev)
+            if (reuse == null || !p.events.value.contains(ev)) p.add(ev) else p.toBottom(ev)
             Resume.saveIn(inc)
             cc.send(Proto.obj("t" to "accept", "xfer" to xfer, "skip" to skip, "have" to haveJ))
             // Watchdog (v0.2.0, ghost transfers): nothing arriving for 10 s says so; for 30 s it checks with the sender,
@@ -763,6 +794,7 @@ object Receiver {
                     done = (pos - off).toInt()
                 }
                 if (inc.gotData.compareAndSet(false, true)) {
+                    inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); MidSwitch.watch(inc.peer, inc.ev)
                     val t = now()
                     if (inc.ev.startMs > 0) inc.setupMs = t - inc.ev.startMs
                     inc.ev.startMs = t; inc.ev.pausedMs = 0; inc.ev.pauseStart = 0
@@ -824,6 +856,11 @@ object Receiver {
         RouteSwitch.idle(inc.peer)
         PhoneSwitch.busy()
         if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs())
+        if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
+        // The Velox you asked another device for: its installer opens by itself.
+        if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {
+            Core.apkAskedAt = 0L; if (Alerts.foreground) Logs.install(Core.ctx, it)
+        }
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")

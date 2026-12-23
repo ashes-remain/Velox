@@ -33,9 +33,13 @@ object Logs {
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
     private fun tag(l: String): String {
         val t = when (LiveTest.routeOf(l)) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
-        if (t.isEmpty() || l.length < 13 || l.contains(DIVIDER)) return l
-        return l.substring(0, 13) + t + l.substring(13)
+        if (t.isEmpty() || l.contains(DIVIDER)) return l
+        // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
+        val m = stampRe.find(l) ?: return l
+        return l.substring(0, m.range.last + 1) + t + l.substring(m.range.last + 1)
     }
+
+    private val stampRe = Regex("^(?:\\d{8} )?\\d\\d:\\d\\d:\\d\\d\\.\\d{3} ")
 
     fun collectBoth(p: Peer, latest: Boolean = false): File? {
         val f = CompletableFuture<org.json.JSONObject>()
@@ -57,14 +61,79 @@ object Logs {
 
     /** A newer Velox on GitHub ("0.1.14"), or null. Checked once a start, quietly. */
     val newer = MutableStateFlow<String?>(null)
+    /** The first lines of its release notes. */
+    val newerNotes = MutableStateFlow<List<String>>(emptyList())
+    /** "Later" on the update card: this version stays out of sight until Velox is opened again. */
+    val later = MutableStateFlow("")
+    /** What the update is doing right now ("Downloading… 43 %"). */
+    val updating = MutableStateFlow("")
+
+    /** "What's new" from the release feed: the first list items of the newest release. */
+    private fun notesOf(xml: String, tag: String): List<String> = try {
+        val entry = xml.split("<entry>").firstOrNull { it.contains("/releases/tag/$tag\"") } ?: ""
+        val html = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL).find(entry)?.groupValues?.get(1) ?: ""
+        fun un(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+        val body = un(html)
+        val from = body.indexOf("Done").coerceAtLeast(0)
+        Regex("<li>(.*?)</li>", RegexOption.DOT_MATCHES_ALL).findAll(body.substring(from)).map { un(it.groupValues[1].replace(Regex("<[^>]+>"), "")).trim().replace(Regex("\\s+"), " ") }
+            .filter { it.length > 3 }.take(4).toList()
+    } catch (_: Exception) { emptyList() }
+
+    @Volatile private var ready: File? = null
+    /** [Update now]: downloads the app and opens Android's installer. Shows how far it is on the card. */
+    fun updateNow(ctx: Context) {
+        val url = apkUrl ?: run { openReleasesPage(ctx); return }
+        if (updating.value.startsWith("Downloading")) return
+        ready?.takeIf { it.exists() }?.let { install(ctx, it); return }
+        updating.value = "Downloading…"
+        kotlin.concurrent.thread(isDaemon = true) {
+            try {
+                val dir = Platform.receiveRoot().also { it.mkdirs() }
+                val f = File(dir, url.substringAfterLast('/')); val part = File(dir, f.name + ".part")
+                val c = URL(url).openConnection() as HttpURLConnection
+                c.connectTimeout = 15_000; c.readTimeout = 30_000; c.instanceFollowRedirects = true
+                if (c.responseCode != 200) throw IllegalStateException("GitHub answered ${c.responseCode}")
+                val total = c.contentLengthLong; var got = 0L
+                c.inputStream.use { i -> part.outputStream().use { o ->
+                    val b = ByteArray(128 shl 10)
+                    while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); got += n
+                        updating.value = if (total > 0) "Downloading… ${got * 100 / total} %" else "Downloading… ${Platform.size(got)}" }
+                } }
+                if (total > 0 && got != total) throw IllegalStateException("the download stopped early")
+                f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it")
+                Dbg.log("update", "downloaded ${f.name} (${Platform.size(got)}): opening the installer")
+                updating.value = "Downloaded: opening the installer"
+                ready = f
+                install(ctx, f)
+            } catch (e: Exception) { Dbg.log("update", "update: ${e.message}"); updating.value = "Couldn't download it (${e.message}). Tap Update now to try again." }
+        }
+    }
+
+    /** Opens Android's installer for an .apk (asking for "install unknown apps" first, once). */
+    fun install(ctx: Context, f: File) {
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
+            updating.value = "Allow Velox to install apps, then tap Update now again"
+            try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            return
+        }
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { Dbg.log("update", "installer: ${e.message}"); updating.value = "Open ${f.name} in Download/Velox to install it" }
+    }
 
     /**
      * v0.2.0: GitHub's public release feed (not the API: its ~60 checks an hour are shared by every device on one
      * connection). The newest release always wins; the file's address is built from the fixed file names.
      */
     fun checkUpdate() = kotlin.concurrent.thread(isDaemon = true) {
+        Thread.sleep(3000)
+        while (true) { checkOnce(); Thread.sleep(12 * 3_600_000L) }
+    }
+
+    private fun checkOnce() {
         try {
-            Thread.sleep(5000)
             val c = URL("https://github.com/ashes-remain/Velox/releases.atom").openConnection() as HttpURLConnection
             c.connectTimeout = 8000; c.readTimeout = 8000
             val xml = c.inputStream.bufferedReader().readText()
@@ -72,6 +141,10 @@ object Logs {
             val newest = tags.maxWithOrNull { a, b -> if (newerThan(ver(a), ver(b))) 1 else if (newerThan(ver(b), ver(a))) -1 else 0 }
             if (newest != null && newerThan(ver(newest), Proto.VERSION)) {
                 newer.value = ver(newest)
+                newerNotes.value = notesOf(xml, newest)
+                // Once per version, a silent notification too.
+                val pr = Core.ctx.prefs()
+                if (pr.getString("upd_told", "") != ver(newest)) { pr.edit().putString("upd_told", ver(newest)).apply(); Alerts.updateOut(ver(newest)) }
                 apkUrl = "https://github.com/ashes-remain/Velox/releases/download/$newest/Velox-${newest.removePrefix("v")}.apk"
             } else newer.value = null
             Dbg.log("update", "newest on GitHub: ${newest ?: "?"}${if (newer.value == null) " (this one or older)" else ""}")

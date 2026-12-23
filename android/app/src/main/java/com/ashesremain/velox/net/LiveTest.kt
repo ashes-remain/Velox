@@ -31,7 +31,7 @@ object LiveTest {
     private val div = Regex("━ Test \\d+")
     private val routeStart = Regex("Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
     private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\(([^)]*)\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
-    private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped) \\((.*)\\)\\s*$")
+    private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped|impossible result thrown out) \\((.*)\\)(?: · [^()]*)?\\s*$")
     private val streams = Regex(" · \\d+ streams|\\s*\\(best with \\d+ streams\\)")
 
     fun key(label: String) = when (label) { "Router" -> "router"; "Wi-Fi Direct" -> "direct"; else -> "hotspot" }
@@ -66,7 +66,7 @@ object LiveTest {
                 }
                 tick.value = now(); return
             }
-            fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = m.groupValues[2] }; tick.value = now(); return }
+            fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = (if (raw.contains("impossible result")) "impossible result thrown out: " else if (raw.contains(": skipped (")) "skipped: " else "") + m.groupValues[2] }; tick.value = now(); return }
             if (raw.startsWith("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:") || raw.startsWith("Done in ")) {
                 active = false; current = null; endedAt = now(); tick.value = now(); return
             }

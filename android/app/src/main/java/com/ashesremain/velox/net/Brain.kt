@@ -92,20 +92,35 @@ object Prep {
         if (busyNow()) { upd(s, "later", "checked when Velox is free"); return false }
         val rf = Platform.linkInfo().optInt("freq")
         upd(s, "running", if (rf > 0) "router on channel ${chanOf(rf)}" else "")
-        Budget.start(15_000)
+        // v0.2.2: right after an install or a start, Wi-Fi Direct isn't ready yet and answers "internal error".
+        if (!Routes.p2pReady(12_000)) Dbg.log("prep", "Wi-Fi Direct doesn't say it's ready; checking anyway")
+        Budget.start(26_000)
         val j: JSONObject? = try {
             val f = CompletableFuture<JSONObject>()
             Routes.hostP2p { f.complete(it) }
-            f.getNow(null) ?: Budget.await(f, 12_000)
+            f.getNow(null) ?: Budget.await(f, 24_000)
         } catch (e: Exception) { Proto.obj("t" to "p2p_failed", "reason" to (e.message ?: "error")) } finally { Budget.finish() }
         if (j?.optString("t") != "p2p_ready") {
             val why = j?.optString("reason") ?: "no answer from Android"
             try { Routes.removeP2p() } catch (_: Exception) {}
+            // Not ready isn't "can't": nothing is saved, and it's checked again in a minute.
+            if (why.contains("internal error") || why.contains("busy", true)) {
+                againAt = now() + 60_000; upd(s, "later", "Wi-Fi Direct wasn't ready yet: checked again in a minute"); return true
+            }
             upd(s, "failed", why)
             return !why.contains("Location", true) && !why.contains("permission", true)
         }
         val freq = j.optInt("freq")
         try { Routes.removeP2p() } catch (_: Exception) {}
+        // The router's channel was possible to ask for, but Android didn't take the question ("internal error"), and the
+        // group came up elsewhere: that says nothing about the router's channel.
+        val askable = rf in 5150..5895 && !PhoneSwitch.isDfs(rf)
+        if (askable && freq != rf && j.optInt("asked") != rf) {
+            prefs().edit().remove("cd_$rf").apply()
+            againAt = now() + 60_000
+            upd(s, "later", "Wi-Fi Direct wasn't ready for channel ${chanOf(rf)} yet: checked again in a minute")
+            return true
+        }
         if (freq > 0) { prefs().edit().putInt("cd_any", freq).apply(); if (rf > 0) prefs().edit().putInt("cd_$rf", freq).apply() }
         var note = when {
             rf <= 0 -> "can host a group (${PhoneSwitch.bandText(freq)}); no router to compare with"
@@ -229,12 +244,16 @@ object Prep {
 
     /** A new router or channel with no answer yet: checked quietly when Velox is free (from the quiet loop). */
     @Volatile private var quietAt = 0L
+    /** A check that couldn't be answered (Wi-Fi Direct not ready): when it runs again (0: not needed). */
+    @Volatile private var againAt = 0L
+    private var againN = 0
     fun quietRecheck() {
         if (running.value || busyNow() || Build.VERSION.SDK_INT < 29 || !Radios.wifiOn()) return
         val rf = Platform.linkInfo().optInt("freq")
-        if (rf <= 0 || prefs().contains("cd_$rf") || now() - quietAt < 10 * 60_000L) return
+        if (againAt > 0L) { if (now() < againAt) return; againAt = 0L; if (++againN > 5) return; Dbg.log("prep", "checking Wi-Fi Direct again (it wasn't ready before)") }
+        else if (rf <= 0 || prefs().contains("cd_$rf") || now() - quietAt < 10 * 60_000L) return
         quietAt = now()
-        Dbg.log("prep", "new router channel ${chanOf(rf)}: checking Wi-Fi Direct quietly")
+        Dbg.log("prep", "router channel ${chanOf(rf)}: checking Wi-Fi Direct quietly")
         stepDirect(Step("direct", "Wi-Fi Direct on the router's channel"))
         announce()
     }
@@ -549,6 +568,77 @@ object Tdls {
 }
 
 /**
+ * v0.2.2: what Velox uses while it waits in the background, measured before anything about it is changed: one log line
+ * an hour, a daily total, and a short line on the self-check card. Velox's own share is an estimate from fixed figures;
+ * the phone's total is Android's own battery counter.
+ */
+object Battery {
+    val checks = java.util.concurrent.atomic.AtomicInteger(0)
+    private const val MAH_CHECK = 0.005      // one "anyone there?" check over Wi-Fi
+    private const val MA_BEACON = 1.2        // the Bluetooth beacon, low power
+    private const val MA_AWAKE = 50.0        // while Velox keeps the CPU awake
+    private var from = 0L; private var last = 0L
+    private var checks0 = 0; private var beaconMs = 0L; private var awake0 = 0L; private var offMs = 0L
+    private var charge0 = 0; private var pct0 = 0; private var charged = false
+
+    private fun day(t: Long = now()) = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(t))
+    private fun bm() = Core.ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+    private fun charge() = try { bm().getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) } catch (_: Exception) { 0 }
+    private fun pct() = try { bm().getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (_: Exception) { 0 }
+    private fun charging() = try { bm().isCharging } catch (_: Exception) { false }
+
+    private fun begin() {
+        from = now(); last = from; checks0 = checks.get(); beaconMs = 0; awake0 = Quiet.awakeToday(); offMs = 0
+        charge0 = charge(); pct0 = pct(); charged = charging()
+    }
+
+    /** Called every few seconds from the quiet loop (the time between two calls counts, also when the phone slept). */
+    fun tick() {
+        val t = now()
+        if (from == 0L) { begin(); return }
+        val dt = (t - last).coerceIn(0L, 3_600_000L); last = t
+        if (Beacon.running()) beaconMs += dt
+        if (!Routes.screenOn()) offMs += dt
+        if (charging()) charged = true
+        if (t - from >= 3_600_000L) { hour(); begin() }
+    }
+
+    private fun mah(checks: Int, beaconMs: Long, awakeMs: Long) = checks * MAH_CHECK + beaconMs / 3_600_000.0 * MA_BEACON + awakeMs / 3_600_000.0 * MA_AWAKE
+
+    private fun hour() {
+        val n = checks.get() - checks0
+        val awake = Quiet.awakeToday().let { if (it >= awake0) it - awake0 else it }     // midnight starts it from zero
+        val mine = mah(n, beaconMs, awake)
+        val c1 = charge(); val p1 = pct()
+        val phone = when {
+            charged -> "it was charging, so the phone's own use isn't known"
+            charge0 > 0 && c1 in 1..charge0 -> "phone used ${(charge0 - c1) / 1000} mAh in total (Android's own counter)"
+            else -> "phone went from $pct0 % to $p1 % (no battery counter on this phone)"
+        }
+        val mins = (now() - from) / 60_000
+        Dbg.log("battery", "last ${if (mins in 58..65) "hour" else "$mins min"}: $n checks, beacon on ${beaconMs / 60_000} min, CPU awake ${awake / 60_000} min · Velox's share about ${"%.1f".format(mine)} mAh (estimate) · $phone · screen off ${offMs / 60_000} min")
+        val pr = prefs(); val d = day(from); val k = "bat_$d"
+        if (!pr.contains(k)) {
+            // A new day: yesterday's total goes in the log, and older ones are dropped.
+            pr.all.keys.filter { it.startsWith("bat_") }.maxOrNull()?.let { Dbg.log("battery", "yesterday (${it.removePrefix("bat_")}): " + text(it)) }
+            val e = pr.edit(); pr.all.keys.filter { it.startsWith("bat_") }.sorted().dropLast(6).forEach { e.remove(it) }; e.apply()
+        }
+        val o = load(k)
+        o.put("checks", o.optInt("checks") + n); o.put("beacon", o.optLong("beacon") + beaconMs); o.put("awake", o.optLong("awake") + awake)
+        if (!charged && charge0 > 0 && c1 in 1..charge0) { o.put("phone", o.optInt("phone") + (charge0 - c1) / 1000); o.put("phoneH", o.optInt("phoneH") + 1) }
+        pr.edit().putString(k, o.toString()).apply()
+    }
+    private fun load(k: String) = try { JSONObject(prefs().getString(k, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+    private fun text(k: String): String {
+        val o = load(k)
+        return "about ${"%.0f".format(mah(o.optInt("checks"), o.optLong("beacon"), o.optLong("awake")))} mAh (estimate) · beacon ${o.optLong("beacon") / 3_600_000} h · ${o.optInt("checks")} checks" +
+            if (o.optInt("phone") > 0) " · phone ${o.optInt("phone")} mAh over ${o.optInt("phoneH")} h" else ""
+    }
+    /** "Velox today: about 25 mAh (estimate) · beacon 14 h · 1900 checks" ("" before the first full hour). */
+    fun today(): String { val k = "bat_${day()}"; return if (prefs().contains(k)) "Velox today: " + text(k) else "" }
+}
+
+/**
  * Quiet mode (battery): the CPU and Wi-Fi locks only during transfers, tests and setups. After ~10 idle minutes with
  * Velox off screen: Bluetooth scans and adverts in low power, a discovery ping every 25 s, and no new links dialled.
  */
@@ -595,6 +685,7 @@ object Quiet {
                     Dbg.log("quiet", "idle for 10 minutes: low-power Bluetooth, slow discovery")
                     Beacon.lowPower(true)
                 } else if (quiet && idle < 5000) touch()
+                Battery.tick()
                 if (++n % 10 == 0) { Prep.quietRecheck(); Prep.deferredHotspot() }
             } catch (e: Throwable) { Dbg.log("quiet", e.toString()) }
         }

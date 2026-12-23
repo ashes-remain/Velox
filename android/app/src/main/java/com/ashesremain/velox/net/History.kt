@@ -82,6 +82,7 @@ object History {
             .put("status", e.status).put("finished", e.finished).put("ok", e.ok)
             .put("start", e.startMs).put("end", e.endMs).put("activeMs", e.activeMs()).put("detail", e.detail)
             .put("streams", e.streams).put("route", e.route).put("folder", e.folder)
+            .put("skipped", e.skipped).put("how", e.how).put("names", JSONArray(e.names))
             .put("paths", JSONArray(e.paths))
     }
 
@@ -89,7 +90,7 @@ object History {
         "text" -> TextEvent(j.optBoolean("mine"), j.optString("text"), j.optLong("time"), j.optString("id").ifEmpty { java.util.UUID.randomUUID().toString() }).apply { pending = j.optBoolean("pending") }
         "info" -> InfoEvent(j.optString("text"), j.optLong("time"))
         "result" -> ResultEvent(j.optString("title"),
-            j.optJSONArray("lines")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+            j.optJSONArray("lines")?.let { a -> (0 until a.length()).map { Outcome.oldLine(a.optString(it)) } } ?: emptyList(),
             j.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(), j.optLong("time"))
         "xfer" -> TransferEvent(j.optString("xfer"), j.optBoolean("mine"), j.optString("title"),
             j.optLong("total"), j.optInt("files"), j.optLong("time")).apply {
@@ -103,6 +104,9 @@ object History {
             endMs = if (startMs > 0) startMs + j.optLong("activeMs") else j.optLong("end")
             detail = j.optString("detail"); streams = j.optInt("streams"); route = j.optString("route")
             folder = j.optString("folder")
+            // Bytes that were already there never count as sent (v0.2.2: an interrupted card showed 141 MB/s).
+            skipped = j.optLong("skipped"); how = j.optString("how")
+            j.optJSONArray("names")?.let { a -> names = (0 until a.length()).map { a.optString(it) } }
             val ps = j.optJSONArray("paths")
             if (ps != null) paths = (0 until ps.length()).map { ps.getString(it) }
         }

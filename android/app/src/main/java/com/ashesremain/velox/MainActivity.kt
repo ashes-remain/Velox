@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
         com.ashesremain.velox.net.Quiet.touch()
+        Core.announceNow("Velox is on screen")
         // "Preparing this phone": at setup and once after every Velox or Android update (permissions granted first).
         if (setupDone() && nearbyOk()) com.ashesremain.velox.net.Prep.runIfDue()
         if (chaining) window.decorView.postDelayed({ chainNext() }, 600)
@@ -72,6 +73,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        if (Core.closing) { Core.closing = false; com.ashesremain.velox.net.Dbg.log("service", "opened again: not closing any more") }
         com.ashesremain.velox.net.Routes.saveNetworkHook = { i ->
             try { runOnUiThread { try { saveNet.launch(i) } catch (_: Exception) {} }; true } catch (_: Exception) { false }
         }
@@ -93,10 +95,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // You opened Velox: a Quit before is over (first of all, before anything runs in the background).
+        getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", false).commit()
+        // No chat is open yet. (An old value here cleared a device's unseen count before you could see it.)
+        Alerts.openChat = null
+        com.ashesremain.velox.net.Logs.later.value = ""
         Core.start(this)
         if (!updateChecked) { updateChecked = true; com.ashesremain.velox.net.Logs.checkUpdate() }
-        // You opened Velox: a Quit before is over.
-        getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", false).apply()
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
         if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }

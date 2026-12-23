@@ -175,7 +175,7 @@ object Dbg {
 
     fun text(): String {
         val head = "Velox ${Proto.VERSION} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
-            "Wi-Fi: ${Platform.linkInfo().let { o -> listOf(o.optString("standard"), PhoneSwitch.bandText(o.optInt("freq")), SpeedState.link(o.optInt("linkMbps"))).filter { it.isNotEmpty() }.joinToString(" · ") }}\nAddresses: " + try {
+            "Wi-Fi: ${Platform.linkInfo().let { o -> if (o.optInt("linkMbps") <= 0) (if (!Radios.wifiOn()) "off" else "not on a network (Wi-Fi Direct only)") else listOf(o.optString("standard"), PhoneSwitch.bandText(o.optInt("freq")), SpeedState.link(o.optInt("linkMbps"))).filter { it.isNotEmpty() }.joinToString(" · ") }}\nAddresses: " + try {
                 java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.joinToString(", ") { ni ->
                     ni.name + "=" + ni.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().joinToString("/") { it.hostAddress ?: "" }
                 }

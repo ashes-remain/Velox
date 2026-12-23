@@ -24,7 +24,12 @@ object Platform {
             val cm = Core.ctx.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
             val req = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
             cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) { wifiUpAt = System.currentTimeMillis(); Dbg.log("wifi", "a Wi-Fi network came up") }
+                override fun onAvailable(network: android.net.Network) {
+                    wifiUpAt = System.currentTimeMillis(); Dbg.log("wifi", "a Wi-Fi network came up")
+                    // The address comes a moment later: the other devices hear about it then (v0.2.2).
+                    kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(1200); Core.announceNow("a Wi-Fi network came up"); Core.publish() }
+                }
+                override fun onLost(network: android.net.Network) { Core.announceNow("a Wi-Fi network went away"); Core.publish() }
             })
         } catch (e: Exception) { Dbg.log("wifi", "watch: ${e.message}") }
     }

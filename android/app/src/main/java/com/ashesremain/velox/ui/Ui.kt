@@ -70,6 +70,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -231,17 +235,13 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
     val qrStatus by QrPair.myStatus.collectAsState()
     val peers by Core.peers.collectAsState()
     val tick by Core.tick.collectAsState()
+    Core.rev.collectAsState().value.hashCode()      // redrawn with every change (v0.2.2), also when it's the same devices
     val link = remember(tick / 5000) { Platform.linkInfo() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
             Image(painterResource(com.ashesremain.velox.R.drawable.vx_logo), "Velox", modifier = Modifier.height(58.dp))
             Spacer(Modifier.width(8.dp))
             Text("${Proto.VERSION} beta", color = Yellow, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
-        }
-        val newer by Logs.newer.collectAsState()
-        newer?.let { v ->
-            Text("Velox $v is out · tap to download it", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp).clickable { Logs.downloadApk(ctxOf()) })
         }
         // One plain line: who we are and how we're connected (not a card: it has nothing to tap), with the rename pen.
         val band = link.optString("band")
@@ -270,19 +270,31 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         val online = peers.filter { it.online || it.btNearby }
         val offline = peers.filter { !it.online && !it.btNearby }
         val prepOn by Prep.visible.collectAsState()
+        var showOffline by remember { mutableStateOf(false) }
         LazyColumn(Modifier.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+            item { UpdateCard(peers) }
             if (prepOn) item { PrepCard() }
             item { SectionLabel("Online now") }
             if (online.isEmpty()) item {
-                Text(
-                    "Looking for devices… Open Velox on your PC or another phone, with Bluetooth on (or on the same Wi-Fi).",
-                    color = Cream, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    Text("No devices online right now", color = Cream, fontSize = 14.sp)
+                    if (offline.isEmpty()) Text("Open Velox on your PC or another phone, with Bluetooth on (or on the same Wi-Fi).", color = TextLo, fontSize = 12.5.sp,
+                        modifier = Modifier.padding(top = 3.dp))
+                }
             }
             items(online, key = { it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+            // Offline devices fold away behind one plain line (always folded at first).
             if (offline.isNotEmpty()) {
-                item { SectionLabel("Offline") }
-                items(offline, key = { "off" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
+                item {
+                    val fresh = offline.sumOf { it.unread } + offline.count { it.unread == 0 && it.unreadStopped }
+                    Row(Modifier.padding(start = 12.dp, top = 14.dp, bottom = 4.dp).clip(RoundedCornerShape(10.dp)).clickable { showOffline = !showOffline }
+                        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${if (showOffline) "Hide" else "Show"} offline devices (${offline.size})", color = Color(0xFFC9BDB7), fontSize = 13.sp)
+                        Icon(if (showOffline) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = Color(0xFFC9BDB7), modifier = Modifier.padding(start = 2.dp).size(18.dp))
+                        if (fresh > 0 && !showOffline) Text(" · $fresh new", color = EmberHot, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (showOffline) items(offline, key = { "off" + it.id }) { PeerRow(it, tick) { onOpen(it.id) } }
             }
         }
         // Bottom bar, where the thumb is.
@@ -293,6 +305,40 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             }
             BarButton("My code", Icons.Filled.QrCode, TextHi, Modifier.weight(1f)) { showMine = true; Thread { QrPair.showMine() }.start() }
             BarButton("Settings", Icons.Filled.Settings, TextHi, Modifier.weight(1f), onClick = onPrefs)
+        }
+    }
+}
+
+/**
+ * A new Velox (v0.2.2): big, at the top of the home screen, until it's installed or put off with Later (it's back the
+ * next time Velox is opened). When a connected device already runs it, that device can hand it over, no internet needed.
+ */
+@Composable
+fun UpdateCard(peers: List<Peer>) {
+    val gh by Logs.newer.collectAsState()
+    val notes by Logs.newerNotes.collectAsState()
+    val state by Logs.updating.collectAsState()
+    val later by Logs.later.collectAsState()
+    val from = peers.filter { it.control != null && it.version.isNotEmpty() && Logs.newerThan(it.version, Proto.VERSION) }.maxWithOrNull { a, b -> if (Logs.newerThan(a.version, b.version)) 1 else -1 }
+    val v = gh?.takeIf { from == null || !Logs.newerThan(from.version, it) } ?: from?.version ?: return
+    if (later == v) return
+    val ctx = LocalContext.current
+    val shape = RoundedCornerShape(20.dp)
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().glass(shape).border(1.5.dp, Yellow, shape).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Velox $v is out", color = Yellow, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
+        Text("You have ${Proto.VERSION}", color = TextLo, fontSize = 12.5.sp)
+        if (gh == v) for (n in notes.take(4)) Text("•  $n", color = TextHi, fontSize = 13.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (state.isNotEmpty()) Text(state, color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val fromIt = from != null && from.version == v
+        BigButton(if (gh == v) "Update now" else "Get it from ${from?.name}", Yellow, Modifier.fillMaxWidth().height(52.dp), dark = true) {
+            if (gh == v) Logs.updateNow(ctx) else from?.let { d -> kotlin.concurrent.thread(isDaemon = true) { Core.requestApk(d, ctx) } }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (fromIt && gh == v) Text("Get it from ${from!!.name} (no internet)", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { val d = from; kotlin.concurrent.thread(isDaemon = true) { Core.requestApk(d, ctx) } }.padding(8.dp))
+            Spacer(Modifier.weight(1f))
+            Text("Later", color = TextLo, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Logs.later.value = v }.padding(8.dp))
         }
     }
 }
@@ -373,6 +419,8 @@ fun PrepCard() {
         Text(if (run) "Preparing this phone…" else "This phone is ready", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         if (run) Text("Checking what it can host, so the fastest way is picked without trial and error. Sending waits until this is done.", color = TextLo, fontSize = 12.sp)
         if (!run) Text("Velox kept this phone awake ${Quiet.awakeToday() / 60_000} min today", color = TextLo, fontSize = 12.sp)
+        val used = remember(run) { Battery.today() }
+        if (!run && used.isNotEmpty()) Text(used, color = TextLo, fontSize = 12.sp)
         for (st in steps) Row(verticalAlignment = Alignment.Top) {
             Box(Modifier.padding(top = 1.dp)) { Mark(st.state) }
             Spacer(Modifier.width(10.dp))
@@ -415,31 +463,43 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
         confirmButton = { TextButton(onClick = { askRemove = false; Core.forget(p) }) { Text("Remove", color = Red) } },
         dismissButton = { TextButton(onClick = { askRemove = false }) { Text("Keep", color = Yellow) } }
     )
+    val here = p.online || p.btNearby
+    val unseen = p.unread > 0 || p.unreadStopped
+    // The transfer with this device fills its row from left to right, like the Windows taskbar during a copy.
+    val x = events.lastOrNull { it is TransferEvent && it.startMs > 0 && (!it.finished || now() - it.endMs < 3_000) } as? TransferEvent
+    val running = x != null && !x.finished
+    val pct = if (x == null || x.total <= 0) 0f else (x.shown().toFloat() / x.total).coerceIn(0f, 1f)
+    val fillTo by androidx.compose.animation.core.animateFloatAsState(if (x == null) 0f else if (x.finished && x.ok) 1f else pct, androidx.compose.animation.core.tween(350, easing = androidx.compose.animation.core.LinearEasing), label = "fill")
+    val fillA by androidx.compose.animation.core.animateFloatAsState(when {
+        x == null || x.cancelled -> 0f
+        running -> if (x.paused) 0.13f else 0.28f
+        x.ok -> if (now() - x.endMs < 700) 0.55f else 0f          // done: a short bright sweep, then it fades
+        else -> if (now() - x.endMs < 2_000) 0.35f else 0f         // stopped: red for a moment
+    }, androidx.compose.animation.core.tween(500), label = "fillAlpha")
+    val fillCol = if (x != null && x.finished && !x.ok) Red else EmberHot
+    // Something unseen: the ember edge glows, gently pulsing.
+    val pulse = if (unseen) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "glow")
+        t.animateFloat(0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1300), androidx.compose.animation.core.RepeatMode.Reverse), label = "glow").value
+    } else 0f
+    val shape = RoundedCornerShape(16.dp)
     Row(
-        Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().acrylic(RoundedCornerShape(16.dp), dim = !(p.online || p.btNearby))
+        Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth().emberGlow(pulse).acrylic(shape, dim = !here && !unseen)
+            .drawBehind { if (fillA > 0.005f && fillTo > 0f) drawRect(fillCol.copy(alpha = fillA), size = androidx.compose.ui.geometry.Size(size.width * fillTo, size.height)) }
+            .then(if (unseen) Modifier.border(1.8.dp, EmberEdge.copy(alpha = 0.55f + 0.45f * pulse), shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = { askRemove = true }).padding(horizontal = 12.dp, vertical = 10.dp)
-            .alpha(if (p.online || p.btNearby) 1f else 0.7f),
+            .alpha(if (here || unseen) 1f else 0.7f),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        DeviceGlyph(p.plat, p.online || p.btNearby)
+        DeviceGlyph(p.plat, here)
         Spacer(Modifier.width(14.dp))
-        val unseen = p.unread > 0 || p.unreadStopped
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.name, color = TextHi, fontWeight = if (unseen) FontWeight.ExtraBold else FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (unseen) {
-                    // Unseen messages and files: yellow circle, black number (red when a transfer stopped).
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).clip(RoundedCornerShape(11.dp))
-                        .background(if (p.unreadStopped) Red else Yellow).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                        Text(if (p.unread > 99) "99+" else if (p.unread > 0) "${p.unread}" else "!", color = if (p.unreadStopped) Color.White else Color.Black,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
             Text(
-                when (last) {
+                if (running && x != null) rowText(x) else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is InfoEvent -> last.text
@@ -451,16 +511,35 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
                     is InfoEvent, null -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
                         else if (p.btNearby) "Online · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
                 },
-                color = if (unseen) TextHi else TextLo, fontWeight = if (unseen) FontWeight.Bold else FontWeight.Normal,
+                color = if (unseen) Color(0xFFFFC2A8) else TextLo, fontWeight = if (unseen) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             if (!p.online && p.btNearby) Text(if (Radios.wifiOn()) "Bluetooth · tap to connect" else "Bluetooth · turn on Wi-Fi to connect", color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp))
         }
+        if (running) { Spacer(Modifier.width(8.dp)); Text("${(pct * 100).toInt()}%", color = Color(0xFFFFC2A8), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+        if (unseen) {
+            // How many you haven't seen (a stopped transfer keeps its red "!").
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.defaultMinSize(minWidth = 30.dp, minHeight = 23.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (p.unreadStopped) Red else EmberHot).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                Text(if (p.unread > 99) "99+" else if (p.unread > 0) "${p.unread}" else "!", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
         if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
         else if (p.btNearby) { Spacer(Modifier.width(8.dp)); BtTag() }
     }
+}
+
+/** The running transfer in the device's row: "Sending 3 files · 62 % · 88 MB/s · 12 s left". */
+private fun rowText(x: TransferEvent): String {
+    val pct = if (x.total > 0) (x.shown() * 100 / x.total).toInt() else 0
+    if (x.moving.isNotEmpty()) return "Moving to ${x.moving}…"
+    if (x.paused) return "Paused · $pct % · ${x.title}"
+    val v = x.liveMbps()
+    val left = if (v > 0) " · ${SpeedState.dur(((x.total - x.shown()).coerceAtLeast(0) * 8.0 / (v * 1000)).toLong()).replace(Regex("\\.\\d s$"), " s")} left" else ""
+    return "${if (x.mine) "Sending" else "Receiving"} ${if (x.files == 1) x.title else "${x.files} files"} · $pct % · ${SpeedState.mb(v)}$left"
 }
 
 fun ago(t: Long): String {
@@ -646,7 +725,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) Thread {
             val items = Platform.fromUris(uris)
-            if (items.isNotEmpty()) Sender.enqueue(p, if (items.size == 1) items[0].path else "${items.size} files", items)
+            if (items.isNotEmpty()) Sender.enqueue(p, if (items.size == 1) items[0].path else batchTitle(items.map { it.path }), items)
         }.start()
     }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -723,11 +802,12 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             )
         }
         // An open fast link stays open (like Feem/SHAREit); this is the way back.
-        if (p.activeRoute != null || (p.plat == "windows" && p.route != "router" && p.online)) Row(
+        // Not while the route still is the router, or while a transfer is being moved onto the new link (v0.2.2).
+        if (p.route != "router" && p.online && events.none { it is TransferEvent && it.moving.isNotEmpty() }) Row(
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("On ${Proto.routeLabel(p.route)}: stays open while Velox runs", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("On ${Proto.routeLabel(p.route)}: " + if (p.closesIdle) "closes 5 min after the last transfer or message" else "stays open while Velox runs", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                     // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
@@ -984,8 +1064,8 @@ fun EventView(e: Event, tick: Long, p: Peer) {
         ) {
             Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallAction("Switch", Icons.Filled.PlayArrow) { Thread { try { MidSwitch.answer(p, e, true) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
-                SmallAction("Keep", Icons.Filled.Close) { Thread { MidSwitch.answer(p, e, false) }.start() }
+                SmallAction(e.yes, Icons.Filled.PlayArrow) { Thread { try { MidSwitch.answer(p, e, true) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
+                SmallAction(e.no, Icons.Filled.Close) { Thread { MidSwitch.answer(p, e, false) }.start() }
             }
         }
         is ResumeEvent -> {
@@ -1025,7 +1105,9 @@ fun TransferCard(e: TransferEvent, p: Peer) {
     val target = if (e.files == 1 || e.folder.isEmpty()) e.paths.firstOrNull() else null
     val shown = e.shown()
     val pct = if (e.total > 0) (shown.toFloat() / e.total).coerceIn(0f, 1f) else if (e.finished) 1f else 0f
-    val speed = e.mbps()
+    val speed = e.liveMbps()       // the last ~5 s while it runs, the average once it's done
+    val moving = e.moving.isNotEmpty() && !e.finished
+    var showNames by remember { mutableStateOf(false) }
     val waiting = !e.finished && e.startMs == 0L && (e.status.startsWith("Waiting for") || e.status.startsWith("Connecting"))
 
     fun x() {
@@ -1076,12 +1158,20 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             Row(verticalAlignment = Alignment.Top) {
                 Text(e.title, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 ItemMenu({ listOf(e.title, "${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", e.detail,
-                    if (e.route.isNotEmpty()) "via ${Proto.routeLabel(e.route)}" else "", e.paths.take(50).joinToString("\n")).filter { it.isNotEmpty() }.joinToString("\n") }, { del() })
+                    if (e.route.isNotEmpty()) "via ${e.via}" else "", e.names.take(50).joinToString("\n"), e.paths.take(50).joinToString("\n")).filter { it.isNotEmpty() }.joinToString("\n") }, { del() })
                 Box(Modifier.size(28.dp).clip(CircleShape).clickable { x() }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Filled.Close, "Remove", tint = TextLo, modifier = Modifier.size(18.dp))
                 }
             }
-            Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${e.status}", color = TextLo, fontSize = 12.sp)
+            Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${if (moving) "Moving" else e.status}", color = TextLo, fontSize = 12.sp)
+            if (e.files > 1 && e.names.isNotEmpty()) {
+                Text(if (showNames) "Hide the files" else "Show the files", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showNames = !showNames }.padding(vertical = 2.dp))
+                if (showNames) {
+                    for (n in e.names.take(30)) Text("•  " + n.substringAfterLast('/'), color = TextHi, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (e.files > 30) Text("and ${e.files - minOf(30, e.names.size)} more", color = TextLo, fontSize = 12.sp)
+                }
+            }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
@@ -1091,7 +1181,8 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             Text(
                 if (e.finished && e.ok && e.startMs > 0 && e.activeMs() < 1000) "100% · instant" else buildString {
                     append("${(pct * 100).toInt()}%")
-                    if (!e.finished && e.paused) append(" · Paused at ${Platform.size(shown)}")
+                    if (moving) append(" · Moving to ${e.moving}… (about 10 s)")
+                    else if (!e.finished && e.paused) append(" · Paused at ${Platform.size(shown)}")
                     else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
                 },
@@ -1102,8 +1193,8 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                 val eta = left * 8.0 / (speed * 1_000_000)
                 Text("${Platform.size(left)} left · ~${SpeedState.dur((eta * 1000).toLong())}", color = TextLo, fontSize = 12.sp)
             }
-            if (e.detail.isNotEmpty()) Text(e.detail, color = TextLo, fontSize = 12.sp)
-            if (e.route.isNotEmpty()) Text("via ${Proto.routeLabel(e.route)}", color = TextLo, fontSize = 12.sp)
+            if (e.detail.isNotEmpty() && !moving) Text(e.detail, color = TextLo, fontSize = 12.sp)
+            if (e.route.isNotEmpty()) Text("via ${e.via}", color = TextLo, fontSize = 12.sp)
             val slow = remember(t / 1000, e.paused, e.finished) { try { e.showSlow { PhoneSwitch.slowAllowed(p) } } catch (_: Throwable) { false } }
             if (slow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("⚡ Slower than 50 MB/s", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -1121,7 +1212,8 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                 // Pause / Resume while it runs or is paused; Resume on an interrupted card with something kept.
                 val kept = remember(e.finished, t / 3000) { try { e.finished && !e.ok && Resume.canContinue(e.xfer) } catch (_: Throwable) { false } }
                 val canResume = kept && !e.cancelled && !e.status.startsWith("Cancel")
-                if (!e.finished && (e.startMs > 0 || e.paused)) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
+                if (moving) {}      // Velox's own short pause: nothing to resume by hand
+                else if (!e.finished && (e.startMs > 0 || e.paused)) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
                     val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
                 } else if (canResume) SmallAction("Resume", Icons.Filled.PlayArrow) { Thread { Sender.userPause(p, e, false) }.start() }
                 if (waiting && e.mine) SmallAction("Retry", Icons.Filled.Bluetooth) { e.wantRetry = true }

@@ -64,7 +64,11 @@ object Speed {
      * v0.2.1: every measurement passes a sanity check. Never this device's own address, and nothing faster than this
      * device's Wi-Fi link can carry (×1.2): such a number is thrown out, logged, and never saved or used to pick a winner.
      */
+    /** Set by the last measurement when its number was impossible and got thrown out ("" otherwise). */
+    @Volatile var thrownOut = ""
+
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
+        thrownOut = ""
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
         Dbg.log("test", "$label: measured on $ip")
@@ -72,7 +76,9 @@ object Speed {
         val link = Platform.linkInfo().optInt("linkMbps")
         val top = maxOf(r.first, r.second)
         if (link > 0 && top > link * 1.2 && route != "direct" && route != "hotspot" || top > 4000.0) {
-            SpeedState.line("$label: impossible (${SpeedState.fmt(top / 8)} MB/s on a ${SpeedState.fmt(link / 8.0)} MB/s link): thrown out")
+            thrownOut = if (route != "direct" && route != "hotspot" && link > 0) "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s on a ${SpeedState.fmt(link / 8.0)} MB/s link)"
+                else "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s; over 500 MB/s isn't possible here)"
+            SpeedState.line("$label: $thrownOut")
             return Triple(0.0, 0.0, r.third)
         }
         return r
@@ -298,6 +304,41 @@ object Speed {
             val rd = size / 1e6 / ((System.nanoTime() - t1) / 1e9)
             wr to rd
         } catch (e: Exception) { 0.0 to 0.0 } finally { f.delete() }
+    }
+}
+
+/**
+ * v0.2.2: what happened with a route in a test. ok (measured) · no_data (set up, nothing got through) · not_set_up ·
+ * impossible (thrown out by the sanity check) · skipped (by you, or why) · stopped. Auto learns "this route is bad"
+ * only from no_data and not_set_up: a route that wasn't tried, or gave a nonsense number, says nothing.
+ */
+object Outcome {
+    /** You (or the other device's user) ended it: never a failure of the route. */
+    fun byUser(why: String?) = why != null && (why == "stopped" || why.contains("skipped by") || why.contains("cancelled by") || why.contains("canceled by"))
+    fun counts(state: String) = state == "not_set_up" || state == "no_data"
+    fun of(ok: Boolean, why: String) = when {
+        ok -> "ok"; byUser(why) -> if (why == "stopped") "stopped" else "skipped"
+        why.contains("impossible") -> "impossible"; why.contains("no data") -> "no_data"; else -> "not_set_up"
+    }
+    /** A result entry in words, for the card. */
+    fun words(o: JSONObject): String {
+        val n = o.optString("note")
+        val w = if (n.isNotEmpty()) " ($n)" else ""
+        return when (o.optString("state").ifEmpty { of(o.optBoolean("ok"), n) }) {
+            "no_data" -> "set up, but no data got through" + if (n.isEmpty() || n.contains("no data")) "" else w
+            "impossible" -> if (n.isNotEmpty()) n else "impossible result thrown out"
+            "skipped" -> "skipped$w"
+            "stopped" -> "stopped before it was measured"
+            else -> "couldn't be set up$w"
+        }
+    }
+    private val big = Regex("([0-9][0-9,.]*) MB/s")
+    /** Cards saved by older versions can still show "Router at 22874 MB/s": today's sanity check applies to them too. */
+    fun oldLine(s: String): String {
+        val top = big.findAll(s).mapNotNull { it.groupValues[1].replace(",", "").toDoubleOrNull() }.maxOrNull() ?: return s
+        if (top <= 500) return s
+        val name = s.substringBefore(':', "").trim()
+        return if (name == "Best" || name.isEmpty()) "The fastest route isn't known (one number was impossible)" else "$name: impossible result (thrown out)"
     }
 }
 

@@ -165,7 +165,7 @@ object Alerts {
             return
         }
         idleKey = ""
-        val speed = live.sumOf { if (it.second.paused) 0.0 else it.second.mbps() }
+        val speed = live.sumOf { if (it.second.paused) 0.0 else it.second.liveMbps() }
         val line = "$pct% · ${SpeedState.mb(speed)} · $who"
         val action = PendingIntent.getService(ctx, 3, Intent(ctx, VeloxService::class.java).setAction("pause_all"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -201,6 +201,15 @@ object Alerts {
                 .setContentIntent(PendingIntent.getActivity(ctx, 14, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 .build()
             nm().notify(14, n)
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+
+    /** A new Velox on GitHub: one silent notification per version; tapping it opens the card on the home screen. */
+    fun updateOut(ver: String) {
+        try {
+            nm().notify(16, NotificationCompat.Builder(ctx, CH_NEW).setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle("Velox $ver is ready to install").setContentText("Tap to see what's new and update")
+                .setAutoCancel(true).setColor(YELLOW).setSilent(true).setContentIntent(openIntent(null)).build())
         } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
     }
 

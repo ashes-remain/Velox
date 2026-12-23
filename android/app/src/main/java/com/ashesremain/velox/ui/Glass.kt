@@ -172,3 +172,18 @@ fun Modifier.glass(shape: Shape, mine: Boolean = false, dim: Boolean = false): M
         }
         .border(1.dp, if (mine) EmberMine else if (dim) Ember.copy(alpha = 0.22f) else Ember, shape)
 }
+
+/** The ember of a row that wants to be seen, and of its count. */
+val EmberHot = Color(0xFFFF5A2E)
+val EmberEdge = Color(0xFFFF8A5C)
+
+/** A soft ember glow around a card, outside its edge ([k] 0..1 pulses it). Put before [glass]. */
+fun Modifier.emberGlow(k: Float, radius: androidx.compose.ui.unit.Dp = 16.dp): Modifier = this.drawBehind {
+    if (k <= 0f) return@drawBehind
+    val steps = 7
+    for (i in steps downTo 1) {
+        val o = i * 1.4.dp.toPx()
+        drawRoundRect(EmberHot.copy(alpha = 0.085f * k), topLeft = Offset(-o, -o), size = androidx.compose.ui.geometry.Size(size.width + 2 * o, size.height + 2 * o),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx() + o))
+    }
+}

@@ -281,7 +281,9 @@ object PhoneSwitch {
                 Budget.step(share) { if (plan == "them") directThem(p) else directUs(p) }
             } catch (e: Exception) {
                 why = e.message ?: e.toString(); Dbg.log("route", "direct, ${Hosts.name(p, plan)} hosting, failed: $why")
-                justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e); false
+                // Skipped or stopped by you: not a failure of the route (v0.2.2).
+                if (!Outcome.byUser(why) && !Budget.stopped) { justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
+                false
             }
             for ((i, plan) in plans.withIndex()) {
                 if (Budget.over()) { if (why.isEmpty()) why = "not in time"; break }
@@ -393,6 +395,7 @@ object PhoneSwitch {
         }
         val ip: String
         try {
+            if (Routes.connectBroken()) throw IllegalStateException("this phone's Wi-Fi Direct connect gives errors")
             ip = Routes.joinP2p(creds.getString("ssid"), creds.getString("pass"))
             real.routeFactory = null
         } catch (e: Exception) {
@@ -400,6 +403,7 @@ object PhoneSwitch {
             val jn = Routes.joinWifi(creds.getString("ssid"), creds.getString("pass"), pc = false, allowManualAsked = !allRace)
             val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
             PhoneHotspot.adopt(real, jn, host)
+            real.linkHow = "them_group"     // it's their Wi-Fi Direct group, joined as Wi-Fi: named that way
             real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
             real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
             return real.control != null
@@ -463,7 +467,7 @@ object PhoneSwitch {
                 if (failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
                 val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 24_000)
                 val ok = try { Budget.step(share) { hotspotPlan(p, plan) } }
-                    catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); justFailed["hotspot:$plan"] = now(); false }
+                    catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); if (!Outcome.byUser(why)) justFailed["hotspot:$plan"] = now(); false }
                 val host = plan.substringBefore('_')
                 if (ok) {
                     Hosts.up(p, "hotspot", host, p.linkFreq)
@@ -471,6 +475,7 @@ object PhoneSwitch {
                     return true
                 }
                 // Both kinds failed with this host: that's one failure for the host.
+                if (Outcome.byUser(why) || Budget.stopped) throw IllegalStateException(why.ifEmpty { "stopped" })   // you ended it: no other way is tried
                 if (plan.endsWith("_lohs") || plans.getOrNull(i + 1)?.startsWith(host) != true) Hosts.failed(p, "hotspot", host)
             }
             throw IllegalStateException(why.ifEmpty { "couldn't connect" })
@@ -746,10 +751,12 @@ object PhoneSwitch {
             Budget.start(limit + 2_000); run = Budget.handle()
             try { f.complete(work()) } catch (e: Exception) { lastFail = e.message ?: ""; f.complete(false) } finally { Budget.finish() }
         }
-        val start = now()
+        var start = now()
         try {
             while (true) {
                 try { return f.get(250, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) {}
+                // Someone is being asked to join a network: this clock stands still (v0.2.2).
+                if (Routes.waitingForUser()) { start += 250; card.popup = true } else card.popup = false
                 card.leftMs = (limit - (now() - start)).coerceAtLeast(0)
                 if (card.skipped || card.leftMs <= 0) {
                     Dbg.log("route", if (card.skipped) "Skip: ${Proto.routeLabel(r)} setup stopped" else "${Proto.routeLabel(r)} isn't up after ${limit / 1000} s: skipping")
@@ -893,8 +900,8 @@ object PhoneSwitch {
     }
 
     // ---------------- the speed test between two phones ----------------
-    private fun entry(route: String, ok: Boolean, up: Double = 0.0, down: Double = 0.0, rtt: Double = -1.0, note: String = "", streams: Int = 0) =
-        Proto.obj("route" to route, "ok" to ok, "up" to up, "down" to down, "rtt" to rtt, "note" to note, "streams" to streams)
+    private fun entry(route: String, ok: Boolean, up: Double = 0.0, down: Double = 0.0, rtt: Double = -1.0, note: String = "", streams: Int = 0, state: String = Outcome.of(ok, note)) =
+        Proto.obj("route" to route, "ok" to ok, "up" to up, "down" to down, "rtt" to rtt, "note" to note, "streams" to streams, "state" to state)
 
     fun bandText(freq: Int): String = when {
         freq <= 0 -> ""
@@ -923,7 +930,7 @@ object PhoneSwitch {
      * Sets one fast route up and measures it, with each host in turn (a deep test tries every host); the best host
      * is the result, named ("Wi-Fi Direct · S9 hosts"), the other stays in the log. Closed after unless picked by hand.
      */
-    private fun testFast(p: Peer, route: String, noRouter: Boolean, routes: JSONArray) {
+    private fun testFast(p: Peer, route: String, noRouter: Boolean, routes: JSONArray, next: String) {
         val label = Proto.routeLabel(route)
         val was = p.activeRoute == route
         val hosts = when {
@@ -931,20 +938,25 @@ object PhoneSwitch {
             noRouter -> Hosts.order(p, route).take(1)      // no router to come back to: one host only
             else -> Hosts.order(p, route)
         }
-        var best: JSONObject? = null; var bestScore = -1.0; var lastWhy = ""
+        var best: JSONObject? = null; var bestScore = -1.0; var lastWhy = ""; var state = "not_set_up"
         for ((i, h) in hosts.withIndex()) {
             if (Budget.stopped) break
             val hn = Hosts.name(p, h)
             if (i > 0) { cleanBoth(p); settle() }
             SpeedState.line("$label · $hn hosts: setting up…")
+            lastFail = ""; lastWhy = ""
             val up = was || try {
                 Budget.step(if (i == hosts.size - 1) Budget.left() else maxOf(Budget.left() / 2, 60_000)) {
                     if (route == "direct") activate(p, only = h) else activateHotspot(p, onlyHost = h)
                 }
             } catch (e: OutOfTime) { if (Budget.stopped) throw e; lastWhy = if (e.message == "stalled") "nothing happened for 20 s" else "not in time"; false }
+            // Every failure says what comes next (v0.2.2).
+            val then = if (i < hosts.size - 1) " · now with ${Hosts.name(p, hosts[i + 1])} hosting" else ""
             if (!up) {
                 if (lastWhy.isEmpty()) lastWhy = lastFail.ifEmpty { "couldn't set it up" }
-                SpeedState.line("$label · $hn hosts: didn't work ($lastWhy)")
+                state = Outcome.of(false, lastWhy)
+                if (state == "skipped") { SpeedState.line("$label · $hn hosts: skipped ($lastWhy)"); break }
+                SpeedState.line("$label · $hn hosts: didn't work ($lastWhy)$then")
                 continue
             }
             Budget.progress()
@@ -966,7 +978,8 @@ object PhoneSwitch {
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
                 val sc = FastMetric.score(u, d)
                 if (sc > bestScore) { bestScore = sc; best = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq) }
-            } else { lastWhy = "no data got through"; SpeedState.line("$label · $hn hosts: didn't work (no data got through)") }
+            } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible" }
+            else { lastWhy = "no data got through"; state = "no_data"; SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
             if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)
         }
         val b = best
@@ -976,9 +989,15 @@ object PhoneSwitch {
             routes.put(b)
             saveRoute(p, route, true, minOf(b.optDouble("up"), b.optDouble("down")))
         } else {
-            SpeedState.line("$label: didn't work (${lastWhy.ifEmpty { "couldn't set it up" }})")
-            routes.put(entry(route, false, note = lastWhy.ifEmpty { "couldn't set it up" }))
-            saveRoute(p, route, false, 0.0)
+            val why = lastWhy.ifEmpty { "couldn't set it up" }
+            SpeedState.line(when (state) {
+                "skipped" -> "$label: skipped ($why)"
+                "impossible" -> "$label: $why"
+                else -> "$label: didn't work ($why)"
+            } + next)
+            routes.put(entry(route, false, note = why, state = state))
+            // Auto learns only from a route that was really tried and really failed.
+            if (Outcome.counts(state)) saveRoute(p, route, false, 0.0) else Dbg.log("route", "$label with ${p.name}: $state, so nothing is learned from it")
         }
     }
 
@@ -1032,6 +1051,7 @@ object PhoneSwitch {
             for ((i, r) in list.withIndex()) {
                 if (Budget.stopped) break
                 val name = Proto.routeLabel(r)
+                val next = if (i < list.size - 1) " · going on to ${label(list[i + 1])}" else ""
                 SpeedState.line("Route ${i + 1}/${list.size}: $name")
                 if (r == "router") {
                     try {
@@ -1052,12 +1072,13 @@ object PhoneSwitch {
                                     SpeedState.line("Router: up ${SpeedState.fmt(u / 8)} MB/s / down ${SpeedState.fmt(d / 8)} MB/s")
                                     saveRouter(p, minOf(u, d))
                                     RouterLimit.note(p, FastMetric.score(u, d), minOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).takeIf { it > 0 } ?: 0)
-                                } else SpeedState.line("Router: didn't work (no data got through)")
-                                routes.put(entry("router", u > 0 || d > 0, u, d, rtt, note, n))
+                                    routes.put(entry("router", true, u, d, rtt, note, n))
+                                } else if (Speed.thrownOut.isNotEmpty()) { SpeedState.line("Router: ${Speed.thrownOut}$next"); routes.put(entry("router", false, note = Speed.thrownOut, state = "impossible")) }
+                                else { SpeedState.line("Router: didn't work (no data got through)$next"); routes.put(entry("router", false, note = "no data got through", state = "no_data")) }
                             } else {
                                 val why = if (p.addrs["router"] == null) "${p.name} isn't seen on this Wi-Fi" else "${p.name} doesn't answer on this Wi-Fi"
-                                SpeedState.line("Router: skipped ($why)")
-                                routes.put(entry("router", false, note = why))
+                                SpeedState.line("Router: skipped ($why)$next")
+                                routes.put(entry("router", false, note = why, state = "skipped"))
                             }
                         }
                     } catch (e: OutOfTime) {
@@ -1072,7 +1093,7 @@ object PhoneSwitch {
                     else -> {
                         // Start from zero: nothing the previous route opened may change this one's channel.
                         if (i > 0) { cleanBoth(p); settle() }
-                        try { testFast(p, r, noRouter, routes) }
+                        try { testFast(p, r, noRouter, routes, next) }
                         catch (e: OutOfTime) {
                             if (Budget.stopped) throw e
                             SpeedState.line("$name: didn't work (${if (e.message == "stalled") "nothing happened for 20 s" else "not in time"})")
@@ -1141,7 +1162,8 @@ object PhoneSwitch {
         for (i in 0 until routes.length()) {
             val o = routes.getJSONObject(i)
             val r = o.optString("route"); val ok = o.optBoolean("ok"); val sc = minOf(o.optDouble("up"), o.optDouble("down"))
-            if (r == "router") { if (ok) saveRouter(p, sc) } else saveRoute(p, r, ok, if (ok) sc else 0.0)
+            val st = o.optString("state").ifEmpty { Outcome.of(ok, o.optString("note")) }
+            if (r == "router") { if (ok) saveRouter(p, sc) } else if (ok || Outcome.counts(st)) saveRoute(p, r, ok, if (ok) sc else 0.0)
         }
         j.optJSONObject("streams")?.let { st -> val e = prefs().edit(); for (k in st.keys()) e.putInt("bs2_${p.id}_$k", st.optInt(k)); e.apply() }
         Hosts.adoptFrom(p, j.optJSONObject("hosts"))
