@@ -55,4 +55,6 @@ Worked: the join pop-up stayed until joined (46 s, by hand); every old group was
 - Cost: a dead end takes about 15-20 s each. Skip is always there, and a way fails as soon as Android says no, not at the end of its time.
 - One short round on a very slow link (under 15 MB/s) stays: that's this test's own measurement, not a memory.
 - Time (from the 22 and 23 Dec logs, phone to phone): router 77 s, each of the four Wi-Fi Direct / hotspot ways 35-60 s, so about 4-5 min when things work (3 min 45 s today, with ways missing), 6-7 min with many dead ends. **The 6-minute safety limit must go up to 10 min**, or the last way gets cut off. The user's own join time isn't counted. PC tests: about 1 min 40 s today, about 2-2.5 min after.
-- To settle: Android's local hotspot is a fallback, tried only when the host's 5 GHz group doesn't work. Show "about N min left", and measure the same link only once if Wi-Fi Direct already ended up joined as Wi-Fi.
+- **Agreed (user, 11:39): the same link is measured once.** Only when Velox can see it's the same: same host, joined as ordinary Wi-Fi both times, same channel, same test. The result shows for both ("Wi-Fi Direct joined as Wi-Fi: same link as this hotspot, measured once"). Any difference: measured again.
+- Android's local hotspot is a fallback, tried only when the host's 5 GHz group doesn't work.
+- Show "about N min left" during a test.
