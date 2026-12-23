@@ -176,7 +176,13 @@
                             </TextBlock.ContextMenu>
                         </TextBlock>
                     </DockPanel>
-                    <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource TextLo}" Margin="0,2,0,8" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="{StaticResource TextLo}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                    <StackPanel Visibility="{Binding HasNames, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{Binding NamesLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Cursor="Hand" Margin="0,2,0,0"
+                                   HorizontalAlignment="Left" MouseLeftButtonUp="OnToggleNames"/>
+                        <TextBlock Text="{Binding NamesText}" FontSize="12" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Visibility="{Binding ShowNames, Converter={StaticResource Vis}}"/>
+                    </StackPanel>
+                    <Border Height="8"/>
                     <ProgressBar x:Name="bar" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="6" Background="{StaticResource Line}"
                                  Foreground="{StaticResource Yellow}" BorderThickness="0"/>
                     <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Margin="0,6,0,0"/>
@@ -241,17 +247,34 @@
                             <TextBlock x:Name="BtText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </Border>
-                    <Border x:Name="UpdateBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
-                            CornerRadius="12" Padding="12,8" Margin="0,0,0,10" Cursor="Hand" MouseLeftButtonUp="OnOpenReleases">
-                        <TextBlock x:Name="UpdateText" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
+                    <!-- A new Velox (v0.2.2): big, until it's installed or put off with Later. -->
+                    <Border x:Name="UpdateBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1.5"
+                            CornerRadius="14" Padding="14,12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock x:Name="UpdateTitle" Foreground="{StaticResource Yellow}" FontWeight="ExtraBold" FontSize="21" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="UpdateHave" Foreground="{StaticResource TextLo}" FontSize="12"/>
+                            <TextBlock x:Name="UpdateNotes" Foreground="{StaticResource TextHi}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxHeight="150" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="UpdateState" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock DockPanel.Dock="Right" Text="Later" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" Cursor="Hand" Margin="10,0,2,0" MouseLeftButtonUp="OnUpdateLater"/>
+                                <Button x:Name="UpdateBtn" Style="{StaticResource YellowBtn}" Content="Update now" Click="OnUpdateNow" Margin="0"/>
+                            </DockPanel>
+                        </StackPanel>
                     </Border>
                     <Border x:Name="PortBanner" Visibility="Collapsed" Background="{StaticResource Yellow}" CornerRadius="12" Padding="12" Margin="0,0,0,10">
                         <TextBlock TextWrapping="Wrap" Foreground="#17140A" FontWeight="SemiBold" FontSize="12"
                                    Text="Velox can't listen for connections: another program is using port 47701. Close it (or an old Velox in Task Manager), and Velox picks it up by itself."/>
                     </Border>
-                    <Button x:Name="FirewallBtn" Style="{StaticResource YellowBtn}" Margin="0,0,0,10" Click="OnFirewall"
-                            Content="Allow Velox through the firewall"/>
+                    <Border x:Name="FirewallBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1"
+                            CornerRadius="12" Padding="12,10" Margin="0,0,0,10">
+                        <DockPanel>
+                            <Button x:Name="FirewallFix" DockPanel.Dock="Right" Style="{StaticResource YellowBtn}" Content="Fix" Click="OnFirewall" Margin="10,0,0,0" VerticalAlignment="Center"
+                                    ToolTip="Adds Velox's own firewall rule (Windows asks once for permission)"/>
+                            <TextBlock x:Name="FirewallText" Foreground="{StaticResource TextHi}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        </DockPanel>
+                    </Border>
                     <TextBlock Text="DEVICES" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextLo}" Margin="4,4,0,6"/>
+                    <TextBlock x:Name="NoOnline" Text="No devices online right now" FontSize="12.5" Foreground="{StaticResource TextHi}" Margin="4,2,0,6" Visibility="Collapsed"/>
                 </StackPanel>
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                     <Button Style="{StaticResource Btn}" Content="Settings" Click="OnSettings" Margin="0,0,6,6"/>
@@ -264,14 +287,40 @@
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Padding" Value="0"/>
-                            <Setter Property="Margin" Value="0,0,0,4"/>
+                            <Setter Property="Margin" Value="0"/>
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="bd" CornerRadius="12" Padding="10" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
-                                            <ContentPresenter/>
+                                        <StackPanel>
+                                        <!-- Offline devices fold away behind this line (just words, above the first of them). -->
+                                        <TextBlock FontSize="12.5" Foreground="#C9BDB7" Cursor="Hand" Margin="10,12,0,6" Background="Transparent"
+                                                   Visibility="{Binding HasFold, Converter={StaticResource Vis}}" PreviewMouseLeftButtonDown="OnFold">
+                                            <Run Text="{Binding FoldText, Mode=OneWay}"/><Run Text="{Binding FoldNew, Mode=OneWay}" Foreground="#FF5A2E" FontWeight="SemiBold"/>
+                                        </TextBlock>
+                                        <Grid Margin="7,4,7,5" Visibility="{Binding InList, Converter={StaticResource Vis}}">
+                                        <!-- Something unseen: the ember edge glows, gently pulsing (v0.2.2). -->
+                                        <Border x:Name="glow" CornerRadius="12" BorderThickness="2" BorderBrush="#FF8A5C" Visibility="Collapsed" Opacity="0.5">
+                                            <Border.Effect><DropShadowEffect Color="#FF5A2E" BlurRadius="16" ShadowDepth="0" Opacity="1"/></Border.Effect>
                                         </Border>
+                                        <Border x:Name="bd" CornerRadius="12" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                            <!-- A running transfer fills the row from left to right, like the taskbar during a copy. -->
+                                            <Border CornerRadius="11" Background="{Binding RowFill}" Padding="10">
+                                                <ContentPresenter/>
+                                            </Border>
+                                        </Border>
+                                        </Grid>
+                                        </StackPanel>
                                         <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding HasUnread}" Value="True">
+                                                <Setter TargetName="glow" Property="Visibility" Value="Visible"/>
+                                                <DataTrigger.EnterActions>
+                                                    <BeginStoryboard x:Name="pulse"><Storyboard>
+                                                        <DoubleAnimation Storyboard.TargetName="glow" Storyboard.TargetProperty="Opacity" From="0.45" To="1" Duration="0:0:1.3" AutoReverse="True" RepeatBehavior="Forever"/>
+                                                    </Storyboard></BeginStoryboard>
+                                                </DataTrigger.EnterActions>
+                                                <DataTrigger.ExitActions><StopStoryboard BeginStoryboardName="pulse"/></DataTrigger.ExitActions>
+                                            </DataTrigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="bd" Property="core:Glass.Kind" Value="mine"/>
                                                 <Setter TargetName="bd" Property="BorderBrush" Value="{StaticResource MineLine}"/>
@@ -305,11 +354,12 @@
                                 </Grid>
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                     <DockPanel>
-                                        <!-- Unseen messages and files: yellow circle, black number (red when a transfer stopped). -->
-                                        <Border x:Name="badge" DockPanel.Dock="Right" MinWidth="20" Height="20" CornerRadius="10" Padding="6,0" Margin="6,0,0,0"
-                                                Background="{StaticResource Yellow}" VerticalAlignment="Center"
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding RowPercent}" FontSize="12" FontWeight="Bold" Foreground="#FFC2A8" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <!-- Unseen messages and files: an ember pill with the count (red when a transfer stopped). -->
+                                        <Border x:Name="badge" DockPanel.Dock="Right" MinWidth="28" Height="20" CornerRadius="10" Padding="7,0" Margin="6,0,0,0"
+                                                Background="#FF5A2E" VerticalAlignment="Center"
                                                 Visibility="{Binding HasUnread, Converter={StaticResource Vis}}">
-                                            <TextBlock x:Name="badgeText" Text="{Binding BadgeText}" FontSize="11" FontWeight="Bold" Foreground="Black"
+                                            <TextBlock x:Name="badgeText" Text="{Binding BadgeText}" FontSize="11.5" FontWeight="Bold" Foreground="White"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Border>
                                         <TextBlock x:Name="pname" Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}" TextTrimming="CharacterEllipsis"/>
@@ -335,7 +385,7 @@
                                 <DataTrigger Binding="{Binding HasUnread}" Value="True">
                                     <Setter TargetName="pname" Property="FontWeight" Value="Bold"/>
                                     <Setter TargetName="pline" Property="FontWeight" Value="Bold"/>
-                                    <Setter TargetName="pline" Property="Foreground" Value="{StaticResource TextHi}"/>
+                                    <Setter TargetName="pline" Property="Foreground" Value="#FFC2A8"/>
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding UnreadStopped}" Value="True">
                                     <Setter TargetName="badge" Property="Background" Value="{StaticResource Red}"/>

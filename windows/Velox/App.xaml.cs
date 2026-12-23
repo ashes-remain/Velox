@@ -6,7 +6,9 @@ namespace Velox;
 public partial class App : Application
 {
     static Mutex? _single;
-    static EventWaitHandle? _show;
+    static EventWaitHandle? _show, _quit;
+    /// <summary>Started by Windows (or with --tray): no window, only the icon next to the clock.</summary>
+    public static bool InTray { get; private set; }
 
     static string CrashLog => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "crash.log");
@@ -25,31 +27,40 @@ public partial class App : Application
     }
 
     /// <summary>True once the main window is on screen. Errors before that end the process (no invisible leftovers).</summary>
-    bool WindowUp => MainWindow is { IsLoaded: true };
+    bool WindowUp => MainWindow is { IsLoaded: true } || (InTray && MainWindow != null);
 
     protected override void OnStartup(StartupEventArgs e)
     {
         Velox.MainWindow.SetAppId();
-        // One Velox per user: a second launch brings the first window forward and exits.
+        InTray = e.Args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
+        // One Velox per user: a second launch brings the first window forward and exits. A newer one takes over instead
+        // (v0.2.2): the running, older Velox is asked to close properly, and this one carries on.
         _single = new Mutex(true, @"Local\Velox.SingleInstance", out bool first);
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Show");
+        _quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Quit");
+        if (!first && Core.AutoStart.RunningIsOlder())
+        {
+            _quit.Set();
+            try { first = _single.WaitOne(25_000); } catch (AbandonedMutexException) { first = true; }
+        }
         if (!first)
         {
-            _show.Set();
+            if (!InTray) _show.Set();
             Environment.Exit(0);
         }
+        Core.AutoStart.WriteRunning();
+        new Thread(() =>
+        {
+            _quit.WaitOne();
+            Core.Dbg.Log("pc", "a newer Velox was opened: this one closes and lets it take over");
+            Dispatcher.BeginInvoke(() => Quit());
+        }) { IsBackground = true, Name = "take-over" }.Start();
         new Thread(() =>
         {
             while (true)
             {
                 _show.WaitOne();
-                Dispatcher.BeginInvoke(() =>
-                {
-                    var w = MainWindow;
-                    if (w == null) return;
-                    if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
-                    w.Show(); w.Activate(); w.Topmost = true; w.Topmost = false; w.Focus();
-                });
+                Dispatcher.BeginInvoke(() => (MainWindow as MainWindow)?.BringUp());
             }
         }) { IsBackground = true, Name = "single-instance" }.Start();
 
@@ -74,12 +85,26 @@ public partial class App : Application
         };
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         base.OnStartup(e);
-        try { Core.Node.Start(); }
+        SessionEnding += (_, _) => Quitting = true;     // Windows is signing out: never held up by "hide to the tray"
+        try
+        {
+            Core.Node.Start();
+            Core.Firewall.Begin();      // the rule first; Velox listens right after
+            var w = new MainWindow();
+            MainWindow = w;
+            if (InTray) new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle(); else w.Show();
+            Task.Run(Core.AutoStart.OnStart);
+        }
         catch (Exception ex) { Report(ex, true); Shutdown(1); }
     }
 
+    /// <summary>Really quitting (not just the window's X hiding to the tray).</summary>
+    public static bool Quitting;
+    public static void Quit() { Quitting = true; Current?.Shutdown(); }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        (MainWindow as MainWindow)?.CloseTray();
         // Closing Velox closes its links properly: the PC rejoins its Wi-Fi, a hotspot it started stops.
         try
         {

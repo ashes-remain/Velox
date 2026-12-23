@@ -31,10 +31,11 @@ public partial class MainWindow : Window
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();
         _ = Velox.Core.Hotspot.RestoreName();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
-        // One firewall rule for every Velox version: Windows asks once for admin permission.
+        SetupTray();
+        Firewall.Changed += () => Dispatcher.BeginInvoke(ShowFirewall);
+        ShowFirewall();
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
-        if (Settings.Get("fw_asked") != "1") { Settings.Set("fw_asked", "1"); Task.Run(() => Velox.Core.Logs.EnsureFirewallRule(ask: true)); }
         PeerList.ItemsSource = Node.Peers;
         VersionTag.Text = $"{Proto.Version} beta";
         SpeedLines.ItemsSource = _speed;
@@ -53,20 +54,10 @@ public partial class MainWindow : Window
             var real = Node.Peers.FirstOrDefault(x => x.Id == to);
             if (real != null) PeerList.SelectedItem = real;
         };
-        if (Settings.Get("fw_done") == "1") FirewallBtn.Visibility = Visibility.Collapsed;
-        // First start: ask once for the firewall rule (one Windows admin prompt), so phones can connect.
-        Loaded += (_, _) =>
-        {
-            if (Settings.Get("fw_done") != "1" && Settings.Get("fw_asked") != "1")
-            {
-                Settings.Set("fw_asked", "1");
-                Dispatcher.BeginInvoke(() => OnFirewall(this, new RoutedEventArgs()), DispatcherPriority.ApplicationIdle);
-            }
-        };
-
         // Something changed on a device (route, state, a note): refresh what's on screen now, not on the next tab switch.
         Node.Changed += () => Dispatcher.BeginInvoke(() =>
         {
+            ShowFold();
             if (_peer == null) return;
             PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
             if (RouteModePick.IsEnabled) ShowRouteMode();
@@ -78,8 +69,9 @@ public partial class MainWindow : Window
         {
             n++;
             if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
-            if (n % 2 == 0) TickAlerts();
-            if (n % 10 == 0) { ShowBars(); ShowUpdate(); _peer?.Refold(); }
+            if (n % 2 == 0) { TickAlerts(); TickTray(); }
+            if (n % 10 == 0) { ShowBars(); ShowUpdate(); ShowFold(); _peer?.Refold(); }
+            if (n % 100 == 0 && Firewall.Problem.Length > 0) Task.Run(() => Firewall.Check());
             // The open chat always shows its latest items (and the newest one is scrolled into view).
             if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
             if (_peer != null && _peer.Events.Count != shownCount)
@@ -366,7 +358,7 @@ public partial class MainWindow : Window
             var items = Files.Gather(list);
             int files = items.Count(i => !i.Dir);
             if (items.Count == 0) return;
-            string title = files == 1 && items.Count == 1 ? items[0].Path : list.Count == 1 && items[0].Dir ? $"{items[0].Path} ({files} files)" : $"{files} files";
+            string title = files == 1 && items.Count == 1 ? items[0].Path : list.Count == 1 && items[0].Dir ? $"{items[0].Path} ({files} files)" : Files.BatchTitle(items.Where(i => !i.Dir).Select(i => i.Path).ToList());
             Sender.Enqueue(p, title, items);
         });
     }
@@ -663,7 +655,7 @@ public partial class MainWindow : Window
     {
         if (sender is not FrameworkElement fe || _peer is not { } p) return;
         var item = fe.DataContext;
-        var cm = new ContextMenu { PlacementTarget = fe };
+        var cm = new ContextMenu { PlacementTarget = fe, FontFamily = new FontFamily("Segoe UI") };
         var copy = new MenuItem { Header = "Copy" };
         copy.Click += (_, _) =>
         {
@@ -712,22 +704,101 @@ public partial class MainWindow : Window
     }
 
 
+    /// <summary>[Fix] on the firewall line: Velox's rule in, Windows' rows for Velox's own exe files out (one admin question).</summary>
     void OnFirewall(object sender, RoutedEventArgs e)
     {
-        var exe = Environment.ProcessPath ?? "";
-        var args = $"/c netsh advfirewall firewall delete rule name=\"Velox\" & " +
-                   $"netsh advfirewall firewall add rule name=\"Velox\" dir=in action=allow program=\"{exe}\" enable=yes profile=any & " +
-                   $"netsh advfirewall firewall add rule name=\"Velox\" dir=out action=allow program=\"{exe}\" enable=yes profile=any";
-        try
-        {
-            var pr = Process.Start(new ProcessStartInfo("cmd.exe", args) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden });
-            pr?.WaitForExit(20000);
-            if (pr != null && pr.ExitCode == 0) Settings.Set("fw_done", "1"); else { AddSpeedLine("Firewall setup did not finish; use the yellow button to try again."); return; }
-            FirewallBtn.Visibility = Visibility.Collapsed;
-            AddSpeedLine("Firewall rule added: Velox is allowed on all networks.");
-        }
-        catch { AddSpeedLine("Firewall setup was cancelled."); }
+        FirewallFix.IsEnabled = false;
+        Task.Run(() => { try { Firewall.Fix(); } finally { Ui.Run(() => { FirewallFix.IsEnabled = true; ShowFirewall(); }); } });
     }
+
+    void ShowFirewall()
+    {
+        FirewallBar.Visibility = Firewall.Problem.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        FirewallText.Text = Firewall.Problem;
+    }
+
+    // ---------------- the tray, and what the window's X does ----------------
+    Tray? _tray;
+
+    void SetupTray()
+    {
+        try { _tray = new Tray(() => BringUp(), TrayMenu); } catch (Exception e) { Dbg.Log("tray", e.Message); }
+        Closing += (_, e) =>
+        {
+            if (App.Quitting || _tray == null || Settings.Get("close_button", "tray") != "tray") { App.Quitting = true; return; }
+            e.Cancel = true;
+            Hide();
+            if (!Settings.GetBool("tray_told", false)) { Settings.SetBool("tray_told", true); ToastText("Velox is still running", "It's next to the clock. Quit from its menu there."); }
+        };
+        IsVisibleChanged += (_, _) => Seen();
+        StateChanged += (_, _) => Seen();
+        Seen();
+    }
+    void Seen() => Node.WindowSeen = IsVisible && WindowState != WindowState.Minimized;
+    public void CloseTray() { _tray?.Dispose(); _tray = null; }
+
+    /// <summary>Shows the window, wherever it was (the tray, minimized, behind others).</summary>
+    public void BringUp()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate(); Topmost = true; Topmost = false; Focus();
+    }
+
+    void TrayMenu()
+    {
+        var cm = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        var open = new MenuItem { Header = "Open Velox" }; open.Click += (_, _) => BringUp();
+        var quit = new MenuItem { Header = "Quit" }; quit.Click += (_, _) => App.Quit();
+        cm.Items.Add(open); cm.Items.Add(quit);
+        cm.IsOpen = true;
+    }
+
+    /// <summary>The tray icon's tooltip and ember dot, and the offline line in the device list.</summary>
+    void TickTray()
+    {
+        var peers = Node.Peers.ToList();
+        var run = peers.SelectMany(p => p.Events.OfType<TransferItem>().Where(x => !x.Finished && x.StartMs > 0).Select(x => (p, x))).FirstOrDefault();
+        var tip = run.x == null ? "Velox" : run.x.Paused ? $"Paused · {(int)run.x.Percent} % · {run.p.Name}"
+            : $"{(run.x.Mine ? "Sending to" : "Receiving from")} {run.p.Name} · {(int)run.x.Percent} % · {Fmt.MB(run.x.LiveMbps)}";
+        _tray?.Set(tip, peers.Any(p => p.HasUnread));
+        foreach (var p in peers) if (p.RowState != p.LastRowState || p.RowState == "running") { p.LastRowState = p.RowState; p.RaiseAll(); }
+    }
+
+    /// <summary>Offline devices fold away behind one plain line, always folded at first.</summary>
+    void ShowFold()
+    {
+        var off = Node.Peers.Where(p => !p.Reachable).ToList();
+        int fresh = off.Sum(p => p.Unread) + off.Count(p => p.Unread == 0 && p.UnreadStopped);
+        foreach (var p in Node.Peers)
+        {
+            bool first = off.Count > 0 && ReferenceEquals(p, off[0]);
+            p.FoldText = first ? $"{(Peer.ShowOffline ? "Hide" : "Show")} offline devices ({off.Count})  {(Peer.ShowOffline ? "▴" : "▾")}" : "";
+            p.FoldNew = first && !Peer.ShowOffline && fresh > 0 ? $"  · {fresh} new" : "";
+            p.InList = p.Reachable || Peer.ShowOffline || ReferenceEquals(p, _peer);
+        }
+        NoOnline.Visibility = Node.Peers.Any(p => p.Reachable) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void OnFold(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;       // the line isn't a device: nothing gets selected
+        Peer.ShowOffline = !Peer.ShowOffline;
+        ShowFold();
+        foreach (var p in Node.Peers) p.RaiseAll();
+    }
+
+    void OnToggleNames(object sender, MouseButtonEventArgs e) { if (ItemOf(sender) is { } it) { it.ShowNames = !it.ShowNames; e.Handled = true; } }
+
+    // ---------------- a new Velox: the big card ----------------
+    string _laterFor = "";
+    void OnUpdateNow(object sender, RoutedEventArgs e)
+    {
+        var who = _peer;
+        Velox.Core.Logs.DownloadExe(m => { if (who != null) who.Add(new InfoItem(m)); else Node.Say(m); });
+        ShowUpdate();
+    }
+    void OnUpdateLater(object sender, RoutedEventArgs e) { _laterFor = Velox.Core.Logs.Newer ?? ""; ShowUpdate(); }
 
     // ---------------- speed test ----------------
     void OpenSpeed() { }
@@ -776,11 +847,13 @@ public partial class MainWindow : Window
             VersionBar.Visibility = Visibility.Visible;
         }
         else VersionBar.Visibility = Visibility.Collapsed;
-        if (p.ActiveRoute != null)
+        // Not while the route still is the router, or while a transfer is being moved onto the new link (v0.2.2).
+        if (p.ActiveRoute != null && p.Route != "router" && !p.Events.OfType<TransferItem>().Any(x => x.IsMoving))
         {
             bool wired = Lan.All().Any(a => a.Wired);
-            LinkBarText.Text = $"On {Race.Label(p.ActiveRoute)}: stays open while Velox runs" +
-                (p.ActiveRoute == "direct" && !wired ? " · this PC is offline from the internet until you go back" : "");
+            LinkBarText.Text = p.ActiveRoute == "direct" && !wired
+                ? $"On {Race.Label(p.ActiveRoute)}: this PC has no internet meanwhile, so it closes 5 min after the last transfer or message"
+                : $"On {Race.Label(p.ActiveRoute)}: stays open while Velox runs";
             LinkBar.Visibility = Visibility.Visible;
         }
         else LinkBar.Visibility = Visibility.Collapsed;
@@ -818,8 +891,17 @@ public partial class MainWindow : Window
     void ShowUpdate()
     {
         var v = Velox.Core.Logs.Newer;
-        UpdateBar.Visibility = v != null ? Visibility.Visible : Visibility.Collapsed;
-        if (v != null) UpdateText.Text = $"Velox {v} is out · click to download it";
+        UpdateBar.Visibility = v != null && _laterFor != v ? Visibility.Visible : Visibility.Collapsed;
+        if (v == null) return;
+        UpdateTitle.Text = $"Velox {v} is out";
+        UpdateHave.Text = $"This PC has {Proto.Version}";
+        var notes = string.Join("\n", Velox.Core.Logs.NewerNotes.Take(4).Select(n => "•  " + n));
+        UpdateNotes.Text = notes; UpdateNotes.Visibility = notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var st = Velox.Core.Logs.Updating;
+        UpdateState.Text = st; UpdateState.Visibility = st.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBtn.IsEnabled = st.Length == 0 || st.StartsWith("Downloaded");
+        // Once per version, a silent notification too.
+        if (Settings.Get("upd_told") != v) { Settings.Set("upd_told", v); ToastText($"Velox {v} is ready to install", "Open Velox to see what's new and update."); }
     }
 
     void OnBothLogs(object sender, RoutedEventArgs e) => BothLogs(false);
@@ -929,7 +1011,7 @@ public partial class MainWindow : Window
                 string a = Proto.S(r, "a").Length > 0 ? Proto.S(r, "a") : Node.MyName, b = Proto.S(r, "b").Length > 0 ? Proto.S(r, "b") : (Race.LastPeer?.Name ?? "the other device");
                 AddSpeedLine(Proto.B(o, "ok")
                     ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
-                    : $"{name}: not available ({Proto.S(o, "note")})");
+                    : $"{name}: {Outcome.Words(o)}");
             }
         AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
         if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
@@ -1040,6 +1122,23 @@ public class SettingsWindow : Window
 
         sp.Children.Add(Label("Receive folder"));
         sp.Children.Add(new TextBlock { Text = Files.ReceiveRoot, TextWrapping = TextWrapping.Wrap, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
+
+        // Start with Windows, and what the window's X does (v0.2.2).
+        sp.Children.Add(Label("Start with Windows (in the tray)"));
+        var swRow = new WrapPanel(); var swNote = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 2, 0, 0), Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] };
+        var swOn = new Button { Content = "On", Margin = new Thickness(0, 0, 6, 6) }; var swOff = new Button { Content = "Off", Margin = new Thickness(0, 0, 6, 6) };
+        void ShowSw(string? err = null)
+        {
+            swOn.Style = (Style)Application.Current.Resources[AutoStart.Enabled ? "YellowBtn" : "Btn"]; swOff.Style = (Style)Application.Current.Resources[AutoStart.Enabled ? "Btn" : "YellowBtn"];
+            swOn.IsEnabled = swOff.IsEnabled = true;
+            swNote.Text = err != null ? "Couldn't change it: " + err : AutoStart.Enabled ? "Windows starts a copy kept in " + AutoStart.FixedExe + ". Opening a newer Velox updates that copy." : "Off: Velox runs only when you open it.";
+        }
+        void SetSw(bool on) { swOn.IsEnabled = swOff.IsEnabled = false; swNote.Text = "One moment…"; Task.Run(() => { var err = AutoStart.Set(on); Ui.Run(() => ShowSw(err)); }); }
+        swOn.Click += (_, _) => SetSw(true); swOff.Click += (_, _) => SetSw(false);
+        swRow.Children.Add(swOn); swRow.Children.Add(swOff); ShowSw();
+        sp.Children.Add(swRow); sp.Children.Add(swNote);
+        sp.Children.Add(Label("The window's close button"));
+        sp.Children.Add(Pick(new[] { ("Hide to the tray", "tray"), ("Quit Velox", "quit") }, "close_button", "tray"));
 
         sp.Children.Add(Label("Automatic route switch (transfers of 64 MB or more)"));
         sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));

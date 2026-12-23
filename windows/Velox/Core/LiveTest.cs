@@ -30,7 +30,7 @@ public static class LiveTest
     static readonly Regex Div = new(@"━ Test \d+", RegexOptions.Compiled);
     static readonly Regex RouteStart = new(@"Route \d+/\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
     static readonly Regex Result = new(@"(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: up ([\d.]+) MB/s / down ([\d.]+) MB/s", RegexOptions.Compiled);
-    static readonly Regex Fail = new(@"(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: (?:didn't work|skipped) \((.*)\)\s*$", RegexOptions.Compiled);
+    static readonly Regex Fail = new(@"(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: (?:didn't work|skipped|impossible result thrown out) \((.*)\)(?: · [^()]*)?\s*$", RegexOptions.Compiled);
     static readonly Regex Streams = new(@" · \d+ streams|\s*\(best with \d+ streams\)", RegexOptions.Compiled);
 
     public static string Key(string label) => label switch { "Router" => "router", "Wi-Fi Direct" => "direct", _ => "hotspot" };
@@ -80,7 +80,7 @@ public static class LiveTest
                 return;
             }
             m = Fail.Match(raw);
-            if (m.Success && Legs.TryGetValue(Key(m.Groups[1].Value), out var l2)) { l2.State = "failed"; l2.Why = m.Groups[2].Value; return; }
+            if (m.Success && Legs.TryGetValue(Key(m.Groups[1].Value), out var l2)) { l2.State = "failed"; l2.Why = (m.Value.Contains("impossible result") ? "impossible result thrown out: " : m.Value.Contains(": skipped (") ? "skipped: " : "") + m.Groups[2].Value; return; }
             if (raw.StartsWith("Best:") || raw.Contains("Race finished") || raw.Contains("Speed test finished") || raw.Contains("Done: ")) { End(); return; }
             var c = Clean(raw);
             if (c == null) return;

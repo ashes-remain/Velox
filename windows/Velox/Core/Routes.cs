@@ -527,6 +527,7 @@ public static class Hotspot
     /// <summary>Finds a connection Windows can share. Waits a little for the internet profile after a Wi-Fi switch.</summary>
     static async Task<NetworkOperatorTetheringManager?> Manager(Action<string>? say)
     {
+        try { Dbg.Log("hotspot", $"sharing {NetworkInformation.GetInternetConnectionProfile()?.ProfileName ?? "no internet connection (none found)"}'s internet"); } catch { }
         for (int i = 0; i < 25; i++)
         {
             var prof = NetworkInformation.GetInternetConnectionProfile();
@@ -918,8 +919,9 @@ public static class Race
             if (ip == null) return Entry(route, false, note: "no address on the link");
             double rtt = Speed.TcpRttMs(ip);
             var (up, down, n) = Measure(real, route, ip, deep);
-            Node.Say($"{Label(route)}: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
-            return Entry(route, up > 0 || down > 0, up, down, rtt, "set up over Bluetooth", n);
+            var res = Measured(route, up, down, rtt, "set up over Bluetooth", n);
+            SayResult(real, res);
+            return res;
         }
         finally
         {
@@ -939,8 +941,26 @@ public static class Race
         if (!p.PendingLines.IsEmpty || !Node.Send(p, Proto.Obj(("t", "race_progress"), ("text", s)))) p.PendingLines.Enqueue(s);
     }
 
-    static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0) =>
-        Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams));
+    static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0, string state = "") =>
+        Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams), ("state", state.Length > 0 ? state : Outcome.Of(ok, note)));
+
+    /// <summary>What a finished measurement says: the numbers, or why there are none (nothing got through, or impossible).</summary>
+    static JsonObject Measured(string route, double up, double down, double rtt, string note, int streams) =>
+        up > 0 || down > 0 ? Entry(route, true, up, down, rtt, note, streams)
+        : ThrownOut.Length > 0 ? Entry(route, false, rtt: rtt, note: ThrownOut, state: "impossible")
+        : Entry(route, false, rtt: rtt, note: "no data got through", state: "no_data");
+
+    /// <summary>The result line of a leg, the same words as the card. [next]: what the test does now.</summary>
+    static void SayResult(Peer p, JsonObject e, string next = "")
+    {
+        var l = Label(Proto.S(e, "route"));
+        if (Proto.B(e, "ok")) { Progress(p, $"{l}: up {Fmt.MB(Proto.D(e, "up"))} / down {Fmt.MB(Proto.D(e, "down"))} (best with {Proto.I(e, "streams")} streams)"); return; }
+        var n = Proto.S(e, "note", "no reason given");
+        Progress(p, Outcome.StateOf(e) switch { "impossible" => $"{l}: {n}", "skipped" => $"{l}: skipped ({n})", _ => $"{l}: didn't work ({n})" } + next);
+    }
+
+    /// <summary>Set by the last measurement when its number was impossible and got thrown out ("" otherwise).</summary>
+    public static volatile string ThrownOut = "";
 
     /// <summary>Measures a route. Returns (up, down, best stream count), in Mbit/s.</summary>
     /// <summary>
@@ -950,6 +970,7 @@ public static class Race
     /// </summary>
     public static (double up, double down, int streams) Measure(Peer p, string route, string ip, bool deep)
     {
+        ThrownOut = "";
         if (IsOwnAddress(ip)) { Progress(p, $"{Label(route)}: skipped ({ip} is this PC itself, not {p.Name})"); return (0, 0, 8); }
         Dbg.Log("test", $"{Label(route)}: measured on {ip}");
         var r = MeasureRaw(p, route, ip, deep);
@@ -958,7 +979,7 @@ public static class Race
         bool cable = Lan.HasCable();
         if ((route == "router" && link > 0 && !cable && top > link * 1.2) || top > 8000)
         {
-            Progress(p, $"{Label(route)}: impossible ({Fmt.N(top / 8)} MB/s on a {Fmt.N(link / 8.0)} MB/s link): thrown out");
+            ThrownOut = route == "router" && link > 0 && !cable ? $"impossible result thrown out ({Fmt.N(top / 8)} MB/s on a {Fmt.N(link / 8.0)} MB/s link)" : $"impossible result thrown out ({Fmt.N(top / 8)} MB/s; over 1000 MB/s isn't possible here)";
             return (0, 0, r.streams);
         }
         return r;
@@ -1115,8 +1136,8 @@ public static class Race
                     var ip = p.Control.C.RemoteIp;
                     double rtt = Speed.TcpRttMs(ip);
                     var (up, down, n) = Measure(p, "hotspot", ip, deep);
-                    Progress(p, $"Hotspot: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
-                    routes.Add(Entry("hotspot", up > 0 || down > 0, up, down, rtt, Band(PhoneFreq(p)), n));
+                    var hr0 = Measured("hotspot", up, down, rtt, Band(PhoneFreq(p)), n);
+                    SayResult(p, hr0); routes.Add(hr0);
                 }
                 if (want.Contains("direct"))
                     routes.Add(Entry("direct", false, note: "skipped: the phone is on this PC's hotspot. Put it back on its Wi-Fi (or use Bluetooth) to test Wi-Fi Direct"));
@@ -1149,10 +1170,15 @@ public static class Race
                 {
                     double rtt = Speed.TcpRttMs(ip);
                     var (up, down, n) = Measure(p, "router", ip, deep);
-                    routes.Add(Entry("router", up > 0 || down > 0, up, down, rtt, Wlan.Current()?.Profile ?? "", n));
-                    Progress(p, $"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
+                    var rr = Measured("router", up, down, rtt, Wlan.Current()?.Profile ?? "", n);
+                    routes.Add(rr);
+                    SayResult(p, rr, want.Contains("direct") ? " · going on to Wi-Fi Direct" : want.Contains("hotspot") ? " · going on to the hotspot" : "");
                 }
-                else routes.Add(Entry("router", false, note: "not connected through a router"));
+                else
+                {
+                    var rr = Entry("router", false, note: "not connected through a router", state: "skipped");
+                    routes.Add(rr); SayResult(p, rr, want.Contains("direct") ? " · going on to Wi-Fi Direct" : want.Contains("hotspot") ? " · going on to the hotspot" : "");
+                }
                 return 0;
             });
             Budget.Check();
@@ -1161,7 +1187,9 @@ public static class Race
             if (want.Contains("direct"))
             {
                 Progress(p, $"Route {++k}/{total}: Wi-Fi Direct…{(Lan.All().Any(a => a.Wired) ? "" : " (the PC goes offline for a moment)")}");
-                routes.Add(Leg("direct", deep, () => Direct(p, deep)));
+                var de = Leg("direct", deep, () => Direct(p, deep));
+                routes.Add(de);
+                if (!Proto.B(de, "ok") && Proto.S(de, "note") is not ("not in time" or "nothing happened for 20 s")) SayResult(p, de, want.Contains("hotspot") ? " · going on to the hotspot" : "");
                 Budget.Check();
                 Node.AwaitControl(p, 10_000);
             }
@@ -1459,8 +1487,9 @@ public static class Race
             Budget.Sleep(800);
             double rtt = Speed.TcpRttMs(gip);
             var (up, down, n) = Measure(p, "direct", gip, deep);
-            Progress(p, $"Wi-Fi Direct: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
-            return Entry("direct", up > 0 || down > 0, up, down, rtt, Band(freq), n);
+            var res = Measured("direct", up, down, rtt, Band(freq), n);
+            if (Proto.B(res, "ok")) SayResult(p, res);
+            return res;
         }
         finally
         {
@@ -1494,7 +1523,7 @@ public static class Race
     static JsonObject HotspotRoute(Peer p, bool deep)
     {
         var e = HotspotRouteRun(p, deep);
-        if (!Proto.B(e, "ok")) Progress(p, $"Hotspot: didn't work ({Proto.S(e, "note", "no reason given")})");
+        if (!Proto.B(e, "ok")) SayResult(p, e);
         else if (Proto.I(e, "freq") is > 0 and < 3000 || Proto.S(e, "note").Contains("2.4 GHz"))
             Progress(p, "Hotspot is on 2.4 GHz (slow). In Windows Settings → Mobile hotspot → Edit, pick 5 GHz; if Windows refuses, connect this PC's Wi-Fi to your 5 GHz router first.");
         return e;
@@ -1543,7 +1572,9 @@ public static class Race
                 long until = Proto.NowMs() + 150_000, t1 = Proto.NowMs();
                 while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped)
                 {
-                    if (p.Control != null || Proto.NowMs() - t1 < 60_000) Budget.Progress();
+                    // The phone's join pop-up is open: no limit at all (only Skip or Stop end it).
+                    if (JoinWait.PeerId == p.Id) until = Proto.NowMs() + 150_000;
+                    if (p.Control != null || Proto.NowMs() - t1 < 60_000 || JoinWait.PeerId == p.Id) Budget.Progress();
                     t.Task.Wait(1000);
                 }
                 Node.Pending.TryRemove("hot:" + p.Id, out _);
@@ -1636,6 +1667,8 @@ public static class RouteSwitch
         bool ok = Proto.B(o, "ok");
         double score = Math.Min(Proto.D(o, "up"), Proto.D(o, "down"));
         if (route == "router") { if (ok) SaveRouter(p, score, Proto.D(o, "up"), Proto.D(o, "down")); return; }
+        // Auto learns only from a route that was really tried and really failed (v0.2.2).
+        if (!ok && !Outcome.Counts(Outcome.StateOf(o))) { Dbg.Log("route", $"{Race.Label(route)} with {p.Name}: {Outcome.StateOf(o)}, so nothing is learned from it"); return; }
         var key = "rs_" + p.Id;
         var all = Load(key);
         var prev = all[route] as JsonObject;
@@ -2101,6 +2134,25 @@ public static class RouteSwitch
     }
     public static void Idle(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
 
+    /// <summary>The phone moves its Wi-Fi onto this PC's hotspot on purpose (it leaves its router for a transfer): wait for it.</summary>
+    public static void Hold(Peer p, long ms)
+    {
+        Interlocked.Exchange(ref p.HoldUntil, Proto.NowMs() + Math.Clamp(ms, 0, 600_000)); Busy(p);
+        Dbg.Log("route", $"{p.Name} is moving onto this PC's hotspot: the hotspot stays open for it");
+    }
+
+    /// <summary>One log line at the start of every transfer over a fast link: which channels, and whether this PC hops.</summary>
+    public static void LogChannels(Peer p)
+    {
+        if (p.ActiveRoute == null) return;
+        try
+        {
+            int router = Wlan.Current()?.Channel ?? 0;
+            Dbg.Log("channels", $"this PC: {(Lan.HasCable() ? "on a cable · " : "")}Wi-Fi {(router > 0 ? $"on {Wlan.Current()?.Profile} channel {router}" : "not on a router")} · {Race.Label(p.ActiveRoute)}{(p.LinkFreq > 0 ? " on " + Race.Band(p.LinkFreq) : p.ActiveRoute == "hotspot" ? " (Windows doesn't say its channel; the phone's log does)" : "")}");
+        }
+        catch { }
+    }
+
     static bool Activate(Peer p, Cand c, bool sending)
     {
         Busy(p);
@@ -2157,6 +2209,8 @@ public static class RouteSwitch
                 if (Budget.Stopped) return null;
                 if (UserWait.TryGetValue(p.Id, out var w) && w.sid == sid)
                 {
+                    // As long as the phone's pop-up is open there's no limit; an old Velox (no join_wait) gets 3 minutes.
+                    if (JoinWait.PeerId == p.Id) { UserWait[p.Id] = (sid, Proto.NowMs()); continue; }
                     if (Proto.NowMs() - w.since > 190_000) return null;
                     continue;
                 }
@@ -2311,6 +2365,14 @@ public static class RouteSwitch
             // "Back to router" or closing Velox ends it. Checked every 10 s, and at once when the connection over
             // it breaks or this PC's Wi-Fi is switched off.
             if (Race.Running) continue;
+            // This PC is closing the link itself right now (Back to router, say): its end is no failure (v0.2.2).
+            if (p.Closing) { noControl = 0; continue; }
+            // The phone said it's moving between networks: the link is kept until it's back on it.
+            if (Proto.NowMs() < Interlocked.Read(ref p.HoldUntil))
+            {
+                if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot") Interlocked.Exchange(ref p.HoldUntil, 0);
+                Busy(p); noControl = 0; _misses = 0; continue;
+            }
             if (CloseWhenIdle(p)) return;
             bool urgent = Interlocked.Exchange(ref _checkNow, 0) == 1 || (p.Control == null ? ++noControl >= 2 : (noControl = 0) != 0);
             if (!urgent && Proto.NowMs() - _lastHealth < 10_000) continue;
@@ -2318,6 +2380,7 @@ public static class RouteSwitch
             if (Sender.Reachable(p)) { _misses = 0; noControl = 0; continue; }
             if (!urgent && ++_misses < 2) continue;
             _misses = 0;
+            if (p.Closing || p.ActiveRoute == null) continue;
             var was = p.ActiveRoute ?? "direct";
             if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
             {
@@ -2450,9 +2513,11 @@ public static class RouteSwitch
         {
             var r = p.ActiveRoute;
             if (r == null) return;
+            p.Closing = true;
+            Dbg.Log("route", $"closing the {Race.Label(r)} link with {p.Name}{(rejoinHome ? "" : " (a new one follows)")}");
             Node.SendAny(p, Proto.Obj(("t", "route_down")));
             if (rejoinHome) Thread.Sleep(1500);
-            p.ActiveRoute = null; p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
+            p.ActiveRoute = null; p.Closing = false; Interlocked.Exchange(ref p.HoldUntil, 0); p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
             if (r == "hotspot") Hotspot.StopAsync().GetAwaiter().GetResult();
             else if (r == "direct" && _ssid != null) { Wlan.Leave(_ssid, rejoinHome && !Hotspot.RadioOff() ? _restore : null, rejoinHome && !Hotspot.RadioOff()); if (rejoinHome) Hotspot.RestoreRadio(); }
             var c = p.Control;

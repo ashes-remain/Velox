@@ -71,6 +71,46 @@ public sealed class TextItem : EventItem
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
 }
 
+/// <summary>
+/// v0.2.2: what happened with a route in a test: ok · no_data (set up, nothing got through) · not_set_up · impossible
+/// (thrown out by the sanity check) · skipped · stopped. Auto learns "this route is bad" only from no_data and
+/// not_set_up: a route that wasn't tried, or gave a nonsense number, says nothing.
+/// </summary>
+public static class Outcome
+{
+    /// <summary>You (or the other device's user) ended it: never a failure of the route.</summary>
+    public static bool ByUser(string why) => why == "stopped" || why.Contains("skipped by") || why.Contains("cancelled by");
+    public static bool Counts(string state) => state is "not_set_up" or "no_data";
+    public static string Of(bool ok, string why) => ok ? "ok" : ByUser(why) ? (why == "stopped" ? "stopped" : "skipped")
+        : why.Contains("impossible") ? "impossible" : why.Contains("no data") ? "no_data" : why.StartsWith("skipped") ? "skipped" : "not_set_up";
+    public static string StateOf(JsonObject o) { var s = Proto.S(o, "state"); return s.Length > 0 ? s : Of(Proto.B(o, "ok"), Proto.S(o, "note")); }
+
+    /// <summary>A result entry in words, for the card.</summary>
+    public static string Words(JsonObject o)
+    {
+        var n = Proto.S(o, "note"); var w = n.Length > 0 ? $" ({n})" : "";
+        return StateOf(o) switch
+        {
+            "no_data" => "set up, but no data got through" + (n.Length == 0 || n.Contains("no data") ? "" : w),
+            "impossible" => n.Length > 0 ? n : "impossible result thrown out",
+            "skipped" => n.StartsWith("skipped") ? n : "skipped" + w,
+            "stopped" => "stopped before it was measured",
+            _ => "couldn't be set up" + w
+        };
+    }
+
+    /// <summary>Cards saved by older versions can still show "Router at 22874 MB/s": today's sanity check applies to them too.</summary>
+    public static string OldLine(string s)
+    {
+        double top = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(s, "([0-9][0-9,.]*) MB/s"))
+            if (double.TryParse(m.Groups[1].Value.Replace(",", ""), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) top = Math.Max(top, v);
+        if (top <= 1000) return s;
+        int c = s.IndexOf(':'); var name = c > 0 ? s[..c].Trim() : "";
+        return name is "" or "Best" ? "The fastest route isn't known (one number was impossible)" : $"{name}: impossible result (thrown out)";
+    }
+}
+
 /// <summary>A speed test's results, kept in the chat on both devices; the whole log behind a click.</summary>
 public sealed class ResultItem : EventItem
 {
@@ -99,7 +139,7 @@ public sealed class ResultItem : EventItem
                 if (host.Length > 0) name = Race.Label(route) + $" · {host} hosts" + (route == w && !one ? " ⭐" : "");
                 lines.Add(Proto.B(o, "ok")
                     ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
-                    : $"{name}: not available ({Proto.S(o, "note")})");
+                    : $"{name}: {Outcome.Words(o)}");
             }
         if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
@@ -181,6 +221,37 @@ public sealed class TransferItem : EventItem
     public List<string> Paths = new();
     /// <summary>Top folder of a received folder transfer.</summary>
     public string Folder = "";
+    /// <summary>v0.2.2: being moved to this route right now ("Wi-Fi Direct"): paused by Velox for a few seconds, not by you.</summary>
+    public volatile string Moving = "";
+    /// <summary>The files' names (the first 200), so the card can say what was sent.</summary>
+    public List<string> Names = new();
+    bool _showNames;
+    public bool ShowNames { get => _showNames; set { _showNames = value; On(); On(nameof(NamesText)); On(nameof(NamesLabel)); } }
+    public bool HasNames => Files > 1 && Names.Count > 0;
+    public string NamesLabel => _showNames ? "Hide the files" : "Show the files";
+    public string NamesText => !_showNames ? "" : string.Join("\n", Names.Take(30).Select(n => "•  " + n[(n.LastIndexOf('/') + 1)..])) + (Files > 30 ? $"\nand {Files - Math.Min(30, Names.Count)} more" : "");
+    public bool IsMoving => Moving.Length > 0 && !Finished;
+
+    readonly LinkedList<(long t, long s)> _samples = new();
+    /// <summary>The speed over the last ~5 s (Mbit/s): what the card and "time left" show while it runs. The average is for the end.</summary>
+    public double LiveMbps
+    {
+        get
+        {
+            if (Finished || StartMs == 0) return Mbps;
+            lock (_samples)
+            {
+                long t = Proto.NowMs(), s = Shown;
+                if (Paused) { _samples.Clear(); return 0; }
+                if (_samples.Last is { } l && s < l.Value.s) _samples.Clear();
+                if (_samples.Last == null || t - _samples.Last.Value.t >= 400) _samples.AddLast((t, s));
+                while (_samples.Count > 2 && t - _samples.First!.Value.t > 5000) _samples.RemoveFirst();
+                var a = _samples.First!.Value; long dt = t - a.t;
+                return dt < 1500 ? Mbps : Math.Max(0, s - a.s) * 8.0 / dt / 1000.0;
+            }
+        }
+    }
+
     /// <summary>Set by Retry on a waiting card: try connecting again.</summary>
     public volatile bool WantRetry;
     public bool Waiting => !Finished && StartMs == 0 && (Status.StartsWith("Waiting for") || Status.StartsWith("Connecting"));
@@ -201,14 +272,14 @@ public sealed class TransferItem : EventItem
     {
         if (on == Paused) return;
         if (on) PauseStart = Proto.NowMs();
-        else { if (PauseStart > 0) PausedMs += Proto.NowMs() - PauseStart; PauseStart = 0; }
+        else { if (PauseStart > 0) PausedMs += Proto.NowMs() - PauseStart; PauseStart = 0; Moving = ""; }
         Paused = on;
         if (!Finished) Status = on ? "Paused" : Mine ? "Sending" : "Receiving";
         On(nameof(PauseLabel)); On(nameof(CanPause)); On(nameof(Paused));
     }
 
     public bool Live => !Finished;
-    public bool CanPause => (!Finished && (StartMs > 0 || Paused)) || CanContinue;
+    public bool CanPause => !IsMoving && ((!Finished && (StartMs > 0 || Paused)) || CanContinue);
     /// <summary>Interrupted with something kept: Resume continues it.</summary>
     public bool CanContinue => Finished && !Ok && !Cancelled && !Status.StartsWith("Cancel") && Resume.CanContinue(Xfer);
     public string PauseLabel => Paused || Finished ? "Resume" : "Pause";
@@ -232,7 +303,7 @@ public sealed class TransferItem : EventItem
 
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public double Percent => Total > 0 ? Math.Clamp(Shown * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
-    public string Summary => $"{Files} file{(Files == 1 ? "" : "s")} · {Fmt.Size(Total)} · {Status}";
+    public string Summary => $"{Files} file{(Files == 1 ? "" : "s")} · {Fmt.Size(Total)} · {(IsMoving ? "Moving" : Status)}";
     public double Mbps
     {
         get
@@ -248,7 +319,7 @@ public sealed class TransferItem : EventItem
             if (StartMs == 0) return Finished && Ok && Skipped >= Total ? "100%" : "";
             // A tiny file is done before a speed means anything: "instant" instead of "0.0 MB/s".
             if (Finished && Ok && ActiveMs < 1000) return "100% · instant";
-            var s = !Finished && Paused ? $"{(int)Percent}% · Paused at {Fmt.Size(Shown)}" : $"{(int)Percent}% · {Fmt.MB(Mbps)}";
+            var s = IsMoving ? $"{(int)Percent}% · Moving to {Moving}… (about 10 s)" : !Finished && Paused ? $"{(int)Percent}% · Paused at {Fmt.Size(Shown)}" : $"{(int)Percent}% · {Fmt.MB(LiveMbps)}";
             if (Finished) s += $" · {Fmt.Dur(ActiveMs)}";
             return s;
         }
@@ -257,10 +328,11 @@ public sealed class TransferItem : EventItem
     {
         get
         {
-            if (!Finished && !Paused && StartMs > 0 && Mbps > 0)
+            if (IsMoving) return "";
+            if (!Finished && !Paused && StartMs > 0 && LiveMbps is > 0 and var live)
             {
                 long left = Math.Max(0, Total - Shown);
-                var eta = $"{Fmt.Size(left)} left · ~{Fmt.Dur((long)(left * 8.0 / (Mbps * 1_000_000) * 1000))}";
+                var eta = $"{Fmt.Size(left)} left · ~{Fmt.Dur((long)(left * 8.0 / (live * 1_000_000) * 1000))}";
                 return Detail.Length > 0 ? eta + " · " + Detail : eta;
             }
             return Detail;
@@ -347,6 +419,45 @@ public sealed class Peer : Notify
     public volatile BeaconSeen? Bt;
     public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
     public volatile ControlConn? Control;
+    /// <summary>v0.2.2: this PC is closing the link itself right now: its end is no failure.</summary>
+    public volatile bool Closing;
+    /// <summary>The phone is moving between networks on purpose: the link is kept until this time.</summary>
+    public long HoldUntil;
+
+    // ---- the row in the device list (v0.2.2): the running transfer fills it, unseen things make it glow ----
+    TransferItem? RowItem => Events.OfType<TransferItem>().LastOrDefault(x => x.StartMs > 0 && (!x.Finished || Proto.NowMs() - x.EndMs < 2500));
+    public double RowScale => RowItem is { } x ? (x.Finished && x.Ok ? 1 : x.Percent / 100.0) : 0;
+    public string RowState => RowItem is not { } x || x.Cancelled ? "none" : !x.Finished ? (x.Paused ? "paused" : "running")
+        : x.Ok ? (Proto.NowMs() - x.EndMs < 800 ? "done" : "none") : "failed";
+    public string RowPercent => RowItem is { Finished: false } x ? $"{(int)x.Percent}%" : "";
+    public string LastRowState = "none";
+    /// <summary>The row's fill: ember up to where the transfer is (dimmed when paused, red for a moment when it stopped).</summary>
+    public System.Windows.Media.Brush? RowFill
+    {
+        get
+        {
+            var (r, g, b, a) = RowState switch
+            {
+                "running" => (0xFF, 0x5A, 0x2E, 0x4C), "paused" => (0xFF, 0x5A, 0x2E, 0x24), "done" => (0xFF, 0x5A, 0x2E, 0x8C),
+                "failed" => (0xE5, 0x32, 0x2B, 0x59), _ => (0, 0, 0, 0)
+            };
+            if (a == 0) return null;
+            var c = System.Windows.Media.Color.FromArgb((byte)a, (byte)r, (byte)g, (byte)b);
+            double x = Math.Clamp(RowScale, 0, 1);
+            if (x >= 0.999) { var s = new System.Windows.Media.SolidColorBrush(c); s.Freeze(); return s; }
+            var none = System.Windows.Media.Color.FromArgb(0, c.R, c.G, c.B);
+            var br = new System.Windows.Media.LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
+            br.GradientStops.Add(new(c, 0)); br.GradientStops.Add(new(c, x)); br.GradientStops.Add(new(none, x)); br.GradientStops.Add(new(none, 1));
+            br.Freeze();
+            return br;
+        }
+    }
+    /// <summary>Offline devices fold away behind one line, which sits above the first of them (set by the window).</summary>
+    public static bool ShowOffline;
+    public bool InList { get; set; } = true;
+    public string FoldText { get; set; } = "";
+    public string FoldNew { get; set; } = "";
+    public bool HasFold => FoldText.Length > 0;
 
     /// <summary>The address to use now: switched route, live control connection, then discovery.</summary>
     public string? Ip => RouteIp ?? (Control?.C.RemoteIp is { Length: > 0 } r ? r : null)
@@ -413,12 +524,21 @@ public sealed class Peer : Notify
     {
         get
         {
+            // A running transfer: what, how far, how fast, how long (the row fills with it).
+            if (RowItem is { Finished: false } run)
+            {
+                if (run.IsMoving) return $"Moving to {run.Moving}…";
+                if (run.Paused) return $"Paused · {(int)run.Percent} % · {run.Title}";
+                var v = run.LiveMbps;
+                var left = v > 0 ? $" · {System.Text.RegularExpressions.Regex.Replace(Fmt.Dur((long)(Math.Max(0, run.Total - run.Shown) * 8.0 / (v * 1000))), @"\.\d s$", " s")} left" : "";
+                return $"{(run.Mine ? "Sending" : "Receiving")} {(run.Files == 1 ? run.Title : $"{run.Files} files")} · {(int)run.Percent} % · {Fmt.MB(v)}{left}";
+            }
             // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go
             // stale, so with no messages the line shows the live status instead.
             var e = Events.LastOrDefault(x => x is not InfoItem);
             // One line only: the first line of a long message (the list never grows with it).
             static string One(string t) { var l = t.Split('\n')[0].TrimEnd('\r'); return l.Length > 120 ? l[..120] : l; }
-            return One(e switch
+            return (Unread > 1 ? $"{Unread} new · " : "") + One(e switch
             {
                 TextItem t => (t.Mine ? "You: " : "") + t.Text,
                 TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
@@ -440,6 +560,14 @@ public sealed class Peer : Notify
         if (e is InfoItem { Remote: false } i) Node.Mirror(this, Proto.Obj(("t", "note"), ("text", i.Text)), i.Text);
         Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
     }
+    /// <summary>Moves a card to the end of its chat (a continued transfer): one card, now the newest thing there.</summary>
+    public void ToBottom(TransferItem x) => Ui.Run(() =>
+    {
+        x.Time = DateTime.Now;
+        int at = Events.IndexOf(x);
+        if (at >= 0 && at < Events.Count - 1) Events.Move(at, Events.Count - 1);
+        x.RaiseAll(); History.Changed(this);
+    });
     bool Same(string a, string b)
     {
         string N(string t) => t.StartsWith(Name + ": ") ? t[(Name.Length + 2)..] : t;

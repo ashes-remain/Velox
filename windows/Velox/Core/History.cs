@@ -103,7 +103,8 @@ public static class History
         TransferItem x => Proto.Obj(("k", "xfer"), ("xfer", x.Xfer), ("mine", x.Mine), ("title", x.Title), ("total", x.Total),
             ("files", x.Files), ("time", Ms(x.Time)), ("done", x.Shown), ("status", x.Status), ("finished", x.Finished),
             ("ok", x.Ok), ("start", x.StartMs), ("activeMs", x.ActiveMs), ("detail", x.Detail), ("streams", x.Streams),
-            ("route", x.Route), ("folder", x.Folder), ("paths", new JsonArray(x.Paths.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()))),
+            ("route", x.Route), ("folder", x.Folder), ("skipped", Interlocked.Read(ref x.Skipped)),
+            ("names", new JsonArray(x.Names.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray())), ("paths", new JsonArray(x.Paths.Select(s => (JsonNode?)JsonValue.Create(s)).ToArray()))),
         _ => null
     };
 
@@ -116,7 +117,7 @@ public static class History
             case "info": return new InfoItem(Proto.S(j, "text")) { Time = time };
             case "result":
                 return new ResultItem(Proto.S(j, "title"),
-                    j["lines"] is JsonArray la ? la.Select(x => x?.GetValue<string>() ?? "").ToList() : new List<string>(),
+                    j["lines"] is JsonArray la ? la.Select(x => Outcome.OldLine(x?.GetValue<string>() ?? "")).ToList() : new List<string>(),
                     j["log"] is JsonArray lg ? lg.Select(x => x?.GetValue<string>() ?? "").ToList() : new List<string>()) { Time = time };
             case "xfer":
                 var x = new TransferItem(Proto.S(j, "xfer"), Proto.B(j, "mine"), Proto.S(j, "title"), Proto.L(j, "total"), Proto.I(j, "files"))
@@ -130,6 +131,9 @@ public static class History
                 x.EndMs = x.StartMs + Proto.L(j, "activeMs");
                 x.Detail = Proto.S(j, "detail"); x.Streams = Proto.I(j, "streams"); x.Route = Proto.S(j, "route");
                 x.Folder = Proto.S(j, "folder");
+                // Bytes that were already there never count as sent (v0.2.2: an interrupted card showed 141 MB/s).
+                x.Skipped = Proto.L(j, "skipped");
+                if (j["names"] is JsonArray na) x.Names = na.Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList();
                 if (j["paths"] is JsonArray ps) x.Paths = ps.Select(n => n?.GetValue<string>() ?? "").Where(s => s.Length > 0).ToList();
                 return x;
         }

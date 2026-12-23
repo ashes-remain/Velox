@@ -121,6 +121,10 @@ public static class Node
     static bool _started;
     public static event Action<string>? Log;
     public static volatile bool PortBusy;
+    /// <summary>Velox's window is on screen (not minimized, not in the tray).</summary>
+    public static volatile bool WindowSeen;
+    static int _poke;
+    static long _netAt;
 
     public static void Start()
     {
@@ -151,6 +155,32 @@ public static class Node
         Bg(DiscoveryRx, "disc-rx");
         Bg(DiscoveryTx, "disc-tx");
         Bg(KeepAlive, "keepalive");
+        // v0.2.2: this PC's network changed: the other devices hear it at once, not at the next ping.
+        try
+        {
+            NetworkChange.NetworkAddressChanged += (_, _) =>
+            {
+                if (Proto.NowMs() - Interlocked.Exchange(ref _netAt, Proto.NowMs()) < 1000) return;
+                Dbg.Log("net", "this PC's network changed: telling the other devices");
+                Bg(() => { Thread.Sleep(800); Interlocked.Exchange(ref _poke, 3); Publish(); }, "net-change");
+            };
+        }
+        catch (Exception e) { Dbg.Log("net", "watch: " + e.Message); }
+        // While Velox's window can be seen, every device is checked about every 5 s and the list redrawn.
+        Bg(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(5000);
+                try
+                {
+                    if (!WindowSeen) continue;
+                    if (ActiveBulk == 0) foreach (var p in PeerMap.Values) if (p.Control != null) Bg(() => { if (Ping(p) < 0) Dbg.Log("net", $"{p.Name} didn't answer a quick check"); }, "check");
+                    Publish();
+                }
+                catch { }
+            }
+        }, "home");
         Beacon.Start();
         Hotspot.WatchRadio();
         TransferItem.SlowAllowed = RouteSwitch.SlowOfferAllowed;
@@ -240,6 +270,7 @@ public static class Node
     static void ServerLoop()
     {
         bool said = false;
+        Firewall.WaitReady();     // Velox's own rule first, so Windows has nothing to ask (v0.2.2)
         while (true)
         {
             try
@@ -295,8 +326,12 @@ public static class Node
     }
 
     // ---------------- discovery ----------------
+    static JsonObject PingJson(bool ask) => Proto.Obj(("app", "velox"), ("v", 1), ("id", MyId), ("name", MyName), ("plat", "windows"),
+        ("port", Proto.Port), ("paths", MyPaths()), ("addrs", Lan.ForPeers()), ("q", ask ? 1 : 0));
+
     static void DiscoveryRx()
     {
+        Firewall.WaitReady();
         while (true)
         {
             try
@@ -334,12 +369,14 @@ public static class Node
                 u.EnableBroadcast = true;
                 while (true)
                 {
-                    var j = Proto.Obj(("app", "velox"), ("v", 1), ("id", MyId), ("name", MyName), ("plat", "windows"),
-                        ("port", Proto.Port), ("paths", MyPaths()), ("addrs", Lan.ForPeers()));
+                    // "q": this window is being looked at, so a phone in quiet mode answers at once too.
+                    var j = PingJson(WindowSeen);
                     var b = Encoding.UTF8.GetBytes(j.ToJsonString());
                     foreach (var a in BroadcastAddrs())
                         try { u.Send(b, b.Length, new IPEndPoint(a, Proto.DiscoveryPort)); } catch { }
-                    Thread.Sleep(2000);
+                    // A change here: three quick pings, a second apart.
+                    if (Volatile.Read(ref _poke) > 0) { Interlocked.Decrement(ref _poke); Thread.Sleep(1000); }
+                    else for (int w = 0; w < 8 && Volatile.Read(ref _poke) == 0; w++) Thread.Sleep(250);
                 }
             }
             catch { Thread.Sleep(2000); }
@@ -602,6 +639,8 @@ public static class Node
                 if (old != null && !ReferenceEquals(old, cc)) old.Close();
                 var rip = cc.C.RemoteIp;
                 if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
+                // Back on this PC's hotspot, maybe with another address (it moved its Wi-Fi onto it): send there.
+                if (p0.ActiveRoute == "hotspot" && rip.StartsWith("192.168.137.")) p0.RouteIp = rip;
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
                 Bg(() =>
                 {
@@ -688,9 +727,14 @@ public static class Node
                 break;
             case "race_stop": Race.Stop(p); break;
             case "pause":
+            {
+                var px = Proto.S(j, "xfer"); var mv = Proto.B(j, "on") ? Proto.S(j, "moving") : "";
+                Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == px) is { } mt) { mt.Moving = mv; mt.RaiseAll(); } });
+            }
                 Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
                 Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
                 break;
+            case "route_hold": RouteSwitch.Hold(p, Proto.L(j, "ms")); break;
             case "route_skip": RouteSwitch.OnSkip(p); break;
             case "xfer_sync": Bg(() => XferSync.OnAsk(p, j), "sync"); break;
             case "xfer_state": Complete("xfersync:" + p.Id); break;

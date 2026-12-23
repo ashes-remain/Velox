@@ -92,6 +92,26 @@ public static class Files
     }
 
     // ---------- gathering files to send ----------
+    /// <summary>
+    /// A batch in one line, the same on both devices: its folder, or the first file's name and how many more (never just
+    /// "2 files").
+    /// </summary>
+    public static string BatchTitle(List<string> paths)
+    {
+        int n = paths.Count;
+        if (n == 0) return "files";
+        static string Last(string p) => p[(p.LastIndexOf('/') + 1)..];
+        if (n == 1) return Last(paths[0]);
+        int s = paths[0].IndexOf('/');
+        if (s > 0 && paths.All(p => p.StartsWith(paths[0][..(s + 1)]))) return $"{paths[0][..s]} ({n} files)";
+        return $"{Last(paths[0])} + {n - 1} more";
+    }
+
+    /// <summary>One log line per finished transfer: what, how much, how long, how fast, over which link.</summary>
+    public static void Summary(TransferItem ev, string who) => Dbg.Log("xfer",
+        $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)} · {Fmt.MB(ev.Mbps)} · {Proto.RouteLabel(ev.Route)}" +
+        (Interlocked.Read(ref ev.Skipped) > 0 ? $" · {Fmt.Size(Interlocked.Read(ref ev.Skipped))} was already there" : "") + $" · {ev.Title}");
+
     public static List<Src> Gather(IEnumerable<string> paths)
     {
         var list = new List<Src>();
@@ -162,14 +182,15 @@ public static class Sender
     }
 
     /// <summary>The user pressed Pause/Resume on this PC (works on sending and receiving cards).</summary>
-    public static void UserPause(Peer p, TransferItem ev, bool on)
+    public static void UserPause(Peer p, TransferItem ev, bool on, string moving = "")
     {
         if (ev.Finished)
         {
             if (!on && Resume.CanContinue(ev.Xfer)) Resume.ContinueNow(p, ev.Xfer);
             return;
         }
-        Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", ev.Xfer), ("on", on)));
+        ev.Moving = on ? moving : "";
+        Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", ev.Xfer), ("on", on), ("moving", ev.Moving)));
         if (ev.Mine) { if (on) ev.SetPaused(true); else Unpark(ev); }
         else Receiver.UserPause(p, ev, on);
     }
@@ -179,6 +200,7 @@ public static class Sender
         ev.SetPaused(false);
         if (!Parked.TryRemove(ev.Xfer, out var pj)) return;
         ev.Status = "Continuing…";
+        pj.p.ToBottom(ev);     // a continued transfer is the newest thing in the chat again (v0.2.2)
         Jobs[ev.Xfer] = pj;
         pj.p.Queue.Add(pj.job);
         StartWorker(pj.p);
@@ -260,6 +282,7 @@ public static class Sender
             Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer).ToList()) p.Events.Remove(old); });
         }
         ev.Paths = files.Take(500).Select(f => f.Full ?? "").ToList();
+        ev.Names = files.Take(200).Select(f => f.Path).ToList();
         p.Add(ev);
         var job = new OutgoingJob(title, items, ev) { ResumeChunk = chunk };
         Jobs[ev.Xfer] = (p, job);
@@ -309,7 +332,7 @@ public static class Sender
             if (s.Dir) o["dir"] = true; else o["size"] = s.Size;
             arr.Add(o);
         }
-        var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0));
+        var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0), ("title", ev.Title));
 
         JsonObject reply;
         while (true)
@@ -446,7 +469,8 @@ public static class Sender
         ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
         ev.Route = p.Route;
         RouteSwitch.Busy(p);
-        if (ev.Route == "router") MidSwitch.Watch(p, ev);
+        RouteSwitch.LogChannels(p);
+        MidSwitch.Watch(p, ev);
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
         string? err = null;
         var pausedStop = new StrongBox<bool>(false);
@@ -511,6 +535,7 @@ public static class Sender
             if (ev.Ok) { Interlocked.Exchange(ref ev.Confirmed, ev.Total); Resume.DeleteOut(xfer); }
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
+            if (ev.Ok) Files.Summary(ev, p.Name); else Dbg.Log("xfer", $"sending {ev.Title} to {p.Name} failed: {Proto.S(r, "error")}");
             if (ev.Ok) RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
             if (ev.Ok)
             {
@@ -696,6 +721,7 @@ public static class Receiver
             var skip = new JsonArray();
             long need = 0, total = 0; int count = 0;
             string? firstName = null;
+            var names = ((JsonArray)j["files"]!).Select(n => n!.AsObject()).Where(o => !Proto.B(o, "dir")).Select(o => Proto.S(o, "path").Replace('\\', '/')).ToList();
             // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
             var rec = Proto.B(j, "resume") ? Resume.InRecord(xfer) : null;
             var haveJ = new JsonObject();
@@ -747,7 +773,9 @@ public static class Receiver
                     ("reason", $"Not enough space on {Node.MyName}: needs {Fmt.Size(need)}, {Fmt.Size(free)} free")));
                 return;
             }
-            var title = rec != null ? Proto.S(rec, "title") : count == 1 ? firstName! : $"{count} files";
+            // The sender's own name for the batch (v0.2.2); an older Velox doesn't send one.
+            var sent = Proto.S(j, "title");
+            var title = count == 1 ? firstName ?? "file" : sent.Length > 0 ? sent : rec != null ? Proto.S(rec, "title") : Files.BatchTitle(names);
             if (count > 0 && inc.Files.Count == 0 && inc.Dirs.Count == 0)
             {
                 // Everything is already here: nothing to receive.
@@ -763,6 +791,7 @@ public static class Receiver
             TransferItem? reuse = Parked.TryRemove(xfer, out var pk) ? pk.ev : null;
             inc.Ev = reuse ?? new TransferItem(xfer, false, title, total, count);
             inc.Ev.PeerId = p.Id;
+            inc.Ev.Names = names.Take(200).ToList();
             if (reuse != null) { reuse.SetPaused(false); reuse.PausedMs = 0; reuse.PauseStart = 0; Interlocked.Exchange(ref reuse.Confirmed, -1); }
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
             Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
@@ -796,7 +825,7 @@ public static class Receiver
             if (rec != null) Ui.Run(() => { foreach (var old in p.Events.OfType<TransferItem>().Where(x => x.Xfer == xfer && !ReferenceEquals(x, inc.Ev)).ToList()) p.Events.Remove(old); });
             bool shown = false;
             shown = Ui.Get(() => p.Events.Contains(inc.Ev));
-            if (!shown) p.Add(inc.Ev);
+            if (!shown) p.Add(inc.Ev); else p.ToBottom(inc.Ev);
             Resume.SaveIn(inc);
             cc.Send(Proto.Obj(("t", "accept"), ("xfer", xfer), ("skip", skip), ("have", haveJ)));
             // Watchdog (v0.2.0, ghost transfers): nothing arriving for 10 s says so; for 30 s it checks with the sender,
@@ -853,6 +882,7 @@ public static class Receiver
                 if (Interlocked.CompareExchange(ref inc.GotData, 1, 0) == 0)
                 {
                     long now = Proto.NowMs();
+                    RouteSwitch.LogChannels(inc.Peer);
                     if (inc.Ev.StartMs > 0) inc.SetupMs = now - inc.Ev.StartMs;
                     inc.Ev.StartMs = now; inc.Ev.PausedMs = 0; inc.Ev.PauseStart = 0;
                 }
@@ -913,6 +943,7 @@ public static class Receiver
         var ev = inc.Ev;
         ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
+        if (ok) Files.Summary(ev, inc.Peer.Name); else Dbg.Log("xfer", $"receiving {ev.Title} from {inc.Peer.Name} ended incomplete");
         if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
         History.Touch();
         RouteSwitch.Idle(inc.Peer);

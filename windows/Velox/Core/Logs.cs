@@ -28,8 +28,10 @@ public static class Logs
     static string Tag(string l)
     {
         var tag = LiveTest.RouteOf(l) switch { "router" => "[Router] ", "direct" => "[Direct] ", "hotspot" => "[Hotspot] ", _ => "" };
-        if (tag.Length == 0 || l.Length < 13 || l.Contains(Divider)) return l;
-        return l[..13] + tag + l[13..];
+        if (tag.Length == 0 || l.Contains(Divider)) return l;
+        // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
+        var m = System.Text.RegularExpressions.Regex.Match(l, @"^(?:\d{8} )?\d\d:\d\d:\d\d\.\d{3} ");
+        return m.Success ? l[..m.Length] + tag + l[m.Length..] : l;
     }
 
     public static string? CollectBoth(Peer p, out string text, bool latest = false)
@@ -73,7 +75,28 @@ public static class Logs
             var t = m.Groups[1].Value;
             if (best == null || NewerThan(Ver(t), Ver(best))) best = t;
         }
+        if (best != null) NewerNotes = NotesOf(xml, best);
         return best;
+    }
+
+    /// <summary>The first lines of the newest release's notes.</summary>
+    public static volatile List<string> NewerNotes = new();
+    /// <summary>What the update is doing right now ("Downloading… 43 %").</summary>
+    public static volatile string Updating = "";
+
+    static List<string> NotesOf(string xml, string tag)
+    {
+        try
+        {
+            var entry = xml.Split("<entry>").FirstOrDefault(x => x.Contains($"/releases/tag/{tag}\"")) ?? "";
+            var m = System.Text.RegularExpressions.Regex.Match(entry, "<content[^>]*>(.*?)</content>", System.Text.RegularExpressions.RegexOptions.Singleline);
+            var body = System.Net.WebUtility.HtmlDecode(m.Groups[1].Value);
+            int from = Math.Max(0, body.IndexOf("Done", StringComparison.Ordinal));
+            return System.Text.RegularExpressions.Regex.Matches(body[from..], "<li>(.*?)</li>", System.Text.RegularExpressions.RegexOptions.Singleline)
+                .Select(x => System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(x.Groups[1].Value, "<[^>]+>", "")).Trim())
+                .Select(x => System.Text.RegularExpressions.Regex.Replace(x, @"\s+", " ")).Where(x => x.Length > 3).Take(4).ToList();
+        }
+        catch { return new List<string>(); }
     }
 
     /// <summary>"v0.2.0-beta" → "0.2.0".</summary>
@@ -119,15 +142,23 @@ public static class Logs
                     {
                         await dst.WriteAsync(buf.AsMemory(0, n)); got += n;
                         int pct = total > 0 ? (int)(got * 100 / total) : 0;
+                        Updating = total > 0 ? $"Downloading… {pct} %" : $"Downloading… {Fmt.Size(got)}";
                         if (pct >= lastPct + 25 && pct < 100) { lastPct = pct; say($"Downloading Velox {best}: {pct}%"); }
                     }
                 }
             }
             File.Move(tmp, dest, true);
-            say($"Velox {best} downloaded: close this Velox and run {name}");
-            try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{dest}\"") { UseShellExecute = true }); } catch { }
+            Updating = "Restarting into the new version…";
+            say($"Velox {best} downloaded: restarting into it");
+            // The new one is newer, so it asks this one to close and takes over (App.xaml.cs).
+            try { Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true }); }
+            catch (Exception e)
+            {
+                Dbg.Log("update", "start: " + e.Message); Updating = $"Downloaded: close this Velox and run {name}"; say(Updating);
+                try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{dest}\"") { UseShellExecute = true }); } catch { }
+            }
         }
-        catch (Exception e) { Dbg.Log("update", "download: " + e.Message); say("Couldn't download the update (" + e.Message + "); opening Releases"); OpenReleases(); }
+        catch (Exception e) { Updating = ""; Dbg.Log("update", "download: " + e.Message); say("Couldn't download the update (" + e.Message + "); opening Releases"); OpenReleases(); }
         finally { Interlocked.Exchange(ref _downloading, 0); }
     });
 
@@ -136,9 +167,11 @@ public static class Logs
 
     public static void CheckUpdate(int delayMs = 5000) => Task.Run(async () =>
     {
+        await Task.Delay(delayMs);
+        // At start, then twice a day (the PC app can stay in the tray for weeks).
+        if (delayMs > 0) _ = Task.Run(async () => { while (true) { await Task.Delay(TimeSpan.FromHours(12)); CheckUpdate(0); } });
         try
         {
-            await Task.Delay(delayMs);
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Velox/" + Proto.Version);
             var tag = await NewestTag(http);
@@ -173,39 +206,5 @@ public static class Logs
             if (d != 0) return d > 0;
         }
         return false;
-    }
-
-    const string RuleName = "Velox (all versions)";
-
-    /// <summary>
-    /// One firewall rule for Velox's ports (47700 finding devices, 47701 transfers) on every network, so new
-    /// versions don't each need their own entry. Windows asks once for admin permission.
-    /// </summary>
-    public static void EnsureFirewallRule(bool ask)
-    {
-        try
-        {
-            if (RuleExists()) return;
-            if (!ask) return;
-            var cmd = $"netsh advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow protocol=TCP localport=47701 profile=any & " +
-                      $"netsh advfirewall firewall add rule name=\"{RuleName}\" dir=in action=allow protocol=UDP localport=47700 profile=any";
-            var p = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + cmd) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden });
-            p?.WaitForExit(15000);
-            Dbg.Log("firewall", RuleExists() ? "rule added" : "rule not added");
-        }
-        catch (Exception e) { Dbg.Log("firewall", "not added: " + e.Message); }   // "No" on Windows' prompt
-    }
-
-    public static bool RuleExists()
-    {
-        try
-        {
-            var p = Process.Start(new ProcessStartInfo("netsh", $"advfirewall firewall show rule name=\"{RuleName}\"")
-            { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true });
-            if (p == null) return false;
-            var o = p.StandardOutput.ReadToEnd(); p.WaitForExit(5000);
-            return o.Contains("47701");
-        }
-        catch { return false; }
     }
 }

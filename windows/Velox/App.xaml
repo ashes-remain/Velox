@@ -1,7 +1,7 @@
 <Application x:Class="Velox.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
+             >
     <Application.Resources>
         <SolidColorBrush x:Key="Bg" Color="#000000"/>
         <SolidColorBrush x:Key="Side" Color="#000000"/>
@@ -42,7 +42,10 @@
         </Style>
 
         <!-- Every menu and tooltip in Velox's dark style (Windows drew some of them white, text invisible). -->
+        <!-- Their own font, always: a menu opened from an icon button took over its icon font and drew squares (v0.2.2). -->
         <Style TargetType="ContextMenu">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Foreground" Value="{StaticResource TextHi}"/>
             <Setter Property="HasDropShadow" Value="True"/>
@@ -57,6 +60,7 @@
             </Setter>
         </Style>
         <Style TargetType="MenuItem">
+            <Setter Property="FontFamily" Value="Segoe UI"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Foreground" Value="{StaticResource TextHi}"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -67,7 +71,7 @@
                             <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Foreground}" TextElement.FontSize="13"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="#2C2C33"/></Trigger>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="bd" Property="Background" Value="#5A1A0E"/></Trigger>
                             <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource TextLo}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

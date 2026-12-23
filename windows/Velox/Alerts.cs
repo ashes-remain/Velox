@@ -265,6 +265,22 @@ public partial class MainWindow
         _toasts = true;
     }
 
+    /// <summary>A silent notification that isn't about one device; clicking it opens Velox.</summary>
+    void ToastText(string title, string text)
+    {
+        if (!_toasts) return;
+        try
+        {
+            static string X(string s) => System.Security.SecurityElement.Escape(s) ?? "";
+            var doc = new Windows.Data.Xml.Dom.XmlDocument();
+            doc.LoadXml($"<toast><visual><binding template=\"ToastGeneric\"><text>{X(title)}</text><text>{X(text)}</text></binding></visual><audio silent=\"true\"/></toast>");
+            var n = new Windows.UI.Notifications.ToastNotification(doc) { Tag = "velox" };
+            n.Activated += (_, _) => Dispatcher.BeginInvoke(() => BringUp());
+            Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(AppId).Show(n);
+        }
+        catch (Exception e) { Dbg.Log("alerts", "notification: " + e.Message); }
+    }
+
     void Toast(Peer p, string text, bool red)
     {
         if (!_toasts || IsActive) return;
@@ -277,8 +293,7 @@ public partial class MainWindow
             var n = new Windows.UI.Notifications.ToastNotification(doc) { Tag = p.Id.Length > 60 ? p.Id[..60] : p.Id };
             n.Activated += (_, _) => Dispatcher.BeginInvoke(() =>
             {
-                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                Show(); Activate();
+                BringUp();
                 PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => x.Id == p.Id) ?? PeerList.SelectedItem;
             });
             Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(AppId).Show(n);

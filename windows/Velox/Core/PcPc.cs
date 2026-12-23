@@ -32,8 +32,9 @@ public static class PcPc
             {
                 double rtt = Speed.TcpRttMs(ip);
                 var (up, down, n) = Race.Measure(p, "router", ip, true);
-                say($"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
-                routes.Add(Entry("router", up > 0 || down > 0, up, down, rtt, Wlan.Current()?.Profile ?? "", n));
+                if (up > 0 || down > 0) say($"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
+                else say(Race.ThrownOut.Length > 0 ? $"Router: {Race.ThrownOut}" : "Router: didn't work (no data got through)");
+                routes.Add(Entry("router", up > 0 || down > 0, up, down, rtt, up > 0 || down > 0 ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n));
             }
             else { say("Router: didn't work (not connected through a router)"); routes.Add(Entry("router", false, note: "not connected through a router")); }
         }
