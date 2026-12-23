@@ -153,3 +153,7 @@ Seen: the result card is one block of text; long device names repeat and wrap, s
 - Both speeds always in the same order: this phone → the other first, then the other way. Same on the bubble, the card and the speed page. Same design on the PC.
 - **Bug on the speed test page:** "both directions about 84.1 MB/s" while it was 104 and 84.1 (and 6.0 for 6.0 / 9.7): it shows the slower one as both. Show both directions. FASTEST must not replace the number.
 - Shorter default names: use the device's own name from Android ("Galaxy Tab S9 Ultra") instead of "Samsung SM-X916B"; a name the user typed always wins.
+- **Logs from the test's own card (user, 12:26).** The card's ⋮ menu, on phone and PC, gets the log items of the speed test page: "Both logs: this test", "Both logs: everything", "Copy this device's log", "Export history", then "Copy result" and "Delete".
+  - "This test" is the test on that card, also when it's an old one (today's page only knows "latest test"): found by its number and time in both devices' logs. Logs already gone (kept about a day), or the other device away: the log saved with the card is used, and the message says so.
+  - "60 s endurance" stays on the speed test page only: it starts a test, it isn't a log.
+- **The compare bar remembers (user, 12:26).** Open it on one test and it's open on every test, in every chat, old ones and new ones, also after a restart; close it on any of them and it's closed everywhere. Per device (not synced). An old test opened from its bubble compares with the one before it. The first test has no bar.
