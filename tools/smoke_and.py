@@ -30,7 +30,7 @@ def tap(t):
     p = find(t); print("tap", t, p)
     if p: su(f"input tap {p[0]} {p[1]}")
 def running(): return su(f"pidof {P}").strip()
-su("logcat -c"); su(f"am start -n {P}/.MainActivity"); time.sleep(12); shot("0_start"); time.sleep(20)
+su("settings put global hide_error_dialogs 1"); su("logcat -c"); su(f"am start -n {P}/.MainActivity"); time.sleep(12); shot("0_start"); time.sleep(20)
 sh("forward", "tcp:47701", "tcp:47701")
 from fakepeer import scenario
 try:
@@ -38,11 +38,14 @@ try:
     su("input keyevent 4"); time.sleep(2); shot("7_home_after"); tap("Show offline"); time.sleep(2); shot("8_offline_open")
 except Exception:
     import traceback; traceback.print_exc(); shot("error")
-# Swiping Velox away = Quit; an old notification button after that must not bring it back.
-print("running before the swipe:", running()); su("input keyevent 187"); time.sleep(3)
-w, h = map(int, re.search(r"(\d+)x(\d+)", su("wm size")).groups()); su(f"input swipe {w//2} {h//2} {w//2} {h//10} 200"); time.sleep(6)
-print("running after the swipe:", running() or "no")
-print(su(f"am startservice -n {P}/.VeloxService -a pause_all")); time.sleep(5); print("after an old notification button:", running() or "no")
-su(f"am start -n {P}/.MainActivity"); time.sleep(8); print("opened again:", running() or "no"); shot("9_reopened")
-print("quit flag log:\n", su(f"cat {d}/files/logs/*.log | grep -E 'service|crash|p2p|prep|battery' | tail -40")); print("crash:", su(f"cat {d}/files/crash*.txt") or "none")
+# Quit (what the Quit button sends), then an old notification button: Velox must stay away.
+def old_button(): su(f"am startservice -n {P}/.VeloxService -a pause_all"); time.sleep(5); print("  after an old notification button:", running() or "no", "| service:", "yes" if "VeloxService" in su(f"dumpsys activity services {P}") else "no")
+print("running:", running()); print(su(f"am startservice -n {P}/.VeloxService -a stop")); time.sleep(6)
+print("after Quit:", running() or "no", "| service:", "yes" if "VeloxService" in su(f"dumpsys activity services {P}") else "no"); old_button()
+su(f"am start -n {P}/.MainActivity"); time.sleep(9); print("opened again: service", "yes" if "VeloxService" in su(f"dumpsys activity services {P}") else "no"); shot("9_reopened")
+t = re.search(r"Task\{\w+ #(\d+)[^\n]*" + P, su("dumpsys activity activities")); print("task", t and t[1])
+w, h = map(int, re.search(r"(\d+)x(\d+)", su("wm size")).groups())
+su("input keyevent 187"); time.sleep(5); shot("10_recents"); su(f"input swipe {w//2} {h//2} {w//2} {h//12} 150"); time.sleep(7); shot("11_swiped")
+print("after swiping it away: service", "yes" if "VeloxService" in su(f"dumpsys activity services {P}") else "no"); old_button()
+print("quit flag log:\n", su(f"cat {d}/files/logs/*.log | grep -E 'service|quit|crash|battery|swipe' | tail -40")); print("crash:", su(f"cat {d}/files/crash*.txt") or "none")
 open("shots/and_log.txt", "w").write(su(f"cat {d}/files/logs/*.log")); open("shots/and_logcat.txt", "w").write(sh("logcat", "-d", "-t", "600", "*:E"))

@@ -22,6 +22,12 @@ win = ua.WindowControl(searchDepth=1, Name="Velox")
 def tap(t):
     c = win.TextControl(Name=t); c.Click(simulateMove=False)
 from fakepeer import scenario
+# The firewall line's [Fix]: the real rule, on a real Windows.
+def rules(): return subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", "name=all", "dir=in"], capture_output=True, text=True).stdout
+print("rule before:", "Velox" in rules())
+for c, _ in ua.WalkControl(win):
+    if c.ControlTypeName == "ButtonControl" and c.Name == "Fix": c.Click(simulateMove=False); break
+time.sleep(12); r = rules(); i = r.find("Velox"); print("rule after:", i >= 0); print(r[max(0, i - 80):i + 700] if i >= 0 else ""); shot("0b_fixed")
 try:
     scenario(shot, tap)
     # The menu behind the three dots: words, not squares.
