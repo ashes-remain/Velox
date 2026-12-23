@@ -146,6 +146,10 @@ Seen: the result card is one block of text; long device names repeat and wrap, s
 - **CHOSEN (user, 12:19): A**, a section per route with a bar per direction, the host beside the route, FASTEST once. The bars give the whole picture before the numbers do.
 - A way that failed shows its main reason right in the card, one line under its route ("S9 Ultra hosts: Red Magic couldn't join it"), in plain words. "Not tried" gets a dash, not a red cross. Tapping the card opens the details and the full log.
 - The red "… failed" lines around a test's card in the chat go away.
-- **Only the latest test is open; older ones are hidden behind a line.** Two drawings sent, waiting for the choice: 1 = "Earlier tests (2)" at the bottom of the latest card, opens to one row per test, each opens in full (Claude's pick); 2 = older cards shrink to one small line where they were in the chat.
+- **CHOSEN (user, 12:22), a mix: only the latest test is open.** Every older test stays where it happened in the chat, shrunk to a small bubble: the winner's icon and name, both speeds, date and time, which routes. Tap: it opens in full, tap again: it shrinks. A new test shrinks the one before it.
+- **"Compare with the last test"**, a bar at the bottom of the latest card. Opened: a white mark on every bar shows where the last test was, and the number beside it says the change (green up, ember down). Within 5% = "same" (tests vary that much by themselves). Not shown when there's nothing to compare.
+  - Each route is compared with the last test that measured that route. A different host, or another Wi-Fi network then, is said in one line ("Red Magic hosted last time").
+  - Only for looking: no test uses old results (rule in section 3).
+- Both speeds always in the same order: this phone → the other first, then the other way. Same on the bubble, the card and the speed page. Same design on the PC.
 - **Bug on the speed test page:** "both directions about 84.1 MB/s" while it was 104 and 84.1 (and 6.0 for 6.0 / 9.7): it shows the slower one as both. Show both directions. FASTEST must not replace the number.
 - Shorter default names: use the device's own name from Android ("Galaxy Tab S9 Ultra") instead of "Samsung SM-X916B"; a name the user typed always wins.
