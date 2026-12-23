@@ -136,5 +136,7 @@ Why switch it off at all? Two people sending files are normally in the same room
 Seen: a device's row on the home screen said something about Wi-Fi Direct (the last speed test's result) while its badge said Router. That looks like a contradiction.
 - The line under the name shows the latest **file or message**, never a speed test's result, on the phone and in the PC's device list. The result stays in the chat and the speed panel.
 - A test's result doesn't count as unseen and doesn't make the row glow.
-- While a test runs the row may say "Speed test running…" (live, gone when it ends). A question that waits for an answer still shows ("Choose how to send", "Continue …?").
+- **Questions (user, 12:08): only the ones that hold something up.** Shown: "Choose how to send" (the transfer waits), "Continue …?" (it's stopped), a join the test or transfer waits for ("Waiting for you to join …"). Not shown: "Switch to a faster route?", "Leave your router?", "Run a speed test?" (the transfer goes on; they stay in the chat).
+- **A running test fills the row like a copy does**, on both devices, with "Speed test · about N min left". It vanishes the moment the test ends, is stopped or fails: no sweep, no leftover line. It must also vanish when the "test ended" message was lost (section 2).
+- Claude's note, to confirm: the fill yes, but the ember glow stays reserved for something unseen, so a glowing row always means "look here".
 - Nothing sent yet: "Online · Router", as now. The route is said in one place only: the badge.
