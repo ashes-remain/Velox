@@ -185,3 +185,12 @@ Seen: the result card is one block of text; long device names repeat and wrap, s
 - The cable hint is easy to miss in the log. Put it in the result card under Router: "Slow cable: 100 Mbit/s".
 - **Correction (user, 21:15):** the network was missing in the Red Magic's own Wi-Fi settings too, until Wi-Fi was switched off and on. By Android's docs the lock isn't active once Velox is off screen, so the lock alone doesn't explain it. Suspects: (1) the lock's after-effect: the list was already 518 s old and the user was in Settings only ~20 s; (2) the Dell's one radio was on the router's channel 36 and hosting on 11 at once, so the phone could miss it; (3) the Red Magic refreshes its list slowly by itself.
   - Test given to the user: Velox quit on the phone, the Dell's hotspot on by hand, wait up to 30 s in Wi-Fi settings; then the same right after having Velox on screen.
+
+## 13. MUST: make the phone search properly when it joins a hotspot (user, 23 Dec 21:23)
+The user's view: both. The Red Magic is slow to notice new networks, and Velox's lock tells it to scan even less. Fixing this may solve the old problem of never joining by itself. In this order, for every join (PC hotspot, phone hotspot, a group joined as Wi-Fi, Wi-Fi Direct):
+1. **Let go of the Wi-Fi lock first**, before the hotspot is even up; take it back once the link is measured or a transfer starts.
+2. **Ask Android to join at once**, also when the network isn't in the list. Android then searches for that one network by itself, again and again, and that doesn't count against Velox's scan limit.
+3. **Use our own scans wisely.** Android allows an app on screen 4 scans in 2 minutes; today 3 are gone in the first 6 s, before the hotspot can be seen. New: the first one when the other device says "the hotspot is up", then at about 5, 15 and 30 s. A scan counts only if the list really got newer.
+4. **The hotspot's side:** a PC on a cable keeps its Wi-Fi off the router while hosting, so its one radio stays on the hotspot's channel and is easier to find.
+5. Still nothing after ~10 s: the pop-up as now, with "Not in the list? Turn Wi-Fi off and on once."
+6. **Log for the proof:** lock on/off, age of the list before and after each scan, seconds until the network was first seen, and who joined it (Velox or by hand).
