@@ -260,6 +260,10 @@ Considered: moving big files (over 200 MB) by itself even with Router picked by 
 ## 17. The ⋮ menu on text messages too (user, photo, 23 Dec 23:53)
 Agreed for v0.2.0: "⋮ menu on every chat item". On the PC only file cards and speed tests got it; text messages never did, only a right-click / long-press menu (Copy, Copy all, Delete). It didn't disappear, it was missed.
 - Put the same ⋮ on every message bubble, on the PC and on the phone, sent and received, in the same corner as on the cards. Always visible, no hovering: the Dell and the SuperX have touch screens.
-- Items: Copy, Delete (this device). Right-click and long press stay as the second way, with the same items.
-- With a mouse or finger selection inside the text, Copy takes only the selected part.
+- Items: Copy, Delete (this device). Long press and right-click: see below.
 - The menu opens beside the bubble, not on top of its text (in the photo it covers the message).
+- **Copying a piece of a message (user, 23:55, said before): where you press decides.**
+  - **On a word:** only that word is highlighted, never the whole message, with a small bar: Copy · Copy all. Drag to take more. Finger: long press, with two handles to pull. Mouse: right-click or double-click on the word, or drag as now.
+  - **On an empty place in the bubble** (or ⋮): the menu for the whole message: Copy all, Delete.
+  - Now on the PC: dragging with a mouse works, but a long press by finger anywhere opens the whole-message menu with a grey Copy, so with a finger no part can be taken at all. The phone already selects a word by long press; its quick tap on the words opens the whole-message menu: that moves to the empty place and ⋮.
+  - WPF has no finger handles of its own: draw them (ember, big enough for a finger). A selection stays until a tap elsewhere.
