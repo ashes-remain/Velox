@@ -105,3 +105,10 @@ Why switch it off at all? Two people sending files are normally in the same room
   - The answer is remembered for this pair on this router: "no difference" or "TDLS better" → not checked again for 7 days. "Plain router better" → the next transfer starts that way, until Bluetooth sees them close again.
   - The transfer never pauses for it, and nothing is asked. One log line with both speeds.
 - `tdls_<id>` (kept or not from old tests) is no longer used. PCs: unchanged.
+
+## 7. PRINCIPLE: the plain router is the last resort (user, 23 Dec 11:52)
+"We cannot trust routers." Agreed: for big transfers, data going through the router comes last, when Wi-Fi Direct and the hotspot fail or are slower. Then Velox makes the best of it (TDLS, best stream count).
+- A fast route that measures slower than the router lost: Auto doesn't use it. In the results it says "slower than the router", not "failed" (failed = it didn't work).
+- Not the same thing: **direct over the router's network (TDLS)** doesn't pass through the router, needs no setup and keeps the internet. It counts as a fast route.
+- Still first choice on the plain router: small files (under 200 MB, setup takes longer than the transfer) and a PC on a cable when the numbers say so.
+- PROPOSED, not yet agreed: two Android devices on the same router with no test yet → start at once with TDLS instead of setting up Wi-Fi Direct first (today from 200 MB). At 40 MB/s or more it stays; slower → the usual offer to move to Wi-Fi Direct or the hotspot.
