@@ -164,3 +164,22 @@ Seen: the result card is one block of text; long device names repeat and wrap, s
   - If the log says the rule was there: a port rule doesn't stop the pop-up on Windows 10. Then add a program rule for the exe too (same admin question).
 - While Windows' pop-up is open, its temporary block rule makes Velox say "blocked". Check again every few seconds while the line shows, so it goes away by itself after "Allow access".
 - The speed test with the RM11 found no working route in that state. Not a route problem: test again after the fix.
+- **Confirmed by the log (21:00-21:03):** "Velox's rule: no · blocked: yes · rows of single versions: 15"; `fw_asked` came from 0.1.25, which also asked only once. After [Fix]: rule yes, blocked no, all 15 old rows gone. [Fix] works.
+
+## 12. Dell AIO ↔ RM11, test 4, all routes (user, 23 Dec 21:08, both logs), 1 min 35 s
+
+| Route | Dell → RM11 | RM11 → Dell | Note |
+|---|---|---|---|
+| Router | 11.8 MB/s | 11.3 MB/s | the Dell is on a 100 Mbit/s cable: 12.5 MB/s at most |
+| Wi-Fi Direct (RM11 hosts) | 66.3 | 56.8 | channel 36; 22 Dec: 58.7 / 34.5. The PC joined in 1.9 s and kept its internet over the cable |
+| PC hotspot | 5-7 both ways | | 2.4 GHz, channel 11; the phone hopped between 36 and 11 |
+
+- **MUST: Velox's own Wi-Fi lock very likely blinds the phone while it looks for a hotspot.** Android's docs for the low-latency Wi-Fi lock: active while the app is on screen, "frequency of Wi-Fi scanning may be reduced", and throughput may be reduced. Velox holds it whenever it's on screen. In every log so far with Velox on screen, Android accepted the scans and still gave a list 1 to 12 minutes old (518 s here). The user had to switch Wi-Fi off and on to see the network.
+  - Fix: let go of the lock before every search or join (hotspot, local hotspot, Wi-Fi Direct), take it back once connected. Not proven yet; the log then says the list's age before and after.
+  - The same lock may explain the RM11 never finding the S9's group and the S9's 10 s joins (section 2, section 4). Same fix, same check.
+  - Speed: compare a transfer with and without the lock before deciding to keep it at all. High-performance mode is the same lock since Android 14.
+- **MUST: the quiet try never asks Android when the network isn't in that old list** (`joinPatiently`: only when seen, or approved before). So here nothing was tried in the 10 quiet seconds. Android's own request searches by itself: ask always when Velox is on screen; the list only decides the wording.
+- The pop-up did its job: name, password, waited, closed by itself. Add one line when the network isn't in the list after ~10 s: "Not in the list? Turn Wi-Fi off and on once."
+- **5 GHz wasn't even tried on the Dell** ("5 GHz failed here lately"): the 7-day memory. Covered by section 3. Also: after Wi-Fi Direct, Velox put the Dell's Wi-Fi back on the router though it wasn't on it before the test (it's on a cable), so its one radio was busy on channel 36 while hosting on 11. Only go back to Wi-Fi if the PC was on Wi-Fi before; on a cable, keep the radio free for the hotspot, then try 5 GHz.
+- **"Why not the other way round?" (user):** with a PC the phone's side is Wi-Fi Direct: the RM11 hosts a 5 GHz group and the PC joins it as an ordinary network. That is the phone's hotspot. Show it: the host beside every route on PC tests too, and one line under Hotspot: "Red Magic as host: same link as Wi-Fi Direct, measured once".
+- The cable hint is easy to miss in the log. Put it in the result card under Router: "Slow cable: 100 Mbit/s".
