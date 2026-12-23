@@ -75,6 +75,9 @@ object Beacon {
 
     /** Quiet mode on or off: the scan and the advert restart in the new mode on the next tick. */
     @android.annotation.SuppressLint("MissingPermission")
+    fun running() = running
+
+    @android.annotation.SuppressLint("MissingPermission")
     fun lowPower(on: Boolean) {
         if (low == on) return
         low = on

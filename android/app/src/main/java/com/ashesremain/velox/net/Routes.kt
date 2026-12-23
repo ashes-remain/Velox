@@ -1078,7 +1078,8 @@ object RouteSwitch {
                 // Auto may ask too (agreed in v0.1.16): if this phone can't see the hotspot, the Wi-Fi pop-up shows and
                 // the PC waits for the answer. Closing it, or the screen being off, moves on to the next route at once.
                 Routes.patientHook = { Core.send(p, Proto.obj("t" to "route_wait", "sid" to s)) }
-                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManualAsked = true) } finally { Routes.patientHook = null; runOf.remove(s); if (own) Budget.finish() }
+                Routes.joinPeer = p.id
+                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManualAsked = true) } finally { Routes.patientHook = null; Routes.joinPeer = null; runOf.remove(s); if (own) Budget.finish() }
                 if (s.isNotEmpty() && cancelled == s) {
                     // The PC moved on while we were joining: don't adopt a switch nobody leads any more.
                     jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return

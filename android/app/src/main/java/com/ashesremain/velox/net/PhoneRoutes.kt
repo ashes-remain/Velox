@@ -1310,7 +1310,8 @@ object PhoneHotspot {
     fun joinAndUse(p: Peer, creds: JSONObject, allowManual: Boolean) {
         val ssid = creds.getString("ssid"); val pass = creds.getString("pass")
         joined?.leave(); joined = null
-        val jn = Routes.joinWifi(ssid, pass, pc = false, allowManualAsked = allowManual)
+        Routes.joinPeer = p.id
+        val jn = try { Routes.joinWifi(ssid, pass, pc = false, allowManualAsked = allowManual) } finally { Routes.joinPeer = null }
         Budget.onStop { jn.leave() }
         val host = jn.gateway ?: creds.optString("ip").ifEmpty { null }
             ?: run { jn.leave(); throw IllegalStateException("joined, but found no host address") }
@@ -1342,7 +1343,8 @@ object PhoneHotspot {
         if (own) Budget.start(j.optLong("ms", 25_000).coerceIn(5_000, 90_000))
         try {
             joined?.leave(); joined = null
-            val jn = Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true))
+            Routes.joinPeer = p.id
+            val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true)) } finally { Routes.joinPeer = null }
             val host = jn.gateway ?: j.optString("ip").ifEmpty { null } ?: throw IllegalStateException("joined, but found no host address")
             adopt(p, jn, host)
             if (!Core.reachable(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }

@@ -527,7 +527,8 @@ fun PeerRow(p: Peer, tick: Long, onClick: () -> Unit) {
             }
         }
         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
-        if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
+        if (running) {}         // the row itself says it all while a transfer runs
+        else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
         else if (p.btNearby) { Spacer(Modifier.width(8.dp)); BtTag() }
     }
 }
