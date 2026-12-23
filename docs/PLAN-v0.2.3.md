@@ -194,3 +194,11 @@ The user's view: both. The Red Magic is slow to notice new networks, and Velox's
 4. **The hotspot's side:** a PC on a cable keeps its Wi-Fi off the router while hosting, so its one radio stays on the hotspot's channel and is easier to find.
 5. Still nothing after ~10 s: the pop-up as now, with "Not in the list? Turn Wi-Fi off and on once."
 6. **Log for the proof:** lock on/off, age of the list before and after each scan, seconds until the network was first seen, and who joined it (Velox or by hand).
+
+## 14. The PC after test 4 (user, photo, 23 Dec 21:24)
+- **"Waiting for Eyad RM11 to join…" still there 15 minutes after the test.** The same fault as on the S9 (section 2, MUST): cleared by one message only, sent while the phone changes networks. Two more things on the PC:
+  - `join_skip` from the phone empties the state but never tells the window (`Node.cs`, no `Changed`): even Skip on the phone leaves the bar standing. This is probably the user's "or even I skip that step because it stayed" of this morning.
+  - While the bar stands, its thread holds the test clock, so the next test's safety limit doesn't work.
+  - The PC knew better: "Joined. Measuring…", the hotspot result and "Fastest route" all arrived. Any of these from that device must clear the bar. Safety net on both platforms: no "still waiting" signal for 10 s = gone.
+- **"No test with this device yet. Press Test."** shown right after a finished test, next to "Fastest route: Wi-Fi Direct". The panel belongs to the open chat; with no chat open it keeps that text. Fix: no chat open → show the latest test, with the device's name; never "no test" when there was one.
+- Old text: "Quick race over every route (at most 90 s)". Replace: "Tests every route. Takes about 2 minutes."
