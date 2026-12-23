@@ -179,3 +179,14 @@ To fix:
 - **A continued transfer comes to the bottom of the chat, on both devices.** Today it keeps its first card where it was, above everything that came after. On Continue/Resume the same card moves to the end (one card per transfer, never two) and its time becomes the time it was continued.
 - "The Wi-Fi Direct link stopped answering" (09:06, 09:12, 09:19): confirmed, each time it was Back to router. The PC closes the link itself, and its own watcher then sees it gone and calls it a failure. The watcher must stay quiet while a link is being closed on purpose.
 - Small: the paused link dropped on the PC at 09:10:12, about 2.5 minutes after the pause, although the phone's group was still open. Continuing rebuilt it in ~3 s, so nothing was lost. Log why the PC left the group.
+
+## 17. Windows' firewall question on the PC (user, 23 Dec 09:25)
+Seen: on first open, Windows' own firewall pop-up appears with "Private networks" unticked. The user asks if that costs anything on a private network.
+Facts: the firewall allows or blocks, it never slows a transfer. Unticked = phones may not reach the PC on that kind of network (the PC can still call out). Microsoft: Cancel creates block rules, and a block rule beats any allow rule, Velox's own included. Not known yet: whether an unticked box in "Allow" also leaves a block rule.
+Found in the code:
+- **MUST: Velox starts listening (App.xaml.cs, Node.Start) before its own rule exists**, so Windows asks first and then Velox asks for admin too. Fix: rule first, then listen. One question instead of two, and nothing to tick.
+- **MUST: Velox asks for its rule only once ever (`fw_asked`), even if the answer was No or it failed.** Check the real rules at every start instead (reading needs no admin). Missing: show one clear line with [Fix], no silent failure.
+- [Fix] also removes block rules Windows made for Velox's own exe, any version or folder, and nothing else.
+- The yellow "Allow Velox through the firewall" button looks at `fw_done`, which the automatic rule never sets, so it can stay visible when all is fine. Show it only when a rule is missing or blocked.
+- Log at start: network type (Private/Public) per card, Velox's rule yes/no, block rules yes/no.
+- Rules stay on for Private and Public: a Wi-Fi Direct group or hotspot is often marked Public by Windows.
