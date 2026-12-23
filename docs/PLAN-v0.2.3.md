@@ -143,8 +143,9 @@ Seen: a device's row on the home screen said something about Wi-Fi Direct (the l
 
 ## 10. Speed test results in the chat (user, 23 Dec 12:11, two screenshots)
 Seen: the result card is one block of text; long device names repeat and wrap, so it reads like a paragraph. The user wants it like the speed test page: divided and organized per route, the host beside the route, the speed next to it.
-- Drawings sent 23 Dec, waiting for the user's choice: A = a section per route with a bar per direction; B = a small table (route, to S9, to Red Magic). "Details" opens every way that was tried, per host, with failures and reasons in plain words. Claude's pick: B in the chat, details on tap.
-- In every version: one line per route, the host under or beside it, FASTEST once, no channel numbers or milliseconds outside the details, "1 failed · 1 not tried" at the bottom.
-- The red "… failed" lines around a test's card go into its details; no separate lines in the chat.
+- **CHOSEN (user, 12:19): A**, a section per route with a bar per direction, the host beside the route, FASTEST once. The bars give the whole picture before the numbers do.
+- A way that failed shows its main reason right in the card, one line under its route ("S9 Ultra hosts: Red Magic couldn't join it"), in plain words. "Not tried" gets a dash, not a red cross. Tapping the card opens the details and the full log.
+- The red "… failed" lines around a test's card in the chat go away.
+- **Only the latest test is open; older ones are hidden behind a line.** Two drawings sent, waiting for the choice: 1 = "Earlier tests (2)" at the bottom of the latest card, opens to one row per test, each opens in full (Claude's pick); 2 = older cards shrink to one small line where they were in the chat.
 - **Bug on the speed test page:** "both directions about 84.1 MB/s" while it was 104 and 84.1 (and 6.0 for 6.0 / 9.7): it shows the slower one as both. Show both directions. FASTEST must not replace the number.
 - Shorter default names: use the device's own name from Android ("Galaxy Tab S9 Ultra") instead of "Samsung SM-X916B"; a name the user typed always wins.
