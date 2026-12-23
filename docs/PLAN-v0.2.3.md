@@ -248,3 +248,11 @@ Considered: moving big files (over 200 MB) by itself even with Router picked by 
 - A big transfer that is slow there (the rule of section 16) gets one question in the chat: **[Move this one]** (only this transfer; the pick stays Router), **[Use Auto from now on]** (moves it and sets Auto, on both devices), **[Keep the router]** (not asked again during this transfer; replaces "asks again after 2 minutes").
 - After "Move this one" the files go on over the router until the new link works (section 16). When the transfer ends: back to Router.
 - Same for any other route picked by hand.
+
+### 16d. Moved by itself, and Wi-Fi Direct turns out slower (user, 21:53)
+- **The check:** the router's speed over the last ~10 s before the move against Wi-Fi Direct's from second 3 to 13 (the first 3 s are speeding up). At least 10 % faster → it stays. Slower or about the same → back to the router: it's the simpler link.
+- **Going back is quick** (about a second): the router link was never closed. Pieces already sent stay sent. Then Wi-Fi Direct is closed, so the radio doesn't hop and the battery rests.
+- **It says so, in one line on the card:** "Back on the router: Wi-Fi Direct was slower here (9 against 12 MB/s)".
+- **It learns:** the next transfer with this device on this network starts and stays on the router. Forgotten after 24 h, on another network or channel, or when a test the user starts says otherwise (the user's rule in section 3: a manual test always replaces it).
+- **Good at first, bad later** (someone walks away): under the router's earlier speed for 15 s → back to the router, once.
+- After going back, no more moves by itself in that transfer. At most two moves in total: there and back.
