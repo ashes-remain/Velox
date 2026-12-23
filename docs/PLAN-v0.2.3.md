@@ -202,3 +202,14 @@ The user's view: both. The Red Magic is slow to notice new networks, and Velox's
   - The PC knew better: "Joined. Measuring…", the hotspot result and "Fastest route" all arrived. Any of these from that device must clear the bar. Safety net on both platforms: no "still waiting" signal for 10 s = gone.
 - **"No test with this device yet. Press Test."** shown right after a finished test, next to "Fastest route: Wi-Fi Direct". The panel belongs to the open chat; with no chat open it keeps that text. Fix: no chat open → show the latest test, with the device's name; never "no test" when there was one.
 - Old text: "Quick race over every route (at most 90 s)". Replace: "Tests every route. Takes about 2 minutes."
+
+## 15. Updating: never download the same version twice, and show the progress (user, 23 Dec 21:28)
+Seen: the phone downloads the update, Android blocks installing, the user allows it, taps again, and it downloads all over as "… (1)". In this morning's log: 0.2.2 downloaded at 11:21:54 and again at 11:22:40 (by 0.2.1). 0.2.2 is half fixed: same file name, and it remembers the file, but only until Velox is closed. The PC downloads again every time.
+- **Phone and PC: look for the file first.** Already there, complete and right → no download: "Velox 0.2.3 is downloaded", button [Install now] (PC: [Restart into it]). Right means: full size, same version, signed with Velox's key on the phone (section 1), GitHub's SHA-256 on the PC (section 1). Also true after closing Velox. An unfinished `.part` file continues where it stopped, or starts again if GitHub's file differs. Never "(1)".
+- **Phone: ask for the permission while it downloads**, not after. When the user comes back to Velox with it allowed, the installer opens by itself: no second tap. A copy received from another device counts as downloaded too.
+- **A real progress bar** in the update card under the button, on both: percent, size ("41 of 74 MB"), speed, and ✕ to cancel. Nothing in the background without it. Also in the PC's taskbar icon.
+- **Then the next step in plain words, in the same place:**
+  - PC: "Downloaded. Velox closes and opens again as 0.2.3. Your chats and settings stay." [Restart now] [Later]. If a transfer or test runs: after it ends. If it can't start by itself: the steps by hand (close this one, open this file) and [Show the file].
+  - Phone: "Downloaded. Tap Install when Android asks." If blocked: "Allow Velox to install apps", [Open the setting].
+- PROPOSED: once the new version runs, offer to delete the old Velox downloads (the Dell had rows of 15 old versions). Only files Velox downloaded itself, never the running one.
+- Note: 0.2.2 → 0.2.3 still uses 0.2.2's updater. The new one shows from 0.2.3 on.
