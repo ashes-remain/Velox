@@ -9,7 +9,7 @@ apk = [f for f in os.listdir("apk") if f.endswith(".apk")][0]
 print(sh("install", "-r", "-g", "apk/" + apk))
 su(f"appops set {P} MANAGE_EXTERNAL_STORAGE allow"); su(f"dumpsys deviceidle whitelist +{P}")
 for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "NEARBY_WIFI_DEVICES", "POST_NOTIFICATIONS", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE"): su(f"pm grant {P} android.permission.{perm}")
-uid = re.search(r"userId=(\d+)", su(f"dumpsys package {P}")).group(1); d = f"/data/data/{P}"
+uid = su(f"stat -c %u /data/data/{P}").strip(); d = f"/data/data/{P}"
 now = int(time.time() * 1000); os.makedirs("seed", exist_ok=True)
 for n, plat in (("OnePlus CPH2749", "android"), ("Dell all in one", "windows"), ("Huawei P30 Pro", "android")):
     i = "11111111-2222-3333-4444-" + n[:4].encode().hex().ljust(12, "0")
