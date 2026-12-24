@@ -744,6 +744,16 @@ object PhoneSwitch {
 
     fun setManual(p: Peer, route: String) {
         if (testBusy(p)) return
+        if (route == "router" && (p.activeRoute != null || p.route != "router")) {
+            p.switching = "Moving to the router…"; Core.publish()
+            kotlin.concurrent.thread(isDaemon = true) {
+                val t0 = now(); Thread.sleep(800)
+                while (now() - t0 < 20_000 && !(p.control != null && p.route == "router")) Thread.sleep(300)
+                val back = p.control != null && p.route == "router"
+                Dbg.log("route", if (back) "back on the router with ${p.name} after ${(now() - t0) / 1000} s" else "not on the router with ${p.name} 20 s after the pick")
+                p.switching = ""; Core.publish()
+            }
+        }
         if (p.plat == "windows") {
             // The PC decides and sets it up; we only ask (over the link, or Bluetooth when there is none).
             p.manualRoute = route.takeIf { it != "auto" }

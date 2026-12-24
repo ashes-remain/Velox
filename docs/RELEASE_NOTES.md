@@ -1,60 +1,59 @@
-**Velox 0.2.2 beta: a home screen that keeps itself up to date, a join pop-up that stays, and the PC tray**
+**Velox 0.2.3 beta: the file always gets there, and joining a hotspot in one tap**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
-- Windows 10/11 (64-bit): **close Velox 0.2.1 first**, then download the `.exe` and run it (SmartScreen: "More info" → "Run anyway"). From 0.2.2 on, a newer Velox closes the older one by itself.
-- Update every device: names of batches, the "Moving to…" card and the join pop-up need 0.2.2 on both sides.
+- Windows 10/11 (64-bit): download the `.exe` and open it (SmartScreen: "More info" → "Run anyway"). It closes an older Velox by itself.
+- Update every device: most of this needs 0.2.3 on both sides.
 
 **Done (in this build)**
 
-*The home screen (phone) and the device list (PC)*
-- Keeps itself up to date: every device is checked about every 5 seconds while you look at it, and a device whose Wi-Fi changes tells the others at once.
-- Unseen messages and files make a device's row glow in ember, with the count. (Fixed: the count was wiped when Velox was opened again.)
-- A running transfer fills the device's row from left to right, with percent, speed and time left.
-- Offline devices fold away behind one plain line: "Show offline devices (3)".
-- A new version shows as a big card with what's new and [Update now]: the phone downloads it and opens the installer, the PC downloads it and restarts into it. A connected device that already runs it can hand it over without internet.
+*The file comes first*
+- A file starts over the router at once. From 200 MB on, Velox sets the faster link up next to it and moves over when it's ready, without stopping the file. It asks first if that would take a device offline.
+- A route you picked that doesn't work never stops the file: two tries, then the fastest other route, then the router. The card says what happened, with [Try again].
+- A dropped connection goes on by itself where it stopped.
+- If the new link is slower than the router was, the file goes back, and Velox remembers it for a day.
 
-*Joining a network*
-- Velox tries by itself for about 10 seconds. If the phone isn't on the network by then, a pop-up comes up and stays: the network's name, its password, [Open Wi-Fi] and one button (Skip in a test, Cancel otherwise). Android keeps trying meanwhile, and the pop-up closes itself once you're on it. No countdown, on both devices. (Fixed: the pop-up never showed in 0.2.1.)
-- One prompt instead of two: Android's own "Connect to…?", the first time only.
+*Joining a hotspot (phone)*
+- Android is asked to join at once, also when the network isn't in its list yet. After 5 seconds one message fills the screen: the name, the password, and one button that copies the password and opens your phone's own Wi-Fi settings.
+- The phone's Wi-Fi searches properly now: Velox lets go of its Wi-Fi lock before every join.
+- Wi-Fi Direct that doesn't connect is joined as ordinary Wi-Fi: the second way in.
+- "Waiting for … to join" goes away when it's over.
 
-*Moving a running transfer to a faster link*
-- Velox may offer it any time, also on a route you picked by hand. It never changes the route without your yes. After "Keep", it may ask again about 2 minutes later if the transfer is still slow.
-- New question on the PC's hotspot: when the phone is on your router and on the hotspot at once, on different channels, it offers "Leave your router for this transfer?" for 1 GB or more. The log records the speed before and after.
-- The card says "Moving to Wi-Fi Direct…" instead of "Paused, press Resume".
+*PC to PC*
+- Fixed: real files over the hotspot failed although the test worked.
+- Both PCs can host. Picking Router acts at once on both.
+- Opening and closing the hotspot can't overlap any more. 5 GHz first.
+- Bluetooth no longer restarts its signal with every change of network.
 
-*Transfer cards*
-- Both devices show the same name: the folder, or the first file "+ 2 more", never just "2 files". "Show the files" lists them.
-- A continued transfer moves to the bottom of the chat, still as one card.
-- Speed and time left follow the last 5 seconds; the finished card shows the average.
-- Fixed: a wrong speed (141 MB/s) on an interrupted card after a restart.
+*Links close when they're done*
+- Every fast link closes 5 minutes after the last file or message. Picking files holds the clock.
+- Router can always be picked, also with a phone on the PC's hotspot.
 
-*Wi-Fi Direct and tests*
-- Before a new group, Velox checks that the old one is really gone, asks again if it isn't, and resets its own Wi-Fi Direct connection if needed. If it's still busy, it says so and goes on.
-- Fixed: the self-check saved "can't host on this channel" when Wi-Fi Direct just wasn't ready yet. It checks again a minute later.
-- Every result says what happened: couldn't be set up, no data got through, impossible number thrown out, skipped, or stopped. Auto learns "this route is bad" only from the first two.
+*Speed and tests*
+- Two Android devices on one router talk to each other directly (TDLS) as soon as the chat is open. With a PC, the test finds out whether it works.
+- A test you start tries every route and every host, and ignores old results. It's shorter, and says how long is left.
+- New result card: a bar for each direction, who hosts, what failed and why, and "Compare with the last test". Older tests shrink to a small bubble. Its ⋮ has the logs of exactly that test.
+- Fixed: slow results read too high, because every stream had its own clock.
 
-*Quit and battery (phone)*
-- Swiping Velox out of the recent apps quits it. If a transfer or test is running, that finishes first.
-- After Quit, an old notification button can't start Velox again.
-- The log gets one battery line an hour: checks sent, Bluetooth time, CPU time, Velox's estimated share and what the phone used in total.
-
-*Windows*
-- An icon next to the clock: left-click opens Velox, right-click shows Open and Quit, with a dot for unseen things. The window's X hides Velox there (Settings can make it quit instead). Minimize goes to the taskbar as always.
-- "Start with Windows" in Settings, off by default. It keeps one copy, always called Velox.exe, and a newer Velox updates that copy.
-- Firewall: Velox's own rule is added before it starts listening, so Windows has nothing to ask. It's checked at every start, and if Windows blocks Velox you get a plain line with [Fix].
-- Fixed: squares instead of "Copy" and "Delete" in the ⋯ menu; "The link stopped answering" when you went back to the router yourself.
+*Everything else*
+- "Send to": Android's Share menu and "Send with Velox" in Windows' right-click menu. Pick the device, see its routes with their last speeds, send.
+- The faster-route question shows in both chats. Notifications that need an answer make a sound; the rest stay silent.
+- Updates: checked before they open (signature on the phone, GitHub's SHA-256 on the PC), a progress bar, and never downloaded twice.
+- ⋮ on every message, and copying part of a message with a finger on the PC. Several lines stay several lines when pasted.
+- The device list shows files and messages only. A running test fills the row.
+- Quit on the PC during a transfer asks: [Finish, then quit] [Quit now].
+- Firewall: the missing rule is asked for once per version, not once ever.
 
 *Thanks to the independent reviewer*, who specializes in asking what happens when the thing that should work doesn't.
 
 **Planned (next builds)**
-- A PC without a cable: ask before a test whether to stay on Wi-Fi Direct if it wins, and go back to the router after 10 idle minutes.
-- Once per device, offer to clean up old saved hotspots from earlier versions.
-- Numbered lines, so the other device's log lines always show in order.
 - Encryption, iOS, and the Arabic screens (in the last build before the public release).
+- A file manager inside Velox, and Wi-Fi Direct between two PCs.
 
 **Known limitations**
-- "Leave your router" is new and not yet proven on real devices. If the phone can't move, it goes back to how it was.
-- Android doesn't let an app switch the phone's main Wi-Fi by itself: leaving the router can take a tap in Wi-Fi settings.
-- The Dell AIO (Intel AC 8260) hosts its hotspot on 2.4 GHz only, because Windows refuses 5 GHz there.
+- Android doesn't let an app leave a hotspot you joined by hand: Velox shows a line with [Open Wi-Fi] instead.
+- Files shared from another app can only be read while Velox stays open. To continue one after a restart, share it again.
+- "Send with Velox" is under "Show more options" on Windows 11.
+- A PC without a cable is offline while it uses Wi-Fi Direct.
+- The Dell AIO (Intel AC 8260) may host its hotspot on 2.4 GHz only, because Windows refuses 5 GHz there.
 - After a swipe-away or Quit, other devices can't reach the phone until you open Velox again.

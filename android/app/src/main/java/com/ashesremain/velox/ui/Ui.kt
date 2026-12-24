@@ -759,7 +759,8 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                 Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Text(
                     // Plain words: the route in use, and whether it's your pick or Auto's.
-                    if (p.control != null) {
+                    if (p.switching.isNotEmpty()) p.switching
+                    else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${Proto.routeLabel(p.route)} · Auto"
                         else if (m == p.route) "${Proto.routeLabel(p.route)} · chosen"
@@ -1922,6 +1923,15 @@ fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
 /** On the other device: a small line while the phone joins (nothing to do here, so nothing is covered). */
 @Composable
 fun ManualJoinBanner() {
+    val tk by Core.tick.collectAsState()
+    val still = remember(tk / 3000) { try { Routes.stillOn() } catch (_: Exception) { null } }
+    if (still != null) {
+        val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).border(1.dp, Yellow.copy(alpha = 0.5f), sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("You're still on ${still.first}." + if (still.second.isNotEmpty()) " Back to ${still.second}?" else "", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+        }
+    }
     val rj by Routes.remoteJoin.collectAsState()
     val shape = RoundedCornerShape(18.dp)
     val (id, ssid) = rj ?: return

@@ -343,6 +343,7 @@ public partial class MainWindow : Window
         EventList.ItemsSource = _peer.Events;
         ShowRouteMode();
         RefreshBars();
+        Race.TdlsOpen(_peer);
         ScrollToEnd();
         ClearOpenChat();
         ShowBars();
@@ -573,7 +574,7 @@ public partial class MainWindow : Window
     /// <summary>What's selected stays until you go somewhere else (the menu and the handles don't count).</summary>
     void OnMsgLeft(object sender, KeyboardFocusChangedEventArgs e)
     {
-        if (sender is not TextBox t || e.NewFocus is MenuItem or ContextMenu) return;
+        if (sender is not TextBox t || e.NewFocus is MenuItem || e.NewFocus is ContextMenu) return;
         t.Select(0, 0); if (ReferenceEquals(t, _hBox)) HideHandles();
     }
 
@@ -1004,9 +1005,17 @@ public partial class MainWindow : Window
         bool ok = Clip(text);
         AddSpeedLine((ok ? file != null ? "Both logs saved and copied" : "Both logs copied (couldn't save the file)" : file != null ? "Both logs saved, but not copied: another program is using the clipboard" : "Couldn't save or copy the logs") + (note.Length > 0 ? $" · {note}" : ""));
         ShowCopied(ok ? "Both logs copied ✓" : "Couldn't copy the logs. They're saved in Downloads\\Velox");
-        if (_peer is { } p && file != null) _lastLog = file;
+        _logText = text; _logFile = file;
+        LogButtons.Visibility = Visibility.Visible; ShowLogFile.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        t.Tick += (_, _) => { t.Stop(); if (ReferenceEquals(_logText, text)) LogButtons.Visibility = Visibility.Collapsed; }; t.Start();
     }
-    string? _lastLog;
+    string _logText = ""; string? _logFile;
+    void OnCopyAgain(object sender, RoutedEventArgs e) => CopyText(_logText);
+    void OnShowLogFile(object sender, RoutedEventArgs e)
+    {
+        if (_logFile is { } f) try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f}\"") { UseShellExecute = true }); } catch { }
+    }
 
     void OnResultClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {

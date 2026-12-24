@@ -208,6 +208,8 @@ class Peer(val id: String) {
     @Volatile var sentManual: String? = null
     /** When that pick was made: after being apart, the newer pick counts on both devices (v0.2.2). */
     @Volatile var manualAt = 0L
+    /** "Moving to the router…" under the name, from the tap until it's there. */
+    @Volatile var switching = ""
     /** Messages and transfers from this device you haven't seen (a batch counts once). */
     @Volatile var unread = 0
     /** The PC said its link closes 5 min after the last transfer (it's offline while the link is open). */

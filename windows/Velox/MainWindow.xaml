@@ -672,8 +672,12 @@
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="RouteNote" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Quick race over every route (at most 90 s). The winner is saved for automatic switching."/>
+                                   Text="Tests every route. Takes about 2 minutes."/>
                         <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+                        <WrapPanel x:Name="LogButtons" Visibility="Collapsed" Margin="0,0,0,8">
+                            <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Copy again" Click="OnCopyAgain"/>
+                            <Button x:Name="ShowLogFile" Style="{StaticResource Btn}" Padding="10,4" Content="Show the file" Click="OnShowLogFile"/>
+                        </WrapPanel>
                         <TextBlock x:Name="FullLogToggle" Text="Show the full log ▾" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,4"
                                    Cursor="Hand" MouseLeftButtonUp="OnToggleFullLog"/>
                     </StackPanel>

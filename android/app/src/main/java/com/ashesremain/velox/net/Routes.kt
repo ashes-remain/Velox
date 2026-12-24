@@ -682,6 +682,21 @@ object Routes {
     val quietJoin = object : InheritableThreadLocal<Boolean>() { override fun initialValue() = false }
 
     /** Someone is being asked to join a network, here or on the other device: nothing else may run out of time. */
+    // ---- a hotspot the user joined by hand for Velox: Android doesn't let an app leave it (v0.2.3) ----
+    private val askedByHand = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    @Volatile private var idleSince = 0L
+    /** (the hotspot the phone is still on, the Wi-Fi it was on before), once nothing uses that hotspot any more for 20 s. */
+    fun stillOn(): Pair<String, String>? {
+        val on = Beacon.wifiSsid()
+        if (on.isEmpty()) { idleSince = 0; return null }
+        val pr = Core.ctx.prefs()
+        if (on !in askedByHand) { idleSince = 0; if (!ourName(on) && pr.getString("home_wifi", "") != on) pr.edit().putString("home_wifi", on).apply(); return null }
+        val used = manualJoin.value != null || SpeedState.testingWith() != null || Core.activeBulk.get() > 0 || Core.peers.value.any { it.activeRoute != null }
+        if (used) { idleSince = 0; return null }
+        if (idleSince == 0L) idleSince = now()
+        return if (now() - idleSince > 20_000) on to (pr.getString("home_wifi", "") ?: "").takeIf { it != on }.orEmpty() else null
+    }
+
     /** What a join with [p] waits for, for its row on the home screen ("" when nothing waits). */
     fun waitingFor(p: Peer): String = manualJoin.value?.takeIf { joinPeer == null || joinPeer == p.id || joinPeer == p.name }?.let { "Waiting for you to join ${it.first}" }
         ?: remoteJoin.value?.takeIf { it.first == p.id }?.let { "Waiting for it to join ${it.second}" } ?: ""
@@ -784,7 +799,7 @@ object Routes {
             if (quiet) throw IllegalStateException("$ssid wasn't found by itself")
             popup = true
             other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", false).apply() }
-            manualJoin.value = ssid to pass
+            manualJoin.value = ssid to pass; askedByHand += ssid
             Dbg.log("join", "asking you to join $ssid after ${secs()} s ($why); it stays until you're on it, or Cancel")
             if (SpeedState.running.value) SpeedState.line("Join $ssid to test this route (waiting for you, no countdown)")
             // Over another app: the Wi-Fi settings, if Velox may show them there. In Velox, the message has its button.

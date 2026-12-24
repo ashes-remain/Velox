@@ -1367,7 +1367,7 @@ public static class Race
                 }
             }
             // "a" measured and sent "up" to "b" (the same text on both devices: one shared result).
-            var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", winner), ("streams", streams),
+            var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", winner), ("streams", streams),
                 ("secs", (Proto.NowMs() - started) / 1000), ("a", Node.MyName), ("b", p.Name));
             if (_btMode && routes.Count > 0)
             {
@@ -1547,7 +1547,10 @@ public static class Race
             if (p.ActiveRoute != null) { closed.Add(Label(p.ActiveRoute) + " link"); RouteSwitch.Deactivate(p); }
             if (Hotspot.OursOn) { Hotspot.StopAsync().Wait(6000); closed.Add("PC hotspot"); }
             else if (direct && Hotspot.AnyOn())
+            {
                 Progress(p, "Your Windows Mobile Hotspot is on: it shares this PC's one Wi-Fi radio and slows Wi-Fi Direct. Turn it off for full speed.");
+                _hint = $"{Node.MyName}'s own hotspot was on during this test: it shares the Wi-Fi radio and slows Wi-Fi Direct";
+            }
             if (p.Control != null)
             {
                 var t = Node.Expect("clean:" + p.Id);
@@ -1582,7 +1585,7 @@ public static class Race
         bool ok = up > 0 || down > 0;
         if (ok && n > 0) Settings.SetInt($"bs2_{p.Id}_{r}", n);
         var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
-        var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
+        var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
             ("secs", (Proto.NowMs() - started) / 1000));
         if (ok) result["verdict"] = $"Current link ({Label(r)}): {Fmt.N(Math.Min(up, down) / 8)} MB/s";
         Node.Send(p, (JsonObject)result.DeepClone());
@@ -1650,6 +1653,7 @@ public static class Race
     /// <summary>The phone's user joined by hand in this test (it stays on the hotspot afterwards: said at the end).</summary>
     static readonly ConcurrentDictionary<string, byte> AskedHands = new();
 
+    static string _hint = "";
     static string SlowCable()
     {
         var c = Lan.All().Where(a => a.Wired).OrderByDescending(a => a.Mbps).FirstOrDefault();
@@ -1698,6 +1702,13 @@ public static class Race
         Progress(p, "Router: no direct link with this PC: through the router, as before");
         return (up, down, "");
     }
+
+    /// <summary>The chat with a phone is open and the test showed a direct link works with this PC: on, so it's up by the time a file is picked.</summary>
+    public static void TdlsOpen(Peer p) => Task.Run(() =>
+    {
+        if (p.Plat == "android" && p.Route == "router" && Settings.Get("tdls_" + p.Id) == "yes|" + CardAndDriver() && p.Ip is { } ip && MyRouterIp(ip) is { } mine)
+            Node.Send(p, Proto.Obj(("t", "tdls"), ("on", true), ("ip", mine)));
+    });
 
     /// <summary>A file over the router with a phone: the direct link on, when the test showed it works; off again if it makes things worse.</summary>
     public static void TdlsFor(Peer p, TransferItem ev)

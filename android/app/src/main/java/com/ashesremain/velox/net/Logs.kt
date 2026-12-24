@@ -267,6 +267,8 @@ object Logs {
                 val pr = Core.ctx.prefs()
                 if (pr.getString("upd_told", "") != ver(newest)) { pr.edit().putString("upd_told", ver(newest)).apply(); Alerts.updateOut(ver(newest)) }
                 apkUrl = "https://github.com/ashes-remain/Velox/releases/download/$newest/Velox-${newest.removePrefix("v")}.apk"
+                // Downloaded earlier and still right: [Install now], also after closing Velox.
+                File(Platform.receiveRoot(), "Velox-${newest.removePrefix("v")}.apk").takeIf { it.exists() && wrongWith(it) == null }?.let { ready = it; updating.value = "Velox ${ver(newest)} is downloaded" }
             } else newer.value = null
             Dbg.log("update", "newest on GitHub: ${newest ?: "?"}${if (newer.value == null) " (this one or older)" else ""}")
         } catch (e: Exception) { Dbg.log("update", "check failed: ${e.message}") }
