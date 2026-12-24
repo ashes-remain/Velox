@@ -74,3 +74,11 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
   - Fix: no Wi-Fi network → let go of the lock at once and ask for a search, take it back when the phone is on a network again. Log how long it took and who brought it back.
   - Not home after 10 s → a line on the phone with a button: "Not back on Outlet-plus_5G yet. [Open Wi-Fi]". The one from 0.2.3 ("You're still on …") only shows while the phone is on the hotspot, not when it's on nothing at all.
   - An app can't make Android reconnect any more; it can only help it search and ask the user.
+
+## 5. The join message on the PC too (user, 24 Dec 08:01)
+The phone's full-screen message: "It worked flawlessly. I loved it so, so much." He wants the same on the PC while it waits for the phone: everything in Velox's window blurred, one message.
+- Content: "On Eyad RM11, open Wi-Fi settings and connect to this hotspot", **the name** and **the password**, big, as on the phone, and [Skip hotspot] in a test, [Cancel] otherwise.
+- This replaces v0.2.3, section 29 ("the other device keeps its small waiting line and isn't blurred") for the PC. The same for any device that waits for another one to join.
+- It comes at the same moment as the phone's message, not before: when the phone joins by itself in the first 5 s, nobody sees anything.
+- **It may never get stuck.** The small waiting line stayed four times before 0.2.3, and a blurred window that stays is worse. So it goes on every sign that the phone is there (its connection over the hotspot, a test line, a result, a file) and after 10 s without a sign that the phone still waits; Skip and Esc always work. Build it only on top of the line's own fix, once that has been seen working (test 16).
+- Only Velox's own window, never the whole screen. A file that's running goes on.
