@@ -191,6 +191,11 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
   - To check on hardware: the answer gets longer (keys and signatures, ~250 bytes), so it needs several Bluetooth packets.
 - **Later, with the encryption of the files:** the same keys carry it, so no device has to be accepted twice.
 
+**The Wi-Fi Direct password (found 24 Dec 21:24, answering "how can anyone enter?"):** 12 random characters, made once per phone and kept for good (`myCreds`). Until now it went to anyone who asked over Bluetooth, so it counts as known.
+- Made new once at the update to v0.2.4, and again after "Forget this device" or "Block" (with a new group name, so no other device tries an old saved password). Otherwise it stays: no random name each time.
+- Made with `SecureRandom` instead of Kotlin's ordinary `Random`.
+- The PC hotspot's password is Windows' own, Velox doesn't change it: after "Forget" or "Block" one line says that device may still have it, and where to change it.
+
 **Together with it:** the Windows firewall rule without public networks isn't possible as it is (Windows calls many home networks and its own hotspot "public"); with this question the open port no longer hands anything out.
 **To check on hardware:** the first link over Bluetooth waits for a person now, so `{"wait":true}` must hold longer than today, on both sides.
 A device with 0.2.3 has no key: it's asked about and remembered by its ID until it updates, then its key is added.
