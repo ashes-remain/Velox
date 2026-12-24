@@ -376,10 +376,14 @@ The user picked Router on the Dell while it was on the SuperX's hotspot; nothing
   - Both together, not one instead of the other: the joined PC leaves by itself (1.5 s in the log), says so, and the host closes then, or after 3 s without an answer. Only closing would leave the way home to Windows: slower, and it only goes back by itself if that network is set to connect automatically.
   - **RULE (user, 03:58; replaces his 03:56 rule and the guard proposed with it): the name says whose it is.**
     - "Velox-…" → Velox started it → Velox closes it after the transfer or test, also a leftover from a crash (at the next start).
-    - Any other name → the user's → Velox may use it, but never closes, renames or restarts it.
+    - Any other name → the user's → Velox may use it, but never closes or renames it. Only its band may change (below).
     - No checks at start, no saved "ours" note needed to decide (`hs_ours`, `_reused` go away).
   - **What makes the rule hold (tonight broke it):** the overlap gave the running hotspot the user's name back, so Velox's own looked like the user's. So: the name changes only while the hotspot is off. Order: name "Velox-…" → on → used → off → checked that it's off → the user's name back.
-  - Today Velox restarts a user's hotspot to move it to 5 GHz. By this rule it doesn't: it says "Your hotspot is on 2.4 GHz (slow)" and leaves it.
+  - **The band is different (user, 04:00): a user's hotspot on 2.4 GHz that can do 5 GHz is moved to 5 GHz.** "Many users will just start the hotspot and they have no idea what they have started." Name and password stay. Velox does this today; keep it.
+    - It needs a restart: every device on it drops for a few seconds. Nobody else on it → Velox does it by itself, with one line: "Your hotspot was on 2.4 GHz: moved to 5 GHz". The file goes on over the router meanwhile.
+    - *Proposed, waiting for the user's yes:* another device is on it (`ClientCount`) → ask first, the file moves meanwhile; some devices only know 2.4 GHz and would stay off. And not for files under 200 MB.
+    - 5 GHz doesn't start → back to how it was, at once.
+    - Afterwards the user's band setting comes back, and applies the next time he turns the hotspot on (no second restart).
   - **Phones:** Wi-Fi Direct groups made by Velox are named "DIRECT-vx-…": same rule. The phone's local hotspot belongs to the app and ends with it, and Android doesn't let Velox switch the user's own hotspot, so nothing to protect there.
 - **Correction: tonight's hotspot was most likely Velox's own, not turned on by hand.** The overlap in section 20 (third try) also wiped Velox's note "this one is ours" (`hs_ours`, `_mgr`). From then on it took its own hotspot for the user's ("already on") and never closed it. The user saw it close by itself about 1 minute after the Dell had left (03:56). Not explained: Windows' own idle switch-off is said to take 5 minutes, and Velox doesn't close a hotspot it takes for the user's. Log every change of the hotspot's state (on/off, number of devices), whoever does it. The one lock from section 20 fixes this as well; ownership is by name from now on (rule above).
 
