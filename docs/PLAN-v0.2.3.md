@@ -445,8 +445,11 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - Answered on either device, or the file is done → gone from both.
   - Sound once per transfer; if it asks again after "Keep" (2 min), without sound. The phone's silent mode and Do Not Disturb are respected.
   - Android: a new channel "Questions" with high importance (an existing channel can't be made louder later). PC: a Windows notification with the same two buttons and its sound.
-  - All other notifications stay silent. *Asked the user:* the same sound for "Join this hotspot", where the file or test really stands still?
+  - **RULE (user, 04:44): every notification that needs something from the user is high priority with sound**, on phone and PC: a faster route, "Join this hotspot", "Continue …?", "Choose how to send", permissions, Quit during a transfer. Everything that only tells something (received, progress, done) stays silent.
 - The home rows stay as decided on 23 Dec (section 9): no route questions there.
 - The time from tap to moving was 47 s, nearly all of it the join: the file stood still meanwhile. By section 16 it would have kept going over the router (about 1 GB in that time).
 - The naming works: "Velox-SuperX_HS" had no old password on the phone, and it was joined at the first try.
-- Open: does the hotspot close about 5 min after the transfer (check from inside Windows' Mobile hotspot page)?
+- **The hotspot didn't close (user, 04:44, log): still on 7 min after the transfer, no attempt in the log.** Not a fault but 0.2.2's rule: a link stays open while Velox runs when nobody lost the internet (`Watch`, `CloseWhenIdle`); 5 minutes only when someone did. (Claude had told the user 5 min: wrong.)
+  - By the user's wish of 03:56 ("I prefer it to be closed after using it, because it solves a lot of problems") this rule goes. New: after a test at once; after a transfer when nothing was sent for a while. The route picked by hand stays picked, the link is made again with the next file.
+  - *How long, waiting for the user:* proposed 3 min (instead of the 10 min in "Carried over"), so a second file right after the first needs no new join.
+  - One line when it closes: "Hotspot closed: nothing sent for 3 min".
