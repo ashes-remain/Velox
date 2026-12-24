@@ -228,3 +228,8 @@ On a Wi-Fi shared with strangers somebody else may be able to read what goes ove
 - The other way round nothing changes: on a trusted network the file goes at once, questions never hold it.
 
 **MUST, found while planning this:** the Wi-Fi Direct and hotspot passwords also go between the devices over the router (`p2p_ready`, `p2p_join`, `hotspot_join`, `pchs_join`, `route_join`), as plain text. On a public network that gives away the private link's key. Lock them with the keys of section 10, like over Bluetooth. Chat messages too: they're small and use the same connection.
+
+**OPEN, asked 24 Dec 21:37: the questions of section 11, or the encryption of the files instead?** With the files encrypted, a public router is no longer a problem: no question about the network, no waiting file, no prompt at "Router".
+- After section 10 most of the ground is there: the keys, who's accepted, the locked messages. Left: locking each piece (AES-GCM, which also checks it, so CRC32 can go), new numbers per stream and resume, and older versions.
+- Unknown: the cost in speed and battery on the weaker devices. Measure it in v0.2.4 either way: one log line per device, "AES-GCM: … MB/s on one core".
+- Suggestion: section 10 now, the encryption in the build after it, and section 11 only as far as it needs no question (open Wi-Fi: private link first).
