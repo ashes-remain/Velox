@@ -253,6 +253,9 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 | 17 | Dell ↔ Galaxy Tab S9 Ultra | the tablet is known good with the SuperX (51-88 MB/s), so what is slower here is the Dell |
 | 18 | Dell ↔ OnePlus CPH2749 (the user says "the Oppo") | the phone that is slow in every app, and didn't join Wi-Fi Direct by itself |
 
+| 19 | Dell ↔ Samsung A15 (added 25 Dec 00:20) | the cheapest phone: drops its own Wi-Fi while it hosts; the hotspot between it and the Red Magic failed on 0.1.9 and wasn't tried since |
+| 20 | All of them at once (added 25 Dec 00:20), last, after the pairs | (a) every device once in the list, right name, nothing listed twice; (b) two phones send to the Dell at the same moment: the second must say "Waiting: Dell AIO is receiving another transfer" and go on by itself; (c) while the Dell is off the router on Wi-Fi Direct with one phone, another phone sends it a file: it must arrive in the end, without cutting the first |
+
 - For each pair: All routes, then one real file of 1-2 GB each way on Auto, then "Both logs: everything". Files on the inside storage, not on a memory card.
 - The Dell has no cable at the moment: its internet goes while Wi-Fi Direct or a hotspot runs. Its Wi-Fi ceiling is about 40 MB/s (390 Mbps link).
 - **Found in the code while preparing (not seen on a device yet):** up to Android 11, a Bluetooth scan finds nothing while the phone's **Location switch** is off, even with the permission given, and Android reports no error. Velox never checks the switch, so such a phone would just look empty. To do: on Android 8-11, if Location is off, one line on the home screen, "Turn on Location so Bluetooth can find devices", which opens that page; and the state in the log.
