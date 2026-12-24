@@ -541,4 +541,15 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 
 No open questions left. Building starts when the user says "build".
 
+## 32. What the owner pulled in from the postponed list (24 Dec 05:28)
+- **"A second way to connect over Wi-Fi Direct has a priority."** Checked: the second way that helps isn't IPv6.
+  - The RM11's three failures said "joined the group but got no address", but the log under it says "group formed: false" the whole time: it never joined. No kind of address helps there, IPv6 included, and Velox's own message is wrong (section 2).
+  - What does help is already proven: the RM11 joined the same S9 group as ordinary Wi-Fi in under a second (05:39). So **this is the second way, with top priority in step 2 of section 31:** no group after 14 s → join as Wi-Fi right away, in every path; after two such failures the phone starts with Wi-Fi.
+  - Log two times apart: until the group is formed, and from there until the address. If the address takes seconds, IPv6 is worth building next (it touches every place that handles addresses, all IPv4 today).
+- **Windows: right-click → "Send with Velox" (user: "if you could add it, it would be nice").** In, the simple version, with the Share menu at the end:
+  - For files and folders, several at once as one transfer; opens the same "Send to" list as on the phone, one click sends. A running Velox takes it over, otherwise Velox starts.
+  - Entered for this Windows user only (`HKCU\Software\Classes`), no admin. The path is checked at every start, since the .exe is portable. One switch in Settings takes it out.
+  - Windows 10: in the normal right-click menu. **Windows 11: under "Show more options"**, and the newest versions can hide that button. The first menu needs a signed package: docs/LATER.md.
+- Not in this build, confirmed: PC test as a checklist, several devices at once, the "already exists" question, everything under "decided: later" and the ideas.
+
 Postponed things, not in this build: docs/LATER.md.
