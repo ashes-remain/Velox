@@ -19,7 +19,6 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 - Arabic screens: in the last build before the public release.
 
 ## Ideas, no decision yet
-- **Encrypt the Bluetooth handshake** together with the rest: today it carries the hotspot's name and password as plain text. Who may ask for them is settled in v0.2.4, section 10 (a new device asks first).
 - Automatic backup, folder sync.
 - Web share (a browser on the other device, no Velox needed).
 - Quick Settings tile.

@@ -183,7 +183,13 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **How safe:** the ID a device is remembered by is sent openly over Bluetooth and the network, so a name or an ID alone can be copied.
 - **Minimum:** remember the ID. Stops strangers and accidents, not somebody who copies an ID on purpose.
 - **In this build too:** each Velox makes its own key once (ECDSA P-256: Android Keystore, .NET). The public key is remembered at Accept, and at every new connection the device signs a random number. A copied ID without the key is a new device: "This looks like Sam's phone, but it isn't the one you accepted".
-- **Later, with the encryption:** the same keys carry it, so no device has to be accepted twice. Over Bluetooth the password goes encrypted with them. Until then somebody listening right then could still read it.
+- **The Bluetooth handshake is locked in this build too (user, 21:17: "a key ... only the other device could take it").** Only these few bytes, not the files:
+  - Both sides make a throwaway key for each connection (ECDH P-256), sign it with their own key, and lock the network name and password with the result (HKDF, AES-GCM). Somebody listening sees only noise.
+  - The very first meeting: neither knows the other's key yet, so somebody could stand in between. The question shows the same 6-digit code on both screens ("Same code on both? Accept"). The keys are committed to before they're shown, so the code can't be fitted. A QR code carries the key itself: no code needed.
+  - Not Bluetooth's own pairing: a system window and an entry in the Bluetooth list for every device, different on every phone and Windows, and Velox's "no pairing" would be gone.
+  - A 0.2.3 device can't do it: no password over Bluetooth for it any more, it gets "Update Velox on ...". It still works over the router, with the question.
+  - To check on hardware: the answer gets longer (keys and signatures, ~250 bytes), so it needs several Bluetooth packets.
+- **Later, with the encryption of the files:** the same keys carry it, so no device has to be accepted twice.
 
 **Together with it:** the Windows firewall rule without public networks isn't possible as it is (Windows calls many home networks and its own hotspot "public"); with this question the open port no longer hands anything out.
 **To check on hardware:** the first link over Bluetooth waits for a person now, so `{"wait":true}` must hold longer than today, on both sides.
