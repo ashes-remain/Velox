@@ -408,12 +408,21 @@ object Core {
                 Thread.sleep(5000)
                 try {
                     if (!Alerts.foreground) continue
-                    for (p in peerMap.values) if (p.control != null && activeBulk.get() == 0) thread(isDaemon = true) { if (ping(p) == null) Dbg.log("net", "${p.name} didn't answer a quick check") }
+                    for (p in peerMap.values) if (p.control != null && activeBulk.get() == 0 && !changing()) thread(isDaemon = true) { check(p) }
                     publishOnly()
                 } catch (_: Throwable) {}
             }
         }
         Beacon.start(ctx)
+    }
+
+    /** A link is being made or changed: an unanswered check means nothing then. */
+    private fun changing() = Routes.waitingForUser() || Budget.anyActive() || SpeedState.testingWith() != null
+    /** The quick check: asked twice; a link replaced meanwhile doesn't count (v0.2.3). */
+    private fun check(p: Peer) {
+        val c = p.control ?: return
+        repeat(2) { if (ping(p) != null || p.control !== c || changing()) return }
+        Dbg.log("net", "${p.name} didn't answer two quick checks")
     }
 
     fun setName(n: String) {

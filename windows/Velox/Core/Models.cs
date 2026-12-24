@@ -111,41 +111,168 @@ public static class Outcome
     }
 }
 
-/// <summary>A speed test's results, kept in the chat on both devices; the whole log behind a click.</summary>
+/// <summary>One way of one route on a result card: two bars (this PC → the other, and back), or why it didn't work.</summary>
+public sealed class ResultRow
+{
+    public string Route { get; init; } = "";
+    public string Name => Race.Label(Route);
+    public string Icon => Route switch { "router" => "\uE839", "direct" => "\uE8AB", _ => "\uE701" };
+    public System.Windows.Media.Brush Color => RouteColors.Of(Route);
+    public string Host { get; init; } = "";
+    public bool HasHost => Host.Length > 0;
+    public bool Fastest { get; init; }
+    public bool Ok { get; init; }
+    public bool NotOk => !Ok;
+    public double Out { get; init; }
+    public double In { get; init; }
+    public double Top { get; init; } = 1;
+    const double W = 250;
+    public double OutWidth => Math.Max(3, W * Out / Top);
+    public double InWidth => Math.Max(3, W * In / Top);
+    public string OutName { get; init; } = "";
+    public string InName { get; init; } = "";
+    public string OutText => Fmt.N(Out / 8);
+    public string InText => Fmt.N(In / 8);
+    /// <summary>Under the route: why it failed, or what's worth knowing ("2.4 GHz, slow", "same link as Wi-Fi Direct").</summary>
+    public string Note { get; init; } = "";
+    public bool HasNote => Note.Length > 0;
+    public List<string> Others { get; init; } = new();
+    public bool HasOthers => Others.Count > 0;
+    // Compared with the last test that measured this route.
+    public double WasOut { get; init; }
+    public double WasIn { get; init; }
+    public bool HasWas => WasOut > 0 || WasIn > 0;
+    public System.Windows.Thickness OutMark => new(Math.Min(W, W * WasOut / Top), 0, 0, 0);
+    public System.Windows.Thickness InMark => new(Math.Min(W, W * WasIn / Top), 0, 0, 0);
+    static string Diff(double now, double was) { if (was <= 0) return ""; var d = (now - was) / was; return Math.Abs(d) <= 0.05 ? "same" : $"{(d > 0 ? "+" : "−")}{Fmt.N(Math.Abs(now - was) / 8)}"; }
+    public string OutDiff => Diff(Out, WasOut);
+    public string InDiff => Diff(In, WasIn);
+    static readonly System.Windows.Media.Brush Up = System.Windows.Media.Brushes.LightGreen, Down = RouteColors.Hotspot, Same = RouteColors.Grey;
+    static System.Windows.Media.Brush Col(string d) => d == "same" ? Same : d.StartsWith("+") ? Up : Down;
+    public System.Windows.Media.Brush OutDiffColor => Col(OutDiff);
+    public System.Windows.Media.Brush InDiffColor => Col(InDiff);
+    public string WasNote { get; init; } = "";
+    public bool HasWasNote => WasNote.Length > 0;
+}
+
+/// <summary>
+/// A speed test's results, kept in the chat on both devices. v0.2.3: a section per route with a bar each way; only the
+/// latest test is open, older ones are small bubbles that open with a click; "Compare with the last test" is remembered.
+/// </summary>
 public sealed class ResultItem : EventItem
 {
-    public ResultItem(string title, List<string> lines, List<string> log) { Title = title; Lines = lines; Log = log; }
+    public ResultItem(string title, List<string> lines, List<string> log, JsonObject? data = null) { Title = title; Lines = lines; Log = log; Data = data; }
     public string Title { get; }
     public List<string> Lines { get; }
     public List<string> Log { get; }
+    /// <summary>Per route: "out" is this device → the other, "in" the other way, whoever measured (Mbit/s).</summary>
+    public JsonObject? Data { get; }
     public string Body => string.Join("\n", Lines);
+    public string OtherName = "";
 
-    public static ResultItem From(JsonObject r, IEnumerable<string> log, Peer? p = null)
+    bool _latest, _open;
+    public bool Latest { get => _latest; set { if (_latest == value) return; _latest = value; RaiseAll(); } }
+    public ResultItem? Before;
+    public bool IsOpen { get => _latest || _open; }
+    public bool IsSmall => !IsOpen;
+    public bool CanShrink => _open && !_latest;
+    public void Toggle() { if (_latest) return; _open = !_open; RaiseAll(); }
+    public bool OldKind => Data == null;
+    public bool HasRows => Data != null;
+
+    IEnumerable<JsonObject> Routes => Data?["routes"] is JsonArray a ? a.OfType<JsonObject>() : Enumerable.Empty<JsonObject>();
+    public string SmallText
+    {
+        get
+        {
+            var w = Data == null ? null : Routes.Where(o => Proto.B(o, "ok")).OrderByDescending(o => FastMetric.Score(Proto.D(o, "out"), Proto.D(o, "in"))).FirstOrDefault();
+            if (w == null) return $"{Title}  ·  {Time:d MMM HH:mm}";
+            return $"{Race.Label(Proto.S(w, "route"))}  {Fmt.N(Proto.D(w, "out") / 8)} / {Fmt.N(Proto.D(w, "in") / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
+        }
+    }
+    public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
+    public string Hint => Data == null ? "" : Proto.S(Data, "hint");
+    public bool HasHint => Hint.Length > 0;
+
+    public static bool Compare => Settings.GetBool("cmp_open", false);
+    public bool CanCompare => Data != null && Routes.Any(o => Was(o) != null);
+    public string CompareLabel => Compare ? "▾  Compare with the last test" : "▸  Compare with the last test";
+    /// <summary>The last test before this one that measured the same route.</summary>
+    JsonObject? Was(JsonObject o)
+    {
+        for (var b = Before; b != null; b = b.Before)
+            if (b.Routes.FirstOrDefault(x => Proto.S(x, "route") == Proto.S(o, "route") && Proto.B(x, "ok")) is { } y) return new JsonObject { ["o"] = y.DeepClone(), ["wifi"] = b.Data == null ? "" : Proto.S(b.Data, "wifi") };
+        return null;
+    }
+
+    public List<ResultRow> Rows
+    {
+        get
+        {
+            var rs = Routes.ToList();
+            double top = rs.Select(o => Math.Max(Proto.D(o, "out"), Proto.D(o, "in"))).DefaultIfEmpty(1).Max();
+            if (Compare) foreach (var o in rs) if (Was(o)?["o"] is JsonObject y) top = Math.Max(top, Math.Max(Proto.D(y, "out"), Proto.D(y, "in")));
+            var w = Data == null ? "" : Proto.S(Data, "winner");
+            string me = Short(Node.MyName), other = Short(OtherName);
+            return rs.Select(o =>
+            {
+                bool ok = Proto.B(o, "ok"); var host = Proto.S(o, "host"); var note = Proto.S(o, "note");
+                var was = Compare && ok ? Was(o) : null; var y = was?["o"] as JsonObject;
+                var others = o["ways"] is JsonArray wa ? wa.OfType<JsonObject>().Where(x => Proto.S(x, "host") != host || !ok).Select(x => Proto.B(x, "ok")
+                    ? $"{Short(Proto.S(x, "host"))} hosts: {Fmt.N(Proto.D(x, "out") / 8)} / {Fmt.N(Proto.D(x, "in") / 8)} MB/s" : $"{Short(Proto.S(x, "host"))} hosts: {Proto.S(x, "why")}").ToList() : new List<string>();
+                if (Proto.S(o, "same").Length > 0) others.Add($"{Short(Proto.S(o, "same"))} as host: same link as Wi-Fi Direct, measured once");
+                var wn = "";
+                if (y != null)
+                {
+                    if (Proto.S(y, "host") is { Length: > 0 } hh && host.Length > 0 && hh != host) wn = $"{Short(hh)} hosted last time";
+                    else if (Proto.S(was!, "wifi") is { Length: > 0 } ww && Data != null && Proto.S(Data, "wifi").Length > 0 && ww != Proto.S(Data, "wifi")) wn = $"on {ww} last time";
+                }
+                return new ResultRow
+                {
+                    Route = Proto.S(o, "route"), Host = ok && host.Length > 0 ? $"{Short(host)} hosts" : "", Fastest = Proto.S(o, "route") == w && w.Length > 0, Ok = ok,
+                    Out = Proto.D(o, "out"), In = Proto.D(o, "in"), Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
+                    Note = ok ? note : others.Count > 0 ? "" : (Outcome.StateOf(o) == "skipped" ? "–  " : "") + (note.Length > 0 ? note : Outcome.Words(o)),
+                    Others = others, WasOut = y == null ? 0 : Proto.D(y, "out"), WasIn = y == null ? 0 : Proto.D(y, "in"), WasNote = wn
+                };
+            }).ToList();
+        }
+    }
+    static string Short(string n) => n.Length <= 18 ? n : n[..17] + "…";
+
+    /// <summary>Marks the newest test of a chat (it stays open) and links each test to the one before it.</summary>
+    public static void Order(IList<EventItem> events)
+    {
+        ResultItem? prev = null;
+        foreach (var r in events.OfType<ResultItem>()) { r.Before = prev; prev = r; }
+        foreach (var r in events.OfType<ResultItem>()) r.Latest = ReferenceEquals(r, prev);
+    }
+
+    /// <summary>[there]: the other device measured, so its "up" is the other device → this one.</summary>
+    public static ResultItem From(JsonObject r, IEnumerable<string> log, Peer? p = null, bool there = false)
     {
         var w = Proto.S(r, "winner");
-        // Named directions (v0.2.0): "up" went from the device that measured ("a") to the other ("b").
-        var a = Proto.S(r, "a"); var b = Proto.S(r, "b");
-        if (a.Length == 0) a = Node.MyName;
-        if (b.Length == 0) b = p?.Name ?? "the other device";
-        var lines = new List<string>();
+        var other = p?.Name ?? "the other device"; var me = Node.MyName;
+        var lines = new List<string>(); var routes = new JsonArray();
+        void Turn(JsonObject o) { double u = Proto.D(o, "up"), d = Proto.D(o, "down"); o["out"] = there ? d : u; o["in"] = there ? u : d; o.Remove("up"); o.Remove("down"); }
         bool one = r["routes"] is JsonArray ra && ra.Count == 1;
         if (r["routes"] is JsonArray arr)
             foreach (var n in arr)
             {
-                var o = n!.AsObject();
-                var route = Proto.S(o, "route");
-                var name = Race.Label(route) + (route == w && !one ? " ⭐" : "");
-                var host = Proto.S(o, "host");
-                if (host.Length > 0) name = Race.Label(route) + $" · {host} hosts" + (route == w && !one ? " ⭐" : "");
+                var o = (JsonObject)n!.DeepClone(); Turn(o);
+                if (o["ways"] is JsonArray wa) foreach (var x in wa.OfType<JsonObject>()) Turn(x);
+                routes.Add(o);
+                var route = Proto.S(o, "route"); var host = Proto.S(o, "host");
+                var name = Race.Label(route) + (host.Length > 0 ? $" · {host} hosts" : "") + (route == w && !one ? " ⭐" : "");
                 lines.Add(Proto.B(o, "ok")
-                    ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
+                    ? $"{name}: {me} → {other} {Fmt.MB(Proto.D(o, "out"))} · {other} → {me} {Fmt.MB(Proto.D(o, "in"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
         if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
         var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
-        return new ResultItem(title, lines, log.TakeLast(400).ToList());
+        var data = Proto.Obj(("routes", routes), ("winner", one ? "" : w), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
+        return new ResultItem(title, lines, log.TakeLast(400).ToList(), data) { OtherName = other };
     }
 }
 
@@ -223,6 +350,17 @@ public sealed class TransferItem : EventItem
     public string Folder = "";
     /// <summary>v0.2.2: being moved to this route right now ("Wi-Fi Direct"): paused by Velox for a few seconds, not by you.</summary>
     public volatile string Moving = "";
+    /// <summary>The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does.</summary>
+    public volatile string MoveNote = "", MoveAct = "";
+    /// <summary>The link being set up for this transfer (to skip it), and that you skipped it.</summary>
+    public volatile object? SetupRun;
+    public volatile bool SkipSetup;
+    /// <summary>One sample a second: time, bytes there (see Pace); and how long the streams waited for the network and the disk.</summary>
+    public readonly LinkedList<(long t, long s)> Samples = new();
+    public long NetTicks, DiskTicks;
+    public bool HasMoveNote => MoveNote.Length > 0;
+    public string MoveLabel => Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Proto.RouteLabel(MoveAct[6..])} again" : "";
+    public bool HasMoveAct => MoveLabel.Length > 0;
     /// <summary>The files' names (the first 200), so the card can say what was sent.</summary>
     public List<string> Names = new();
     bool _showNames;
@@ -380,7 +518,7 @@ public sealed class TransferItem : EventItem
 
 public sealed class Peer : Notify
 {
-    public Peer(string id) { Id = id; Events.CollectionChanged += (_, _) => InfoItem.Fold(Events); }
+    public Peer(string id) { Id = id; Events.CollectionChanged += (_, _) => { InfoItem.Fold(Events); ResultItem.Order(Events); }; }
     public string Id { get; }
     public volatile string Name = "Unknown";
     public volatile string Plat = "?";
@@ -423,13 +561,19 @@ public sealed class Peer : Notify
     public volatile ControlConn? Control;
     /// <summary>v0.2.2: this PC is closing the link itself right now: its end is no failure.</summary>
     public volatile bool Closing;
+    /// <summary>"Moving to the router…" under the name, from the click until it's there.</summary>
+    public volatile string Switching = "";
+    /// <summary>The other PC is on a network cable (its speed in Mbit/s when known).</summary>
+    public volatile bool Cable; public long CableMbps;
     /// <summary>The phone is moving between networks on purpose: the link is kept until this time.</summary>
     public long HoldUntil;
 
     // ---- the row in the device list (v0.2.2): the running transfer fills it, unseen things make it glow ----
     TransferItem? RowItem => Events.OfType<TransferItem>().LastOrDefault(x => x.StartMs > 0 && (!x.Finished || Proto.NowMs() - x.EndMs < 2500));
-    public double RowScale => RowItem is { } x ? (x.Finished && x.Ok ? 1 : x.Percent / 100.0) : 0;
-    public string RowState => RowItem is not { } x || x.Cancelled ? "none" : !x.Finished ? (x.Paused ? "paused" : "running")
+    /// <summary>A speed test fills the row too (v0.2.3), and vanishes the moment it ends: no sweep, no glow.</summary>
+    bool RowTest => RowItem is not { Finished: false } && Race.TestingWith(this);
+    public double RowScale => RowTest ? Race.Part : RowItem is { } x ? (x.Finished && x.Ok ? 1 : x.Percent / 100.0) : 0;
+    public string RowState => RowTest ? "running" : RowItem is not { } x || x.Cancelled ? "none" : !x.Finished ? (x.Paused ? "paused" : "running")
         : x.Ok ? (Proto.NowMs() - x.EndMs < 800 ? "done" : "none") : "failed";
     public string RowPercent => RowItem is { Finished: false } x ? $"{(int)x.Percent}%" : "";
     public string LastRowState = "none";
@@ -505,7 +649,7 @@ public sealed class Peer : Notify
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
-    public string StatusText => Control != null
+    public string StatusText => Switching.Length > 0 ? Switching : Control != null
         ? ManualRoute == null ? $"Online · {RouteName} (Auto)"
           : ManualRoute == Route ? $"Online · {RouteName} (chosen)"
           : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
@@ -535,18 +679,19 @@ public sealed class Peer : Notify
                 var left = v > 0 ? $" · {System.Text.RegularExpressions.Regex.Replace(Fmt.Dur((long)(Math.Max(0, run.Total - run.Shown) * 8.0 / (v * 1000))), @"\.\d s$", " s")} left" : "";
                 return $"{(run.Mine ? "Sending" : "Receiving")} {(run.Files == 1 ? run.Title : $"{run.Files} files")} · {(int)run.Percent} % · {Fmt.MB(v)}{left}";
             }
-            // The last real thing (a message, a file, a test or a question); status notes like "Now on Hotspot" go
-            // stale, so with no messages the line shows the live status instead.
-            var e = Events.LastOrDefault(x => x is not InfoItem);
+            if (RowTest) return "Speed test" + (Race.LeftText.Length > 0 ? " · " + Race.LeftText : "");
+            // The last file or message, or a question that holds something up. Never a speed test's result or a route
+            // question (v0.2.3): the route is said once, by the icons below.
+            if (JoinWait.PeerId == Id) return "Waiting for it to join " + (JoinWait.Ssid ?? "the hotspot");
+            var e = Events.LastOrDefault(x => x is TextItem or TransferItem or ResumeItem or RouteAskItem);
             // One line only: the first line of a long message (the list never grows with it).
             static string One(string t) { var l = t.Split('\n')[0].TrimEnd('\r'); return l.Length > 120 ? l[..120] : l; }
             return (Unread > 1 ? $"{Unread} new · " : "") + One(e switch
             {
                 TextItem t => (t.Mine ? "You: " : "") + t.Text,
                 TransferItem x => (x.Mine ? "You: " : "") + x.Title + " · " + x.Status,
-                ResultItem r => r.Title,
-                RouteAskItem => "Choose how to send",
-                SwitchItem s => s.Text,
+                RouteAskItem => "Waits for your answer",
+                ResumeItem q => q.Text,
                 _ => Control != null ? $"Online · {RouteName}" : Online ? "Online"
                     : BtNearby ? "Online · Bluetooth" : LastSeenText
             });
@@ -585,7 +730,10 @@ public sealed class OutgoingJob
     /// <summary>Continuing an interrupted transfer: same id and chunk size, only the missing pieces.</summary>
     public int ResumeChunk;
     /// <summary>Retried once over the router after a switched route failed.</summary>
-    public bool Retried;
+    /// <summary>Its route is settled for this transfer (moved, or tried and failed): no second round by itself.</summary>
+    public volatile bool Settled;
+    /// <summary>Broken links in a row without real progress in between, and where it was at the last one.</summary>
+    public int Breaks; public long BreakAt;
     public string Title { get; }
     public List<Src> Items { get; }
     public TransferItem Ev { get; }

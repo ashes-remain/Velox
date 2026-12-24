@@ -1031,7 +1031,7 @@ object Routes {
             val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
             result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
                 "streams" to bestN, "keptWifi" to kept, "freq" to Platform.linkInfo().optInt("freq"), "rid" to java.util.UUID.randomUUID().toString())
-            SpeedState.line("Hotspot: up ${SpeedState.mb(up)} / down ${SpeedState.mb(down)} (best with $bestN streams)")
+            SpeedState.line("Hotspot measured: ${Core.myName} → ${p.name} ${SpeedState.mb(up)}, back ${SpeedState.mb(down)}")
             // v0.2.0: the result goes to the PC BEFORE leaving its hotspot, and again once back on the router (the
             // PC keeps the first that arrives): the phone hung ~1 min on "No result in time" before.
             val sent = Core.oneShot(ip, result, factory)

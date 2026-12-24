@@ -11,26 +11,20 @@
         <core:RouteBrushConverter x:Key="RouteBrush"/>
 
         <DataTemplate DataType="{x:Type core:TextItem}">
-            <Border x:Name="bubble" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
+            <Border x:Name="bubble" MouseRightButtonUp="OnBubbleRight" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
                     core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
-                    <!-- Selectable: drag to select part of it, Ctrl+C; right-click for Copy / Copy all / Delete. -->
-                    <TextBox Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
+                    <!-- Selectable: drag to select part of it, Ctrl+C. Right-click or long-press on a word takes that word; on an empty place, or ⋮, the whole message. -->
+                    <TextBox DataObject.Copying="OnMsgCopying" PreviewMouseRightButtonDown="OnMsgRight" ContextMenuOpening="OnMsgMenuOpening" SelectionChanged="OnMsgSelection" Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
                              Background="Transparent" BorderThickness="0" Padding="0" IsTabStop="False" Cursor="IBeam"
                              SelectionBrush="{StaticResource Yellow}" CaretBrush="Transparent">
-                        <TextBox.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem Header="Copy" Command="ApplicationCommands.Copy"/>
-                                <MenuItem Header="Copy all" Click="OnCopyAll"/>
-                                <MenuItem Header="Delete (this PC)" Click="OnDeleteText"/>
-                            </ContextMenu>
-                        </TextBox.ContextMenu>
+                        <TextBox.ContextMenu><ContextMenu/></TextBox.ContextMenu>
                     </TextBox>
                     <Button Content="{Binding MoreLabel}" Click="OnToggleMore" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="10,2"
                             Visibility="{Binding IsLong, Converter={StaticResource Vis}}"/>
                     <DockPanel Margin="0,2,0,0">
-                        <Button x:Name="delBtn" DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="6,2" Margin="8,0,0,0"
-                                Style="{StaticResource Btn}" Click="OnDeleteText" ToolTip="Delete" Visibility="Hidden"/>
+                        <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,0,0,0"
+                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
                         <TextBlock Text="{Binding TimeLine}" FontSize="11" Foreground="{StaticResource TextLo}"/>
                     </DockPanel>
                 </StackPanel>
@@ -43,9 +37,6 @@
                 <DataTrigger Binding="{Binding Pending}" Value="True">
                     <Setter TargetName="bubble" Property="Opacity" Value="0.6"/>
                 </DataTrigger>
-                <Trigger SourceName="bubble" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="delBtn" Property="Visibility" Value="Visible"/>
-                </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
 
@@ -65,10 +56,17 @@
             <Border CornerRadius="14" Padding="14" Margin="0,6" Background="#221D0A" BorderBrush="{StaticResource Yellow}" BorderThickness="1" MaxWidth="520" HorizontalAlignment="Center">
                 <StackPanel>
                     <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextHi}"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button Style="{StaticResource YellowBtn}" Content="Switch" Click="OnSwitchYes" Margin="0,0,8,0"/>
-                        <Button Style="{StaticResource Btn}" Content="Keep" Click="OnSwitchNo"/>
-                    </StackPanel>
+                    <ItemsControl ItemsSource="{Binding Options}" Margin="0,10,0,0">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button x:Name="b" Style="{StaticResource Btn}" Content="{Binding Label}" Click="OnSwitchPick" Margin="0,0,8,6"/>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding First}" Value="True"><Setter TargetName="b" Property="Style" Value="{StaticResource YellowBtn}"/></DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -123,19 +121,85 @@
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type core:ResultItem}">
-            <Border HorizontalAlignment="Stretch" MaxWidth="520" CornerRadius="16" Padding="14,10" Margin="0,6"
-                    core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    Cursor="Hand" ToolTip="Click for the whole log" MouseLeftButtonUp="OnResultClick">
+            <Grid Margin="0,6">
+            <!-- An older test: a small bubble; click it to open it, click its title to make it small again (v0.2.3). -->
+            <Border HorizontalAlignment="Center" CornerRadius="14" Padding="14,7" core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" Cursor="Hand"
+                    MouseLeftButtonUp="OnResultToggle" ToolTip="A speed test: click to open it" Visibility="{Binding IsSmall, Converter={StaticResource Vis}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xEC4A;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding SmallText}" FontSize="12.5" Foreground="{StaticResource TextHi}"/>
+                </StackPanel>
+            </Border>
+            <Border HorizontalAlignment="Center" Width="330" CornerRadius="16" Padding="16,12" Visibility="{Binding IsOpen, Converter={StaticResource Vis}}"
+                    core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,0,0,0"
-                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
-                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource Yellow}"/>
+                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Logs · Copy · Delete"/>
+                        <Button DockPanel.Dock="Right" Content="&#xE73F;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,0,0,0"
+                                Style="{StaticResource Btn}" Click="OnResultShrink" ToolTip="Make it small again" Visibility="{Binding CanShrink, Converter={StaticResource Vis}}"/>
+                        <TextBlock Text="Speed test" FontWeight="Bold" FontSize="15" Foreground="{StaticResource Yellow}" Cursor="Hand" ToolTip="Click for the whole log" MouseLeftButtonUp="OnResultClick" Background="Transparent"/>
                     </DockPanel>
-                    <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0"/>
-                    <TextBlock Text="{Binding TimeText, StringFormat={}{0} · click for the whole log}" FontSize="11" Foreground="{StaticResource TextLo}" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding When}" FontSize="11" Foreground="{StaticResource TextLo}"/>
+                    <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0" Visibility="{Binding OldKind, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Orange}" Margin="0,6,0,0" Visibility="{Binding HasHint, Converter={StaticResource Vis}}"/>
+                    <ItemsControl ItemsSource="{Binding Rows}" Visibility="{Binding HasRows, Converter={StaticResource Vis}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="0,12,0,0">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"/>
+                                            <Border CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Background="{StaticResource Surface2}" VerticalAlignment="Center" Visibility="{Binding HasHost, Converter={StaticResource Vis}}">
+                                                <TextBlock Text="{Binding Host}" FontSize="11" Foreground="{StaticResource TextLo}"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel Visibility="{Binding Ok, Converter={StaticResource Vis}}">
+                                    <Grid Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding OutName}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <TextBlock Text="{Binding OutDiff}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding OutDiffColor}" Margin="8,0,0,0"/>
+                                            <TextBlock Text="{Binding OutText}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"/>
+                                            <TextBlock Text=" MB/s" FontSize="11" Foreground="{StaticResource TextLo}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid HorizontalAlignment="Left" Width="256" Height="8" Margin="0,3,0,0">
+                                        <Border Background="{Binding Color}" Width="{Binding OutWidth}" HorizontalAlignment="Left" CornerRadius="4"/>
+                                        <Border Background="White" Width="3" HorizontalAlignment="Left" Margin="{Binding OutMark}" Visibility="{Binding HasWas, Converter={StaticResource Vis}}"/>
+                                    </Grid>
+                                    <Grid Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding InName}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                            <TextBlock Text="{Binding InDiff}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding InDiffColor}" Margin="8,0,0,0"/>
+                                            <TextBlock Text="{Binding InText}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"/>
+                                            <TextBlock Text=" MB/s" FontSize="11" Foreground="{StaticResource TextLo}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid HorizontalAlignment="Left" Width="256" Height="8" Margin="0,3,0,0">
+                                        <Border Background="{Binding Color}" Width="{Binding InWidth}" HorizontalAlignment="Left" CornerRadius="4"/>
+                                        <Border Background="White" Width="3" HorizontalAlignment="Left" Margin="{Binding InMark}" Visibility="{Binding HasWas, Converter={StaticResource Vis}}"/>
+                                    </Grid>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Note}" FontSize="11.5" TextWrapping="Wrap" Foreground="{StaticResource TextLo}" Margin="0,4,0,0" Visibility="{Binding HasNote, Converter={StaticResource Vis}}"/>
+                                    <ItemsControl ItemsSource="{Binding Others}" Visibility="{Binding HasOthers, Converter={StaticResource Vis}}" Margin="0,2,0,0">
+                                        <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" FontSize="11.5" TextWrapping="Wrap" Foreground="{StaticResource TextLo}" Margin="0,2,0,0"/></DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="{Binding WasNote}" FontSize="11.5" Foreground="{StaticResource Orange}" Margin="0,2,0,0" Visibility="{Binding HasWasNote, Converter={StaticResource Vis}}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Border Margin="0,12,0,0" Padding="10,6" CornerRadius="10" Background="{StaticResource Surface2}" Cursor="Hand" MouseLeftButtonUp="OnCompare" Visibility="{Binding CanCompare, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{Binding CompareLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextHi}"/>
+                    </Border>
                 </StackPanel>
             </Border>
+            </Grid>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type core:InfoItem}">
@@ -188,6 +252,12 @@
                     <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Margin="0,6,0,0"/>
                     <TextBlock Text="{Binding DetailText}" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding RouteText}" FontSize="12" Foreground="{StaticResource TextLo}"/>
+                    <!-- One line about the link it moves to (v0.2.3), with one button while it still means something. -->
+                    <DockPanel Margin="0,6,0,0" Visibility="{Binding HasMoveNote, Converter={StaticResource Vis}}">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Padding="10,3" Margin="8,0,0,0" Content="{Binding MoveLabel}" Click="OnMoveAct" VerticalAlignment="Center"
+                                Visibility="{Binding HasMoveAct, Converter={StaticResource Vis}}"/>
+                        <TextBlock Text="{Binding MoveNote}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    </DockPanel>
                     <DockPanel Margin="0,6,0,0" Visibility="{Binding ShowSlow, Converter={StaticResource Vis}}">
                         <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Padding="10,3" Content="Run a speed test" Click="OnSlowTest"/>
                         <TextBlock Text="⚡ Slower than 50 MB/s" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center"/>
@@ -255,10 +325,24 @@
                             <TextBlock x:Name="UpdateHave" Foreground="{StaticResource TextLo}" FontSize="12"/>
                             <TextBlock x:Name="UpdateNotes" Foreground="{StaticResource TextHi}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" MaxHeight="150" TextTrimming="CharacterEllipsis"/>
                             <TextBlock x:Name="UpdateState" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-                            <DockPanel Margin="0,10,0,0">
+                            <DockPanel x:Name="UpdateProgress" Margin="0,8,0,0" Visibility="Collapsed">
+                                <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="6,3" Margin="8,0,0,0" Style="{StaticResource Btn}" Click="OnUpdateCancel" ToolTip="Stop the download"/>
+                                <ProgressBar x:Name="UpdateBarFill" Height="6" Maximum="100" Foreground="{StaticResource Yellow}" Background="{StaticResource Line}" BorderThickness="0" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel x:Name="UpdateButtons" Margin="0,10,0,0">
                                 <TextBlock DockPanel.Dock="Right" Text="Later" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" Cursor="Hand" Margin="10,0,2,0" MouseLeftButtonUp="OnUpdateLater"/>
                                 <Button x:Name="UpdateBtn" Style="{StaticResource YellowBtn}" Content="Update now" Click="OnUpdateNow" Margin="0"/>
                             </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <!-- Old Velox files this app downloaded itself: offered once per version. -->
+                    <Border x:Name="OldBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock x:Name="OldText" Foreground="{StaticResource TextHi}" FontSize="12" TextWrapping="Wrap"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Style="{StaticResource Btn}" Padding="10,4" Content="Delete them" Click="OnOldDelete"/>
+                                <Button Style="{StaticResource Btn}" Padding="10,4" Content="Keep" Click="OnOldKeep"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border x:Name="PortBanner" Visibility="Collapsed" Background="{StaticResource Yellow}" CornerRadius="12" Padding="12" Margin="0,0,0,10">

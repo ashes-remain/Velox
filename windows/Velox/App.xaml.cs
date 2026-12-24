@@ -31,6 +31,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // From the right-click menu: hand the files to the running Velox and end. Never a second one, never a take-over.
+        if (e.Args.Length > 0 && e.Args[0].Equals("--send", StringComparison.OrdinalIgnoreCase) && Core.SendMenu.HandOver(e.Args)) Environment.Exit(0);
         Velox.MainWindow.SetAppId();
         InTray = e.Args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
         // One Velox per user: a second launch brings the first window forward and exits. A newer one takes over instead
@@ -38,14 +40,15 @@ public partial class App : Application
         _single = new Mutex(true, @"Local\Velox.SingleInstance", out bool first);
         _show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Show");
         _quit = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Velox.Quit");
-        if (!first && Core.AutoStart.RunningIsOlder())
+        if (!first && !(e.Args.Length > 0 && e.Args[0] == "--send") && Core.AutoStart.RunningIsOlder())
         {
             _quit.Set();
             try { first = _single.WaitOne(25_000); } catch (AbandonedMutexException) { first = true; }
         }
         if (!first)
         {
-            if (!InTray) _show.Set();
+            if (e.Args.Length > 0 && e.Args[0] == "--send") Core.SendMenu.HandOver(e.Args);
+            else if (!InTray) _show.Set();
             Environment.Exit(0);
         }
         Core.AutoStart.WriteRunning();
@@ -80,7 +83,7 @@ public partial class App : Application
             a.SetObserved();
             // Dropped connections (a link closing mid-wait) are normal: just a line in the debug log.
             bool net = a.Exception.Flatten().InnerExceptions.All(x => x is System.Net.Sockets.SocketException or System.IO.IOException or ObjectDisposedException or OperationCanceledException);
-            if (net) Core.Dbg.Log("task", a.Exception.Flatten().InnerExceptions.FirstOrDefault()?.Message ?? "");
+            if (net) Core.Dbg.Log("task", "found later, time unknown: " + (a.Exception.Flatten().InnerExceptions.FirstOrDefault()?.Message ?? ""));
             else Report(a.Exception, false);
         };
         ShutdownMode = ShutdownMode.OnMainWindowClose;
@@ -93,7 +96,7 @@ public partial class App : Application
             var w = new MainWindow();
             MainWindow = w;
             if (InTray) new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle(); else w.Show();
-            Task.Run(Core.AutoStart.OnStart);
+            Task.Run(() => { Core.AutoStart.OnStart(); Core.SendMenu.Write(); });
         }
         catch (Exception ex) { Report(ex, true); Shutdown(1); }
     }
@@ -105,13 +108,14 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         (MainWindow as MainWindow)?.CloseTray();
+        Core.SendMenu.Remove();
         // Closing Velox closes its links properly: the PC rejoins its Wi-Fi, a hotspot it started stops.
         try
         {
             var t = Task.Run(() =>
             {
                 foreach (var p in Core.Node.AllPeers()) if (p.ActiveRoute != null) try { Core.RouteSwitch.Deactivate(p); } catch { }
-                if (Core.Hotspot.OursOn) try { Core.Hotspot.StopAsync().Wait(5000); } catch { }
+                if (Core.Hotspot.OursOn) try { Core.Hotspot.StopAsync().Wait(9000); } catch { }
             });
             t.Wait(12000);
         }

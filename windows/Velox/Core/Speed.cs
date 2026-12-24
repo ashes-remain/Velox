@@ -9,6 +9,10 @@ public static class Speed
     static byte[] MakePayload() { var b = new byte[1 << 20]; Random.Shared.NextBytes(b); return b; }
 
     // ---------- server side ----------
+    /// <summary>One clock for all streams of a measurement (v0.2.3): the first byte of any to the last byte of any.</summary>
+    sealed class Clock { public long First, Last, At = Proto.NowMs(); }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Clock> Clocks = new();
+
     public static void ServeSink(Conn c, JsonObject p)
     {
         try
@@ -22,7 +26,14 @@ public static class Speed
                 if (first == 0) first = Stopwatch.GetTimestamp();
                 total += n;
             }
-            long micros = first == 0 ? 0 : (Stopwatch.GetTimestamp() - first) * 1_000_000 / Stopwatch.Frequency;
+            long end = Stopwatch.GetTimestamp();
+            long micros = first == 0 ? 0 : (end - first) * 1_000_000 / Stopwatch.Frequency;
+            if (Proto.S(p, "run") is { Length: > 0 } run && first != 0)
+            {
+                foreach (var k in Clocks) if (Proto.NowMs() - k.Value.At > 180_000) Clocks.TryRemove(k.Key, out _);
+                var ck = Clocks.GetOrAdd(run, _ => new Clock());
+                lock (ck) { if (ck.First == 0 || first < ck.First) ck.First = first; if (end > ck.Last) ck.Last = end; micros = (ck.Last - ck.First) * 1_000_000 / Stopwatch.Frequency; }
+            }
             Proto.WriteInt64(c.Out, total); Proto.WriteInt64(c.Out, micros); c.Out.Flush();
         }
         catch { }
@@ -52,13 +63,13 @@ public static class Speed
     public static double Upload(string ip, int secs, int streams)
     {
         long bytes = 0, maxUs = 0, sent = 0, sentUs = 0;
-        int drain = DrainMs();
+        int drain = DrainMs(); var runId = Guid.NewGuid().ToString("N")[..12];
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
             long w = 0, t0 = 0;
             try
             {
-                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs)), 3000);
+                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs), ("run", runId)), 3000);
                 // A write to a link that died must not block (that made tests hang for minutes).
                 c.Sock.SendTimeout = 4000;
                 // A small queue per test stream: plenty for full speed, and a slow link drains in a second or two.
@@ -94,10 +105,10 @@ public static class Speed
 
     public static double Download(string ip, int secs, int streams, Action<double>? sampler = null)
     {
-        long bytes = 0, maxUs = 0;
+        long bytes = 0, firstAll = long.MaxValue, lastAll = 0;
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
-            long first = 0;
+            long first = 0, last = 0;
             try
             {
                 using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)), 3000);
@@ -107,7 +118,7 @@ public static class Speed
                 {
                     int n = c.In.Read(buf, 0, buf.Length);
                     if (n <= 0) break;
-                    if (first == 0) first = Stopwatch.GetTimestamp();
+                    last = Stopwatch.GetTimestamp(); if (first == 0) first = last;
                     Interlocked.Add(ref bytes, n);
                 }
             }
@@ -115,8 +126,7 @@ public static class Speed
             finally
             {
                 // Counted even when the stream ends badly: what arrived, arrived.
-                long us = first == 0 ? 0 : (Stopwatch.GetTimestamp() - first) * 1_000_000 / Stopwatch.Frequency;
-                lock (Payload) if (us > maxUs) maxUs = us;
+                if (first != 0) lock (Payload) { if (first < firstAll) firstAll = first; if (last > lastAll) lastAll = last; }
             }
         })).ToList();
         if (sampler != null)
@@ -131,7 +141,8 @@ public static class Speed
                 }
             });
         ts.ForEach(t => t.Join());
-        return maxUs <= 0 ? 0 : bytes * 8.0 / maxUs;
+        double us = lastAll > firstAll ? (lastAll - firstAll) * 1e6 / Stopwatch.Frequency : 0;
+        return us <= 0 ? 0 : bytes * 8.0 / us;
     }
 
     public static double TcpRttMs(string ip)

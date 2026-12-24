@@ -84,8 +84,10 @@ public static class Beacon
             _watch.Stopped += (_, _) => { _watch = null; };
             _watch.Start();
         }
-        if (_gatt == null && ad.IsPeripheralRoleSupported) await StartGatt();
-        Advertise();
+        // The beacon first, the small service second: an older Bluetooth chip has few slots for signals, and the beacon is
+        // what makes this PC findable (v0.2.3).
+        await Advertise();
+        if (_gatt == null && ad.IsPeripheralRoleSupported && (_pub?.Status == BluetoothLEAdvertisementPublisherStatus.Started || Proto.NowMs() - _pubAt > 8_000)) await StartGatt();
     }
 
     static byte[] IdBytes()
@@ -110,10 +112,25 @@ public static class Beacon
     }
 
     static long _pubAt;
+    static int _shownRoutes = -1, _nextRoutes = -1; static long _nextSince;
+    static bool _pausedService;
 
-    static void Advertise()
+    /// <summary>A test, a join, a link change or a transfer: every network hop would otherwise rebuild the beacon.</summary>
+    static bool Hopping() => Race.Running || JoinWait.PeerId != null || Volatile.Read(ref Node.ActiveBulk) > 0 || Node.AllPeers().Any(p => p.ActiveRoute != null || p.Switching.Length > 0);
+
+    static async Task Advertise()
     {
-        int routes = MyRoutes();
+        // The packet says whether this PC is on a router. A change is only passed on once it has lasted 30 s with nothing
+        // going on (v0.2.3): each hop off the router and back used to stop the beacon and make a new one, twice per test.
+        int now = MyRoutes();
+        if (_shownRoutes < 0 || _pub == null) _shownRoutes = now;
+        else if (now != _shownRoutes)
+        {
+            if (now != _nextRoutes || Hopping()) { _nextRoutes = now; _nextSince = Proto.NowMs(); }
+            else if (Proto.NowMs() - _nextSince > 30_000) _shownRoutes = now;
+        }
+        else _nextRoutes = -1;
+        int routes = _shownRoutes;
         var key = $"{Node.MyName}|{routes}";
         // Leave a publisher alone while Windows is still starting it ("Created", "Waiting"): restarting it every 10 s
         // (as before) meant it never got to "Started". Only a stopped one, or a new name, makes a new one.
@@ -123,17 +140,26 @@ public static class Beacon
             if (st == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
             if (st is BluetoothLEAdvertisementPublisherStatus.Created or BluetoothLEAdvertisementPublisherStatus.Waiting)
             {
-                if (Proto.NowMs() - _pubAt < 60_000)
+                if (Proto.NowMs() - _pubAt < (_gatt != null && !_pausedService ? 15_000 : 60_000))
                 {
-                    Status = st == BluetoothLEAdvertisementPublisherStatus.Waiting
-                        ? "Bluetooth beacon: waiting for Windows (Bluetooth may be busy with another signal)"
-                        : "Bluetooth beacon: starting…";
+                    Status = st == BluetoothLEAdvertisementPublisherStatus.Waiting ? "Bluetooth: busy, trying again" : "Bluetooth: starting…";
                     return;
+                }
+                // Our own small service may hold the slot: it makes room once, and the log says whether that was it.
+                if (_gatt != null && !_pausedService)
+                {
+                    _pausedService = true;
+                    try { _gatt.StopAdvertising(); Dbg.Log("beacon", "still waiting after 15 s: Velox's own Bluetooth service makes room"); } catch { }
                 }
                 Dbg.Log("beacon", $"still {st} after a minute: starting it again");
             }
         }
-        try { _pub?.Stop(); } catch { }
+        if (_pub is { } old)
+        {
+            // The new one starts once the old one is really gone (3 s at most).
+            try { old.Stop(); } catch { }
+            for (int i = 0; i < 30 && old.Status is BluetoothLEAdvertisementPublisherStatus.Started or BluetoothLEAdvertisementPublisherStatus.Stopping or BluetoothLEAdvertisementPublisherStatus.Waiting; i++) await Task.Delay(100);
+        }
         var data = new byte[] { 0x56, 0x58, 1, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
         var adv = new BluetoothLEAdvertisement();
         adv.ManufacturerData.Add(new BluetoothLEManufacturerData(Company, CryptographicBuffer.CreateFromByteArray(data)));
@@ -141,7 +167,12 @@ public static class Beacon
         _pub.StatusChanged += (_, a) =>
         {
             Dbg.Log("beacon", $"Windows says: {a.Status}{(a.Error != BluetoothError.Success ? $" ({a.Error})" : "")}");
-            if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started) Status = "Bluetooth beacon: on";
+            if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started)
+            {
+                Status = "Bluetooth beacon: on";
+                if (_pausedService && _gatt is { } g) { Dbg.Log("beacon", "on again: it was Velox's own service that held the slot"); try { g.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true }); } catch { } }
+                _pausedService = false;
+            }
             else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
         };
         _pub.Start();
@@ -151,7 +182,7 @@ public static class Beacon
         Status = _pub.Status switch
         {
             BluetoothLEAdvertisementPublisherStatus.Started => "Bluetooth beacon: on",
-            BluetoothLEAdvertisementPublisherStatus.Waiting => "Bluetooth beacon: waiting for Bluetooth (is it on?)",
+            BluetoothLEAdvertisementPublisherStatus.Waiting => "Bluetooth: busy, trying again",
             BluetoothLEAdvertisementPublisherStatus.Aborted => "Bluetooth beacon: stopped. Is Bluetooth on?",
             _ => Status
         };
@@ -402,7 +433,7 @@ public static class Beacon
             Proto.Learn(gip, "direct");
             RouteSwitch.Step = "joining the group";
             if (Budget.Over) throw new IOException("skipped");
-            if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(20_000))) { Wlan.Leave(ssid, restore); throw new IOException(Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC could not join the group"); }
+            if (!Wlan.Join(ssid, pass) || Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(25_000), () => Wlan.Join(ssid, pass)) == null) { Wlan.Leave(ssid, restore); throw new IOException(Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC could not join the group"); }
             Thread.Sleep(1000);
             RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
             Node.Dial(real, gip);

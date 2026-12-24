@@ -146,6 +146,11 @@ public static class Files
     }
 }
 
+/// <summary>Reading the file itself failed (gone, changed, no permission): no other link helps.</summary>
+public sealed class SourceException : Exception { public SourceException(string m) : base(m) { } }
+/// <summary>Saving here failed (disk full, say): waiting for the sender doesn't help.</summary>
+public sealed class SaveException : Exception { public SaveException(string m) : base(m) { } }
+
 // ============================== SENDING ==============================
 public static class Sender
 {
@@ -159,6 +164,18 @@ public static class Sender
     /// </summary>
     static readonly ConcurrentDictionary<string, (Peer p, OutgoingJob job)> Parked = new();
     public static bool IsParked(string xfer) => Parked.ContainsKey(xfer);
+    public static OutgoingJob? JobOf(string xfer) => Jobs.TryGetValue(xfer, out var j) ? j.job : Parked.TryGetValue(xfer, out var pj) ? pj.job : null;
+
+    /// <summary>Velox moves a running transfer onto the link that's up now: a clean stop, then on from there.</summary>
+    public static void Move(Peer p, TransferItem ev, string label, string route)
+    {
+        // It may be between two links right now (a join cost a device its router): then it goes on over the new one by itself.
+        for (long until = Proto.NowMs() + 30_000; !ev.Finished && Proto.NowMs() < until && ev.StartMs == 0 && ev.Route != route;) Thread.Sleep(200);
+        if (ev.Finished || ev.Paused || ev.Route == route) return;
+        UserPause(p, ev, true, moving: label);
+        for (long end = Proto.NowMs() + 15_000; !IsParked(ev.Xfer) && !ev.Finished && Proto.NowMs() < end;) Thread.Sleep(100);
+        if (!ev.Finished) UserPause(p, ev, false);
+    }
     /// <summary>A transfer that's running or paused (its records mustn't be cleaned up).</summary>
     public static bool Busy(string xfer) => ActiveOut.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
@@ -410,45 +427,18 @@ public static class Sender
         if (skip.Count > 0) ev.Detail = $"{skip.Count} already there, skipped";
         if (have.Count > 0) ev.Detail = $"continued: {Fmt.Size(skipped)} was already there";
         Resume.SaveOut(p, job, chunk);
-        // Now that duplicates are known: switch to a faster route if it saves time.
-        // A route picked by hand that can't be set up asks first; Cancel there cancels this transfer.
-        try { RouteSwitch.Prepare(p, ev.Total - skipped, sending: true); }
-        catch (OperationCanceledException)
-        {
-            Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
-            MarkCancelled(ev, "Cancelled (the route you picked couldn't be set up)");
-            return;
-        }
+        // The file comes first (v0.2.3): with a shared router it starts there at once and the link you picked (or a
+        // faster one, on Auto) is set up next to it; no question holds it.
+        ev.Status = "Queued";
+        Mover.Begin(p, job, ev.Total - skipped);
         if (ev.Finished) return;
-        // On a switched route, check the phone really answers there; if not, use the router.
-        // A fresh link can need a few seconds: knock for up to 10 s before giving up.
+        // On a fast link, check the other device really answers there; a fresh one can need a few seconds.
         bool reach = false;
         for (long until = Proto.NowMs() + 10_000; ;)
         {
             if (p.Route == "router" || Reachable(p)) { reach = true; break; }
             if (Proto.NowMs() >= until) break;
             Thread.Sleep(700);
-        }
-        if (!reach && p.ManualRoute is "direct" or "hotspot")
-        {
-            // Picked by hand: never a silent fallback. Ask (the other routes, a test, try again, cancel).
-            if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
-            Node.AwaitControl(p, 15_000);
-            try
-            {
-                for (int i = 0; i < 8 && !reach; i++)
-                {
-                    var r = RouteAsk.Apply(p, RouteAsk.AskHere(p, p.ManualRoute ?? "router", ev.Total - skipped), sending: true);
-                    if (r == "retry") r = RouteAsk.BuildLive(p, true) ? "up" : "failed";
-                    if (r == "router" || (r == "up" && (p.Route == "router" || Reachable(p)))) reach = true;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
-                MarkCancelled(ev, "Cancelled (the route you picked couldn't be set up)");
-                return;
-            }
         }
         if (!reach)
         {
@@ -470,7 +460,10 @@ public static class Sender
         ev.Route = p.Route;
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
+        Pace.Start(p, ev);
         MidSwitch.Watch(p, ev);
+        Race.TdlsFor(p, ev);
+        bool source = false;
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
         string? err = null;
         var pausedStop = new StrongBox<bool>(false);
@@ -482,7 +475,7 @@ public static class Sender
                 var th = new Thread(() =>
                 {
                     try { Stream(ip, xfer, job.Items, chunks, remaining, handles, chunk, ev, () => err != null || ev.Cancelled, pausedStop); }
-                    catch (Exception e) { Interlocked.CompareExchange(ref err, e.Message, null); }
+                    catch (Exception e) { if (Interlocked.CompareExchange(ref err, e.Message, null) == null && e is SourceException) source = true; }
                 }) { IsBackground = true, Name = "stream" };
                 th.Start();
                 return th;
@@ -504,19 +497,24 @@ public static class Sender
             if (err != null)
             {
                 Pending.Remove("done:" + xfer);
-                if (ev.Route != "router" && !job.Retried)
+                // The link broke, not the file: it goes on from where it was, over whatever connects the two next (v0.2.3).
+                if (ev.Shown - job.BreakAt > (32L << 20)) job.Breaks = 0;
+                if (!source && !ev.Cancelled && job.Breaks < 5)
                 {
-                    // A switched route died: back to the router and try once more, by ourselves.
-                    job.Retried = true;
-                    Node.Send(p, Proto.Obj(("t", "cancel"), ("xfer", xfer)));
-                    if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
-                    Interlocked.Exchange(ref ev.Done, 0); Interlocked.Exchange(ref ev.Confirmed, -1); ev.StartMs = 0;
-                    // Picked by hand: the picked route is set up again (once); if it can't be, you're asked.
-                    ev.Status = p.ManualRoute is "direct" or "hotspot" ? $"{Proto.RouteLabel(p.ManualRoute)} dropped, reconnecting…" : "Retrying over the router…";
-                    ev.Detail = $"{Proto.RouteLabel(ev.Route)} failed ({err})";
-                    Thread.Sleep(2000);
-                    ActiveOut.TryRemove(xfer, out _);
-                    Run(p, job);
+                    job.Breaks++; job.BreakAt = ev.Shown;
+                    Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
+                    Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
+                    if (p.Route != "router" && !Reachable(p))
+                    {
+                        if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
+                        Mover.Note(p, ev, $"The {Proto.RouteLabel(ev.Route)} link broke · going on over what's left");
+                    }
+                    job.ResumeChunk = chunk;
+                    Resume.SaveOut(p, job, chunk);
+                    ev.StartMs = 0; ev.Status = "Reconnecting…"; ev.Detail = "";
+                    Parked[xfer] = (p, job);
+                    int wait = 1200 + 800 * job.Breaks;
+                    Node.Bg(() => { Thread.Sleep(wait); if (!ev.Cancelled) Unpark(ev); }, "go-on");
                     return;
                 }
                 // Keep the record: the phone keeps its half-file, and both get "Continue?" next time.
@@ -565,9 +563,7 @@ public static class Sender
         try
         {
             using var s = new System.Net.Sockets.Socket(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
-            var ar = s.BeginConnect(System.Net.IPAddress.Parse(ip), Proto.Port, null, null);
-            bool ok = ar.AsyncWaitHandle.WaitOne(2000) && s.Connected;
-            return ok;
+            return Proto.TryConnect(s, ip, 2000, out _);
         }
         catch { return false; }
     }
@@ -595,22 +591,30 @@ public static class Sender
                 return;
             }
             if (!chunks.TryDequeue(out var ck)) break;
-            var h = handles.GetOrAdd(ck.Index, i => File.OpenHandle(items[i].Full!, FileMode.Open, FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
-            int got = 0;
-            while (got < ck.Len)
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
             {
-                int n = RandomAccess.Read(h, buf.AsSpan(got, ck.Len - got), ck.Offset + got);
-                if (n <= 0) throw new IOException($"{items[ck.Index].Path} got shorter while sending");
-                got += n;
+                var h = handles.GetOrAdd(ck.Index, i => File.OpenHandle(items[i].Full!, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
+                int got = 0;
+                while (got < ck.Len)
+                {
+                    int n = RandomAccess.Read(h, buf.AsSpan(got, ck.Len - got), ck.Offset + got);
+                    if (n <= 0) throw new SourceException($"{items[ck.Index].Path} got shorter while sending");
+                    got += n;
+                }
             }
+            catch (SourceException) { throw; }
+            catch (Exception e) { throw new SourceException($"can't read {items[ck.Index].Path} ({e.Message})"); }
             uint crc = Crc32.HashToUInt32(buf.AsSpan(0, ck.Len));
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
             BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(0), ck.Index);
             BinaryPrimitives.WriteInt64BigEndian(hdr.AsSpan(4), ck.Offset);
             BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(12), ck.Len);
             BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(16), crc);
             c.Out.Write(hdr);
             c.Out.Write(buf, 0, ck.Len);
+            Interlocked.Add(ref ev.DiskTicks, t1 - t0); Interlocked.Add(ref ev.NetTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t1);
             Interlocked.Add(ref ev.Done, ck.Len);
             if (remaining.AddOrUpdate(ck.Index, 0, (_, v) => v - 1) == 0 && handles.TryRemove(ck.Index, out var done)) done.Dispose();
         }
@@ -679,6 +683,35 @@ public static class Receiver
     {
         foreach (var kv in Parked)
             if (ReferenceEquals(kv.Value.p, p) && !kv.Value.ev.Paused) Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", kv.Key), ("on", false)));
+    }
+
+    public static bool IsParked(string xfer) => Parked.ContainsKey(xfer);
+
+    /// <summary>
+    /// The link broke (v0.2.3): everything is kept and the card waits for the sender, who goes on by itself over the
+    /// next link. Only after 2 minutes without it does the card say Interrupted.
+    /// </summary>
+    static void Hold(Incoming inc, string why)
+    {
+        if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
+        Active.TryRemove(inc.Xfer, out _);
+        Interlocked.Decrement(ref Node.ActiveBulk);
+        foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
+        Resume.SaveIn(inc);
+        var ev = inc.Ev;
+        Dbg.Log("xfer", $"the link with {inc.Peer.Name} broke at {Fmt.Size(Interlocked.Read(ref ev.Done))} ({why}): waiting for it to go on");
+        ev.SetPaused(false); ev.StartMs = 0;
+        Parked[inc.Xfer] = (inc.Peer, ev);
+        ev.Status = $"Waiting for {inc.Peer.Name}…"; ev.Detail = "";
+        History.Touch(); Ui.Run(ev.RaiseAll);
+        Node.Bg(() =>
+        {
+            for (long until = Proto.NowMs() + 120_000; Proto.NowMs() < until && Parked.TryGetValue(inc.Xfer, out var q) && ReferenceEquals(q.ev, ev);) Thread.Sleep(1000);
+            if (!Parked.TryGetValue(inc.Xfer, out var pk) || !ReferenceEquals(pk.ev, ev) || ev.Paused || !Parked.TryRemove(inc.Xfer, out _)) return;
+            ev.Status = "Interrupted: " + why; ev.Detail = $"kept {Fmt.Size(Interlocked.Read(ref ev.Done))}; you'll be asked to continue";
+            ev.EndMs = Proto.NowMs(); ev.StartMs = ev.EndMs; ev.Ok = false; ev.Finished = true;
+            History.Touch(); Ui.Run(ev.RaiseAll);
+        }, "xfer-hold");
     }
 
     /// <summary>All streams stopped because of a pause: keep everything and wait for Resume.</summary>
@@ -792,7 +825,7 @@ public static class Receiver
             inc.Ev = reuse ?? new TransferItem(xfer, false, title, total, count);
             inc.Ev.PeerId = p.Id;
             inc.Ev.Names = names.Take(200).ToList();
-            if (reuse != null) { reuse.SetPaused(false); reuse.PausedMs = 0; reuse.PauseStart = 0; Interlocked.Exchange(ref reuse.Confirmed, -1); }
+            if (reuse != null) { reuse.SetPaused(false); reuse.Status = "Receiving"; reuse.PausedMs = 0; reuse.PauseStart = 0; Interlocked.Exchange(ref reuse.Confirmed, -1); }
             Interlocked.Exchange(ref inc.Ev.Done, total - need);
             Interlocked.Exchange(ref inc.Ev.Skipped, total - need);
             if (skip.Count > 0) inc.Ev.Detail = $"{skip.Count} already there, skipped";
@@ -875,14 +908,19 @@ public static class Receiver
                     return;
                 }
                 if (len < 0 || len > buf.Length) throw new IOException($"bad chunk length {len}");
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 c.In.ReadExactly(buf, 0, len);
+                long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Crc32.HashToUInt32(buf.AsSpan(0, len)) != sum) throw new IOException("checksum mismatch");
                 if (!inc.Files.TryGetValue((int)idx, out var f)) throw new IOException($"unknown file {idx}");
-                RandomAccess.Write(f.Handle!, buf.AsSpan(0, len), off);
+                try { RandomAccess.Write(f.Handle!, buf.AsSpan(0, len), off); }
+                catch (ObjectDisposedException) { throw; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new SaveException($"can't save {Path.GetFileName(f.Final)} ({e.Message})"); }
+                Interlocked.Add(ref inc.Ev.NetTicks, t1 - t0); Interlocked.Add(ref inc.Ev.DiskTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t1);
                 if (Interlocked.CompareExchange(ref inc.GotData, 1, 0) == 0)
                 {
                     long now = Proto.NowMs();
-                    RouteSwitch.LogChannels(inc.Peer);
+                    RouteSwitch.LogChannels(inc.Peer); Pace.Start(inc.Peer, inc.Ev); JoinWait.Done(inc.Peer, "its file is arriving"); Race.TdlsFor(inc.Peer, inc.Ev);
                     if (inc.Ev.StartMs > 0) inc.SetupMs = now - inc.Ev.StartMs;
                     inc.Ev.StartMs = now; inc.Ev.PausedMs = 0; inc.Ev.PauseStart = 0;
                 }
@@ -899,7 +937,8 @@ public static class Receiver
             // A pause can reach us as a closed stream: give the pause message a moment before calling it a failure.
             if (!inc.Ev.Paused) Thread.Sleep(1500);
             if (inc.Ev.Paused && !inc.Ev.Cancelled) StreamEnded(inc);
-            else Fail(inc, e.Message);
+            else if (e is SaveException || inc.Ev.Cancelled) Fail(inc, e.Message);
+            else Hold(inc, e.Message);
         }
     }
 
@@ -986,6 +1025,7 @@ public static class Receiver
                 var a = asked ? Node.Await("alive:" + inc.Xfer, t, 6000) : null;
                 if (!asked) Node.Pending.TryRemove("alive:" + inc.Xfer, out _);
                 if (a != null && Proto.B(a, "alive")) { Dbg.Log("xfer", $"{p.Name} still has it: waiting on"); since = Proto.NowMs(); continue; }
+                if (a == null) { Hold(inc, $"{p.Name} didn't answer"); return; }
                 Dbg.Log("xfer", $"{p.Name} {(a == null ? "didn't answer" : "no longer has it")}: stopping (the record stays to continue later)");
                 Fail(inc, "Stopped: nothing arrived for 30 s", notifyPeer: asked);
                 return;
@@ -994,9 +1034,10 @@ public static class Receiver
     }
 
     /// <summary>The sender's transfer failed on its side: end this card now (the half-files and the record stay).</summary>
-    public static void Stopped(string xfer, string reason, string who)
+    public static void Stopped(string xfer, string reason, string who, bool again = false)
     {
         if (!Active.TryGetValue(xfer, out var inc)) return;
+        if (again) { Hold(inc, reason.Length > 0 ? reason : "the link broke"); return; }
         Dbg.Log("xfer", $"{who} stopped sending ({reason})");
         Fail(inc, $"Stopped on {who}" + (reason.Length > 0 ? ": " + reason : ""), notifyPeer: false);
     }
