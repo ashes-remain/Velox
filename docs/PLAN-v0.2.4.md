@@ -213,9 +213,13 @@ On a Wi-Fi shared with strangers somebody else may be able to read what goes ove
 **Router picked by hand on a public network** (user): a prompt right at the pick, not when the file is already waiting:
 "Others on this Wi-Fi may be able to read what you send over the router. Wi-Fi Direct or Hotspot is private, and usually faster."
 [Wi-Fi Direct] [Hotspot] and, smaller, [Router anyway].
-- "Router anyway" keeps the golden rule: a pick by hand wins. Remembered for this network, no question at every pick.
+- The three buttons agreed by the user (21:29). "Router anyway" keeps the golden rule: a pick by hand wins. Remembered for this network, no question at every pick.
 - Only buttons for routes this pair can do. Never on a trusted network.
 
-**If only the router works there** (not decided yet, asked 24 Dec): the file-comes-first rule says send, this section says don't. Suggestion: ask "[Send anyway] [Wait]", the only place where a question may hold a file, because a file somebody has read can't be taken back.
+**If only the router works there** (user, 21:29: agreed to a question; he asked whether the file should wait or go on behind it): **the file waits**, the only place where a question holds a file. Sending behind the question would make the question pointless: what a stranger has read can't be taken back.
+- "Only the router works here, and others on this Wi-Fi may be able to read the file." [Send anyway] [Wait]
+- While the question is open, and after [Wait], Velox keeps trying Wi-Fi Direct and the hotspot. The moment one works, the file goes and the question disappears by itself.
+- "Send anyway" counts for this file only. A high-priority notification with sound when Velox isn't on screen.
+- The other way round nothing changes: on a trusted network the file goes at once, questions never hold it.
 
 **MUST, found while planning this:** the Wi-Fi Direct and hotspot passwords also go between the devices over the router (`p2p_ready`, `p2p_join`, `hotspot_join`, `pchs_join`, `route_join`), as plain text. On a public network that gives away the private link's key. Lock them with the keys of section 10, like over Bluetooth. Chat messages too: they're small and use the same connection.
