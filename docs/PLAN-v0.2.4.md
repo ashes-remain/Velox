@@ -46,3 +46,25 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
   - Names in the speed panel are cut ("Dell A", "Supe") with room left below: give each direction its own line, like on the card.
 - Both Wi-Fi cards say they can host Wi-Fi Direct on 5 GHz ("P2P GO on 5 GHz: Supported"), the Dell's too: good news for real Wi-Fi Direct between two PCs (LATER.md). The SuperX's card can't hold a second Wi-Fi connection ("Secondary STAs: 0"), so a PC without a cable does have to leave its router to join.
 - Cosmetic: "this PC: Wi-Fi on Velox · Velox-SuperX_HS" shows the profile's name instead of the network's.
+
+## 4. SuperX ↔ Red Magic, test 15, all routes (user, 24 Dec 07:53-07:56, the phone's log only), 2 min 22 s with the join
+
+| Route | SuperX → Red Magic | Red Magic → SuperX | Note |
+|---|---|---|---|
+| Router | 26.9 MB/s | 27.9 MB/s | TDLS asked for, no gain (24.7 / 29.9): no direct link with this PC |
+| Wi-Fi Direct (Red Magic hosts) | **117** | **87.3** | channel 36; test 13 last night: 75.0 / 56.7 with the SuperX's own hotspot on at the same time |
+| SuperX hotspot | 91.9 | 73.3 | measured too low, see below; test 13: 106 / 97.1 |
+
+**Passed:**
+- The full-screen message came after 5.2 s (75 s in 0.2.2). The button opened the phone's normal Wi-Fi page (`WifiSettingsActivity`). On the hotspot 21.0 s after the start, by the user's own tap.
+- **The phone's search works again:** Android's list was 377 s old at the start and fresh (0 s) at 10.1 s, with the hotspot in it, without turning Wi-Fi off and on. So letting go of the Wi-Fi lock helps (v0.2.3, section 13).
+- The right PC recognised, the result sent over the hotspot, the group gone in 0.1 s.
+
+**To fix:**
+- **The hotspot's number is unfair: one bad round decided it.** 8 streams got one counted round (21.2 up / 80.4 down), 16 streams two (65.5 and 81.0 up). During that bad round the phone was still in Wi-Fi settings: Velox came back on screen at 07:56:03.1, the round had just ended, and the speed rose from then on (65, 81, down to 104). The settings page searches for networks the whole time it's open, which very likely takes the radio away. Not proven, but it fits to the second.
+  - Minimum: after a join by hand, wait with the first counted round until Velox is on screen again (15 s at most), and say so: "Joined. Come back to Velox".
+  - Bigger picture: a round that falls far under the others is measured once more instead of counted. Otherwise any hiccup (a notification, another app) still decides which stream count files use from then on.
+- **The last round (8 streams) was left out** on the phone's side: it ran out of its time limit. The order must always be complete: 8, 16, 16, 8.
+- **The hotspot came into view at 10.1 s, 5 s after the message.** Ask Android again the moment it's seen, now with its address, so it may still join by itself behind the message.
+- **"SuperX isn't connected" in "Both logs":** pressed right after the test, while the phone was between two networks. Wait up to 20 s for the connection before giving up, and say "waiting for SuperX…".
+- TDLS on the SuperX is answered: its driver doesn't do it when a phone asks. Remembered per driver version, as planned.
