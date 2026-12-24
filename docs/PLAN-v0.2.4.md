@@ -2,6 +2,8 @@
 
 The single source for v0.2.4. Started 24 Dec 2026 while testing v0.2.3-beta. **Status:** notes only, nothing is built until the owner says "build". Rhythm agreed 24 Dec, 07:16: one build a day, two at most, tested through the day in between.
 
+**Order (user, 25 Dec 02:52): the faults found with the OnePlus and the realme come first (sections 14 and 15, the MUST points).**
+
 ## 1. First things on 0.2.3 (user, 24 Dec 07:19)
 Passed: updating the phone (downloaded once, still there after allowing installs), the offer to delete old downloads, the note about saved hotspots, and **the Wi-Fi button opens the phone's usual Wi-Fi page** (the join message uses the same function).
 - Still to test: 0.2.3's own updater. This update was run by 0.2.2's.
@@ -278,7 +280,11 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 
 - **Passed:** first time on Android 17; the self-check; the update sent phone to phone; TDLS; Wi-Fi Direct both ways in 0.3 and 0.6 s (test 20).
 - **MUST: the Red Magic can't join the OnePlus's group as ordinary Wi-Fi.** Velox's own join failed in 3.5 s, and by hand it fails right after the password (user: "couldn't connect at all"). The password is right: Wi-Fi Direct's own connect used the same one. The OnePlus's group offers WPA2 and WPA3 together (`RSN-SAE+PASN`, `RSNO`); the S9's and the realme's only WPA2, and those were joined. Very likely the reason, not proven.
-  - Fix: on Android 16+ (API 36) the host asks for plain WPA2: `WifiP2pConfig.Builder.setPccModeConnectionType(PCC_MODE_CONNECTION_TYPE_LEGACY_ONLY)`. Log the security of every group.
+  - Checked in Android's documentation (25 Dec 02:52): `PCC_MODE_CONNECTION_TYPE_LEGACY_ONLY` = the host offers WPA2 only; `LEGACY_OR_R2` = "WPA3-Personal Compatibility Mode", WPA2 and WPA3 at once (what the OnePlus's group shows); `R2_ONLY` = WPA3 only. The first and last can be asked for since Android 16 (API 36).
+  - It isn't every mix: the SuperX's hotspot offers WPA2 and WPA3 too (`RSN-PSK+SAE`) and the Red Magic joins it each time. It's the new kind (`RSNO`).
+  - **Keep up, not only step back (user: "Can't we keep up?"): the newest security both sides have.** Each phone says in its card what it can do (`isWiFiDirectR2Supported`, `isPccModeSupported`). Both can and join with Wi-Fi Direct's own connect → the new one stays on. One can't, a PC joins, or the join as ordinary Wi-Fi is needed → the host opens the group with WPA2 (`LEGACY_ONLY`). A join that fails on security → the host reopens the group with WPA2 once, by itself, before anyone sees a password. Log the security of every group (`WifiP2pGroup.getSecurityType`).
+  - WPA2 here is still encrypted (AES), with a random password.
+  - Test before the build: OnePlus ↔ Dell, Wi-Fi Direct with the OnePlus hosting. The Dell joins as ordinary Wi-Fi with WPA2 too: if it fails the same way, it's the OnePlus's group; if it gets in, it's the Red Magic.
   - Bigger: a join by hand that fails twice isn't asked for again; the other phone hosts.
 - **MUST: "Skip" ends the whole route.** It should go on to the other host: the OnePlus joined the Red Magic's group in 0.6 s, but the hotspot test never got there. The log also says "skipped by you" when it was skipped on the other phone.
 - **MUST, proven: the line "Waiting for Eyad RM11 to join…" came and went 5 times (01:22:02-01:22:31).** The "it's over" message of a wait is repeated 6 times (after 0, 1.5, 4.5, 9.5, 17.5, 27.5 s), and the next wait had the same network name, so `Routes.onRemoteJoin` ended the new one: `|| remoteJoin.value?.second == ssid`. With a wait number (`wid`), only the number counts.
