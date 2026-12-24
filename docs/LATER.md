@@ -16,6 +16,9 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
   - **An on/off switch in Settings if it may cost speed (owner, 24 Dec 21:45).** Measured first, on every device: if it costs nothing noticeable, there's no switch.
   - **Off on one device = off for the transfer (owner, 24 Dec 22:29).** On is the default, so "off" was chosen for a reason, for example an older phone without hardware for it. Modern devices stay on and never need switching for it.
   - **Then it's said, without a question:** "Not encrypted: encryption is off on Huawei P30 Pro" in the chat before sending and on the transfer card. Encrypted ones show a small lock.
+  - **In steps, not one big build (owner, 24 Dec 22:32), like the route brain:** 1. the gate, the keys, the locked passwords (v0.2.4). 2. The chat messages. 3. The files, one route after the other. 4. The switch and the warning. Each is tested before the next.
+  - **How a device knows (owner, 22:32): over Bluetooth.** One bit in the beacon says on or off, so it's known before anything connects and nobody is asked. At the connection the signed answer counts.
+  - **The warning only shows on the device that has it on:** a yellow triangle, "This route is not encrypted". The other one isn't bothered. Three looks drawn on 24 Dec (triangle in the header, strip under the header, line on the file's card); not picked yet.
   - The "off" has to be signed with the device's key (v0.2.4, section 10). Otherwise a stranger in between could claim it's off.
   - Suggested, not decided: the measurement sets the default by itself, so a device that's too slow for it starts with off and nobody has to know why. ChaCha20 is the usual way on devices without AES hardware: measure it too.
   - The gate, the keys and the locked passwords stay on whatever the switch says, as they cost no speed.
