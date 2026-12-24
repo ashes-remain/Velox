@@ -68,3 +68,9 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
 - **The hotspot came into view at 10.1 s, 5 s after the message.** Ask Android again the moment it's seen, now with its address, so it may still join by itself behind the message.
 - **"SuperX isn't connected" in "Both logs":** pressed right after the test, while the phone was between two networks. Wait up to 20 s for the connection before giving up, and say "waiting for SuperX…".
 - TDLS on the SuperX is answered: its driver doesn't do it when a phone asks. Remembered per driver version, as planned.
+- **MUST: the Red Magic didn't go back to the router after the test (user, 07:59): he had to connect it by hand.** That also explains "SuperX isn't connected" in the log: it was true.
+  - The PC closed its hotspot 0.2 s after the result, the phone's Wi-Fi went away at 07:56:17.4 and nothing came up again in the log. Last night (04:48, 04:55) the same phone was home by itself in about 6 s.
+  - Suspect, not proven: the Wi-Fi lock again. Velox takes it back when the test goes on (07:55:51) and keeps it while it's on screen, so Android searches less, just when it has to find the router. The same lock hid the hotspots (v0.2.3, section 13).
+  - Fix: no Wi-Fi network → let go of the lock at once and ask for a search, take it back when the phone is on a network again. Log how long it took and who brought it back.
+  - Not home after 10 s → a line on the phone with a button: "Not back on Outlet-plus_5G yet. [Open Wi-Fi]". The one from 0.2.3 ("You're still on …") only shows while the phone is on the hotspot, not when it's on nothing at all.
+  - An app can't make Android reconnect any more; it can only help it search and ask the user.
