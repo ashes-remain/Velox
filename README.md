@@ -104,7 +104,7 @@ Every release lists what's **Done**, what's **Planned**, and its **Known limitat
 
 - **iOS:** Velox for iPhone and iPad, with the same chat history and resume.
 - **v0.2:** a capability-based route picker (both devices share which bands and channels they support, Velox predicts the best Wi-Fi Direct channel, checks it, and learns per pair) and Bluetooth beacon upgrades.
-- Later: an installer for Windows, sending to several devices at once, and more.
+- Later: sending to several devices at once, and more. Windows stays one portable `.exe`, no installer.
 
 ## For developers
 

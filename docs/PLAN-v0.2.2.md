@@ -115,7 +115,7 @@ Problems:
 ## 13. PC: start with Windows from one fixed copy, and the tray (user's design, 23 Dec)
 Today (checked in code): the PC app is portable only. It runs from wherever the exe is, never copies itself anywhere, has no tray icon and nothing that starts it with Windows.
 
-**No installer (not yet).** Velox stays a portable exe that runs from anywhere, as now. No Start menu entry, no "installed apps" entry, no setup screen.
+**No installer** (decided for good on 24 Dec). Velox stays a portable exe that runs from anywhere, as now. No Start menu entry, no "installed apps" entry, no setup screen.
 
 **Start with Windows: one fixed copy**
 - A switch "Start with Windows (in the tray)" in Settings, off by default.
