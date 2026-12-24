@@ -440,7 +440,13 @@ On the SuperX, Router was refused for the RM11: "not on the same Wi-Fi network".
 The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the router it would have been about 4 min.
 
 - **RULE (user, 04:37): the question appears in both chats, on both devices.** It's easy to miss: today only the sending device has it, as a box at the bottom of its chat. Whoever answers first decides for both; it disappears on the other ("Answered on SuperX: Switch").
-- *Proposed, waiting for the user's yes:* with Velox not on screen, [Switch] also sits in the transfer's own progress notification (no extra one, no sound). The home rows stay as decided on 23 Dec (section 9): no route questions there.
+- **RULE (user, 04:43): the faster-route question is a high-priority notification WITH sound.** "It would save a lot of time and it's not disturbing at all." The one exception to "notifications make no sound".
+  - Its own pop-up notification with [Switch] [Keep], on both devices, when that chat isn't on screen (with the chat open, the box there is enough). Text: "Hotspot is about 4× faster (97 against 24 MB/s)".
+  - Answered on either device, or the file is done → gone from both.
+  - Sound once per transfer; if it asks again after "Keep" (2 min), without sound. The phone's silent mode and Do Not Disturb are respected.
+  - Android: a new channel "Questions" with high importance (an existing channel can't be made louder later). PC: a Windows notification with the same two buttons and its sound.
+  - All other notifications stay silent. *Asked the user:* the same sound for "Join this hotspot", where the file or test really stands still?
+- The home rows stay as decided on 23 Dec (section 9): no route questions there.
 - The time from tap to moving was 47 s, nearly all of it the join: the file stood still meanwhile. By section 16 it would have kept going over the router (about 1 GB in that time).
 - The naming works: "Velox-SuperX_HS" had no old password on the phone, and it was joined at the first try.
 - Open: does the hotspot close about 5 min after the transfer (check from inside Windows' Mobile hotspot page)?
