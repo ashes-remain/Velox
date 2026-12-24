@@ -121,7 +121,7 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **Reviewer: one log line never arrived** (once on each side, both while the phone changed networks: 07:55:29, 07:56:50). A line written into a connection that's just dying counts as sent. Send the last 10 again after a reconnect; the numbers already sort out doubles. Lines between two PCs have no number yet (`PcPc.Say`): give them one.
 
 ## 8. Logs belong to the chat they're copied from (user, 24 Dec 08:13)
-"Once I'm inside the chat between two devices, I should be able to copy the whole log of these two devices only." Outside any chat: the whole thing.
+"Once I'm inside the chat between two devices, I should be able to copy the whole log of these two devices only." All devices together: from Settings (08:16).
 
 **Today:** "Both logs: everything" takes both devices' complete logs, so SuperX + Red Magic also brings the SuperX's tests with the Dell. Log lines don't say which device they're about (`Dbg.Log(tag, msg)`). With no chat open, the PC's menu entries do nothing at all (`_peer == null` → return).
 
@@ -131,9 +131,10 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - Lines about any other device are left out. One line says so: "Left out: 214 lines with Dell AIO". If a file or a test with a third device ran at the same time, its start and end stay, because it explains a slow speed.
 - A line Velox can't place stays in. Never drop one silently.
 
-**Outside the chats:** "All logs": this device's whole log and the whole log of every device that's connected now, one part per device, those that don't answer named.
-- PC: a click on the empty space under the device list closes the open chat (Esc too). A message being typed stays there for next time, and a running file or test goes on. The menu then reads "All logs" instead of "Both logs".
-- Phone: the home screen is already outside the chats; "All logs" goes into Settings, the home screen stays clean.
+**All devices together: only in Settings, on Android and Windows (user, 08:16; simpler, replaces the click on the empty space and Esc).**
+- Settings → "Copy all logs": this device's whole log and the whole log of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as in a chat (Copy again, Show the file, Send it…).
+- The chat's menu stays as it is now, only for its two devices.
+- PC with no chat open: the log entries in "More" do nothing today, so they don't show then.
 
 **How:** every line gets the other device's ID when it's written: from the thing being done (`AsyncLocal` on the PC, the coroutine's context on the phone), so ~400 log calls don't have to be changed one by one. Saved in the log file too. `log_req` carries "with": the asking device's ID, and the answer is already filtered on the other side.
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
