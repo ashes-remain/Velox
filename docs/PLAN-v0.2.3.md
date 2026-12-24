@@ -405,7 +405,8 @@ The user picked Router on the Dell while it was on the SuperX's hotspot; nothing
   - It really was on: Windows told Velox "on" (04:18:25), its address 192.168.137.1 was there, the phone saw SuperX_HS on the air, joined it and moved 106 MB/s over it.
   - Velox didn't start it then: every start in the code writes "[hotspot] sharing …" first, and there's no such line between 03:34 and 04:19.
   - 192.168.137.1 is there in every log since 03:36 (03:51, 04:18, 04:21, 04:23).
-  - **Most likely (not proven): it's the one Velox left on at 03:31:45 (sections 20 and 22) and it never went off; the settings page was wrong.** That would also explain "closed by itself after 1 minute" at 03:54, which Windows normally does after 5. To prove: page says Off while `ipconfig` shows 192.168.137.1.
+  - **SOLVED (user, 04:28): Windows' settings show an old state.** The main settings page said Off; opening the Mobile hotspot page showed On. So it never went off: it's the one Velox left on at 03:31:45 (sections 20 and 22), and "closed by itself after 1 minute" at 03:54 was most likely the same old display.
+  - When asking for the state in a test: always from inside the Mobile hotspot page, not from the page above it.
   - Fix: after every stop, check that the hotspot's address is really gone (up to 5 s), stop again if not, and log it. Don't trust one source: log Windows' answer and the address together, at each start, stop, test start and app start.
   - Picking Router with every device must leave no Velox hotspot on, also after a restart of Velox.
 - The first line said so ("Your Windows Mobile Hotspot is on … turn it off for full speed") but it's lost in the log. Put it in the test's card.
