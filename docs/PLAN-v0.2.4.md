@@ -147,3 +147,13 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **How:** every line gets the other device's ID when it's written: from the thing being done (`AsyncLocal` on the PC, the coroutine's context on the phone), so ~400 log calls don't have to be changed one by one. Saved in the log file too. `log_req` carries "with": the asking device's ID, and the answer is already filtered on the other side.
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
 - A 0.2.3 device doesn't know "with" and sends everything: said in the text.
+
+## 9. The battery in the logs (user, 24 Dec 08:20: "how am I going to send you the battery consumption?")
+**Already there since 0.2.2:** one `[battery]` line for every full hour on the phone, and a daily total. All hours so far are 0.2.2 on the Red Magic, screen mostly on, during tests: Velox about 6.0 of 307 mAh, 8.1 of 294, 17.8 of 456, 2.4 of 357 = roughly 1 to 4 % of what the phone used. Not measured yet: a night of doing nothing on 0.2.3.
+
+**Missing, for "All logs: last hour":**
+- The hour that's running: only full hours are written, and a restart or an update throws the started one away. Write the hour so far whenever a log is copied, and when Velox closes.
+- Velox's share is an estimate from fixed figures (checks, beacon, CPU awake). Files and the Wi-Fi locks aren't in it: count the minutes of both and write them next to it. Say "without files" as long as they aren't in the sum.
+- A PC with a battery (SuperX): "battery 82 % → 74 %, unplugged 60 min" per hour. Windows gives the charge, not a share per app.
+- While charging, the phone's own use isn't known: that stays, and the line says so.
+- Android's own figure for Velox can't be read by an app: a screenshot of Velox's battery page stays the cross-check.
