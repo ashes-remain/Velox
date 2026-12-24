@@ -4,7 +4,7 @@ The single source for v0.2.3. Started 23 Dec 2026 while testing v0.2.2-beta. **S
 
 ## Carried over from v0.2.2
 - Before a test on a PC without a cable: ask whether to stay on Wi-Fi Direct if it wins.
-- Back to the router after 10 idle minutes.
+- Back to the router after 5 idle minutes (section 25; was 10).
 - Once per device: offer to clean up old saved hotspots.
 - Numbered mirrored log lines.
 
@@ -451,5 +451,5 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 - The naming works: "Velox-SuperX_HS" had no old password on the phone, and it was joined at the first try.
 - **The hotspot didn't close (user, 04:44, log): still on 7 min after the transfer, no attempt in the log.** Not a fault but 0.2.2's rule: a link stays open while Velox runs when nobody lost the internet (`Watch`, `CloseWhenIdle`); 5 minutes only when someone did. (Claude had told the user 5 min: wrong.)
   - By the user's wish of 03:56 ("I prefer it to be closed after using it, because it solves a lot of problems") this rule goes. New: after a test at once; after a transfer when nothing was sent for a while. The route picked by hand stays picked, the link is made again with the next file.
-  - *How long, waiting for the user:* proposed 3 min (instead of the 10 min in "Carried over"), so a second file right after the first needs no new join.
-  - One line when it closes: "Hotspot closed: nothing sent for 3 min".
+  - **DECIDED (user, 04:46): 5 minutes after the last file or message, when both devices have internet.** Replaces the 10 min in "Carried over". Someone is offline because of the link → sooner; *proposed:* 1 min, no warning card needed then.
+  - One line when it closes: "Hotspot closed: nothing sent for 5 min".
