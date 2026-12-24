@@ -134,12 +134,15 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **All devices together: one more entry in the same menu, on Android and Windows (user, 08:17; final, replaces Settings and the click on the empty space).**
 1. Both logs: latest test (these two devices)
 2. Both logs: everything (these two devices)
-3. **All logs: all devices** (new, right under them): this device's whole log and the whole log of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as the others (Copy again, Show the file, Send it…).
+3. **All logs: last 12 hours** (new; user, 08:22, for the battery overnight. My suggestion, waiting for his yes: it takes the place of "All logs: all devices", so the menu stays at four): the last 12 hours of this device and of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as the others (Copy again, Show the file, Send it…).
+   - Read from the log files, not from the lines in memory: after a restart only the last 1500 lines are loaded, a day of testing can be more.
+   - Not cut at an update, as a night may cross one: "Velox started again" gets the version in it.
+   - On top of each phone's part, the battery: one row per hour (screen on/off, charging, Velox's estimate, files, the phone's total) and the sum of the hours that weren't charging.
 4. **All logs: last hour** (new, at the bottom; user, 08:19): the same as 3, but only the last 60 minutes, and only this version.
    - Counted back from the tap, on each device by its own clock (`log_req` says "60 minutes", not a time of day).
    - A test or a file that was already running at that moment is taken from its beginning, so nothing starts in the middle.
    - Updated within the hour → it starts at the update. Another device on another version: its version stands at the top of its part.
-   - No own time to pick: that would be one more question every time, and 3 has everything older.
+   - No own time to pick: that would be one more question every time, and 3 goes further back.
 - **Removed from the menu (user, 08:19 "agree with your suggestion to remove all three"): 60 s endurance, Copy debug log, Export history**, on Android and Windows, with their code (`OnEndurance`, `runEndurance`, the endurance card, `OnExport`, `historyText`). The speed records Auto uses stay.
 - Nothing new in Settings.
 - PC with no chat open: 1 and 2 do nothing today, so only 3 and 4 show then.
