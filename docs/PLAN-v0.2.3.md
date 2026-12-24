@@ -489,12 +489,12 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 
 | Step | 04:35 (moving the file) | 04:51 (picked by hand) |
 |---|---|---|
-| Hotspot up, the phone told | 3.4 s | 3.5 s |
+| Hotspot up, the phone told | 2.2 s | 2.2 s |
 | Quiet part: scan, then Android's automatic join | 16 s (6 s scan, 10 s automatic), found nothing | none: Velox wasn't on screen, so the pop-up came at once |
 | Pop-up until the phone leaves the router | 23.5 s | 3.5 s |
 | Changing networks, checking it's the right PC | 1.6 s | 4 s |
 
-  - Not Android's approval question: the automatic join never found the hotspot (network list 241 s old, section 13), and the phone was joined from Velox's own pop-up both times. The 23.5 s are the user's time in the first case: finding the hotspot, a new name for this phone. The second time the phone already knew it.
+  - Not Android's approval question: the automatic join never found the hotspot (network list 241 s old, section 13), and the join came only after Velox's own pop-up. In the first case the 23.5 s are mostly the user finding and joining the hotspot by hand; the second time the phone had just used it.
   - Whether the phone joined by itself or by the user's tap the second time isn't in the log: section 13, point 6 covers that.
   - Odd result: with Velox on screen the join is 16 s slower than without. Section 13 (ask Android at once, scan meanwhile) takes the 6 s away. *Proposed:* still not seen after 5 s → the pop-up, while Android keeps trying behind it.
 - The review's 04:55:45 line is 2 min after the transfer, 5 s after Back to router: fits "a given-up connection attempt", not the file.
