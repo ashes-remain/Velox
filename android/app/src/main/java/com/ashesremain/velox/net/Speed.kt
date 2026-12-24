@@ -17,6 +17,11 @@ object Speed {
     private val payload = ByteArray(1 shl 20).also { Random.nextBytes(it) }
 
     // ---------- server side ----------
+    /** One clock for all streams of a measurement (v0.2.3): the first byte of any to the last byte of any. */
+    private class Clock { var first = 0L; var last = 0L; var at = now() }
+    private val clocks = java.util.concurrent.ConcurrentHashMap<String, Clock>()
+    private fun clock(run: String): Clock? { if (run.isEmpty()) return null; clocks.entries.removeAll { now() - it.value.at > 180_000 }; return clocks.getOrPut(run) { Clock() } }
+
     fun serveSink(c: Proto.Conn, params: JSONObject) {
         try {
             val buf = ByteArray(1 shl 20)
@@ -28,7 +33,11 @@ object Speed {
                 if (first == 0L) first = System.nanoTime()
                 total += n
             }
-            val micros = if (first == 0L) 0 else (System.nanoTime() - first) / 1000
+            val end = System.nanoTime()
+            var micros = if (first == 0L) 0 else (end - first) / 1000
+            clock(params.optString("run"))?.let { k -> synchronized(k) {
+                if (first != 0L) { if (k.first == 0L || first < k.first) k.first = first; if (end > k.last) k.last = end; micros = (k.last - k.first) / 1000 }
+            } }
             c.out.writeLong(total); c.out.writeLong(micros); c.out.flush()
         } catch (_: Exception) {} finally { c.close() }
     }
@@ -91,7 +100,8 @@ object Speed {
         // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
         // Measured the way transfers run: always 8 streams in a quick test (old "best" counts were often noise).
         val first = 8
-        val secs0 = if (route == "router") 3 else 4
+        // A deep test's first round only warms the link up: 2 s each way (v0.2.3; was 3-4).
+        val secs0 = if (deep) 2 else if (route == "router") 3 else 4
         // A new link starts slow (Wi-Fi rate, TCP ramp-up): a warm-up second first, not counted. Before calling a
         // link dead, knock a few times and log exactly why it doesn't answer.
         if (route != "router") {
@@ -113,7 +123,9 @@ object Speed {
         SpeedState.line("$label: measuring upload, then download (about ${secs0 * 2 + 2} s)…")
         val u0 = upload(ip, secs0, first, factory)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
-        val d0 = download(ip, secs0, first, factory)
+        var climbing = false; var prev = 0.0
+        val d0 = download(ip, secs0, first, factory) { v -> climbing = prev > 0 && v > prev * 1.15; prev = v }
+        if (deep && climbing) { Dbg.log("test", "$label: still speeding up, one second more"); upload(ip, 1, first, factory); download(ip, 1, first, factory) }
         up = u0; down = d0; bestN = first
         // A quick test: this one round is the result (Velox sends with 8 streams unless a deep test proved 16).
         if (!deep) {
@@ -123,7 +135,11 @@ object Speed {
         // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
         SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
-        if (maxOf(u0, d0) < 120) { SpeedState.line("$label: a slow link, so one round is enough"); return Triple(up, down, first) }
+        if (maxOf(u0, d0) < 120) {
+            SpeedState.line("$label: a slow link, so one full round is enough")
+            val u = upload(ip, 4, first, factory); val d = download(ip, 4, first, factory)
+            return if (u > 0 || d > 0) Triple(u, d, first) else Triple(up, down, first)
+        }
         // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link) and memory
         // to spare; the weaker device decides. Otherwise 8, measured twice.
         val try16 = allow16()
@@ -185,6 +201,7 @@ object Speed {
 
     fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val run = java.util.UUID.randomUUID().toString().take(12)
         // If the other side's count never comes back, what we sent (and for how long) still says the link works.
         val sent = AtomicLong(0); val sentMicros = AtomicLong(0)
         val socks = mutableListOf<java.net.Socket>()
@@ -194,7 +211,7 @@ object Speed {
             thread(isDaemon = true) {
                 var w = 0L; var t0 = 0L
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs), factory, 3000)
+                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run), factory, 3000)
                     synchronized(socks) { socks += c.socket }
                     try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
                     t0 = System.nanoTime()
@@ -232,12 +249,12 @@ object Speed {
         ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(),
         sampler: ((Double) -> Unit)? = null
     ): Double {
-        val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
+        val bytes = AtomicLong(0)
+        val firstAll = AtomicLong(Long.MAX_VALUE); val lastAll = AtomicLong(0)
         val socks = mutableListOf<java.net.Socket>()
         val dog = watchdog(socks, secs * 1000L + drainMs() + 2000)
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
-                var first = 0L
                 try {
                     val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory, 3000)
                     synchronized(socks) { socks += c.socket }
@@ -247,17 +264,13 @@ object Speed {
                     while (true) {
                         val n = c.inp.read(buf)
                         if (n < 0) break
-                        if (first == 0L) first = System.nanoTime()
+                        val t = System.nanoTime()
+                        firstAll.updateAndGet { minOf(it, t) }; lastAll.updateAndGet { maxOf(it, t) }
                         bytes.addAndGet(n.toLong())
                         if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
                     }
                     c.close()
-                } catch (_: Exception) {
-                } finally {
-                    // Counted even when the stream ends badly: what arrived, arrived.
-                    val us = if (first == 0L) 0 else (System.nanoTime() - first) / 1000
-                    synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
-                }
+                } catch (_: Exception) {}     // what arrived, arrived: it counts, also when the stream ends badly
             }
         }
         if (sampler != null) {
@@ -271,7 +284,8 @@ object Speed {
         }
         ts.forEach { it.join() }
         dog.interrupt()
-        return if (maxMicros.get() <= 0) 0.0 else bytes.get() * 8.0 / maxMicros.get()
+        val us = (lastAll.get() - firstAll.get()) / 1000
+        return if (bytes.get() <= 0 || us <= 0) 0.0 else bytes.get() * 8.0 / us
     }
 
     fun tcpRttMs(ip: String, factory: SocketFactory = SocketFactory.getDefault()): Double {
@@ -359,6 +373,16 @@ object SpeedState {
     /** The same lines with the time each happened, for the timeline log. */
     val stamped = MutableStateFlow<List<Pair<Long, String>>>(emptyList())
 
+    /** Lines from the other device carry a number: one that comes twice counts once. */
+    private val lastNo = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun fresh(p: Peer, run: String, no: Int): Boolean {
+        if (no <= 0) return true
+        val old = lastNo[p.id]; val seen = if (old != null && old.startsWith("$run#")) old.substringAfter('#').toInt() else 0
+        if (no <= seen) return false
+        if (no > seen + 1 && seen > 0) Dbg.log("test", "${p.name}: ${no - seen - 1} log line(s) never arrived")
+        lastNo[p.id] = "$run#$no"; return true
+    }
+
     private fun keep(s: String) {
         lines.value = (lines.value + s).takeLast(400)
         stamped.value = (stamped.value + (now() to s)).takeLast(400)
@@ -386,12 +410,15 @@ object SpeedState {
     private val endedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** The other device's test ended (its result, or its test_end message). */
-    fun remoteEnded(p: Peer) { endedAt[p.id] = now(); if (remote.value == p.id) remote.value = null }
+    fun remoteEnded(p: Peer) { Routes.remoteDone(p, "its test ended"); endedAt[p.id] = now(); if (remote.value == p.id) remote.value = null }
 
-    fun remoteLine(p: Peer, s: String, prefix: Boolean = true) {
-        if (s.contains(Logs.DIVIDER)) endedAt.remove(p.id)          // a new test starts over there
+    /** [late]: kept while the connection was down. Such a line is history: it never starts a test here (v0.2.3). */
+    fun remoteLine(p: Peer, s: String, prefix: Boolean = true, late: Boolean = false, left: Int = 0) {
+        if (s.contains(Logs.DIVIDER) && !late) { endedAt.remove(p.id); startedAt = now(); etaAt = 0; Routes.remoteDone(p, "a new test starts") }          // a new test starts over there
         val ended = now() - (endedAt[p.id] ?: 0L) < 20_000
-        if (!running.value && !ended) {
+        if (left > 0) eta(left)
+        if (s.startsWith("Joined") || s.contains("measuring", true)) Routes.remoteDone(p, "it says \"${s.take(40)}\"")
+        if (!running.value && !ended && (!late || remote.value == p.id)) {
             if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList(); stamped.value = emptyList() }
             remoteAt = now(); linesFor = p.id
         }
@@ -435,9 +462,12 @@ object SpeedState {
         line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
-        p.add(ResultEvent.from(j, lines.value, p))
-        running.value = false
+        if (route1(j) != "current") Mover.forget(p)
+        p.add(ResultEvent.from(j, lines.value, p, there = p.plat == "windows"))
+        running.value = false; etaAt = 0
     }
+
+    private fun route1(j: JSONObject) = if (j.optString("verdict").startsWith("Current link")) "current" else ""
 
     /** The latest result per route with the PC (its table, so both show the same "best"). */
     val tables = MutableStateFlow<Map<String, JSONArray>>(emptyMap())
@@ -466,11 +496,16 @@ object SpeedState {
     const val LIMIT_MS = 90_000L
     /**
      * v0.2.0 deep test (every test the user starts): aims to finish. It waits while progress shows and gives up after
-     * ~20 s with nothing happening; typically 3–4 minutes, with a hidden 6-minute safety net.
+     * ~20 s with nothing happening; typically 3–4 minutes, with a hidden 10-minute safety net (everything is tried).
      */
-    const val DEEP_MS = 360_000L
+    const val DEEP_MS = 600_000L
     const val IDLE_MS = 20_000L
     @Volatile var startedAt = 0L
+    /** About when the running test (here or there) will be done: "about N min left" and the filling row at home. */
+    @Volatile var etaAt = 0L
+    fun eta(secs: Int) { etaAt = now() + secs * 1000L }
+    fun leftText(): String { val s = ((etaAt - now()) / 1000).coerceAtLeast(0); return if (etaAt == 0L) "" else if (s < 45) "nearly done" else "about ${(s + 30) / 60} min left" }
+    fun part(): Float { val a = (now() - startedAt).coerceAtLeast(0); val l = (etaAt - now()).coerceAtLeast(4_000); return if (startedAt == 0L) 0f else (a.toFloat() / (a + l)).coerceIn(0f, 0.97f) }
     @Volatile var limitSecs = 0
 
     /** The Stop button: ends the test now and undoes what it set up. */
@@ -503,9 +538,10 @@ object SpeedState {
                 Budget.start(if (route == "current") LIMIT_MS else DEEP_MS)
                 if (route != "current") Budget.idle(IDLE_MS)
                 try { PhoneSwitch.runTest(p, route) }
-                catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 6-minute safety limit" }); LiveTest.end() }
+                catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 10-minute safety limit" }); LiveTest.end() }
                 catch (e: Exception) { line("Test failed: ${e.message}") }
-                finally { Budget.finish(); running.value = false; Core.send(p, Proto.obj("t" to "test_end")) }
+                // Behind the last log lines, in the same queue: it can't get there before them, or get lost (v0.2.3).
+                finally { Budget.finish(); running.value = false; etaAt = 0; Core.mirrorMsg(p, Proto.obj("t" to "test_end")) }
             }
             return
         }
@@ -524,12 +560,15 @@ object SpeedState {
                     "deep" to (route != "all")))) { line("Not connected."); running.value = false; return@thread }
             // The PC runs a deep test too: wait while its progress shows (a line in the last 60 s), 6.5 minutes at most.
             val until = now() + DEEP_MS + 30_000
-            var lastSeen = now(); var n = stamped.value.size
-            while (now() < until && running.value && race.value == null && now() - lastSeen < 60_000) {
+            var lastSeen = now(); var n = stamped.value.size; var end = until
+            while (now() < end && running.value && race.value == null && now() - lastSeen < 60_000) {
                 Thread.sleep(250)
                 if (stamped.value.size != n) { n = stamped.value.size; lastSeen = now() }
+                // Someone is being asked to join a network: this clock stands still, as everywhere else.
+                if (Routes.waitingForUser()) { lastSeen = now(); end += 250 }
             }
             if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
+            etaAt = 0
         }
     }
 

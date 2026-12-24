@@ -47,15 +47,17 @@ object LiveTest {
     /** A line as people see it: no stream counts (the debug log keeps them). Null: not shown. */
     fun clean(s: String): String? = if (s.contains("on average:") || s.contains("streams: up")) null else streams.replace(s, "")
 
-    fun begin() = synchronized(legs) {
-        legs.clear(); for (r in listOf("router", "direct", "hotspot")) legs[r] = Leg(r)
+    /** Only the routes this test runs (its first line names them). */
+    fun begin(what: String = "") = synchronized(legs) {
+        val some = if (!what.contains(" only")) emptyList() else listOf("router" to "Router", "direct" to "Wi-Fi Direct", "hotspot" to "otspot").filter { what.contains(it.second) }.map { it.first }
+        legs.clear(); for (r in listOf("router", "direct", "hotspot")) if (some.isEmpty() || r in some) legs[r] = Leg(r)
         current = null; active = true; peerId = SpeedState.linesFor; tick.value = now()
     }
 
     fun end() { synchronized(legs) { active = false; current = null; endedAt = now() }; tick.value = now() }
 
     fun feed(raw: String, remote: Boolean = false) {
-        if (div.containsMatchIn(raw)) { begin(); remoteMeasured = remote; return }
+        if (div.containsMatchIn(raw)) { begin(raw); remoteMeasured = remote; return }
         if (!active) return
         synchronized(legs) {
             routeStart.find(raw)?.let { m -> current = key(m.groupValues[1]); legs[current!!]?.state = "running"; tick.value = now(); return }

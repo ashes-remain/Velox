@@ -678,6 +678,9 @@ object Routes {
 
     /** Skip or Cancel was pressed (here or on the other device) while a join was going on. */
     @Volatile private var joinStopped = false
+    /** Set on a thread that must not bother anyone: a network that needs a tap isn't joined then. */
+    val quietJoin = object : InheritableThreadLocal<Boolean>() { override fun initialValue() = false }
+
     /** Someone is being asked to join a network, here or on the other device: nothing else may run out of time. */
     fun waitingForUser() = manualJoin.value != null || remoteJoin.value != null || dialogUp
     /** Android's own "Connect to …?" is on screen (Velox's screen is paused behind it). */
@@ -765,14 +768,19 @@ object Routes {
         fun secs() = SpeedState.fmt((now() - t0) / 1000.0)
         var ask: Ask? = null
         var asks = 0; var refusedAt = 0L
-        var quietLeft = if (canAsk && Alerts.foreground) 5_000L else 0L
+        var quietLeft = if (quietJoin.get() == true) 20_000L else if (canAsk && Alerts.foreground) 5_000L else 0L
         var dialogMs = 0L
         var last = now(); var popup = false; var lastNote = ""
         var seen: android.net.wifi.ScanResult? = null; var seenSaid = false
         val scans = ArrayDeque(listOf(0L, 5_000L, 15_000L, 30_000L)); var age0 = listAge(wm)
         Dbg.log("join", "$ssid: Velox ${if (Alerts.foreground) "is" else "isn't"} on screen, Wi-Fi lock off, Android's list is ${if (age0 < 0) "empty" else "$age0 s old"}")
+        val quiet = quietJoin.get() == true
+        // Moving by itself never asks anyone anything: not approved yet, or not found by itself, means "not now".
+        if (quiet && (!approved(ssid) || !canAsk || !Alerts.foreground)) throw IllegalStateException("it needs your tap to join $ssid")
         fun showPopup(why: String) {
+            if (quiet) throw IllegalStateException("$ssid wasn't found by itself")
             popup = true
+            other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", false).apply() }
             manualJoin.value = ssid to pass
             Dbg.log("join", "asking you to join $ssid after ${secs()} s ($why); it stays until you're on it, or Cancel")
             if (SpeedState.running.value) SpeedState.line("Join $ssid to test this route (waiting for you, no countdown)")
@@ -785,6 +793,7 @@ object Routes {
             while (!Budget.stopped) {
                 // On it already: by Android's join, by the user's own tap in Wi-Fi settings, or by itself.
                 ask?.let { a -> if (a.got.isDone) { val j = landed(a, a.got.get()); ask = null; Budget.onStop { a.leave() }
+                    if (!popup) other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", true).apply() }
                     Dbg.log("join", "$ssid joined after ${secs()} s by Velox's own request${if (popup) " (behind the message)" else ""}"); return j } }
                 // (After the short pause, Android's own answer wins: closing that request would drop the link it made.)
                 val byHand = alreadyOn(ssid, pc) ?: if (popup) wifiNets().firstOrNull { Proto.net(it.ip) !in before && (!pc || it.ip.startsWith("192.168.137.")) }?.let { bound(it, "joined by hand") } else null
@@ -1084,51 +1093,27 @@ object RouteSwitch {
         return false
     }
 
-    /** Before a send to a PC: ask whether to switch. Waits for the switch (or a no). True if switched. */
-    fun prepare(p: Peer, bytes: Long): Boolean {
-        if (p.plat != "windows") return false
-        val manual = p.manualRoute != null
-        // A route picked by hand is set up before every transfer, whatever its size (the golden rule).
-        if (!manual) {
-            if (bytes < ASK) return false
-            if (p.activeRoute != null) return false
-            if (!Core.ctx.prefs().getBoolean("auto_route", true)) return false
-        } else if (p.activeRoute != null && p.activeRoute == p.manualRoute) return true
-        var force = ""
-        repeat(10) {
-            val f = CompletableFuture<JSONObject>()
-            Core.pending["route:" + p.id] = f
-            if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to bytes, "force" to force))) { Core.pending.remove("route:" + p.id); return false }
-            // A speed test or a Wi-Fi pop-up can take a while: up to 4 minutes for the PC's answer.
-            val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
-            Core.pending.remove("route:" + p.id)
-            RouteAsk.endPcSetup()
-            when (r?.optString("t")) {
-                "route_active" -> { Core.awaitControl(p, 10_000); return true }
-                "route_ask" -> {
-                    // The route you picked can't be set up: the PC sent the choices; nothing is sent until you answer.
-                    val (text, opts) = RouteAsk.fromJson(r)
-                    force = RouteAsk.ask(p, text, opts)
-                    if (force == "cancel") throw RouteCancelled()
-                }
-                "route_abort" -> throw RouteCancelled()
-                else -> return false
-            }
-        }
-        return false
-    }
-
-    /** A running transfer's switch the user agreed to: asks the PC to move to [route] now. True if it's up. */
-    fun force(p: Peer, route: String): Boolean {
+    /**
+     * Asks the PC (which leads every link between the two) to set [route] up now, next to whatever is running. True if
+     * it's up. [quiet]: only if nobody has to tap anything. The PC's reason for a no is kept for the card.
+     */
+    fun force(p: Peer, route: String, quiet: Boolean = false): Boolean {
         val f = CompletableFuture<JSONObject>()
         Core.pending["route:" + p.id] = f
-        if (!Core.send(p, Proto.obj("t" to "route_want", "bytes" to 0L, "force" to route))) { Core.pending.remove("route:" + p.id); return false }
-        val r = try { f.get(240, TimeUnit.SECONDS) } catch (_: Exception) { null }
+        if (!Core.sendAny(p, Proto.obj("t" to "route_want", "bytes" to 0L, "force" to route, "bg" to true, "quiet" to quiet))) { Core.pending.remove("route:" + p.id); PhoneSwitch.lastFail = "${p.name} isn't connected"; return false }
+        // Waiting for the user to join has no limit; otherwise 100 s is plenty.
+        val t0 = now(); var held = 0L; var r: JSONObject? = null
+        while (r == null && now() - t0 - held < 100_000) {
+            r = try { f.get(500, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
+            if (Routes.waitingForUser()) held += 500
+        }
         Core.pending.remove("route:" + p.id)
-        if (r?.optString("t") != "route_active") return false
-        Core.awaitControl(p, 10_000)
-        return true
+        if (r?.optString("t") != "route_active") { PhoneSwitch.lastFail = r?.optString("reason")?.ifEmpty { null } ?: joinFail.ifEmpty { if (r == null) "${p.name} didn't answer in time" else "it didn't come up" }; joinFail = ""; return false }
+        joinFail = ""
+        return Core.awaitControl(p, 10_000)
     }
+    /** Why this phone's own side of the last switch failed. */
+    @Volatile private var joinFail = ""
 
     /** The switch the PC is leading right now (its id); a cancelled one is never adopted. */
     @Volatile private var sid = ""
@@ -1162,7 +1147,8 @@ object RouteSwitch {
                 // the PC waits for the answer. Closing it, or the screen being off, moves on to the next route at once.
                 Routes.patientHook = { Core.send(p, Proto.obj("t" to "route_wait", "sid" to s)) }
                 Routes.joinPeer = p.id
-                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManualAsked = true) } finally { Routes.patientHook = null; Routes.joinPeer = null; runOf.remove(s); if (own) Budget.finish() }
+                Routes.quietJoin.set(j.optBoolean("quiet"))
+                val jn = try { Routes.joinWifi(ssid, j.getString("pass"), allowManualAsked = true) } finally { Routes.quietJoin.set(false); Routes.patientHook = null; Routes.joinPeer = null; runOf.remove(s); if (own) Budget.finish() }
                 if (s.isNotEmpty() && cancelled == s) {
                     // The PC moved on while we were joining: don't adopt a switch nobody leads any more.
                     jn.leave(); Dbg.log("route", "joined after the PC gave up; leaving"); return
@@ -1183,6 +1169,7 @@ object RouteSwitch {
             }
         } catch (e: Exception) {
             if (s.isNotEmpty() && cancelled == s) { clear(p); return }
+            joinFail = e.message ?: "this phone couldn't join"
             val hint = Routes.wrongHotspot?.takeIf { route == "hotspot" }?.let { " · this phone was on another PC's hotspot ($it): in Wi-Fi settings, forget it or turn off its auto-connect" } ?: ""
             if (e is UserSkipped) p.add(InfoEvent("Not joining the hotspot (${e.message}); going on without it"))
             else p.add(InfoEvent("Route switch failed (${e.message})$hint; staying on the router"))

@@ -29,8 +29,11 @@ class Src(val path: String, val size: Long, val mtime: Long, val dir: Boolean, v
 class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent) {
     /** Continuing an interrupted transfer: same id and chunk size, only the missing pieces. */
     var resumeChunk = 0
-    /** Retried once over the router after a switched route failed. */
-    var retried = false
+    /** Its route is settled for this transfer (moved, or tried and failed): no second round by itself. */
+    @Volatile var settled = false
+    /** Broken links in a row without real progress in between, and where it was at the last one. */
+    var breaks = 0
+    var breakAt = 0L
 }
 
 /** A batch in one line, the same on both devices: its folder, or the first file's name and how many more (never just "2 files"). */
@@ -82,6 +85,11 @@ object Tuning {
     }
 }
 
+/** Reading the file itself failed (gone, changed, no permission): no other link helps. */
+class SourceError(msg: String) : Exception(msg)
+/** Writing here failed (storage full, say): waiting for the sender doesn't help. */
+class SaveError(msg: String) : Exception(msg)
+
 // ============================== SENDING ==============================
 object Sender {
     private val active = ConcurrentHashMap<String, TransferEvent>()
@@ -93,6 +101,19 @@ object Sender {
      */
     private val parked = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
     fun isParked(xfer: String) = parked.containsKey(xfer)
+    fun jobOf(xfer: String): OutgoingJob? = jobs[xfer]?.second ?: parked[xfer]?.second
+
+    /** Velox moves a running transfer onto the link that's up now ([route]): a clean stop, then on from there. */
+    fun move(p: Peer, ev: TransferEvent, label: String, route: String) {
+        val until = now() + 30_000
+        // It may be between two links right now (the join cost this phone its router): then it goes on over the new one by itself.
+        while (!ev.finished && now() < until && (ev.startMs == 0L || ev.paused && ev.moving.isEmpty()) && ev.route != route) Thread.sleep(200)
+        if (ev.finished || ev.paused || ev.route == route) return
+        userPause(p, ev, true, moving = label)
+        val end = now() + 15_000
+        while (!isParked(ev.xfer) && !ev.finished && now() < end) Thread.sleep(100)
+        if (!ev.finished) userPause(p, ev, false)
+    }
     /** A transfer that's running or paused right now (its files mustn't be cleaned up). */
     fun busy(xfer: String) = active.containsKey(xfer) || parked.containsKey(xfer)
 
@@ -331,30 +352,11 @@ object Sender {
         Resume.saveOut(p, job, chunk)
         // Now that duplicates are known: a big job to a PC may switch to a faster route first.
         val left = ev.total - skippedBytes
-        // A route picked by hand that can't be set up asks first; Cancel there cancels this transfer.
-        try { if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left) }
-        catch (_: RouteCancelled) {
-            Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
-            markCancelled(ev, "Cancelled (the route you picked couldn't be set up)")
-            return
-        }
+        // The file comes first (v0.2.3): with a shared router it starts there at once and the link you picked (or a
+        // faster one, on Auto) is set up next to it; no question holds it.
+        ev.status = "Queued"
+        Mover.begin(p, job, left)
         if (ev.finished) return
-        // On a switched route, check the other side really answers there; if not, use the router.
-        // A fresh link can need a few seconds (Windows settling in): knock for up to 10 s before giving up, and
-        // if it's really gone, both devices go back to the router together (never one on it and one off).
-        if (p.route != "router" && p.manualRoute.let { it == "direct" || it == "hotspot" } && !Core.reachable(p, 10_000)) {
-            // Picked by hand: never a silent fallback to the router. Try the picked route once more (it asks you
-            // if it still can't be set up); Cancel there cancels this transfer.
-            if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
-            else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
-            Core.awaitControl(p, 15_000)
-            try { if (p.plat == "android") PhoneSwitch.prepare(p, left) else RouteSwitch.prepare(p, left) }
-            catch (_: RouteCancelled) {
-                Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
-                markCancelled(ev, "Cancelled (the route you picked couldn't be set up)")
-                return
-            }
-        }
         if (p.route != "router" && !Core.reachable(p, 10_000)) {
             ev.detail = "the ${Proto.routeLabel(p.route)} link didn't answer; using the router"
             if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
@@ -373,7 +375,10 @@ object Sender {
         ev.route = p.route
         ev.how = howText(p, ev.route)
         Hop.log(p)
+        Pace.start(p, ev)
         MidSwitch.watch(p, ev)
+        if (ev.route == "router") Tdls.checkFar(p, ev)
+        var source = false
         val readers = ConcurrentHashMap<Int, Reader>()
         val error = AtomicBoolean(false)
         val pausedStop = AtomicBoolean(false)
@@ -389,7 +394,7 @@ object Sender {
                     } catch (e: Throwable) {
                         // Any error (not just exceptions) stops this transfer cleanly instead of losing a stream.
                         if (e !is java.io.IOException) Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000))
-                        if (error.compareAndSet(false, true)) errMsg = e.message ?: e.toString()
+                        if (error.compareAndSet(false, true)) { errMsg = e.message ?: e.toString(); source = e is SourceError }
                     }
                 }
             }
@@ -406,15 +411,22 @@ object Sender {
                 return
             }
             if (error.get()) {
-                if (ev.route != "router" && !job.retried) {
-                    // A switched route died: go back to the router and try once more, by ourselves.
-                    job.retried = true
-                    Core.send(p, Proto.obj("t" to "cancel", "xfer" to xfer))
-                    if (p.plat == "android") PhoneSwitch.deactivate(p, say = false) else { p.routeIp = null; p.activeRoute = null }
-                    ev.done.set(0); ev.confirmed.set(-1); ev.startMs = 0; ev.status = "Retrying over the router…"
-                    ev.detail = "${Proto.routeLabel(ev.route)} failed ($errMsg)"
-                    Thread.sleep(2000)
-                    thread(isDaemon = true) { try { run(p, job) } catch (e: Throwable) { Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000)); fail(ev, e.message ?: e.toString()) } }
+                // The link broke, not the file: it goes on from where it was, over whatever connects the two next (v0.2.3).
+                if (ev.shown() - job.breakAt > (32L shl 20)) job.breaks = 0
+                if (!source && !ev.cancelled && job.breaks < 5) {
+                    job.breaks++; job.breakAt = ev.shown()
+                    Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
+                    Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
+                    if (p.route != "router" && !Core.reachable(p, 2_500)) {
+                        if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
+                        else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
+                        Mover.note(p, ev, "The ${Proto.routeLabel(ev.route)} link broke · going on over what's left")
+                    }
+                    job.resumeChunk = chunk
+                    Resume.saveOut(p, job, chunk)
+                    ev.startMs = 0; ev.status = "Reconnecting…"; ev.detail = ""
+                    parked[xfer] = p to job
+                    thread(isDaemon = true) { Thread.sleep(1200L + 800L * job.breaks); if (!ev.cancelled) unpark(p, ev) }
                     return
                 }
                 // Keep the record: the receiver keeps its half-file, and both get "Continue?" next time.
@@ -503,6 +515,7 @@ object Sender {
                 }
                 val ck = chunks.poll() ?: break
                 val idx = ck[0].toInt(); val off = ck[1]; val len = ck[2].toInt()
+                val t0 = System.nanoTime()
                 try {
                 val r = readers[idx] ?: synchronized(readers) { readers.getOrPut(idx) { Reader(items[idx]) } }
                 bb.clear()
@@ -512,13 +525,16 @@ object Sender {
                 while (bb.position() < len) {
                     bb.limit(minOf(len, bb.position() + SLICE))
                     val n = r.ch.read(bb, pos)
-                    if (n < 0) throw IllegalStateException("${items[idx].path} got shorter while sending")
+                    if (n < 0) throw SourceError("${items[idx].path} got shorter while sending")
                     pos += n
                 }
                 crc.reset(); crc.update(bb.array(), 0, len)
                 } catch (e: OutOfMemoryError) { if (bowOut(ck)) return else throw e }
+                catch (e: SourceError) { throw e } catch (e: Exception) { throw SourceError("can't read ${items[idx].path} (${e.message ?: e.javaClass.simpleName})") }
+                val t1 = System.nanoTime()
                 c.out.writeInt(idx); c.out.writeLong(off); c.out.writeInt(len); c.out.writeInt(crc.value.toInt())
                 c.out.write(bb.array(), 0, len)
+                ev.diskNs.addAndGet(t1 - t0); ev.netNs.addAndGet(System.nanoTime() - t1)
                 ev.done.addAndGet(len.toLong())
                 if (remaining[idx]?.decrementAndGet() == 0) { readers.remove(idx)?.close() }
             }
@@ -580,6 +596,33 @@ object Receiver {
     /** Connected again: ask the sender to go on with anything resumed here while it was away. */
     fun onReconnect(p: Peer) {
         for ((x, ev) in parked) if (!ev.paused && p.events.value.contains(ev)) Core.send(p, Proto.obj("t" to "pause", "xfer" to x, "on" to false))
+    }
+
+    /**
+     * The link broke (v0.2.3): everything is kept and the card waits for the sender, who goes on by itself over the next
+     * link. Only after 2 minutes without it does the card say Interrupted.
+     */
+    private fun hold(inc: Incoming, why: String) {
+        if (!inc.finished.compareAndSet(false, true)) return
+        incoming.remove(inc.xfer)
+        Core.activeBulk.decrementAndGet()
+        for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
+        Resume.saveIn(inc)
+        val ev = inc.ev
+        Dbg.log("xfer", "the link with ${inc.peer.name} broke at ${Platform.size(ev.done.get())} ($why): waiting for it to go on")
+        ev.applyPause(false); ev.startMs = 0
+        parked[inc.xfer] = ev
+        ev.status = "Waiting for ${inc.peer.name}…"; ev.detail = ""
+        History.touch(); Core.tick.value = now()
+        thread(isDaemon = true, name = "xfer-hold") {
+            val until = now() + 120_000
+            while (now() < until && parked[inc.xfer] === ev) Thread.sleep(1000)
+            if (parked[inc.xfer] === ev && !ev.paused && parked.remove(inc.xfer, ev)) {
+                ev.status = "Interrupted: $why"; ev.detail = "kept ${Platform.size(ev.done.get())}; you'll be asked to continue"
+                ev.finished = true; ev.ok = false; ev.endMs = now(); if (ev.startMs == 0L) ev.startMs = ev.endMs
+                History.touch(); Core.tick.value = now()
+            }
+        }
     }
 
     /** All streams stopped because of a pause: keep everything and wait for Resume. */
@@ -680,7 +723,7 @@ object Receiver {
             val reuse = parked.remove(xfer)
             val ev = reuse ?: TransferEvent(xfer, false, title, total, count)
             ev.names = names.take(200)
-            if (reuse != null) { ev.applyPause(false); ev.pausedMs = 0; ev.pauseStart = 0; ev.confirmed.set(-1) }
+            if (reuse != null) { ev.applyPause(false); ev.status = "Receiving"; ev.pausedMs = 0; ev.pauseStart = 0; ev.confirmed.set(-1) }
             ev.done.set(total - need)
             ev.skipped = total - need
             if (skip.length() > 0) ev.detail = "${skip.length()} already there, skipped"
@@ -745,6 +788,7 @@ object Receiver {
                 val a = if (asked) try { f.get(6, TimeUnit.SECONDS) } catch (_: Exception) { null } else null
                 Core.pending.remove("alive:${inc.xfer}")
                 if (a?.optBoolean("alive") == true) { Dbg.log("xfer", "${p.name} still has it: waiting on"); since = now(); continue }
+                if (a == null) { hold(inc, "${p.name} didn't answer"); return }
                 Dbg.log("xfer", "${p.name} ${if (a == null) "didn't answer" else "no longer has it"}: stopping (the record stays to continue later)")
                 fail(inc, "Stopped: nothing arrived for 30 s", notifyPeer = asked)
                 return
@@ -753,8 +797,9 @@ object Receiver {
     }
 
     /** The sender's transfer failed on its side: end this card now (the half-files and the record stay). */
-    fun stopped(xfer: String, reason: String, who: String) {
+    fun stopped(xfer: String, reason: String, who: String, again: Boolean = false) {
         val inc = incoming[xfer] ?: return
+        if (again) { hold(inc, reason.ifEmpty { "the link broke" }); return }
         Dbg.log("xfer", "$who stopped sending ($reason)")
         fail(inc, "Stopped on $who${if (reason.isNotEmpty()) ": $reason" else ""}", notifyPeer = false)
     }
@@ -771,6 +816,7 @@ object Receiver {
                 val off = c.inp.readLong()
                 val len = c.inp.readInt()
                 val sum = c.inp.readInt().toLong() and 0xFFFFFFFFL
+                val t0 = System.nanoTime()
                 if (idx == Proto.END_INDEX) break
                 if (idx == Proto.PAUSE_INDEX) {
                     // The sender paused: this stream ends cleanly; when all have, the transfer is parked.
@@ -781,20 +827,22 @@ object Receiver {
                 }
                 if (len < 0 || len > buf.size) throw IllegalStateException("bad chunk length $len")
                 c.inp.readFully(buf, 0, len)
+                val t1 = System.nanoTime()
                 crc.reset(); crc.update(buf, 0, len)
                 if (crc.value != sum) throw IllegalStateException("checksum mismatch")
                 val f = inc.files[idx.toInt()] ?: throw IllegalStateException("unknown file $idx")
                 val ch = f.raf!!.channel
                 // Written in 256 KB slices, for the same reason as reading (the hidden copy stays small).
                 var done = 0
-                while (done < len) {
+                try { while (done < len) {
                     val bb = ByteBuffer.wrap(buf, done, minOf(SLICE, len - done))
                     var pos = off + done
                     while (bb.hasRemaining()) pos += ch.write(bb, pos)
                     done = (pos - off).toInt()
-                }
+                } } catch (e: java.nio.channels.ClosedChannelException) { throw e } catch (e: Exception) { throw SaveError("can't save ${f.final.name} (${e.message ?: e.javaClass.simpleName})") }
+                inc.ev.netNs.addAndGet(t1 - t0); inc.ev.diskNs.addAndGet(System.nanoTime() - t1)
                 if (inc.gotData.compareAndSet(false, true)) {
-                    inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); MidSwitch.watch(inc.peer, inc.ev)
+                    inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); Pace.start(inc.peer, inc.ev); Routes.remoteDone(inc.peer, "its file is arriving"); MidSwitch.watch(inc.peer, inc.ev)
                     val t = now()
                     if (inc.ev.startMs > 0) inc.setupMs = t - inc.ev.startMs
                     inc.ev.startMs = t; inc.ev.pausedMs = 0; inc.ev.pauseStart = 0
@@ -810,7 +858,8 @@ object Receiver {
             // A pause can reach us as a closed stream: give the pause message a moment before calling it a failure.
             if (!inc.ev.paused) Thread.sleep(1500)
             if (inc.ev.paused && !inc.ev.cancelled) streamEnded(inc)
-            else fail(inc, e.message ?: e.toString())
+            else if (e is SaveError || inc.ev.cancelled) fail(inc, e.message ?: e.toString())
+            else hold(inc, e.message ?: "the link broke")
         }
     }
 

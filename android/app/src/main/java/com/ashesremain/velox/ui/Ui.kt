@@ -1077,9 +1077,11 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallAction(e.yes, Icons.Filled.PlayArrow) { Thread { try { MidSwitch.answer(p, e, true) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
-                SmallAction(e.no, Icons.Filled.Close) { Thread { MidSwitch.answer(p, e, false) }.start() }
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                e.options.forEachIndexed { i, (k, l) ->
+                    SmallAction(l, if (k == "no") Icons.Filled.Close else if (i == 0) Icons.Filled.PlayArrow else Icons.Filled.Schedule) { Thread { try { MidSwitch.answer(p, e, k) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
+                }
             }
         }
         is ResumeEvent -> {
@@ -1209,6 +1211,13 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             }
             if (e.detail.isNotEmpty() && !moving) Text(e.detail, color = TextLo, fontSize = 12.sp)
             if (e.route.isNotEmpty()) Text("via ${e.via}", color = TextLo, fontSize = 12.sp)
+            // One line about the link it moves to (v0.2.3), with one button while it still means something.
+            if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                val act = if (e.finished) "" else e.moveAct
+                val word = when { act == "skip" -> "Skip"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
+                if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
+            }
             val slow = remember(t / 1000, e.paused, e.finished) { try { e.showSlow { PhoneSwitch.slowAllowed(p) } } catch (_: Throwable) { false } }
             if (slow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("⚡ Slower than 50 MB/s", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
