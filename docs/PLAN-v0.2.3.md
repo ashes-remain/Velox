@@ -507,11 +507,12 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   1. "Connect to this hotspot"
   2. **Velox-SuperX_HS**, big
   3. the password, big, letters easy to tell apart (0/O, 1/l), with Copy
-  4. the yellow button that opens Wi-Fi settings. *Proposed:* one tap copies the password and opens them: "Copy password and open Wi-Fi"
+  4. the yellow button that opens Wi-Fi settings. One tap copies the password and opens them (**agreed, 24 Dec 05:09**): "Copy password and open Wi-Fi"
   5. Cancel (in a test: "Skip hotspot")
 - Help only when it's needed, as one line: back in Velox without being joined → "Not in the list? Turn Wi-Fi off and on."; on another network → "You're on …" (as today); a user's own hotspot → the old-password hint (section 23).
 - It closes by itself the moment the phone is on the hotspot. Tapping beside the card does nothing, so it isn't lost by accident; Back = Cancel. No countdown.
 - Cancel never stops the file: it goes on over the router (the golden rule).
 - Only on the phone that has to join. The other device has nothing to do, so it keeps its small waiting line and isn't blurred.
-- Blur: real blur from Android 12 on. Android 8 to 11 can't blur, so there a nearly black cover: same effect, no numbers to read behind it.
+- Blur: real blur from Android 12 on. Android 8 to 11 can't blur, so there a nearly black cover: same effect, no numbers to read behind it. Fine with the user: "it's getting black, then I don't care".
+- **Why it may take the whole screen (user, 05:09):** it's the one urgent thing. Until someone acts, the test or the faster transfer stands still.
 - Velox not on screen: the notification with sound (section 25) opens straight into this.
