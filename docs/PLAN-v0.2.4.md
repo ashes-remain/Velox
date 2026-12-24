@@ -216,6 +216,8 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 - Existing users get them at the update to 0.2.4. The right-click entry points to the fixed copy too.
 - To check: a copied download keeps Windows' "from the internet" mark, so SmartScreen might ask once more at the shortcut.
 
+**First full hour of 0.2.3 on the Red Magic (08:17):** Velox about 12.5 of 394 mAh (3 %), with the tests in it. No quiet night: it was closed with Quit at 09:06.
+
 **B. The PC's Bluetooth signal starts over every 20 s, for ever (my bug from 0.2.3).** 22:34:24 to 22:38:07, 12 times: "Started" · "on again" · "still waiting after 15 s: ... makes room" · "starting it again" · "Stopped" · "Waiting (ResourceInUse)".
 - After 15 s Velox's own service makes room, and Windows starts the signal at once, inside that very call. But `Advertise()` goes on below as if nothing had happened: it throws away the signal that has just started and makes a new one. And "Started" switches the service back on, which takes the slot again.
 - So the signal was on for a moment every 20 s. That's the "Bluetooth: busy, trying again" he saw.
@@ -224,6 +226,12 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 
 **C. A 41 KB file took Wi-Fi Direct, and the log says Router.** Two things:
 - **Why Wi-Fi Direct:** it was the only way. The Dell got no answer from the phone's router address from 22:34:10 on, 8 times, also after "Router" was picked by hand (22:37:45 "isn't on the router 20 s after the pick"). A file to a device seen only over Bluetooth opens a fast link by itself after 5 s (`Beacon.ConnectSmart`), whatever its size. That took the Dell, without a cable, off its Wi-Fi for 41 KB.
-- **Open: why wasn't the phone on the router?** Another Wi-Fi, or no Wi-Fi, or a new address. Needs the phone's log from 22:34 to 22:39.
-- **To do:** over Bluetooth, first ask the phone which network it's on and its address there, and try that before opening a link. Say why on the card: "Eyad RM11 isn't on Outlet-plus_5G: sending over Wi-Fi Direct". Close a link opened for a small file (under 200 MB) right after it, not after 5 minutes.
-- **Wrong name:** "Sent ... · Router" was Wi-Fi Direct. `Peer.Route` says "router" as long as the new link isn't registered. Take the name from the address the data really went to (`Proto.RouteOf`), at the end of the transfer too.
+- **Answered by the phone's log (22:44): it was on the router the whole time.** 192.168.1.213, channel 36, since 22:32:50: exactly the address the Dell called. Both had internet, and still nothing got from one to the other.
+  - Not the phone asleep: two of the calls (22:36:22, 22:36:53) failed with Velox on screen and the Wi-Fi lock on. Not Velox on the phone: the same port answered at once over Wi-Fi Direct (22:37:16). Not Windows' firewall: calls going out aren't blocked.
+  - Left: the router (or one of the two Wi-Fi links) doesn't pass traffic between Wi-Fi devices. This morning it still did (07:20-07:56). To find out: open http://192.168.1.213:47701 on the Dell, then restart the router and try again.
+- **To do:** tell this case apart and say it. Both devices know their router (name, gateway's address) and exchange it over Bluetooth: same router, but no answer = "Outlet-plus_5G isn't passing anything between Eyad RM11 and Dell AIO. Restart the router, or look for 'AP isolation' in it". Different router: "Eyad RM11 is on another Wi-Fi".
+  - The PC said "It needs to be on Outlet-plus_5G: check its Wi-Fi", and it was. Never blame the phone's Wi-Fi without having asked it.
+  - After that, don't call the router address every 30 s; try again when a network changes, and every 5 minutes.
+  - The phone's log should name its Wi-Fi and gateway at the top, as the PC's does with its adapters.
+- Why Wi-Fi Direct was opened goes on the card. Close a link opened for a small file (under 200 MB) right after it, not after 5 minutes: it took the Dell off its Wi-Fi for 41 KB, twice (22:37, 22:38).
+- **Wrong name:** "Sent ... · Router" on the Dell was "Received ... · Wi-Fi Direct" on the phone, so the Dell's name is wrong. `Peer.Route` says "router" as long as the new link isn't registered. Take the name from the address the data really went to (`Proto.RouteOf`), at the end of the transfer too.
