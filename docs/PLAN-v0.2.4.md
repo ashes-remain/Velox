@@ -135,8 +135,14 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 1. Both logs: latest test (these two devices)
 2. Both logs: everything (these two devices)
 3. **All logs: all devices** (new, right under them): this device's whole log and the whole log of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as the others (Copy again, Show the file, Send it…).
+4. **All logs: last hour** (new, at the bottom; user, 08:19): the same as 3, but only the last 60 minutes, and only this version.
+   - Counted back from the tap, on each device by its own clock (`log_req` says "60 minutes", not a time of day).
+   - A test or a file that was already running at that moment is taken from its beginning, so nothing starts in the middle.
+   - Updated within the hour → it starts at the update. Another device on another version: its version stands at the top of its part.
+   - No own time to pick: that would be one more question every time, and 3 has everything older.
+- **Removed from the menu (user, 08:19 "agree with your suggestion to remove all three"): 60 s endurance, Copy debug log, Export history**, on Android and Windows, with their code (`OnEndurance`, `runEndurance`, the endurance card, `OnExport`, `historyText`). The speed records Auto uses stay.
 - Nothing new in Settings.
-- PC with no chat open: 1 and 2 do nothing today, so only 3 shows then.
+- PC with no chat open: 1 and 2 do nothing today, so only 3 and 4 show then.
 
 **How:** every line gets the other device's ID when it's written: from the thing being done (`AsyncLocal` on the PC, the coroutine's context on the phone), so ~400 log calls don't have to be changed one by one. Saved in the log file too. `log_req` carries "with": the asking device's ID, and the answer is already filtered on the other side.
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
