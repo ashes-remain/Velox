@@ -100,7 +100,22 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
   - Velox comes back to the front by itself once it's on the hotspot. Allowed with "display over other apps", which this phone has; without it, a notification "Connected. Back to Velox".
 - The network is "Saved": say it in the message: "Saved already? Just tap it."
 
-**The speed: this time the PC's disk held it back, not the Wi-Fi.** The SuperX waited for its disk 93 %, 73 %, 30 %, 59 % of the time; when that share was low (30 %), the speed was high (64 MB/s). The files to the Dell this morning: 8-13 %. Ask where this file lies (a memory card or a USB disk would explain it), then compare with the same file from the inner disk. If it was the inner disk, it's Velox's way of reading (many streams jumping around in one file) or Windows' virus scan, and worth fixing.
+**The speed: this time the PC's disk held it back, not the Wi-Fi.** The SuperX waited for its disk 93 %, 73 %, 30 %, 59 % of the time; when that share was low (30 %), the speed was high (64 MB/s). The files to the Dell this morning: 8-13 %. **Answered by the user (08:10): the file was on a memory card.** So the card was the limit, not Velox and not the Wi-Fi. See section 7. If it was the inner disk, it's Velox's way of reading (many streams jumping around in one file) or Windows' virus scan, and worth fixing.
 - The phone's shares don't add up (network 33 %, storage 0 %): check how they're counted.
 - After picking Router the PC needed 9.8 s until everything was closed (the phone was home after 4 s): Windows took its time with the hotspot. Log the steps.
 - The phone's log lines reached the PC 18 s after the join in test 15 (it kept trying the router's address). Move to the hotspot's address the moment the phone appears there.
+
+## 7. The file was on a memory card, and the reviewer's questions (user, 24 Dec 08:10)
+**MUST: a slow card must not count as a slow route.** Found while answering the reviewer ("did Auto use the latest speeds?"). In the code, not seen going wrong yet:
+- `RouteSwitch.Record` (PC) and `PhoneSwitch.record` (phone, for two phones) average every finished file over 1 GB into the route's remembered speed, whatever held it back. The 53.5 MB/s of the card is now part of this pair's hotspot speed, which Auto compares with.
+- `Mover.Arrived` compares the speed before and after a move: when the card is the limit both ways, it may go back to the router and remember "slower here" for a day.
+- "Slower than 50 MB/s, run a speed test" offers a Wi-Fi test for a card's problem.
+- **Minimum:** when the streams waited for the disk 25 % of the time or more (on either device), the file isn't recorded, isn't a reason to go back, and offers no speed test. The sender tells the receiver its share, as the receiver records too.
+- **Bigger picture:** say it on the transfer card: "SuperX's memory card is the slow part here", so nobody looks for a Wi-Fi problem. Windows knows if a drive is removable; otherwise "SuperX's disk".
+- The next test between the two writes the hotspot's speed new, so nothing has to be cleaned up by hand.
+
+**Reviewer: "Why did Auto choose Router right after a good hotspot transfer?"** It didn't. 08:05:01.1 Auto was picked on the SuperX, and the hotspot stayed on. 08:05:06.5 "picked router", a line only a pick by hand writes. The question is fair, the log doesn't say who picked: write "picked by hand on SuperX" / "on Eyad RM11".
+
+**Reviewer: port 47701 busy after the update.** The new Velox starts while the old one is still closing, and tries again only every 3 s: free at 07:22:46.6, 3.0 s later. During a take-over, try every 0.25 s, and don't write a warning in the first 5 s.
+
+**Reviewer: one log line never arrived** (once on each side, both while the phone changed networks: 07:55:29, 07:56:50). A line written into a connection that's just dying counts as sent. Send the last 10 again after a reconnect; the numbers already sort out doubles. Lines between two PCs have no number yet (`PcPc.Say`): give them one.
