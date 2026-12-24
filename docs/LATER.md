@@ -19,6 +19,7 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 - Arabic screens: in the last build before the public release.
 
 ## Ideas, no decision yet
+- **Ask before accepting files from a new device.** Found 24 Dec while writing the one-page summary: both apps accept every offer without a question, from any device running Velox that can reach them. Belongs with the encryption, before the public release: ask once per device ("Accept files from …?"), then remember it.
 - Automatic backup, folder sync.
 - Web share (a browser on the other device, no Velox needed).
 - Quick Settings tile.
