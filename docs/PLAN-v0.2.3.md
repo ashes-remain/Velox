@@ -132,7 +132,7 @@ Why switch it off at all? Two people sending files are normally in the same room
 
 **Dell, checked (24 Dec 00:05):** Intel Dual Band Wireless-AC 8260, driver 22.100.0.3 of 18-10-2021, the "06" family (IntelIHVRouter06.dll), so the driver in use is most likely one of the files with TDLS in it. Registry: 0 matches for TDLS, so no setting to read or switch; Velox can't turn it on there. Only the phone asking will show it.
 
-**Check on the SuperX (read-only):** does its driver know TDLS? Two commands given to the user on 23 Dec: `reg query` on the network class key for "TDLS", and `findstr` for "TDLS" in the mtk*/netwtw* driver files.
+**SuperX, checked (24 Dec 03:15):** the card is an RZ717 Wi-Fi 7 160 MHz (AMD's name for the MediaTek MT7925: the family guessed above is right), driver 26.40.3.70 of 24-09-2026. `findstr`: all three mtkwecx.sys copies contain TDLS, **including the one in use** (same folder, `mtkwecx.inf_amd64_bc497b03d2dd9bd0`, as the DLL `netsh` names). Registry: 0 matches, so no switch, like on the Dell. The driver knows TDLS; whether it answers a phone only the test shows. It's the same chip that fell to 6 Mbit/s on Linux before the fix, so the guard (point 3) is a must here.
 
 ## 9. The home rows show files and messages only (user, 23 Dec 12:07)
 Seen: a device's row on the home screen said something about Wi-Fi Direct (the last speed test's result) while its badge said Router. That looks like a contradiction.
@@ -270,3 +270,28 @@ Agreed for v0.2.0: "⋮ menu on every chat item". On the PC only file cards and 
   - Now on the PC: dragging with a mouse works, but a long press by finger anywhere opens the whole-message menu with a grey Copy, so with a finger no part can be taken at all. The phone already selects a word by long press; its quick tap on the words opens the whole-message menu: that moves to the empty place and ⋮.
   - WPF has no finger handles of its own: draw them (ember, big enough for a finger). A selection stays until a tap elsewhere.
 - **Bug: line breaks get lost when a message is copied on the PC (24 Dec 00:02).** Three commands sent from the phone arrived as three lines, but pasted into Command Prompt as one ("driversreg query"). Text from a phone ends its lines with LF only; Command Prompt and some older programs drop that. Copy, Copy all, Ctrl+C and every "Copy log" must put CR+LF on the clipboard.
+
+## 18. SuperX ↔ Dell on 0.2.2, tests 10 and 11 (user, 24 Dec 03:08-03:11, both logs)
+
+| Test | Route | SuperX → Dell | Dell → SuperX | Note |
+|---|---|---|---|---|
+| 10, all routes | Router | 13.8 MB/s | 14.0 MB/s | the Dell on its cable; see "too good" below |
+| 10 | SuperX hotspot | failed | failed | "no address on the hotspot" |
+| 11, hotspot only | SuperX hotspot | 57.2 | 36.3 | 5 GHz, joined in 2.5 s. First working fast route between two PCs |
+
+Also good: the SuperX updated 0.2.1 → 0.2.2 by itself, firewall rule yes / blocked no, the result arrived over the hotspot before the Dell left it.
+
+- **MUST, found in the code: a real transfer between two PCs over the hotspot most likely never works, though the test does.** The Dell's log: "on Velox-SuperX_HS after 2.5 s as" and then nothing. `PcPc.OnJoin` takes its own address from `Lan.All()`, which keeps its list for 5 s, so right after joining it's still the old list and the address is empty. A test doesn't need it. For a send the address is reported as empty, `PcPc.Up` takes that as "couldn't join", closes the hotspot and sends over the router.
+  - Fix: `WaitForIp` returns the address it found; clear the `Lan` cache whenever the network changes and after every join/leave (other users of the old list: `BestLocalFor`, `HasCable`, `ForPeers`). `Up` also falls back to the address the other PC connects from.
+  - To test: Dell ↔ SuperX, Hotspot picked, 1 GB each way. The log must show the address.
+- **MUST: test 10 failed on one missing address and was never tried again.** The Dell was on the hotspot but got only 169.254.x.x (Windows' made-up address when nobody hands one out). The same steps worked 2.5 min later. Suspect, not proven: the SuperX's address service wasn't ready yet on the hotspot's first start; the Dell was told to join about 1 s after it started.
+  - Host: tell the other PC to join only once 192.168.137.1 is there and something listens on UDP 67 (max 5 s, then go on), and log how long it took.
+  - Joining PC: only 169.254 after ~6 s → disconnect and join once more (that asks for an address again, no admin needed). Not 12 s and then give up.
+  - Same for a PC joining a phone's Wi-Fi Direct group (`WaitForIp` is shared).
+- **The router result is too good to be true:** a 100 Mbit/s cable can't give more than 12.5 MB/s, the log says 13.8/14.0 (11.8/11.3 with the RM11 six hours earlier). Either the cable's link speed changed, or our counting: each stream is timed from its own first byte, all bytes are added up and divided by the longest single time, so streams that start or end at different moments make it too high. This can lift every slow result.
+  - Fix: one clock for all streams, first byte of any to last byte of any, both directions, phone too.
+  - The "impossible result" check ignores cables: use the cable's speed of either PC as the limit.
+  - PC ↔ PC tests don't log the link: add band, channel, Wi-Fi/cable speed of both, and the "slow cable" hint, as in tests with a phone.
+- **Only one host was tried.** By the rule in section 3 a manual test between two PCs tries both: SuperX hosts, then Dell hosts (rows with the host chip).
+- "Wi-Fi Direct: didn't work (not between two PCs yet)": it wasn't tried, so not a failure and no red cross. Leave the row out between two PCs.
+- Still to test on the SuperX: with the RM11 (all routes, a big file, "Leave your router").
