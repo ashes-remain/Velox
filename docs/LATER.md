@@ -19,8 +19,7 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 - Arabic screens: in the last build before the public release.
 
 ## Ideas, no decision yet
-- **Close the open doors together with the encryption.** Found 24 Dec while writing the technical notes: the Bluetooth handshake gives out the hotspot's name and password without pairing or a question (`GattProtectionLevel.Plain`; the phone the same), and the Windows firewall rule is open on public networks too (`profile=any`).
-- **Ask before accepting files from a new device.** Found 24 Dec while writing the one-page summary: both apps accept every offer without a question, from any device running Velox that can reach them. Belongs with the encryption, before the public release: ask once per device ("Accept files from …?"), then remember it.
+- **Encrypt the Bluetooth handshake** together with the rest: today it carries the hotspot's name and password as plain text. Who may ask for them is settled in v0.2.4, section 10 (a new device asks first).
 - Automatic backup, folder sync.
 - Web share (a browser on the other device, no Velox needed).
 - Quick Settings tile.

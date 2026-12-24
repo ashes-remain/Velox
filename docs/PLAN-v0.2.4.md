@@ -160,3 +160,29 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - A PC with a battery (SuperX): "battery 82 % → 74 %, unplugged 60 min" per hour. Windows gives the charge, not a share per app.
 - While charging, the phone's own use isn't known: that stays, and the line says so.
 - Android's own figure for Velox can't be read by an app: a screenshot of Velox's battery page stays the cross-check.
+
+## 10. A new device asks first, once (user, 24 Dec 21:14)
+"When another device, especially a new device, wants to connect via Bluetooth, it should give me a message whether to accept or not. Not in each file, that would be tiring. There could be a rule to remember devices."
+
+**Today:** nobody is asked. Over Bluetooth any device can have the hotspot started and read its password; over the network any device running Velox can send files and messages, start tests, open links, clear the chat and read the whole log (`log_req`).
+
+**The question, on phone and PC:** "**Sam's phone** wants to connect" [Accept] [Not now] [Block]. A high-priority notification with sound when Velox isn't on screen, as it needs an action.
+- **When:** at the first thing the new device wants (a file, a message, a link, a test). Never just because it's nearby: in a café that would be a pop-up for every Velox around.
+- **However it comes:** Bluetooth, the same router, or a hotspot. One question for everything after it.
+- **Accept** = remembered, both directions, on every route, also after a restart or an update. No question again, not per file.
+- **Not now** = this time no; it may ask again later, at most once in 10 minutes. **Block** = never asked again, and Velox doesn't answer it.
+- **No answer:** nothing is refused, the file waits. The sender's card says "Waiting for Eyad RM11 to accept".
+- **The one who starts it isn't asked on his own device:** sending to a device is accepting it. Scanning a QR code counts as Accept on both sides, as the code was shown on purpose.
+- **Devices you already know** (a chat with files, messages or tests in it) are accepted at the update. No row of questions on day one.
+- **Take it back:** the device's ⋮ menu gets "Forget this device" (and "Unblock"). Nothing new in Settings.
+
+**Until it's accepted, only name, icon and "nearby" are exchanged.** No hotspot is started, no password given out, no file, message, test, link, log or chat deletion.
+
+**How safe:** the ID a device is remembered by is sent openly over Bluetooth and the network, so a name or an ID alone can be copied.
+- **Minimum:** remember the ID. Stops strangers and accidents, not somebody who copies an ID on purpose.
+- **In this build too:** each Velox makes its own key once (ECDSA P-256: Android Keystore, .NET). The public key is remembered at Accept, and at every new connection the device signs a random number. A copied ID without the key is a new device: "This looks like Sam's phone, but it isn't the one you accepted".
+- **Later, with the encryption:** the same keys carry it, so no device has to be accepted twice. Over Bluetooth the password goes encrypted with them. Until then somebody listening right then could still read it.
+
+**Together with it:** the Windows firewall rule without public networks isn't possible as it is (Windows calls many home networks and its own hotspot "public"); with this question the open port no longer hands anything out.
+**To check on hardware:** the first link over Bluetooth waits for a person now, so `{"wait":true}` must hold longer than today, on both sides.
+A device with 0.2.3 has no key: it's asked about and remembered by its ID until it updates, then its key is added.
