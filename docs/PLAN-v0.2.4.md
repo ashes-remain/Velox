@@ -199,3 +199,23 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **Together with it:** the Windows firewall rule without public networks isn't possible as it is (Windows calls many home networks and its own hotspot "public"); with this question the open port no longer hands anything out.
 **To check on hardware:** the first link over Bluetooth waits for a person now, so `{"wait":true}` must hold longer than today, on both sides.
 A device with 0.2.3 has no key: it's asked about and remembered by its ID until it updates, then its key is added.
+
+## 11. Public Wi-Fi: not over the router (user, 24 Dec 21:25)
+On a Wi-Fi shared with strangers somebody else may be able to read what goes over the router, as the files aren't encrypted yet. Wi-Fi Direct and the hotspot are locked with their own password.
+
+**Which networks:**
+- No password, or a sign-in page → public, without a question (Android: security type and captive portal; Windows: authentication "Open").
+- With a password Velox can't tell a home from a café. So one question per network, once, at the first file that would go over its router: "Who uses Outlet-plus_5G?" [Only people I trust] [Strangers too]. Remembered. Windows' own "public/private" isn't used: it says "public" for many homes.
+- A cable to the router counts like that router's network.
+
+**Auto on a public network:** no start over the router. Wi-Fi Direct or the hotspot is set up first and the file starts there, a few seconds later. Card: "Public Wi-Fi: setting up a private link first".
+
+**Router picked by hand on a public network** (user): a prompt right at the pick, not when the file is already waiting:
+"Others on this Wi-Fi may be able to read what you send over the router. Wi-Fi Direct or Hotspot is private, and usually faster."
+[Wi-Fi Direct] [Hotspot] and, smaller, [Router anyway].
+- "Router anyway" keeps the golden rule: a pick by hand wins. Remembered for this network, no question at every pick.
+- Only buttons for routes this pair can do. Never on a trusted network.
+
+**If only the router works there** (not decided yet, asked 24 Dec): the file-comes-first rule says send, this section says don't. Suggestion: ask "[Send anyway] [Wait]", the only place where a question may hold a file, because a file somebody has read can't be taken back.
+
+**MUST, found while planning this:** the Wi-Fi Direct and hotspot passwords also go between the devices over the router (`p2p_ready`, `p2p_join`, `hotspot_join`, `pchs_join`, `route_join`), as plain text. On a public network that gives away the private link's key. Lock them with the keys of section 10, like over Bluetooth. Chat messages too: they're small and use the same connection.
