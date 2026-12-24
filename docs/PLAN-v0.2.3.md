@@ -537,7 +537,7 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 4. Leaving cleanly: Router always works, 5 idle minutes, no stuck lines (2, 14, 22, 24, 25, 30).
 5. Speed: TDLS on, moving by itself, a log every 10 s of a transfer (5 to 8, 16, 26, 27).
 6. Tests: everything is tried, shorter, result card (3, 4, 10, 18, 23).
-7. The rest: route question in both chats and notifications with sound (25), updates and their check (1, 15), ⋮ menu (17), home rows (9), firewall and Dell notes (11, 12), Share menu (30), carried over from v0.2.2.
+7. The rest: route question in both chats and notifications with sound (25), updates and their check (1, 15), ⋮ menu (17), home rows (9), firewall and Dell notes (11, 12), Share menu and Windows right-click with the "Send to" list (30, 32, 33), carried over from v0.2.2.
 
 No open questions left. Building starts when the user says "build".
 
@@ -559,6 +559,7 @@ No open questions left. Building starts when the user says "build".
   - The routes: Auto, Router, Wi-Fi Direct, Hotspot, each with a bar and its last speed with that device in the direction of this send ("not tested yet" without one), and one line if it takes a device offline. The longest bar was the fastest.
   - The current pick is already selected (Auto unless picked otherwise; Auto says which route it would take). The yellow button names it: "Send over Hotspot". So: tap the device, tap Send.
   - Tapping another device closes the first one.
+  - **Look agreed (user, 05:35, sketches of the phone and the Windows window): "Incredible design. Love it." In v0.2.3, on both.** The bars and speeds are for the direction of this send; the yellow button always names the selected route.
   - It's the same pick as in the chat, not a second setting: it stays until changed, on both devices.
   - Before a big file on Auto, Velox's usual questions stay (section 16): never offline without a yes.
 
