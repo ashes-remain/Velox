@@ -207,6 +207,11 @@ On a Wi-Fi shared with strangers somebody else may be able to read what goes ove
 - No password, or a sign-in page → public, without a question (Android: security type and captive portal; Windows: authentication "Open").
 - With a password Velox can't tell a home from a café. So one question per network, once, at the first file that would go over its router: "Who uses Outlet-plus_5G?" [Only people I trust] [Strangers too]. Remembered. Windows' own "public/private" isn't used: it says "public" for many homes.
 - A cable to the router counts like that router's network.
+- **It can't be known for sure (user, 21:30, "the most important question")**, so nothing is guessed: not from the name ("COFFEE"), not from how many devices are there.
+- Not answered yet → treated as public.
+- The answer is shared between accepted devices, so each network is asked about once, not once per device. If two answers differ, the careful one counts.
+- Remembered by name and kind of lock: a network with the same name but without a password is a different one, and public.
+- To change it: tap the network's name in the chat's route menu ("Trusted" / "Public").
 
 **Auto on a public network:** no start over the router. Wi-Fi Direct or the hotspot is set up first and the file starts there, a few seconds later. Card: "Public Wi-Fi: setting up a private link first".
 
