@@ -485,4 +485,16 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - It wasn't the file: a failing data stream sets `err` and the transfer retries or ends as "Interrupted". This one was Delivered, every piece checked (CRC), dates 2/2.
   - Fix: collect the result of a given-up attempt, and log it when it happens, with the address and the reason: "gave up on 192.168.1.213 after 5 s (the phone was changing networks)". What still reaches `UnobservedTaskException` then is worth a look, and says "found later, time unknown".
 - Goes with section 27's waiting line: at that same moment the old control link can still look open, so a message can count as sent and be lost. `sendAny` alone isn't enough; it has to be repeated until the PC confirms.
-- The review spoke of three points; only two arrived.
+- **Third point (screenshot, 05:04): why the first join took 25 s and the second 8 s.** Measured from the pick or tap to "Now on Hotspot" it was 43 s against 10 s (PC clock):
+
+| Step | 04:35 (moving the file) | 04:51 (picked by hand) |
+|---|---|---|
+| Hotspot up, the phone told | 3.4 s | 3.5 s |
+| Quiet part: scan, then Android's automatic join | 16 s (6 s scan, 10 s automatic), found nothing | none: Velox wasn't on screen, so the pop-up came at once |
+| Pop-up until the phone leaves the router | 23.5 s | 3.5 s |
+| Changing networks, checking it's the right PC | 1.6 s | 4 s |
+
+  - Not Android's approval question: the automatic join never found the hotspot (network list 241 s old, section 13), and the phone was joined from Velox's own pop-up both times. The 23.5 s are the user's time in the first case: finding the hotspot, a new name for this phone. The second time the phone already knew it.
+  - Whether the phone joined by itself or by the user's tap the second time isn't in the log: section 13, point 6 covers that.
+  - Odd result: with Velox on screen the join is 16 s slower than without. Section 13 (ask Android at once, scan meanwhile) takes the 6 s away. *Proposed:* still not seen after 5 s → the pop-up, while Android keeps trying behind it.
+- The review's 04:55:45 line is 2 min after the transfer, 5 s after Back to router: fits "a given-up connection attempt", not the file.
