@@ -412,3 +412,12 @@ The user picked Router on the Dell while it was on the SuperX's hotspot; nothing
 - The first line said so ("Your Windows Mobile Hotspot is on … turn it off for full speed") but it's lost in the log. Put it in the test's card.
 - After the test the phone stayed on SuperX_HS, joined by hand: Velox can't leave it by itself. Say it: "You're still on SuperX_HS. Back to Outlet-plus_5G?" [Open Wi-Fi].
 - Directions: for the router and Wi-Fi Direct the PC measures ("up" = PC → phone), for the hotspot the phone does ("up" = phone → PC), and both are stored as "up". Check that the card turns them round (part of "both directions about X", section 10).
+
+## 24. Picking Router closes the hotspot, also with a phone on it (user, 24 Dec 04:30)
+On the SuperX, Router was refused for the RM11: "not on the same Wi-Fi network". True (the phone was on the SuperX's hotspot, joined by hand), but that's exactly what the pick should solve.
+- Cause: `RouteSwitch.SetManual` refuses when there's no shared router and no route of Velox's own (`!HasRouter && ActiveRoute == null`). A phone that joined by hand isn't counted as a route.
+- **RULE: picking Router is never refused because the other device sits on this PC's hotspot.** The pick is kept, the PC closes its hotspot, the phone falls back to its own Wi-Fi, and the chat says "Moving to the router…" until they see each other there.
+- It's a clear order by hand, so it also closes a hotspot with the user's own name (the exception to section 22), unless another device is still on it: then it stays, and the phone gets "Go back to Outlet-plus_5G" [Open Wi-Fi].
+- The phone isn't back within 20 s: say which network it should join. The router's name is known from before.
+- Same from the phone: picking Router there tells the PC to close its hotspot.
+- Same for Wi-Fi Direct: Router closes the group, whoever joined it and however.
