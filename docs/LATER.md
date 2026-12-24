@@ -12,7 +12,7 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 ## Decided: later
 - File manager inside Velox (24 Dec: connection first).
 - Real Wi-Fi Direct between two PCs, hosted by Windows. Today: the PC hotspot.
-- Encryption: late, but before the public release.
+- Encryption of the files and the chat messages: before the public release. The keys come with v0.2.4 (section 10), so what's left is locking each piece (AES-GCM, which also checks it, so CRC32 can go), new numbers per stream and resume, and older versions. Until then the router on a public Wi-Fi isn't private; Wi-Fi Direct and the hotspot are. No warnings or questions about public Wi-Fi in between (owner, 24 Dec 21:42).
 - iOS: after Windows and Android are really stable.
 - A way to remove Velox from a PC, instead of an uninstaller: one button in Settings (owner, 24 Dec 05:32: later). Today a deleted .exe leaves behind the firewall rule, "Start with Windows" with its copy of Velox, the notification entry, settings, chats and logs. (The right-click entry of v0.2.3 goes by itself at Quit.) Received files are never touched.
 - Signing the .exe with a Velox key (v0.2.3 only compares its SHA-256 with GitHub's).

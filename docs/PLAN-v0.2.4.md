@@ -200,36 +200,7 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **To check on hardware:** the first link over Bluetooth waits for a person now, so `{"wait":true}` must hold longer than today, on both sides.
 A device with 0.2.3 has no key: it's asked about and remembered by its ID until it updates, then its key is added.
 
-## 11. Public Wi-Fi: not over the router (user, 24 Dec 21:25)
-On a Wi-Fi shared with strangers somebody else may be able to read what goes over the router, as the files aren't encrypted yet. Wi-Fi Direct and the hotspot are locked with their own password.
+**Also over the router:** the Wi-Fi Direct and hotspot passwords go between the devices as plain text there too (`p2p_ready`, `p2p_join`, `lohs_join`, `lohs_ready`, `hotspot_join`, `pchs_join`, `route_join`). The same lock on them, whichever way they travel.
 
-**Which networks:**
-- No password, or a sign-in page → public, without a question (Android: security type and captive portal; Windows: authentication "Open").
-- With a password Velox can't tell a home from a café. So one question per network, once, at the first file that would go over its router: "Who uses Outlet-plus_5G?" [Only people I trust] [Strangers too]. Remembered. Windows' own "public/private" isn't used: it says "public" for many homes.
-- A cable to the router counts like that router's network.
-- **It can't be known for sure (user, 21:30, "the most important question")**, so nothing is guessed: not from the name ("COFFEE"), not from how many devices are there.
-- Not answered yet → treated as public.
-- The answer is shared between accepted devices, so each network is asked about once, not once per device. If two answers differ, the careful one counts.
-- Remembered by name and kind of lock: a network with the same name but without a password is a different one, and public.
-- To change it: tap the network's name in the chat's route menu ("Trusted" / "Public").
-
-**Auto on a public network:** no start over the router. Wi-Fi Direct or the hotspot is set up first and the file starts there, a few seconds later. Card: "Public Wi-Fi: setting up a private link first".
-
-**Router picked by hand on a public network** (user): a prompt right at the pick, not when the file is already waiting:
-"Others on this Wi-Fi may be able to read what you send over the router. Wi-Fi Direct or Hotspot is private, and usually faster."
-[Wi-Fi Direct] [Hotspot] and, smaller, [Router anyway].
-- The three buttons agreed by the user (21:29). "Router anyway" keeps the golden rule: a pick by hand wins. Remembered for this network, no question at every pick.
-- Only buttons for routes this pair can do. Never on a trusted network.
-
-**If only the router works there** (user, 21:29: agreed to a question; he asked whether the file should wait or go on behind it): **the file waits**, the only place where a question holds a file. Sending behind the question would make the question pointless: what a stranger has read can't be taken back.
-- "Only the router works here, and others on this Wi-Fi may be able to read the file." [Send anyway] [Wait]
-- While the question is open, and after [Wait], Velox keeps trying Wi-Fi Direct and the hotspot. The moment one works, the file goes and the question disappears by itself.
-- "Send anyway" counts for this file only. A high-priority notification with sound when Velox isn't on screen.
-- The other way round nothing changes: on a trusted network the file goes at once, questions never hold it.
-
-**MUST, found while planning this:** the Wi-Fi Direct and hotspot passwords also go between the devices over the router (`p2p_ready`, `p2p_join`, `hotspot_join`, `pchs_join`, `route_join`), as plain text. On a public network that gives away the private link's key. Lock them with the keys of section 10, like over Bluetooth. Chat messages too: they're small and use the same connection.
-
-**OPEN, asked 24 Dec 21:37: the questions of section 11, or the encryption of the files instead?** With the files encrypted, a public router is no longer a problem: no question about the network, no waiting file, no prompt at "Router".
-- After section 10 most of the ground is there: the keys, who's accepted, the locked messages. Left: locking each piece (AES-GCM, which also checks it, so CRC32 can go), new numbers per stream and resume, and older versions.
-- Unknown: the cost in speed and battery on the weaker devices. Measure it in v0.2.4 either way: one log line per device, "AES-GCM: … MB/s on one core".
-- Suggestion: section 10 now, the encryption in the build after it, and section 11 only as far as it needs no question (open Wi-Fi: private link first).
+**Only this for security in v0.2.4 (user, 24 Dec 21:42):** the gate, the keys and the locked passwords. The rule for public Wi-Fi (questions about the network, a warning at "Router", a waiting file) was planned for an hour and dropped: the encryption of the files makes it unnecessary. Chat messages are locked together with the files.
+- For that later decision, one log line per device: "AES-GCM: … MB/s on one core".
