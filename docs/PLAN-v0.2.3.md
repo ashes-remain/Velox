@@ -471,3 +471,18 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - **To log in v0.2.3, so it's measured and not guessed:** every 10 s of a transfer the speed, the Wi-Fi link rate, the phone's thermal status, and how long the streams waited for the network against the storage. Then fix what the numbers show, nothing before.
 - **Why the waiting line stays (section 14), found in the code:** the phone tells the PC "joined" with `tell(false)` in `joinPatiently`, which uses `Core.send` (only the open control link, one try). At that moment the phone has just changed networks, so that link is down and the message is lost. Fix: `sendAny`, repeated until the PC confirms, plus the PC clearing it by itself on "Now on Hotspot" and the other cases of section 14. Also `join_skip` on the PC (`Node.cs` 688) empties `PeerId` without raising `Changed`, so the line stays on screen after a Skip on the phone.
 - Whether the line stayed this time too isn't known: no Skip in the log, and the photo doesn't show that spot.
+
+## 28. ChatGPT's review of the 04:55 logs, checked in the code (user, 24 Dec 05:01)
+- **"Didn't answer a quick check" right after joining: a race, confirmed; not a lost connection.** Every 5 s, with Velox's window visible and nothing being sent, each side pings the other over the open control link and waits 3 s (`Node.cs` 178, `Core.kt` 396). So the line shows 3 s after the ping left:
+  - 04:36:22.3 → ping sent 04:36:19.3, "Now on Hotspot" 04:36:20.6.
+  - 04:51:44.1 → ping sent 04:51:41.1, "Now on Hotspot" 04:51:41.5.
+  - Both went out over the old link while the phone was still changing networks.
+  - The failure isn't treated as a disconnection: it only writes the line. A link is dropped after 15 s without any sign of life (`KeepAlive`), nothing else.
+  - Fix (adds to section 19, phones and PCs alike): no check while a join or route change is running; an unanswered check is dropped if the link was replaced meanwhile; otherwise ask once more, and log only when both fail.
+- **"The I/O operation has been aborted…" (04:53:13, :29, :31, 04:55:45): new, not in these notes before.** Very likely connection attempts that Velox gave up on by itself:
+  - `Proto.Connect` and `Sender.Reachable` start a connection (`BeginConnect`) and close the socket when it takes too long, without collecting the result. .NET reports such a leftover error through `UnobservedTaskException` (`App.xaml.cs` 78).
+  - .NET does that when it cleans up memory, so **the time in the log isn't the time of the error**. A big transfer makes it clean up more often, so old leftovers show up during one.
+  - It wasn't the file: a failing data stream sets `err` and the transfer retries or ends as "Interrupted". This one was Delivered, every piece checked (CRC), dates 2/2.
+  - Fix: collect the result of a given-up attempt, and log it when it happens, with the address and the reason: "gave up on 192.168.1.213 after 5 s (the phone was changing networks)". What still reaches `UnobservedTaskException` then is worth a look, and says "found later, time unknown".
+- Goes with section 27's waiting line: at that same moment the old control link can still look open, so a message can count as sent and be lost. `sendAny` alone isn't enough; it has to be repeated until the PC confirms.
+- The review spoke of three points; only two arrived.
