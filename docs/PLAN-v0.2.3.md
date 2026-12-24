@@ -368,6 +368,7 @@ Replaces the v0.2 rule "ask when a picked route can't be set up": with a failure
 ## 22. Picking Router on the PC that joined: a minute late (user, 24 Dec 03:51, both logs + code)
 The user picked Router on the Dell while it was on the SuperX's hotspot; nothing happened for a long time, then it moved. Log: network change 03:50:58.2, back on Outlet-plus_5G 03:50:59.8. So the move takes 1.5 s; the wait came before it.
 - **MUST, cause in the code:** `PcPc.SetManual` closes the link only when `p.ActiveRoute == "hotspot"`, but the joining PC never sets that (only `_joined`). The pick then only reaches the other PC as a line of text (`OnRouteState` stores it, does nothing). The hosting PC's idle watcher (`PcPc.Watch`) stops seeing "picked by hand" and closes the link 60 s later. So about a minute, every time.
+- **Confirmed by the user (03:53):** Windows' own Wi-Fi settings on the Dell showed the SuperX's hotspot the whole time too. So Velox's display was right and stays as it is; only the leaving came late.
 - Fix: the joining PC keeps the route like the host does (`ActiveRoute`, `LinkHow = "pc_joined"`); a pick on either PC acts at once on both: Router → the joined PC leaves right away and tells the host. Target: under 3 s. A transfer that's running goes on over the new route.
 - Show it at once: "Moving to the router…" under the name, from the click until it's there.
 - The pick itself isn't in the log (`p.Add` only writes to the chat). Log every pick: route, on which device, when.
