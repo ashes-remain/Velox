@@ -347,7 +347,7 @@ Replaces the v0.2 rule "ask when a picked route can't be set up": with a failure
 3. Then **the router.**
 - The log and the card say what happened, why, and what the user can do about it. The pick stays, and is tried again with the next transfer or with [Try again].
 
-**Details, agreed by the user (24 Dec 03:46), except the internet point, still being discussed:**
+**Details, all agreed by the user (24 Dec 03:46-03:48):**
 - **The file moves from the first second:** where the devices can hold both links, it runs over the router while steps 1 and 2 are tried next to it (section 16). Where they can't (a PC on Wi-Fi only has to leave the router to join), the tries come first, one after the other.
 - **The second try is a different try:** leave, wait for the old link to close, join afresh. No second try when it can't help (no Wi-Fi card, Wi-Fi off and not allowed to turn on, the user pressed Skip).
 - **Step 2 and the internet (user: "in most cases Wi-Fi Direct doesn't cost it; the hotspot would be the problem").** Right between phones. It depends on the pair, not on the route's name, so Velox decides by what it does to *these* devices:
@@ -363,3 +363,4 @@ Replaces the v0.2 rule "ask when a picked route can't be set up": with a failure
 - **Under 200 MB: skip step 2**, the router is done before the other link is up.
 - **Between two PCs** there's no Wi-Fi Direct yet: step 2 is the other PC hosting, only when it's known to beat the router.
 - **One round per transfer**, also when a route drops halfway: it goes on where it stopped, and doesn't jump again unless the user asks.
+- **Why (user, 03:48):** nobody should be stuck deciding while the seconds go by and nothing moves. So no question ever holds the file: while it's open, the file goes on over the router; no answer = it stays there. Only exception: no shared router, nothing to fall back on.
