@@ -25,3 +25,17 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
 - The 11.4 s join isn't explained by the log. Log two times apart: until the PC is on the network, and from there until it has an address.
 - Cosmetic: "its test ended" is written twice.
 - **Not tested yet: a real file between them.** In 0.2.2 the test worked too and the files didn't (v0.2.3, section 18).
+
+## 3. SuperX ↔ Dell, first real files on 0.2.3 (user, 24 Dec 07:29-07:32, both logs)
+
+| File | Speed | Test 14 said | Of the test |
+|---|---|---|---|
+| SuperX → Dell, 1.83 GB | 43.4 MB/s | 53.7 | 81 % |
+| Dell → SuperX, 2.23 GB | 33.7 MB/s | 35.3 | 95 % |
+
+**Passed, at the first try (0.2.2 needed six tries and two restarts):** Hotspot picked on the SuperX, the link up after 4.5 s, one file each way over the same open link, the Dell's address in the log. Also passed: the PC update (old downloads deleted on both), one Velox taking over from the other, no "didn't answer a quick check" lines, no "aborted I/O" lines, and **the Dell's Bluetooth beacon started at once and stayed on** through every network change (0.2.2: minutes of "Waiting").
+- **What holds real files back (v0.2.3, section 27) between these PCs: the air, not the disks.** The new 10-second lines say 90-100 % of the time was spent waiting for the network, 0-13 % for the disk. The Dell's own link rate fell from 81 to 73 MB/s during the first file. One dip to 20 MB/s for about 10 s in the second, both PCs saw it, no cause in the log. Nothing to fix in the disk part from this; look at the Red Magic's lines next, that pair had the bigger gap (106 against 68).
+- **Going home took the Dell 12.7 s after picking Router** (07:32:30.1 to 07:32:42.7); target under 3 s, and 1.0-1.5 s in every other case so far. Cause in the code: `Wlan.Leave` asks Windows once to connect to the home network, then waits 10 s before it asks again. The first request had no effect, the second worked in about 2.6 s. Fix: look after 2-3 s whether Windows is connecting at all, ask again if not; log which try worked.
+- **Copying the logs on the PC "does not work" (user, 07:33). Not reproduced:** every copy button was pressed on a clean Windows (Copy result, Copy this PC's log, both kinds of "Both logs" on the card and under More, Copy again) and the text was on the clipboard each time. The SuperX's log has no "couldn't copy" line, so Velox believed it had worked, or never got that far. Ask what the message said and where it was pasted. For the next build: log every copy (size, read back yes/no), look again after a second whether the text is still there, and if it isn't, which program holds the clipboard.
+- Both Wi-Fi cards say they can host Wi-Fi Direct on 5 GHz ("P2P GO on 5 GHz: Supported"), the Dell's too: good news for real Wi-Fi Direct between two PCs (LATER.md). The SuperX's card can't hold a second Wi-Fi connection ("Secondary STAs: 0"), so a PC without a cable does have to leave its router to join.
+- Cosmetic: "this PC: Wi-Fi on Velox · Velox-SuperX_HS" shows the profile's name instead of the network's.
