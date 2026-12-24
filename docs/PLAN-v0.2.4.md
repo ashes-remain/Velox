@@ -174,8 +174,8 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - **No answer:** nothing is refused, the file waits. The sender's card says "Waiting for Eyad RM11 to accept".
 - **The one who starts it isn't asked on his own device:** sending to a device is accepting it. Scanning a QR code counts as Accept on both sides, as the code was shown on purpose.
 - **Devices you already know** (a chat with files, messages or tests in it) are accepted at the update. No row of questions on day one.
-- **After a long break it's asked again (user's idea, 24 Dec 22:26: after 5 days).** "Sam's phone is back after 34 days. Still okay?" [Yes] [Not now] [Forget]. No code to compare, as the key is still known. Every connection starts the clock again, so devices in daily use never see it; the one who starts the transfer isn't asked. Helps with a lost, sold or lent device and with guests, not against copies (that's the key's job).
-  - **Length open:** he said 5 days, suggested 30, so a holiday or a PC nobody sits at doesn't bring up questions.
+- **After a long break it's asked again (user's idea, 24 Dec 22:26; agreed 22:29: after 30 days).** "Sam's phone is back after 34 days. Still okay?" [Yes] [Not now] [Forget]. No code to compare, as the key is still known. Every connection starts the clock again, so devices in daily use never see it; the one who starts the transfer isn't asked. Helps with a lost, sold or lent device and with guests, not against copies (that's the key's job).
+  - 30 days instead of the 5 first thought of, so a holiday or a PC nobody sits at doesn't bring up questions.
 - **Take it back:** the device's ⋮ menu gets "Forget this device" (and "Unblock"). Nothing new in Settings.
 
 **One gate for everything (user, 21:16):** changing the route is behind it too, like files, messages, tests and logs. Once accepted, the device may do all of it without another question. The questions that are about you and not about trust stay, such as "this takes the PC offline".
