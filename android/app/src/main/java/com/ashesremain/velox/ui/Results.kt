@@ -99,8 +99,9 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
         Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(routeIcon(r), null, tint = routeCol(r), modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
             Text(routeName(r), color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            if (ok && host.isNotEmpty()) { Spacer(Modifier.width(8.dp)); Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp)) }
-            Spacer(Modifier.weight(0.01f).widthIn(min = 8.dp))
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                if (ok && host.isNotEmpty()) Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp))
+            }
             if (r == e.data?.optString("winner") && r.isNotEmpty()) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
         }
         if (ok) {

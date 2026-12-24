@@ -1,6 +1,6 @@
 # Velox v0.2.3: notes for the next build
 
-The single source for v0.2.3. Started 23 Dec 2026 while testing v0.2.2-beta. **Status:** being built since 24 Dec 2026, 05:42 (the owner said "build").
+The single source for v0.2.3. Started 23 Dec 2026 while testing v0.2.2-beta. **Status:** built 24 Dec 2026 and published as v0.2.3-beta. Nothing in it has run on the owner's devices yet: what the tests show goes into the next plan.
 
 ## Carried over from v0.2.2
 - Before a test on a PC without a cable: ask whether to stay on Wi-Fi Direct if it wins.

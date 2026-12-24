@@ -826,6 +826,8 @@ object Core {
         p.lastSeen = now()
         if (t != "ka" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
+        // "This PC" in a reason means the device that says it.
+        j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
             "ka" -> {}
             // v0.2.0

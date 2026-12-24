@@ -688,6 +688,8 @@ public static class Node
         if (p == null) return;
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
         void Complete(string key) { if (Pending.TryGetValue(key, out var tcs)) tcs.TrySetResult(j); }
+        // "This phone" in a reason means the device that says it.
+        if (Proto.S(j, "reason") is { Length: > 0 } rs && (rs.Contains("this PC") || rs.Contains("this phone"))) j["reason"] = rs.Replace("this PC", p.Name).Replace("this phone", p.Name);
         switch (t)
         {
             case "ka": break;
