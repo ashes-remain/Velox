@@ -499,3 +499,19 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - Odd result: with Velox on screen the join is 16 s slower than without. Section 13 (ask Android at once, scan meanwhile) takes the 6 s away. **DECIDED (user, 05:06): 5 s, then the pop-up**, while Android keeps trying behind it and closes it if it gets there first. Replaces the 10 s in section 13, point 5.
   - **The join pop-up is a must-have (user, 05:06):** "one of the most important things that we came up with". It stays on every Android phone and in every join, whatever gets automated around it: never later than 5 s (15 s at most while Android's own question is on screen, section 23), always with the right name and password.
 - The review's 04:55:45 line is 2 min after the transfer, 5 s after Back to router: fits "a given-up connection attempt", not the file.
+
+## 29. The join pop-up takes the whole screen (user, 24 Dec 05:07)
+- **RULE (user):** once Velox can't join by itself (5 s, section 28), everything behind is blurred and only one message is left: connect to this hotspot, its name, the password with Copy, and Cancel. "The user can get lost with the numbers in the display, so it needs to focus on that message only."
+- Today (`ManualJoinBanner` in `Ui.kt`) it's a card on top of the chat, with the speeds and logs still moving behind it, and five lines of text in it.
+- The card, in the middle, black glass with ember edges, and nothing else:
+  1. "Connect to this hotspot"
+  2. **Velox-SuperX_HS**, big
+  3. the password, big, letters easy to tell apart (0/O, 1/l), with Copy
+  4. the yellow button that opens Wi-Fi settings. *Proposed:* one tap copies the password and opens them: "Copy password and open Wi-Fi"
+  5. Cancel (in a test: "Skip hotspot")
+- Help only when it's needed, as one line: back in Velox without being joined → "Not in the list? Turn Wi-Fi off and on."; on another network → "You're on …" (as today); a user's own hotspot → the old-password hint (section 23).
+- It closes by itself the moment the phone is on the hotspot. Tapping beside the card does nothing, so it isn't lost by accident; Back = Cancel. No countdown.
+- Cancel never stops the file: it goes on over the router (the golden rule).
+- Only on the phone that has to join. The other device has nothing to do, so it keeps its small waiting line and isn't blurred.
+- Blur: real blur from Android 12 on. Android 8 to 11 can't blur, so there a nearly black cover: same effect, no numbers to read behind it.
+- Velox not on screen: the notification with sound (section 25) opens straight into this.
