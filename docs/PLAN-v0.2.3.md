@@ -364,3 +364,15 @@ Replaces the v0.2 rule "ask when a picked route can't be set up": with a failure
 - **Between two PCs** there's no Wi-Fi Direct yet: step 2 is the other PC hosting, only when it's known to beat the router.
 - **One round per transfer**, also when a route drops halfway: it goes on where it stopped, and doesn't jump again unless the user asks.
 - **Why (user, 03:48):** nobody should be stuck deciding while the seconds go by and nothing moves. So no question ever holds the file: while it's open, the file goes on over the router; no answer = it stays there. Only exception: no shared router, nothing to fall back on.
+
+## 22. Picking Router on the PC that joined: a minute late (user, 24 Dec 03:51, both logs + code)
+The user picked Router on the Dell while it was on the SuperX's hotspot; nothing happened for a long time, then it moved. Log: network change 03:50:58.2, back on Outlet-plus_5G 03:50:59.8. So the move takes 1.5 s; the wait came before it.
+- **MUST, cause in the code:** `PcPc.SetManual` closes the link only when `p.ActiveRoute == "hotspot"`, but the joining PC never sets that (only `_joined`). The pick then only reaches the other PC as a line of text (`OnRouteState` stores it, does nothing). The hosting PC's idle watcher (`PcPc.Watch`) stops seeing "picked by hand" and closes the link 60 s later. So about a minute, every time.
+- Fix: the joining PC keeps the route like the host does (`ActiveRoute`, `LinkHow = "pc_joined"`); a pick on either PC acts at once on both: Router → the joined PC leaves right away and tells the host. Target: under 3 s. A transfer that's running goes on over the new route.
+- Show it at once: "Moving to the router…" under the name, from the click until it's there.
+- The pick itself isn't in the log (`p.Add` only writes to the chat). Log every pick: route, on which device, when.
+- The hotspot stays on after that when the user had turned it on himself (used as it is, left as it is). Right, but say so once: "Your hotspot stays on: you turned it on".
+
+**"Both logs" on the PC makes a file but copies nothing (user, 03:51).** It's meant to do both, like the phone. `BothLogs` tries the clipboard once, ignores a failure (Windows refuses when another program holds it for a moment) and says "saved and copied" anyway.
+- Fix: one helper for every copy in the PC app: try for up to 1 s, read it back, CR+LF (section 17), and only then say "copied"; otherwise "Couldn't copy: [Copy again]". `OnCopyLog`, `OnCopyAll` and the message menu use it too.
+- Don't open Explorer by itself (it jumps in front): the line gets [Copy again] [Show the file].
