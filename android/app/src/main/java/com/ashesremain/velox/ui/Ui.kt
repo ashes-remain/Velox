@@ -1410,7 +1410,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
             }
             if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
                 if (row.down < 0) "about ${SpeedState.fmt(row.up)} MB/s (an older test, one number only)"
-                else "$a → $b ${SpeedState.fmt(row.up)} · $b → $a ${SpeedState.fmt(row.down)} MB/s",
+                else "$a → $b ${SpeedState.fmt(row.up)} MB/s\n$b → $a ${SpeedState.fmt(row.down)} MB/s",
                 color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(start = 28.dp))
             if (row.state == "failed" && row.why.isNotEmpty()) Text(row.why, color = Color(0xFFFF8F80), fontSize = 12.sp, modifier = Modifier.padding(start = 28.dp))
             // The running route's steps, as a small checklist (the newest one spinning).
