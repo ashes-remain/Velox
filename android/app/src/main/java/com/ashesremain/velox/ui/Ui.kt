@@ -157,6 +157,7 @@ fun VeloxUi(act: MainActivity) {
         LaunchedEffect(screen) { Wall.alpha.floatValue = if (screen == Screen.Home) 0.34f else 0.24f }
         // Velox needs the user to join a network: everything behind goes out of focus and one message is left (v0.2.3).
         val shared by ShareIn.now.collectAsState()
+        LaunchedEffect(shared) { if (shared != null) askQuit = false }
         val joining by Routes.manualJoin.collectAsState()
         val soft = joining != null && android.os.Build.VERSION.SDK_INT >= 31
         Box(Modifier.fillMaxSize().background(Bg)) {
@@ -380,7 +381,7 @@ fun OnceCards(act: android.content.Context) {
     if (old.isNotEmpty()) card("${old.size} older Velox file${if (old.size == 1) "" else "s"} in Download/Velox (${Platform.size(old.sumOf { it.length() })}). Velox ${Proto.VERSION} doesn't need ${if (old.size == 1) "it" else "them"}.", "Delete them", Icons.Outlined.Delete,
         { var n = 0; for (f in old) if (f.delete()) n++; Dbg.log("update", "deleted $n of ${old.size} old Velox downloads"); pr.edit().putString("old_asked", Proto.VERSION).apply(); old = emptyList() },
         { pr.edit().putString("old_asked", Proto.VERSION).apply(); old = emptyList() })
-    else if (wifi) card("Older Velox versions left hotspots saved in this phone's Wi-Fi list, and Android doesn't let an app remove them. You can forget the ones starting with \"DIRECT-\" or \"Velox-\" that you don't use any more.", "Open Wi-Fi settings", Icons.Filled.Wifi,
+    else if (wifi) card("Older Velox versions left hotspots in this phone's Wi-Fi list (\"DIRECT-…\"). Only you can remove them there.", "Open Wi-Fi settings", Icons.Filled.Wifi,
         { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false; Routes.openWifi(act) }, { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false })
 }
 
