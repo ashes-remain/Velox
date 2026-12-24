@@ -245,3 +245,14 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 - For comparison (user, 24 Dec 23:14-23:21, same Dell and Red Magic): Samsung's Quick Share refuses to run on a PC that isn't Samsung's. Google's Quick Share opened, but didn't find the phone, with the Dell on the freshly restarted router, "Everyone" on the PC and "visible to everyone" on the phone. Velox had connected the two over that router at 22:57:43. One PC, one try, cause unknown: no "better than Quick Share" in the README.
 - Why Wi-Fi Direct was opened goes on the card. Close a link opened for a small file (under 200 MB) right after it, not after 5 minutes: it took the Dell off its Wi-Fi for 41 KB, twice (22:37, 22:38).
 - **Wrong name:** "Sent ... · Router" on the Dell was "Received ... · Wi-Fi Direct" on the phone, so the Dell's name is wrong. `Peer.Route` says "router" as long as the new link isn't registered. Take the name from the address the data really went to (`Proto.RouteOf`), at the end of the transfer too.
+
+## 12. New pairs with the Dell as the fixed partner (planned by the user, 24 Dec 23:34; results go here)
+| # | Pair | What only this pair shows |
+|---|---|---|
+| 16 | Dell ↔ Huawei P30 Pro | the oldest phone so far (Android 10): no "Save this network?" page (Android 11+), so another way of joining; Huawei closes background apps |
+| 17 | Dell ↔ Galaxy Tab S9 Ultra | the tablet is known good with the SuperX (51-88 MB/s), so what is slower here is the Dell |
+| 18 | Dell ↔ OnePlus CPH2749 (the user says "the Oppo") | the phone that is slow in every app, and didn't join Wi-Fi Direct by itself |
+
+- For each pair: All routes, then one real file of 1-2 GB each way on Auto, then "Both logs: everything". Files on the inside storage, not on a memory card.
+- The Dell has no cable at the moment: its internet goes while Wi-Fi Direct or a hotspot runs. Its Wi-Fi ceiling is about 40 MB/s (390 Mbps link).
+- **Found in the code while preparing (not seen on a device yet):** up to Android 11, a Bluetooth scan finds nothing while the phone's **Location switch** is off, even with the permission given, and Android reports no error. Velox never checks the switch, so such a phone would just look empty. To do: on Android 8-11, if Location is off, one line on the home screen, "Turn on Location so Bluetooth can find devices", which opens that page; and the state in the log.
