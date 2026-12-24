@@ -266,3 +266,45 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 - **What exists:** "Leave your router for this transfer?" (`MidSwitch`, v0.2.2): only for a phone on a PC's hotspot, different channels, 1 GB or more left, under 40 MB/s. Wi-Fi Direct never gets it, and case (b) never does.
 - **Idea, after the test:** measure it per device. The record keeps "with router" and "without router" apart; if leaving is worth it (1.5× or more) and 1 GB or more is left, offer it once: "OnePlus is about 2× faster off the router. Leave it for this transfer?" [Yes, faster] [Keep the router]. No rule for a brand: any device that shows it gets it.
 - **Limit:** since Android 10 an app can't disconnect a phone from its router. The joining phone can move its whole Wi-Fi onto the group (`joinFully`, as with the PC hotspot); on the hosting phone the user has to do it, so there Velox opens the Wi-Fi page. So the slow-with-router phone should be the one that joins.
+- **Update (25 Dec 02:16, photo and log):** the fast run was the Red Magic → OnePlus, 1.69 GB at 89.4 MB/s in 20.3 s; the OnePlus still ran 0.1.25, so no log says whether it was off the router. With both on 0.2.3 and **both on the router** (channel 36 all round), test 20 gave 83.2 / 101 MB/s, one round 115 / 126. So the OnePlus doesn't need to leave the router when router and link share a channel. Case (b) looks unlikely; test 21 with a real file still decides.
+
+## 14. Red Magic ↔ OnePlus 15 (CPH2749, Android 17), tests 18-20 (user, 25 Dec 01:20-01:25, both logs; also read in another chat)
+| Route | Red Magic → OnePlus | OnePlus → Red Magic |
+|---|---|---|
+| Router (direct link) | 77.1 | 76.7 |
+| Wi-Fi Direct, OnePlus hosts | 83.2 | 101 |
+| Wi-Fi Direct, Red Magic hosts | 57.9 | 79.3 |
+| Hotspot | not measured | not measured |
+
+- **Passed:** first time on Android 17; the self-check; the update sent phone to phone; TDLS; Wi-Fi Direct both ways in 0.3 and 0.6 s (test 20).
+- **MUST: the Red Magic can't join the OnePlus's group as ordinary Wi-Fi.** Velox's own join failed in 3.5 s, and by hand it fails right after the password (user: "couldn't connect at all"). The password is right: Wi-Fi Direct's own connect used the same one. The OnePlus's group offers WPA2 and WPA3 together (`RSN-SAE+PASN`, `RSNO`); the S9's and the realme's only WPA2, and those were joined. Very likely the reason, not proven.
+  - Fix: on Android 16+ (API 36) the host asks for plain WPA2: `WifiP2pConfig.Builder.setPccModeConnectionType(PCC_MODE_CONNECTION_TYPE_LEGACY_ONLY)`. Log the security of every group.
+  - Bigger: a join by hand that fails twice isn't asked for again; the other phone hosts.
+- **MUST: "Skip" ends the whole route.** It should go on to the other host: the OnePlus joined the Red Magic's group in 0.6 s, but the hotspot test never got there. The log also says "skipped by you" when it was skipped on the other phone.
+- **MUST, proven: the line "Waiting for Eyad RM11 to join…" came and went 5 times (01:22:02-01:22:31).** The "it's over" message of a wait is repeated 6 times (after 0, 1.5, 4.5, 9.5, 17.5, 27.5 s), and the next wait had the same network name, so `Routes.onRemoteJoin` ended the new one: `|| remoteJoin.value?.second == ssid`. With a wait number (`wid`), only the number counts.
+- **Wi-Fi Direct's connect: "never in the group after 14 s", then 0.3 s.** The same with the realme (section 15): 14 s for nothing, then 1.2 s. Both failures: straight after the router test, with a Wi-Fi list 110-166 s old. Both quick ones: right after a fresh list. To try: a scan first (about 6 s), then connect; if not in the group after 6 s, once more. Not proven.
+- The comparison of hosts isn't fair: the OnePlus hosted first and lost speed every round (both ways averaged: 120, 101, 83, 63), the Red Magic then held 66-69. Take turns between rounds; log heat and link speed per round.
+- "A Wi-Fi network came up" must say which one: name, address, channel.
+
+## 15. Red Magic ↔ realme Pad mini, new device, test 21 and two folders (user, 25 Dec 01:39-01:45, the Red Magic's log only)
+On H155-383's network, channel 36. The realme has Wi-Fi 5 with a 36.5 MB/s link to the router, 54 MB/s direct.
+
+| Route | Red Magic → realme | realme → Red Magic |
+|---|---|---|
+| Router | 14.3 | 16.9 |
+| Wi-Fi Direct, realme hosts (joined as Wi-Fi) | 33.1 | 36.2 |
+| Hotspot, Red Magic hosts | 31.0 | 38.4 |
+
+- **Passed:** All routes in 2 min 34 s without a tap on Skip; the join as Wi-Fi worked by itself; the first folder (3 files, 1.00 GB) arrived though the router link broke at 242 MB: it went on by itself over Wi-Fi Direct at 32.7 MB/s.
+- **MUST, the worst one: the second folder (01:44:00) never got going; 3 tries, still at 0 B when the log ends (01:45:21).** Three faults in a row:
+  1. **Proven: it dialled over mobile data.** 01:43:39 "Found an open Wi-Fi Direct link… using it" (`Core.onDiscovered`) sets `routeFactory = null`. The link was joined as ordinary Wi-Fi without internet, so Android sent everything unbound over mobile data: "failed to connect to /192.168.49.1 from /10.132.41.10". Fix: keep the binding of the network that holds our 192.168.49.x address; and `Proto.connect` never dials 192.168.49.x / 192.168.137.x without one.
+  2. **Proven: then it talked to itself.** 01:44:56 the Red Magic opened its own group while still on the realme's, so both had the address 192.168.49.1; 01:45:01 it got a card from "Eyad RM11". Fix: a hello with our own ID is closed at once; never host while joined to a group as Wi-Fi (`joinP2pNow` checks this the other way round only); never dial an address that is our own.
+  3. **No way back.** The phone had left the router for the group and stayed there. After two failed tries on a link: leave it, back to the router, go on there. The golden rule has to hold here.
+- **MUST, proven: picking a route while Velox sets one up runs both at once.** 01:42:57 Velox started Wi-Fi Direct next to the file, 01:42:58 Hotspot was picked: two groups, the file fell from 13.6 to 4 and then 0 MB/s for about 15 s, the connect got no address, and at 01:43:38 a third setup (local hotspot) began while the file already ran at 28 MB/s. A pick ends Velox's own setup first (one setup per phone at a time).
+- **MUST, proven: "Eyad RM11 hosts" in test 21 was the realme again** (owner 192.168.49.1, us .129). After the first round the phones had no connection, and `activate(only = "us")` went to `activateOverBt`, which always lets the other one host. So 32.8 / 35.5 belongs to the realme. Wait for the router first, or pass the wanted host over Bluetooth, and name the host by the address.
+- "Fastest route: Hotspot", by 38.4 against 36.2 MB/s in one direction; on average they're equal (34.7 / 34.7). Under 10 % apart, Wi-Fi Direct wins: it needs no join by hand.
+- The realme's half is missing ("isn't connected").
+
+## 16. Small things in the chat (user, 25 Dec, from another chat)
+- ⋮ on text messages goes to the top right, sent and received, phone and PC (0.2.3 promised it).
+- "Show more (11 lines)" can open nothing: 11 is the total, and the last line was empty. Ignore empty lines at the end, show what's hidden ("Show 14 more lines"), and fold only when at least 5 lines would be hidden. Phone and PC.
