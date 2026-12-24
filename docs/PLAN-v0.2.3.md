@@ -527,7 +527,7 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 - **One idle rule for every link: 5 minutes after the last file or message, also when a device is offline because of it.** The offline device keeps its line "This PC is offline while Wi-Fi Direct is open", with [Back to router] for whoever wants the internet sooner.
 - **Picking a file counts as using the link:** while Velox's file or folder picker is open, the 5 minutes stand still on both devices (10 min at most, in case the picker is forgotten).
 - **The user's trouble:** Android's own picker (`OpenMultipleDocuments`) forgets the sorting and the icon view every time. "It's really been bothering me a lot." Velox can't set the sorting there. It can open it in the folder used last (`EXTRA_INITIAL_URI`): do that.
-- **The Share menu was agreed for the spec (SPEC.md, "Share-menu integration") and never built:** the manifest has no `SEND` / `SEND_MULTIPLE`. With it he picks in his own file manager, sorted his way: select → Share → Velox → tap the device. **DECIDED (24 Dec 05:21, the user left it to Claude): in v0.2.3, built after the connection work.** The flow, shown as a sketch: Share → Velox → "Send to" with the number of files and their size, the devices (online first), one tap sends → that device's chat opens. Offline device: the files wait until it's back. Watch out: Android's permission to read shared files can end when Velox is closed, so continuing after a restart needs a clear message; most file managers can't share folders.
+- **The Share menu was agreed for the spec (SPEC.md, "Share-menu integration") and never built:** the manifest has no `SEND` / `SEND_MULTIPLE`. With it he picks in his own file manager, sorted his way: select → Share → Velox → tap the device. **DECIDED (24 Dec 05:21, the user left it to Claude): in v0.2.3, built after the connection work.** The flow, shown as a sketch: Share → Velox → "Send to" with the number of files and their size, the devices (online first), then the route (section 33), then Send → that device's chat opens. Offline device: the files wait until it's back. Watch out: Android's permission to read shared files can end when Velox is closed, so continuing after a restart needs a clear message; most file managers can't share folders.
 - **Later, not now (user):** a file manager inside Velox. "We were just working on the connection first."
 
 ## 31. Order of work (discussed 24 Dec 05:14)
@@ -547,16 +547,18 @@ No open questions left. Building starts when the user says "build".
   - What does help is already proven: the RM11 joined the same S9 group as ordinary Wi-Fi in under a second (05:39). So **this is the second way, with top priority in step 2 of section 31:** no group after 14 s → join as Wi-Fi right away, in every path; after two such failures the phone starts with Wi-Fi.
   - Log two times apart: until the group is formed, and from there until the address. If the address takes seconds, IPv6 is worth building next (it touches every place that handles addresses, all IPv4 today).
 - **Windows: right-click → "Send with Velox" (user: "if you could add it, it would be nice").** In, the simple version, with the Share menu at the end:
-  - For files and folders, several at once as one transfer; opens the same "Send to" list as on the phone, one click sends. A running Velox takes it over, otherwise Velox starts.
+  - For files and folders, several at once as one transfer; opens the same "Send to" list as on the phone (section 33). A running Velox takes it over, otherwise Velox starts.
   - Entered for this Windows user only (`HKCU\Software\Classes`), no admin. The path is checked at every start, since the .exe is portable. One switch in Settings takes it out.
   - Windows 10: in the normal right-click menu. **Windows 11: under "Show more options"**, and the newest versions can hide that button. The first menu needs a signed package: docs/LATER.md.
 - Not in this build, confirmed: PC test as a checklist, several devices at once, the "already exists" question, everything under "decided: later" and the ideas.
 
 ## 33. Sharing: the route is settled before it starts (user, 24 Dec 05:32)
 - **RULE (user):** in "Send to" (phone Share menu and Windows right-click) choosing the device isn't enough; the route has to be determined before the file starts. From a file manager he can't see the chat's route button.
-- *Proposed, shown as a sketch, asked the user:* every device row carries its route on the right: "Auto · Hotspot", or the route picked by hand.
-  - Tap the device → sends, over the route shown. One tap when it's right.
-  - Tap the route → the choices open under that device: Auto, Router, Wi-Fi Direct, Hotspot, each with a bar and its last speed (measured with that device; "not tested yet" without one) and one line if it takes a device offline. Pick, then send.
+- **DECIDED (user, 05:34, from the sketch: "incredible"): device first, then the route, then send.** His reading was simpler than Claude's sketch (where tapping the device sent at once), so his is the one to build:
+  - "Send to" lists the devices, online first. **Tapping one never sends**; it opens that device's routes right under it.
+  - The routes: Auto, Router, Wi-Fi Direct, Hotspot, each with a bar and its last speed with that device in the direction of this send ("not tested yet" without one), and one line if it takes a device offline. The longest bar was the fastest.
+  - The current pick is already selected (Auto unless picked otherwise; Auto says which route it would take). The yellow button names it: "Send over Hotspot". So: tap the device, tap Send.
+  - Tapping another device closes the first one.
   - It's the same pick as in the chat, not a second setting: it stays until changed, on both devices.
   - Before a big file on Auto, Velox's usual questions stay (section 16): never offline without a yes.
 
