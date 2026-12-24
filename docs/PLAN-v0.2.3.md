@@ -453,3 +453,10 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - By the user's wish of 03:56 ("I prefer it to be closed after using it, because it solves a lot of problems") this rule goes. New: after a test at once; after a transfer when nothing was sent for a while. The route picked by hand stays picked, the link is made again with the next file.
   - **DECIDED (user, 04:46): 5 minutes after the last file or message, when both devices have internet.** Replaces the 10 min in "Carried over". Someone is offline because of the link → sooner; *proposed:* 1 min, no warning card needed then.
   - One line when it closes: "Hotspot closed: nothing sent for 5 min".
+
+## 26. RM11 → SuperX, second file on the open hotspot, then Back to router (user, 24 Dec 04:47-04:48, both logs)
+- 2.25 GB, 35.6 s, **67.8 MB/s**. It started at once: the hotspot was still open from the file before, no join, no pop-up. That's what the 5 idle minutes (section 25) are for.
+- Slower than the file before (87.9 on average, 108 at its best) on the same link, same channel, no hopping. Not explained by the log; websites were to be opened during the test. Log the speed every 10 s of a transfer (start, middle, end), so a slow stretch can be seen.
+- **Back to router works when the hotspot is Velox's own:** tapped 04:48:46, hotspot off, the phone back on Outlet-plus_5G by itself, the name back to SuperX_HS at 04:48:52: about 6 s in all. 192.168.137.1 is gone from the PC's addresses. So closing and naming are fine; tonight's trouble was only the overlap (section 20).
+- **The waiting line stayed again, fourth time (section 14):** the phone joined at 04:36:20, the user had to skip "Waiting for Eyad RM11 to join" on the SuperX at 04:45:26, after a whole transfer over that same hotspot.
+- Not tested yet: a big file SuperX → RM11 over the hotspot (the test gave 106 MB/s).
