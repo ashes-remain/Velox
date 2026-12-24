@@ -176,6 +176,8 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - **Devices you already know** (a chat with files, messages or tests in it) are accepted at the update. No row of questions on day one.
 - **Take it back:** the device's ⋮ menu gets "Forget this device" (and "Unblock"). Nothing new in Settings.
 
+**One gate for everything (user, 21:16):** changing the route is behind it too, like files, messages, tests and logs. Once accepted, the device may do all of it without another question. The questions that are about you and not about trust stay, such as "this takes the PC offline".
+
 **Until it's accepted, only name, icon and "nearby" are exchanged.** No hotspot is started, no password given out, no file, message, test, link, log or chat deletion.
 
 **How safe:** the ID a device is remembered by is sent openly over Bluetooth and the network, so a name or an ID alone can be copied.
