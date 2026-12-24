@@ -119,3 +119,22 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **Reviewer: port 47701 busy after the update.** The new Velox starts while the old one is still closing, and tries again only every 3 s: free at 07:22:46.6, 3.0 s later. During a take-over, try every 0.25 s, and don't write a warning in the first 5 s.
 
 **Reviewer: one log line never arrived** (once on each side, both while the phone changed networks: 07:55:29, 07:56:50). A line written into a connection that's just dying counts as sent. Send the last 10 again after a reconnect; the numbers already sort out doubles. Lines between two PCs have no number yet (`PcPc.Say`): give them one.
+
+## 8. Logs belong to the chat they're copied from (user, 24 Dec 08:13)
+"Once I'm inside the chat between two devices, I should be able to copy the whole log of these two devices only." Outside any chat: the whole thing.
+
+**Today:** "Both logs: everything" takes both devices' complete logs, so SuperX + Red Magic also brings the SuperX's tests with the Dell. Log lines don't say which device they're about (`Dbg.Log(tag, msg)`). With no chat open, the PC's menu entries do nothing at all (`_peer == null` → return).
+
+**Inside a chat** (phone and PC, every entry: latest test, this test, everything, this device's log):
+- Only lines about these two devices, from both sides, all days that are kept.
+- Lines about the device itself stay in (Wi-Fi changes, its hotspot, Bluetooth, start, update): without them a problem can't be explained.
+- Lines about any other device are left out. One line says so: "Left out: 214 lines with Dell AIO". If a file or a test with a third device ran at the same time, its start and end stay, because it explains a slow speed.
+- A line Velox can't place stays in. Never drop one silently.
+
+**Outside the chats:** "All logs": this device's whole log and the whole log of every device that's connected now, one part per device, those that don't answer named.
+- PC: a click on the empty space under the device list closes the open chat (Esc too). A message being typed stays there for next time, and a running file or test goes on. The menu then reads "All logs" instead of "Both logs".
+- Phone: the home screen is already outside the chats; "All logs" goes into Settings, the home screen stays clean.
+
+**How:** every line gets the other device's ID when it's written: from the thing being done (`AsyncLocal` on the PC, the coroutine's context on the phone), so ~400 log calls don't have to be changed one by one. Saved in the log file too. `log_req` carries "with": the asking device's ID, and the answer is already filtered on the other side.
+- Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
+- A 0.2.3 device doesn't know "with" and sends everything: said in the text.
