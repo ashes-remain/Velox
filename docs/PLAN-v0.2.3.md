@@ -400,7 +400,14 @@ The user picked Router on the Dell while it was on the SuperX's hotspot; nothing
 - **The wrong password trap (user):** the hotspot had the user's own name, so he used the password he remembered, and it failed. He had to forget the network on the phone and type the one from Velox. The pop-up came too late to tell him.
   - With the name "Velox-…" the phone has no old password for it: one more reason for the naming rule (section 22).
   - For a user's own hotspot: the password in the pop-up at once, with [Copy], and one line: "Doesn't connect? Your phone may have an old password: forget SuperX_HS, then use this one."
-- **Why no "Velox-" name:** the SuperX's hotspot was already on when the test began (first line of the test), so Velox used it as it was. Who turned it on isn't in the log (section 22: log every on/off).
+- **Why no "Velox-" name:** the SuperX's hotspot was already on when the test began, so Velox used it as it was.
+- **The ghost hotspot (user, 04:25): he didn't turn it on, all chats were on Router, and Windows' settings page showed it OFF.** What we know:
+  - It really was on: Windows told Velox "on" (04:18:25), its address 192.168.137.1 was there, the phone saw SuperX_HS on the air, joined it and moved 106 MB/s over it.
+  - Velox didn't start it then: every start in the code writes "[hotspot] sharing …" first, and there's no such line between 03:34 and 04:19.
+  - 192.168.137.1 is there in every log since 03:36 (03:51, 04:18, 04:21, 04:23).
+  - **Most likely (not proven): it's the one Velox left on at 03:31:45 (sections 20 and 22) and it never went off; the settings page was wrong.** That would also explain "closed by itself after 1 minute" at 03:54, which Windows normally does after 5. To prove: page says Off while `ipconfig` shows 192.168.137.1.
+  - Fix: after every stop, check that the hotspot's address is really gone (up to 5 s), stop again if not, and log it. Don't trust one source: log Windows' answer and the address together, at each start, stop, test start and app start.
+  - Picking Router with every device must leave no Velox hotspot on, also after a restart of Velox.
 - The first line said so ("Your Windows Mobile Hotspot is on … turn it off for full speed") but it's lost in the log. Put it in the test's card.
 - After the test the phone stayed on SuperX_HS, joined by hand: Velox can't leave it by itself. Say it: "You're still on SuperX_HS. Back to Outlet-plus_5G?" [Open Wi-Fi].
 - Directions: for the router and Wi-Fi Direct the PC measures ("up" = PC → phone), for the hotspot the phone does ("up" = phone → PC), and both are stored as "up". Check that the card turns them round (part of "both directions about X", section 10).
