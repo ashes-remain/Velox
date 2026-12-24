@@ -70,7 +70,7 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
 - TDLS on the SuperX is answered: its driver doesn't do it when a phone asks. Remembered per driver version, as planned.
 - **MUST: the Red Magic didn't go back to the router after the test (user, 07:59): he had to connect it by hand.** That also explains "SuperX isn't connected" in the log: it was true.
   - The PC closed its hotspot 0.2 s after the result, the phone's Wi-Fi went away at 07:56:17.4 and nothing came up again in the log. Last night (04:48, 04:55) the same phone was home by itself in about 6 s.
-  - Suspect, not proven: the Wi-Fi lock again. Velox takes it back when the test goes on (07:55:51) and keeps it while it's on screen, so Android searches less, just when it has to find the router. The same lock hid the hotspots (v0.2.3, section 13).
+  - **Weakened at 08:05 (section 6): the phone went home by itself in 3.4 s with the lock on.** So the lock alone doesn't explain it. Was the suspect: the Wi-Fi lock again. Velox takes it back when the test goes on (07:55:51) and keeps it while it's on screen, so Android searches less, just when it has to find the router. The same lock hid the hotspots (v0.2.3, section 13).
   - Fix: no Wi-Fi network → let go of the lock at once and ask for a search, take it back when the phone is on a network again. Log how long it took and who brought it back.
   - Not home after 10 s → a line on the phone with a button: "Not back on Outlet-plus_5G yet. [Open Wi-Fi]". The one from 0.2.3 ("You're still on …") only shows while the phone is on the hotspot, not when it's on nothing at all.
   - An app can't make Android reconnect any more; it can only help it search and ask the user.
@@ -82,3 +82,25 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - It comes at the same moment as the phone's message, not before: when the phone joins by itself in the first 5 s, nobody sees anything.
 - **It may never get stuck.** The small waiting line stayed four times before 0.2.3, and a blurred window that stays is worse. So it goes on every sign that the phone is there (its connection over the hotspot, a test line, a result, a file) and after 10 s without a sign that the phone still waits; Skip and Esc always work. Build it only on top of the line's own fix, once that has been seen working (test 16).
 - Only Velox's own window, never the whole screen. A file that's running goes on.
+
+## 6. SuperX → Red Magic, Hotspot picked, a real file (user, 24 Dec 08:03-08:05, both logs + the phone's screen recording)
+2 files, 2.10 GB, 42.1 s, **53.5 MB/s** (last night 67.7).
+
+**Passed:**
+- **The waiting line on the PC goes away by itself.** 08:03:47.4 "no longer waiting (it's on the hotspot)", the same second as the phone's join. In test 15 it went 3 s after the join by the safety net ("no sign of life for 10 s"). The base for section 5 is there.
+- The message after 5.2 s, the Wi-Fi page opened, joined 17.6 s after the start. The phone was home by itself 3.4 s after the hotspot went.
+- Seen in the self-check (07:17): the Red Magic's local hotspot opens on **5 GHz** now (asked for on Android 16); until 0.2.2 always 2.4.
+
+**Found in the recording:**
+- **The PC's hotspot refused the first try.** He taps Velox-SuperX_HS (it says "Saved", so no password is asked), and Android shows "Saved / Access point temporarily full" for 2 s. That text is Android's word for "the hotspot answered: I can't take another device". The second tap connects at once. Nothing of this is in any log.
+  - It may be why Velox's own join has never worked with this pair: if the first answer is always no, one try isn't enough.
+  - Suspect, not proven: Velox's own request, still open behind the message, knocks at the same moment as his tap.
+  - Minimum: let go of Velox's own request the moment the yellow button is pressed. Bigger picture: log Android's reason for every failed join of its own (`addLocalOnlyConnectionFailureListener`, Android 14+), and after a refusal ask again once at once, before the message comes up at all.
+- **He stayed on the Wi-Fi page for almost the whole file** (08:03:41 to 08:04:37): nothing told him he was done. That page searches for networks all the time.
+  - Velox comes back to the front by itself once it's on the hotspot. Allowed with "display over other apps", which this phone has; without it, a notification "Connected. Back to Velox".
+- The network is "Saved": say it in the message: "Saved already? Just tap it."
+
+**The speed: this time the PC's disk held it back, not the Wi-Fi.** The SuperX waited for its disk 93 %, 73 %, 30 %, 59 % of the time; when that share was low (30 %), the speed was high (64 MB/s). The files to the Dell this morning: 8-13 %. Ask where this file lies (a memory card or a USB disk would explain it), then compare with the same file from the inner disk. If it was the inner disk, it's Velox's way of reading (many streams jumping around in one file) or Windows' virus scan, and worth fixing.
+- The phone's shares don't add up (network 33 %, storage 0 %): check how they're counted.
+- After picking Router the PC needed 9.8 s until everything was closed (the phone was home after 4 s): Windows took its time with the hotspot. Log the steps.
+- The phone's log lines reached the PC 18 s after the join in test 15 (it kept trying the router's address). Move to the hotspot's address the moment the phone appears there.
