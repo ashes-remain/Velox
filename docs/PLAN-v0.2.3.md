@@ -547,8 +547,14 @@ No open questions left. Building starts when the user says "build".
   - What does help is already proven: the RM11 joined the same S9 group as ordinary Wi-Fi in under a second (05:39). So **this is the second way, with top priority in step 2 of section 31:** no group after 14 s → join as Wi-Fi right away, in every path; after two such failures the phone starts with Wi-Fi.
   - Log two times apart: until the group is formed, and from there until the address. If the address takes seconds, IPv6 is worth building next (it touches every place that handles addresses, all IPv4 today).
 - **Windows: right-click → "Send with Velox" (user: "if you could add it, it would be nice").** In, the simple version, with the Share menu at the end:
-  - For files and folders, several at once as one transfer; opens the same "Send to" list as on the phone (section 33). A running Velox takes it over, otherwise Velox starts.
-  - Entered for this Windows user only (`HKCU\Software\Classes`), no admin. The path is checked at every start, since the .exe is portable. One switch in Settings takes it out.
+  - For files and folders, several at once as one transfer; opens the same "Send to" list as on the phone (section 33). The running Velox takes it over.
+  - **RULE (user, 05:37): the entry belongs to the Velox that is running, never to old versions or other folders.** So it exists only while Velox runs (window or tray):
+    - One entry with one fixed name, never one per version. Written at every start with the path of the .exe that is running (`HKCU\Software\Classes`, this Windows user only, no admin), taken out at Quit, and Explorer is told each time.
+    - Only one Velox runs at a time (already so: a newer one closes the older). At that hand-over the older one takes the entry out only if it still points to itself, so it can't delete the newer one's.
+    - A click starts the .exe with `--send` and the files; it only hands them to the running Velox and ends. It never opens a second one and never starts a take-over. Several files arrive as one list.
+    - After a crash or a power cut the entry can stay. A click then starts that same .exe normally with the files; if the file is gone, Windows says so, and the next start of any Velox puts it right.
+    - Log each time: written (path, version), taken out, files received.
+  - One switch in Settings takes it out.
   - Windows 10: in the normal right-click menu. **Windows 11: under "Show more options"**, and the newest versions can hide that button. The first menu needs a signed package: docs/LATER.md.
 - Not in this build, confirmed: PC test as a checklist, several devices at once, the "already exists" question, everything under "decided: later" and the ideas.
 
