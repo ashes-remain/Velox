@@ -333,9 +333,24 @@ The user saw it at once: "the Dell was actually connected to the hotspot … som
   - Manual still wins while the picked route **works**: Velox never leaves it for speed, it only asks (section 16c unchanged).
   - Never silent: one line on the card, "Hotspot didn't work (reason) · sending over the router", with [Try Hotspot again]. The file keeps moving meanwhile. The pick stays Hotspot for the next transfer.
   - No shared router either: then there's nothing to fall back on → wait and ask, as now.
-  - **Phones do it differently today:** they stop and ask (rule of v0.2). Proposed: the same rule everywhere; the question becomes that line. Waiting for the user's yes.
+  - The full order, phones too: section 21.
 - **MUST 2: closing and opening the hotspot overlap.** Third try: the clean-up of the second one ("name put back" 03:31:45.8) ran in the middle of the new start, so the hotspot changed under the Dell's feet. One lock around start, stop and rename; a new start waits for the old stop, or keeps the running hotspot when it's needed again within 30 s.
 - **MUST 3: the Dell was left behind on the hotspot** after the fourth try (no "Left SuperX's hotspot" until Velox was restarted 2 min later). The "leave" message was sent once and got lost. Send it until it's confirmed; the joined PC also goes home by itself when the host hasn't used the link for 60 s.
 - **While the Dell hops, the running file stands still** ("nothing from SuperX for 10 s", twice). Fewer hops once 1-3 are fixed; a route that failed isn't tried again within the same transfer unless the user asks.
 - Wrong text on the other PC: the Dell shows "SuperX: Now on **this PC's** hotspot (Dell AIO joined)". Mirrored lines must name the host: "Now on SuperX's hotspot".
 - The reason "(failed)" says nothing. Every failure carries its real reason.
+
+## 21. RULE: what happens when a picked route fails (user, 24 Dec 03:43). Phones and PCs alike
+Replaces the v0.2 rule "ask when a picked route can't be set up": with a failure there's nothing to choose, the file has to get there. A question is only for speed (the picked route works, another is faster: section 16c).
+1. The picked route: **two tries.**
+2. Then **the fastest other route Velox knows** (Wi-Fi Direct before the router).
+3. Then **the router.**
+- The log and the card say what happened, why, and what the user can do about it. The pick stays, and is tried again with the next transfer or with [Try again].
+
+**Proposed by Claude, waiting for the user's yes:**
+- **The file moves from the first second:** where the devices can hold both links, it runs over the router while steps 1 and 2 are tried next to it (section 16). Where they can't (a PC on Wi-Fi only has to leave the router to join), the tries come first, one after the other.
+- **The second try is a different try:** leave, wait for the old link to close, join afresh. No second try when it can't help (no Wi-Fi card, Wi-Fi off and not allowed to turn on, the user pressed Skip).
+- **Step 2 never costs something the user didn't agree to:** if it takes a device off the internet, the file goes over the router and the faster route becomes a question.
+- **Under 200 MB: skip step 2**, the router is done before the other link is up.
+- **Between two PCs** there's no Wi-Fi Direct yet: step 2 is the other PC hosting, only when it's known to beat the router.
+- **One round per transfer**, also when a route drops halfway: it goes on where it stopped, and doesn't jump again unless the user asks.
