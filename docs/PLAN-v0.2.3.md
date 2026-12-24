@@ -516,3 +516,8 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 - Blur: real blur from Android 12 on. Android 8 to 11 can't blur, so there a nearly black cover: same effect, no numbers to read behind it. Fine with the user: "it's getting black, then I don't care".
 - **Why it may take the whole screen (user, 05:09):** it's the one urgent thing. Until someone acts, the test or the faster transfer stands still.
 - Velox not on screen: the notification with sound (section 25) opens straight into this.
+- **Look agreed (user, 24 Dec 05:10, sketch):** "exactly what I had in mind".
+- **MUST: open the Wi-Fi page the user knows (user, 05:10).** On the RM11 the button opens "a generic settings page I'm not familiar with"; he goes through the notification panel to reach his usual one.
+  - Cause in the code: `Routes.wifiPanelIntent()` asks for Android's small Wi-Fi panel (`Settings.Panel.ACTION_WIFI`) from Android 10 on, not for the phone's Wi-Fi page. Newer Android versions send that panel on to a settings page.
+  - Fix: `Settings.ACTION_WIFI_SETTINGS` first everywhere (pop-up button, notification, over another app, Wi-Fi off), the panel only if that fails. No maker's page by name: universal only.
+  - Not proven for the RM11: that request may land on the same generic page there. Asked the user for a screenshot of both pages and how he opens the familiar one. Log which page answered (package and activity).
