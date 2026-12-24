@@ -281,7 +281,7 @@ Agreed for v0.2.0: "⋮ menu on every chat item". On the PC only file cards and 
 
 Also good: the SuperX updated 0.2.1 → 0.2.2 by itself, firewall rule yes / blocked no, the result arrived over the hotspot before the Dell left it.
 
-- **MUST, found in the code: a real transfer between two PCs over the hotspot most likely never works, though the test does.** The Dell's log: "on Velox-SuperX_HS after 2.5 s as" and then nothing. `PcPc.OnJoin` takes its own address from `Lan.All()`, which keeps its list for 5 s, so right after joining it's still the old list and the address is empty. A test doesn't need it. For a send the address is reported as empty, `PcPc.Up` takes that as "couldn't join", closes the hotspot and sends over the router.
+- **MUST, found in the code: a real transfer between two PCs over the hotspot can fail by luck of timing, though the test works.** (Test 12, 03:21: the address was there, 192.168.137.66, so it isn't every time, as first written here.) The Dell's log: "on Velox-SuperX_HS after 2.5 s as" and then nothing. `PcPc.OnJoin` takes its own address from `Lan.All()`, which keeps its list for 5 s, so right after joining it's still the old list and the address is empty. A test doesn't need it. For a send the address is reported as empty, `PcPc.Up` takes that as "couldn't join", closes the hotspot and sends over the router.
   - Fix: `WaitForIp` returns the address it found; clear the `Lan` cache whenever the network changes and after every join/leave (other users of the old list: `BestLocalFor`, `HasCable`, `ForPeers`). `Up` also falls back to the address the other PC connects from.
   - To test: Dell ↔ SuperX, Hotspot picked, 1 GB each way. The log must show the address.
 - **MUST: test 10 failed on one missing address and was never tried again.** The Dell was on the hotspot but got only 169.254.x.x (Windows' made-up address when nobody hands one out). The same steps worked 2.5 min later. Suspect, not proven: the SuperX's address service wasn't ready yet on the hotspot's first start; the Dell was told to join about 1 s after it started.
@@ -295,3 +295,20 @@ Also good: the SuperX updated 0.2.1 → 0.2.2 by itself, firewall rule yes / blo
 - **Only one host was tried.** By the rule in section 3 a manual test between two PCs tries both: SuperX hosts, then Dell hosts (rows with the host chip).
 - "Wi-Fi Direct: didn't work (not between two PCs yet)": it wasn't tried, so not a failure and no red cross. Leave the row out between two PCs.
 - Still to test on the SuperX: with the RM11 (all routes, a big file, "Leave your router").
+
+## 19. SuperX ↔ Dell without the cable, test 12 (user, 24 Dec 03:21, both logs), about 50 s
+
+| Route | SuperX → Dell | Dell → SuperX | Note |
+|---|---|---|---|
+| Router, both on Wi-Fi | 22.4 MB/s | 21.3 MB/s | as always on this router with PCs |
+| SuperX hotspot | 48.4 | 32.9 | joined in 1.3 s; test 11 gave 57.2 / 36.3 |
+
+- The hard case works: with no second connection the Dell left the router, joined, measured, sent its result over the hotspot, and was back on Outlet-plus_5G 1.5 s after leaving. Both PCs show the same numbers.
+- These are speed tests. No real file between the PCs over the hotspot yet (section 18).
+- **Bluetooth beacon on the Dell: "Waiting (ResourceInUse)" (noticed by the user).** Windows has no free slot on the Bluetooth chip to send Velox's signal. While it waits, the Dell can't be found over Bluetooth (it still sees others). Never "Started" again before the end of the log: 20 s waiting on the hotspot, then again after coming back. At the first start on 23 Dec it took 16 s. The SuperX starts at once.
+  - **Partly our own doing, in the code (`Beacon.Advertise`):** the packet holds a "on a router" bit, so every hop off and back onto the router stops the beacon and makes a new one, twice per test. The new one starts right after `Stop()`, without waiting until the old one is gone. With the cable in, the bit never changed: that's why it never showed.
+  - Also ours: the small Bluetooth service (`StartGatt`) sends its own signal next to the beacon and is started first. On an older chip with few slots the two may compete. Suspect, not proven; another app or Windows itself can hold it too.
+  - Fix: no new beacon during a test, a join or a transfer, and only once the change has lasted 30 s; wait for "Stopped" (max 3 s) before starting the new one; beacon first, service second; still waiting after 15 s → pause the service's signal and try again, log which one freed it.
+  - Settings line in plain words: "Bluetooth: busy, trying again" instead of only "waiting".
+- **"didn't answer a quick check"** on both sides while the Dell was changing networks: expected then, so don't log it during a join or for 10 s after one.
+- "Wi-Fi Direct: didn't work" again for a route that wasn't tried: section 18.
