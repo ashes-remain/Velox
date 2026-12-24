@@ -789,7 +789,7 @@ object Core {
             "ask_done" -> SharedAsk.onDone(p, j)
             "tdls" -> thread(isDaemon = true) { Tdls.onAsk(j) }
             // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
-            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"))
+            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"))
             "test_end" -> SpeedState.remoteEnded(p)
             "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip() }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
@@ -836,9 +836,7 @@ object Core {
             "resume_info" -> Resume.onInfo(p, j)
             "resume_answer" -> Resume.onAnswer(p, j)
             "p2p_end" -> thread(isDaemon = true) {
-                if (Routes.joinedP2p) PhoneSwitch.deactivate(p, say = false) else Routes.removeP2p()
-                if (Proto.routeOf(p.routeIp) == "direct") p.routeIp = null
-                if (p.activeRoute == "direct") p.activeRoute = null
+                PhoneSwitch.onGroupEnd(p)
             }
             // Phone hotspot between two phones
             "lohs_create" -> thread(isDaemon = true) {

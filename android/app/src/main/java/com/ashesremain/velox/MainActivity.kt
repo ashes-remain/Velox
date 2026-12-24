@@ -73,12 +73,13 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        Alerts.visible = true
         if (Core.closing) { Core.closing = false; com.ashesremain.velox.net.Dbg.log("service", "opened again: not closing any more") }
         com.ashesremain.velox.net.Routes.saveNetworkHook = { i ->
             try { runOnUiThread { try { saveNet.launch(i) } catch (_: Exception) {} }; true } catch (_: Exception) { false }
         }
     }
-    override fun onStop() { com.ashesremain.velox.net.Routes.saveNetworkHook = null; super.onStop() }
+    override fun onStop() { Alerts.visible = false; com.ashesremain.velox.net.Routes.saveNetworkHook = null; super.onStop() }
 
     /** A notification was tapped: open that device's chat. */
     private fun openFrom(i: Intent?) { i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }

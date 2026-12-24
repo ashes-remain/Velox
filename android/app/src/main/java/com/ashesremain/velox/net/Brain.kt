@@ -506,7 +506,7 @@ object Radios {
             // notification that opens it.
             if (Alerts.foreground || Routes.canOverlay()) {
                 Dbg.log("radio", "Wi-Fi is off: showing Android's Wi-Fi panel")
-                try { Core.ctx.startActivity(Routes.wifiPanelIntent()) } catch (e: Exception) { Dbg.log("radio", "Wi-Fi panel: ${e.message}") }
+                Routes.openWifi()
             } else { Dbg.log("radio", "Wi-Fi is off: asking with a notification"); Alerts.wifiOff(forWhat) }
             if (forWhat.isNotEmpty()) SpeedState.line("Waiting for ${Core.myName} to turn Wi-Fi on (for $forWhat)…")
         }
@@ -642,6 +642,20 @@ object Battery {
  * Quiet mode (battery): the CPU and Wi-Fi locks only during transfers, tests and setups. After ~10 idle minutes with
  * Velox off screen: Bluetooth scans and adverts in low power, a discovery ping every 25 s, and no new links dialled.
  */
+object WifiLocks {
+    /** Set by the service: lets go of Velox's Wi-Fi locks at once. */
+    @Volatile var release: (() -> Unit)? = null
+    private val searching = java.util.concurrent.atomic.AtomicInteger()
+    /** Someone is looking for a network: no Wi-Fi lock now (it makes Android scan less while Velox is on screen). */
+    val off get() = searching.get() > 0
+
+    fun <T> letGo(why: String, block: () -> T): T {
+        if (searching.incrementAndGet() == 1) { Dbg.log("quiet", "Wi-Fi locks off while $why"); try { release?.invoke() } catch (_: Exception) {} }
+        try { return block() } finally { searching.decrementAndGet() }
+    }
+}
+
+/** Quiet mode: see above. */
 object Quiet {
     @Volatile var quiet = false
     @Volatile private var lastActive = now()

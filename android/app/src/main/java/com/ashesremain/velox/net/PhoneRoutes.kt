@@ -86,6 +86,7 @@ object PhoneSwitch {
             val directInUse = Core.peers.value.any { it.activeRoute == "direct" && it.routeIp != null }
             if (Routes.hosting && !directInUse) { Routes.removeP2p(); closed += "Wi-Fi Direct group" }
             if (Routes.joinedP2p && !directInUse) { Routes.leaveP2p(); closed += "joined Wi-Fi Direct group" }
+            if (groupWifi != null && !directInUse) { leaveGroupWifi(); closed += "joined group (as Wi-Fi)" }
         } catch (e: Exception) { Dbg.log("test", "clean: ${e.message}") }
         if (closed.isNotEmpty()) {
             SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
@@ -174,6 +175,9 @@ object PhoneSwitch {
     /** A method that just failed isn't repeated straight away (v0.2.0): e.g. no group-as-hotspot from a group that failed. */
     private val justFailed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun failedNow(key: String) = now() - (justFailed[key] ?: 0L) < 3 * 60_000L
+
+    /** A test the user started tries everything, whatever failed before (v0.2.3). */
+    private fun handTest() = SpeedState.running.value
 
     /** Two "joined but no address" failures in a row: the hint that fixed it on 22 Dec. */
     private fun noAddress(p: Peer, e: Exception) {
@@ -282,7 +286,7 @@ object PhoneSwitch {
             } catch (e: Exception) {
                 why = e.message ?: e.toString(); Dbg.log("route", "direct, ${Hosts.name(p, plan)} hosting, failed: $why")
                 // Skipped or stopped by you: not a failure of the route (v0.2.2).
-                if (!Outcome.byUser(why) && !Budget.stopped) { justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
+                if (!Outcome.byUser(why) && !Budget.stopped) { if (why.contains("couldn't host")) justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
                 false
             }
             for ((i, plan) in plans.withIndex()) {
@@ -327,26 +331,60 @@ object PhoneSwitch {
         Core.publish(); watch(p)
     }
 
-    /** They host, we join with Wi-Fi Direct connect. */
+    /** The group we joined as ordinary Wi-Fi (the second way), while it carries a Wi-Fi Direct route. */
+    @Volatile private var groupWifi: Pair<Peer, Routes.Joined>? = null
+    private fun leaveGroupWifi() { val g = groupWifi; groupWifi = null; g?.second?.leave?.invoke() }
+
+    /** Android dropped a network Velox joined. */
+    fun groupLost(n: android.net.Network) {
+        val (p, jn) = groupWifi ?: return
+        if (jn.network != n) return
+        groupWifi = null
+        if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.lostAt = 0; p.add(InfoEvent("The Wi-Fi Direct link ended")); Core.publish() }
+    }
+
+    /**
+     * v0.2.3, into [p]'s group: Android's Wi-Fi Direct connect first; if this phone never gets in (the Red Magic with
+     * the S9's group, every time), the same group as ordinary Wi-Fi, which worked in under a second. A phone whose
+     * connect failed twice starts with Wi-Fi, except in a test started by hand (that tries everything).
+     */
+    private fun enterGroup(p: Peer, ssid: String, pass: String, freq: Int): Triple<String, String?, Routes.Joined?> {
+        fun asWifi(jn: Routes.Joined): Triple<String, String?, Routes.Joined?> {
+            val host = jn.gateway ?: run { jn.leave(); throw IllegalStateException("joined, but found no host address") }
+            groupWifi = p to jn
+            return Triple(host, jn.myIp, jn)
+        }
+        Routes.onGroupAsWifi(ssid)?.let { Dbg.log("p2p", "already on $ssid as ordinary Wi-Fi: using that link (no second join)"); return asWifi(it) }
+        if (Build.VERSION.SDK_INT >= 29 && (!Routes.connectBroken() || handTest())) try {
+            val gip = Routes.joinP2p(ssid, pass, freq)
+            return Triple(gip, Routes.ipNear(gip), null)
+        } catch (e: Exception) {
+            if (Budget.stopped || Outcome.byUser(e.message ?: "")) throw e
+            if (SpeedState.running.value) SpeedState.line("Wi-Fi Direct connect didn't work (${e.message}): joining the group as Wi-Fi…")
+            else p.add(InfoEvent("Wi-Fi Direct connect didn't work (${e.message}); joining the group as Wi-Fi…"))
+        } else Dbg.log("p2p", "this phone's Wi-Fi Direct connect fails: joining $ssid as Wi-Fi right away")
+        Budget.atLeast(20_000)
+        Routes.joinPeer = p.id
+        return asWifi(try { Routes.joinWifi(ssid, pass, pc = false) } finally { Routes.joinPeer = null })
+    }
+
+    /** They host, we join with Wi-Fi Direct connect (or as Wi-Fi). */
     private fun directThem(p: Peer): Boolean {
         p.add(InfoEvent("Asking ${p.name} to host Wi-Fi Direct…"))
         val creds = ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create"), 15_000)
         if (creds?.optString("t") != "p2p_ready") throw IllegalStateException("${p.name} couldn't host (${creds?.optString("reason") ?: "no answer"})")
-        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
-            val host = jn.gateway
-            if (host != null && useLink(p, host, "direct", jn.factory)) {
-                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
-                p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
-                return true
-            }
-        }
         p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
-        val gip = try { Routes.joinP2p(creds.getString("ssid"), creds.getString("pass")) }
-        catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_end")); throw e }
-        if (!useLink(p, gip, "direct", null)) { Routes.leaveP2p(); Core.send(p, Proto.obj("t" to "p2p_end")); throw IllegalStateException("joined, but ${p.name} doesn't answer on it") }
+        val (gip, my, jn) = try { enterGroup(p, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq")) }
+        catch (e: Exception) { Core.sendAny(p, Proto.obj("t" to "p2p_end")); throw e }
+        if (!useLink(p, gip, "direct", jn?.factory)) {
+            leaveGroupWifi(); Routes.leaveP2p(); Core.sendAny(p, Proto.obj("t" to "p2p_end"))
+            throw IllegalStateException("joined, but ${p.name} doesn't answer on it")
+        }
+        // Joining as Wi-Fi may have cost this phone its router: the control link comes back over the group.
+        if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8_000) }
         // Tell the host our address in its group, so it sends to us that way too.
-        Routes.ipNear(gip)?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
-        p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
+        (my ?: Routes.ipNear(gip))?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+        p.linkHow = if (jn != null) "them_group" else "them"; p.linkFreq = creds.optInt("freq")
         val band = bandText(creds.optInt("freq"))
         if (band.isNotEmpty()) p.add(InfoEvent("Wi-Fi Direct group on $band"))
         return true
@@ -364,15 +402,16 @@ object PhoneSwitch {
         // The other phone gets our remaining time minus a margin, so it always answers (joined or not) before we
         // give up; we keep the group open until it does.
         // v0.2.1: the joiner waits up to ~34 s (connect + at least 20 s for an address): the group stays open longer.
-        Budget.atLeast(40_000)
-        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to (Budget.left() - 2_500).coerceAtLeast(34_000)), 45_000)
+        // v0.2.3: 14 s to see that Wi-Fi Direct doesn't get in, then the same group as Wi-Fi.
+        Budget.atLeast(62_000)
+        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "freq" to mine.optInt("freq"), "ms" to (Budget.left() - 2_500).coerceAtLeast(50_000)), 60_000)
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "direct", null)) {
             Routes.removeP2p()
             throw IllegalStateException("${p.name} couldn't join this phone's group (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         noRouterHold = false
-        p.linkHow = "us"; p.linkFreq = mine.optInt("freq")
+        p.linkHow = if (ans?.optBoolean("wifi") == true) "us_group" else "us"; p.linkFreq = mine.optInt("freq")
         return true
     }
 
@@ -383,36 +422,17 @@ object PhoneSwitch {
         val creds = Beacon.askPhoneGroup(p)
         if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
         val real = if (creds.optString("id").isNotEmpty()) Core.peerFor(creds.optString("id")) else p
-        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
-            val host = jn.gateway
-            if (host != null) {
-                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
-                PhoneHotspot.adopt(real, jn, host)
-                real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
-                real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
-                if (real.control != null) return true
-            }
-        }
-        val ip: String
-        try {
-            if (Routes.connectBroken()) throw IllegalStateException("this phone's Wi-Fi Direct connect gives errors")
-            ip = Routes.joinP2p(creds.getString("ssid"), creds.getString("pass"))
-            real.routeFactory = null
-        } catch (e: Exception) {
-            p.add(InfoEvent("Wi-Fi Direct connect failed (${e.message}); joining the group as Wi-Fi…"))
-            val jn = Routes.joinWifi(creds.getString("ssid"), creds.getString("pass"), pc = false, allowManualAsked = !allRace)
-            val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
-            PhoneHotspot.adopt(real, jn, host)
-            real.linkHow = "them_group"     // it's their Wi-Fi Direct group, joined as Wi-Fi: named that way
-            real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
-            real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
-            return real.control != null
-        }
+        val (ip, _, jn) = enterGroup(real, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq"))
+        real.routeFactory = jn?.factory
+        real.linkHow = if (jn != null) "them_group" else "them"; real.linkFreq = creds.optInt("freq")
         real.routeIp = ip; real.activeRoute = "direct"; real.bt = p.bt
         if (real !== p) Beacon.redirect.value = p.id to real.id
         real.lostAt = 0
         Core.dial(real, ip)
-        Core.awaitControl(real, 10_000)
+        if (!Core.awaitControl(real, 10_000)) {
+            leaveGroupWifi(); Routes.leaveP2p(); real.routeIp = null; real.routeFactory = null; real.activeRoute = null
+            throw IllegalStateException("joined, but ${p.name} doesn't answer on it")
+        }
         p.add(InfoEvent("Now on Wi-Fi Direct"))
         Core.publish(); watch(real)
         return true
@@ -421,15 +441,36 @@ object PhoneSwitch {
     /** The other phone asks us to join its group with Wi-Fi Direct connect. Replies with our address in it. */
     fun onJoinRequest(p: Peer, j: JSONObject) {
         if (refuse(p)) { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to "", "swap" to true, "reason" to "busy")); return }
-        limited(j.optLong("ms", 25_000).coerceIn(5_000, 60_000)) {
+        limited(j.optLong("ms", 25_000).coerceIn(5_000, 90_000)) {
             try {
-                val gip = Routes.joinP2p(j.getString("ssid"), j.getString("pass"))
+                val (gip, my, jn) = enterGroup(p, j.getString("ssid"), j.getString("pass"), j.optInt("freq"))
                 Proto.learn(gip, "direct")
-                p.routeIp = gip; p.routeFactory = null; p.activeRoute = "direct"
-                Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to (Routes.ipNear(gip) ?: ""), "swap" to true))
+                p.routeIp = gip; p.routeFactory = jn?.factory; p.activeRoute = "direct"
+                p.linkHow = if (jn != null) "them_group" else "them"
+                if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8_000) }
+                Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to (my ?: Routes.ipNear(gip) ?: ""), "swap" to true, "wifi" to (jn != null)))
             } catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to "", "swap" to true, "reason" to (e.message ?: "join failed"))) }
         }
     }
+
+    /** The other phone closed its group (or left ours): out of it on this side too, however we were in it. */
+    fun onGroupEnd(p: Peer) {
+        if (Routes.joinedP2p || groupWifi?.first === p) deactivateQuietly(p) else Routes.removeP2p()
+        if (Proto.routeOf(p.routeIp) == "direct") { p.routeIp = null; p.routeFactory = null }
+        if (p.activeRoute == "direct") p.activeRoute = null
+        Core.publish()
+    }
+    private fun deactivateQuietly(p: Peer) { leaveGroupWifi(); if (Routes.joinedP2p) Routes.leaveP2p(); if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.linkFreq = 0; p.lostAt = 0 } }
+
+    /** A QR code's group: joined with Wi-Fi Direct, else as Wi-Fi, and held like any other link. */
+    fun joinFromQr(p: Peer, ssid: String, pass: String, freq: Int) {
+        val (gip, my, jn) = limitedJoin { enterGroup(p, ssid, pass, freq) }
+        adopt(p, gip); p.routeFactory = jn?.factory; p.linkHow = if (jn != null) "them_group" else "them"; p.linkFreq = freq
+        p.lostAt = 0
+        if (p.control == null) Core.dial(p, gip)
+        else (my ?: Routes.ipNear(gip))?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+    }
+    private fun <T> limitedJoin(block: () -> T): T = limited(60_000) { block() }
 
     /** A link made from a QR code (we already joined): use it and hold it like any other. */
     fun adopt(p: Peer, gip: String) {
@@ -451,20 +492,22 @@ object PhoneSwitch {
             if (p.activeRoute != null) deactivate(p, say = false)
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // Any working connection can set it up (v0.2.0); the router is only needed when there's no other.
-            if (p.control == null) Core.awaitControl(p, 6_000)
-            if (p.control == null) throw IllegalStateException("no connection to ${p.name} to set the hotspot up (use Scan ▸ QR)")
+            // After a leg that changed networks the phones need a while to find each other again: 20 s (v0.2.3; was 6).
+            if (p.control == null) Core.awaitControl(p, 20_000)
+            if (p.control == null) throw IllegalStateException(if (handTest()) "the devices weren't connected yet" else "no connection to ${p.name} to set the hotspot up (use Scan ▸ QR)")
             noRouterHold = !sameRouter(p)
             val hosts = if (onlyHost != null) listOf(onlyHost) else Hosts.order(p, "hotspot")
             val plans = hosts.flatMap { h -> listOf("${h}_group", "${h}_lohs") }.filter { pl ->
-                val skip = pl.endsWith("_group") && failedNow("direct:" + pl.substringBefore('_'))
-                if (skip) Dbg.log("route", "hotspot: not trying ${Hosts.name(p, pl.substringBefore('_'))}'s group as a hotspot (it just failed for Wi-Fi Direct)")
+                // Only when that phone couldn't make its group: a join that failed says nothing about the group (v0.2.3).
+                val skip = !handTest() && pl.endsWith("_group") && failedNow("direct:" + pl.substringBefore('_'))
+                if (skip) Dbg.log("route", "hotspot: not trying ${Hosts.name(p, pl.substringBefore('_'))}'s group as a hotspot (it couldn't make one a moment ago)")
                 !skip
             }
             if (plans.isEmpty()) throw IllegalStateException("every way was just tried")
             var why = ""
             for ((i, plan) in plans.withIndex()) {
                 if (Budget.over()) { if (why.isEmpty()) why = "not in time"; break }
-                if (failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
+                if (!handTest() && failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
                 val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 24_000)
                 val ok = try { Budget.step(share) { hotspotPlan(p, plan) } }
                     catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); if (!Outcome.byUser(why)) justFailed["hotspot:$plan"] = now(); false }
@@ -535,6 +578,7 @@ object PhoneSwitch {
                     Core.publish(); return
                 }
                 val sent = Core.sendAny(p, Proto.obj("t" to "p2p_end"))
+                if (groupWifi != null) leaveGroupWifi()
                 if (Routes.joinedP2p) Routes.leaveP2p() else if (Routes.hosting) Routes.removeP2p()
                 if (!sent && p.btNearby) thread(isDaemon = true) { Beacon.endPhoneGroup(p) }
                 p.routeIp = null; p.routeFactory = null; p.activeRoute = null
@@ -570,7 +614,7 @@ object PhoneSwitch {
         try { deactivate(p, say = false) } catch (_: Exception) {}
         try { PhoneHotspot.end(p, tell = true) } catch (_: Exception) {}
         try { Core.send(p, Proto.obj("t" to "p2p_end")) } catch (_: Exception) {}
-        try { Routes.leaveP2p(); if (Routes.hosting) Routes.removeP2p() } catch (_: Exception) {}
+        try { leaveGroupWifi(); Routes.leaveP2p(); if (Routes.hosting) Routes.removeP2p() } catch (_: Exception) {}
         p.routeIp = null; p.routeFactory = null; p.activeRoute = null
         Core.publish()
     }
@@ -716,8 +760,8 @@ object PhoneSwitch {
         // Android doesn't let apps turn Wi-Fi on: say so at once (and open the Wi-Fi panel for one tap).
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
         if (!wm.isWifiEnabled) {
-            lastFail = "this phone's Wi-Fi is off (turn it on in the Wi-Fi panel)"
-            try { Core.ctx.startActivity(Routes.wifiPanelIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+            lastFail = "this phone's Wi-Fi is off (turn it on in Wi-Fi settings)"
+            Routes.openWifi()
             return false
         }
         if (p.activeRoute != null) deactivate(p, say = false)

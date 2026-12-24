@@ -29,6 +29,8 @@ object Alerts {
 
     /** The app is on screen. */
     @Volatile var foreground = false
+    /** Velox can still be seen, also behind one of Android's own questions (false: the user left it). */
+    @Volatile var visible = false
     /** The device whose chat is open (null: the list or another screen). */
     @Volatile var openChat: String? = null
 
@@ -298,7 +300,7 @@ object Alerts {
             val open = PendingIntent.getActivity(ctx, 15, Routes.wifiPanelIntent(), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm().notify(ID_WIFI_OFF, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
                 .setContentTitle("⚡ Turn on Wi-Fi" + if (forWhat.isNotEmpty()) " for $forWhat" else "")
-                .setContentText("Tap to open the Wi-Fi panel").setSilent(true).setAutoCancel(true).setColor(YELLOW)
+                .setContentText("Tap to open Wi-Fi settings").setSilent(true).setAutoCancel(true).setColor(YELLOW)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(open).build())
         } catch (_: Exception) {}
     }

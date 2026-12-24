@@ -47,7 +47,7 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
     (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
 
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
-private fun howText(p: Peer, route: String) = if (route == "hotspot" && p.linkHow.endsWith("_group")) "Wi-Fi Direct · joined as Wi-Fi" else ""
+private fun howText(p: Peer, route: String) = if (!p.linkHow.endsWith("_group")) "" else if (route == "hotspot") "Wi-Fi Direct · joined as Wi-Fi" else if (route == "direct") "joined as Wi-Fi" else ""
 
 /** Largest single file read or write (see Sender.stream). */
 private const val SLICE = 256 shl 10
