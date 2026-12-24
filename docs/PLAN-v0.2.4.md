@@ -206,3 +206,24 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 
 **Only this for security in v0.2.4 (user, 24 Dec 21:42):** the gate, the keys and the locked passwords. The rule for public Wi-Fi (questions about the network, a warning at "Router", a waiting file) was planned for an hour and dropped: the encryption of the files makes it unnecessary. Chat messages are locked together with the files.
 - For that later decision, one log line per device: "AES-GCM: … MB/s on one core".
+
+## 11. Three bugs on the Dell (user, 24 Dec 22:40, the Dell's log; the phone's part is missing: "isn't connected")
+
+**A. No way back in after Exit in the tray: shortcuts (MUST).** Velox is one portable .exe and leaves no trace to start it from. He had to look for it in `%LocalAppData%\Velox`.
+- At the first start: a shortcut on the desktop and one in the Start menu, both to the fixed copy `%LocalAppData%\Velox\Velox.exe`. So they stay right after every update, whatever the download was called and even if it's deleted.
+- The fixed copy is made for everybody now, not only with "Start with Windows" on (`AutoStart.Copy`), and every newer Velox replaces it.
+- Made once. A shortcut the user deletes isn't made again. Still no installer. "Remove Velox" (LATER) takes both away.
+- Existing users get them at the update to 0.2.4. The right-click entry points to the fixed copy too.
+- To check: a copied download keeps Windows' "from the internet" mark, so SmartScreen might ask once more at the shortcut.
+
+**B. The PC's Bluetooth signal starts over every 20 s, for ever (my bug from 0.2.3).** 22:34:24 to 22:38:07, 12 times: "Started" · "on again" · "still waiting after 15 s: ... makes room" · "starting it again" · "Stopped" · "Waiting (ResourceInUse)".
+- After 15 s Velox's own service makes room, and Windows starts the signal at once, inside that very call. But `Advertise()` goes on below as if nothing had happened: it throws away the signal that has just started and makes a new one. And "Started" switches the service back on, which takes the slot again.
+- So the signal was on for a moment every 20 s. That's the "Bluetooth: busy, trying again" he saw.
+- **Minimum:** after making room, return and look at the status in the next round; restart only what's really still waiting after a minute.
+- **Bigger:** this card had room for both this morning (07:20) and not tonight. When they don't fit together, take turns instead of fighting: the signal by default, the service for 10 s of every 30 (a phone needs it to connect), and the phone keeps trying for at least 30 s. Log which of the two is on.
+
+**C. A 41 KB file took Wi-Fi Direct, and the log says Router.** Two things:
+- **Why Wi-Fi Direct:** it was the only way. The Dell got no answer from the phone's router address from 22:34:10 on, 8 times, also after "Router" was picked by hand (22:37:45 "isn't on the router 20 s after the pick"). A file to a device seen only over Bluetooth opens a fast link by itself after 5 s (`Beacon.ConnectSmart`), whatever its size. That took the Dell, without a cable, off its Wi-Fi for 41 KB.
+- **Open: why wasn't the phone on the router?** Another Wi-Fi, or no Wi-Fi, or a new address. Needs the phone's log from 22:34 to 22:39.
+- **To do:** over Bluetooth, first ask the phone which network it's on and its address there, and try that before opening a link. Say why on the card: "Eyad RM11 isn't on Outlet-plus_5G: sending over Wi-Fi Direct". Close a link opened for a small file (under 200 MB) right after it, not after 5 minutes.
+- **Wrong name:** "Sent ... · Router" was Wi-Fi Direct. `Peer.Route` says "router" as long as the new link isn't registered. Take the name from the address the data really went to (`Proto.RouteOf`), at the end of the transfer too.
