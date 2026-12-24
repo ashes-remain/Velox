@@ -384,3 +384,23 @@ The user picked Router on the Dell while it was on the SuperX's hotspot; nothing
 **"Both logs" on the PC makes a file but copies nothing (user, 03:51).** It's meant to do both, like the phone. `BothLogs` tries the clipboard once, ignores a failure (Windows refuses when another program holds it for a moment) and says "saved and copied" anyway.
 - Fix: one helper for every copy in the PC app: try for up to 1 s, read it back, CR+LF (section 17), and only then say "copied"; otherwise "Couldn't copy: [Copy again]". `OnCopyLog`, `OnCopyAll` and the message menu use it too.
 - Don't open Explorer by itself (it jumps in front): the line gets [Copy again] [Show the file].
+
+## 23. RM11 ↔ SuperX, test 13, all routes (user, 24 Dec 04:18-04:22, both logs), about 4 min
+
+| Route | RM11 → SuperX | SuperX → RM11 | Note |
+|---|---|---|---|
+| Router | 20.9 MB/s | 22.8 MB/s | |
+| Wi-Fi Direct (RM11 hosts) | 56.7 | 75.0 | channel 36; the SuperX's own hotspot was on at the same time; back on the router 1.7 s after |
+| SuperX hotspot | **97.1** | **106** | channel 36, the phone fully on it. Fastest tonight; record so far 22 Dec: 80.7 / 121 |
+
+**What went wrong before it worked**
+- 04:19:23 the phone sees SuperX_HS and asks Android to join. 04:20:23 the phone says "No result from SuperX in time". 04:20:38 the pop-up with name and password. 04:22:24 joined by hand, measured, done.
+- **MUST: the phone called a test failed that was still running.** `SpeedState.startTest` (tests with a PC) gives up after 60 s without a new line and never asks `Routes.waitingForUser()`; the join went on behind it and the PC waited properly ("no countdown"). The user thought the test was over. Same clock rule as everywhere else: it stands still while someone is asked to join. And a test that is over must really be over, a test that runs must look like it.
+- **MUST: the pop-up came after 75 s instead of 10.** The quiet 10 s stand still while Android's own question is on screen, but the check is only "Velox isn't in front" (`dialogUp`), so the time the user spent in Wi-Fi settings counted as that too. Fix: hold the clock 15 s at most in total; as soon as the user leaves Velox during a join, or comes back without being joined, show the pop-up.
+- **The wrong password trap (user):** the hotspot had the user's own name, so he used the password he remembered, and it failed. He had to forget the network on the phone and type the one from Velox. The pop-up came too late to tell him.
+  - With the name "Velox-…" the phone has no old password for it: one more reason for the naming rule (section 22).
+  - For a user's own hotspot: the password in the pop-up at once, with [Copy], and one line: "Doesn't connect? Your phone may have an old password: forget SuperX_HS, then use this one."
+- **Why no "Velox-" name:** the SuperX's hotspot was already on when the test began (first line of the test), so Velox used it as it was. Who turned it on isn't in the log (section 22: log every on/off).
+- The first line said so ("Your Windows Mobile Hotspot is on … turn it off for full speed") but it's lost in the log. Put it in the test's card.
+- After the test the phone stayed on SuperX_HS, joined by hand: Velox can't leave it by itself. Say it: "You're still on SuperX_HS. Back to Outlet-plus_5G?" [Open Wi-Fi].
+- Directions: for the router and Wi-Fi Direct the PC measures ("up" = PC → phone), for the hotspot the phone does ("up" = phone → PC), and both are stored as "up". Check that the card turns them round (part of "both directions about X", section 10).
