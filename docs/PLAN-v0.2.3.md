@@ -527,5 +527,16 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 - **One idle rule for every link: 5 minutes after the last file or message, also when a device is offline because of it.** The offline device keeps its line "This PC is offline while Wi-Fi Direct is open", with [Back to router] for whoever wants the internet sooner.
 - **Picking a file counts as using the link:** while Velox's file or folder picker is open, the 5 minutes stand still on both devices (10 min at most, in case the picker is forgotten).
 - **The user's trouble:** Android's own picker (`OpenMultipleDocuments`) forgets the sorting and the icon view every time. "It's really been bothering me a lot." Velox can't set the sorting there. It can open it in the folder used last (`EXTRA_INITIAL_URI`): do that.
-- **The Share menu was agreed for the spec (SPEC.md, "Share-menu integration") and never built:** the manifest has no `SEND` / `SEND_MULTIPLE`. With it he picks in his own file manager, sorted his way: select → Share → Velox → tap the device. *Proposed for v0.2.3, asked the user.* Watch out: Android's permission to read shared files can end when Velox is closed, so continuing after a restart needs a clear message; most file managers can't share folders.
+- **The Share menu was agreed for the spec (SPEC.md, "Share-menu integration") and never built:** the manifest has no `SEND` / `SEND_MULTIPLE`. With it he picks in his own file manager, sorted his way: select → Share → Velox → tap the device. **DECIDED (24 Dec 05:21, the user left it to Claude): in v0.2.3, built after the connection work.** The flow, shown as a sketch: Share → Velox → "Send to" with the number of files and their size, the devices (online first), one tap sends → that device's chat opens. Offline device: the files wait until it's back. Watch out: Android's permission to read shared files can end when Velox is closed, so continuing after a restart needs a clear message; most file managers can't share folders.
 - **Later, not now (user):** a file manager inside Velox. "We were just working on the connection first."
+
+## 31. Order of work (discussed 24 Dec 05:14)
+1. The file always gets there (sections 20, 21).
+2. Joining, with the full-screen message and the phone's own Wi-Fi settings (2, 12, 13, 23, 28, 29).
+3. PC to PC (18, 19, 20, 22).
+4. Leaving cleanly: Router always works, 5 idle minutes, no stuck lines (2, 14, 22, 24, 25, 30).
+5. Speed: TDLS on, moving by itself, a log every 10 s of a transfer (5 to 8, 16, 26, 27).
+6. Tests: everything is tried, shorter, result card (3, 4, 10, 18, 23).
+7. The rest: route question in both chats and notifications with sound (25), updates and their check (1, 15), ⋮ menu (17), home rows (9), firewall and Dell notes (11, 12), Share menu (30), carried over from v0.2.2.
+
+No open questions left. Building starts when the user says "build".
