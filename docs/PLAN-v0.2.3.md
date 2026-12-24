@@ -540,3 +540,5 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 7. The rest: route question in both chats and notifications with sound (25), updates and their check (1, 15), ⋮ menu (17), home rows (9), firewall and Dell notes (11, 12), Share menu (30), carried over from v0.2.2.
 
 No open questions left. Building starts when the user says "build".
+
+Postponed things, not in this build: docs/LATER.md.
