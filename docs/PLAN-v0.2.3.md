@@ -194,7 +194,7 @@ The user's view: both. The Red Magic is slow to notice new networks, and Velox's
 2. **Ask Android to join at once**, also when the network isn't in the list. Android then searches for that one network by itself, again and again, and that doesn't count against Velox's scan limit.
 3. **Use our own scans wisely.** Android allows an app on screen 4 scans in 2 minutes; today 3 are gone in the first 6 s, before the hotspot can be seen. New: the first one when the other device says "the hotspot is up", then at about 5, 15 and 30 s. A scan counts only if the list really got newer.
 4. **The hotspot's side:** a PC on a cable keeps its Wi-Fi off the router while hosting, so its one radio stays on the hotspot's channel and is easier to find.
-5. Still nothing after ~10 s: the pop-up as now, with "Not in the list? Turn Wi-Fi off and on once."
+5. Still nothing after 5 s (user, 24 Dec, section 28; was 10): the pop-up as now, with "Not in the list? Turn Wi-Fi off and on once."
 6. **Log for the proof:** lock on/off, age of the list before and after each scan, seconds until the network was first seen, and who joined it (Velox or by hand).
 
 ## 14. The PC after test 4 (user, photo, 23 Dec 21:24)
@@ -496,5 +496,6 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 
   - Not Android's approval question: the automatic join never found the hotspot (network list 241 s old, section 13), and the join came only after Velox's own pop-up. In the first case the 23.5 s are mostly the user finding and joining the hotspot by hand; the second time the phone had just used it.
   - Whether the phone joined by itself or by the user's tap the second time isn't in the log: section 13, point 6 covers that.
-  - Odd result: with Velox on screen the join is 16 s slower than without. Section 13 (ask Android at once, scan meanwhile) takes the 6 s away. *Proposed:* still not seen after 5 s → the pop-up, while Android keeps trying behind it.
+  - Odd result: with Velox on screen the join is 16 s slower than without. Section 13 (ask Android at once, scan meanwhile) takes the 6 s away. **DECIDED (user, 05:06): 5 s, then the pop-up**, while Android keeps trying behind it and closes it if it gets there first. Replaces the 10 s in section 13, point 5.
+  - **The join pop-up is a must-have (user, 05:06):** "one of the most important things that we came up with". It stays on every Android phone and in every join, whatever gets automated around it: never later than 5 s (15 s at most while Android's own question is on screen, section 23), always with the right name and password.
 - The review's 04:55:45 line is 2 min after the transfer, 5 s after Back to router: fits "a given-up connection attempt", not the file.
