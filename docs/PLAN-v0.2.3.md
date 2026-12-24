@@ -422,3 +422,25 @@ On the SuperX, Router was refused for the RM11: "not on the same Wi-Fi network".
 - The phone isn't back within 20 s: say which network it should join. The router's name is known from before.
 - Same from the phone: picking Router there tells the PC to close its hotspot.
 - Same for Wi-Fi Direct: Router closes the group, whoever joined it and however.
+
+## 25. RM11 → SuperX, 7.82 GB, moved from the router to the hotspot halfway (user, 24 Dec 04:33-04:37, both logs)
+**First full success of the question during a transfer.** (The user paused it by hand for about 10 s at 04:35:01: not a fault.)
+
+| Time | What |
+|---|---|
+| 04:33:34 | sending over the router (picked by hand) |
+| 04:33:42 | 26.7 MB/s; hotspot measured 97.1: Velox asks. The user doesn't see it |
+| 04:35:35 | the user finds it and taps Switch |
+| 04:35:37 | the SuperX starts its own hotspot, as Velox-SuperX_HS, on 5 GHz |
+| 04:35:56 | the phone's pop-up, on time (10 s): network list 241 s old, hotspot not in it (section 13 again) |
+| 04:36:20 | joined by hand; the right PC; the file goes on |
+| 04:36:41 | **108 MB/s** (24.3 before) |
+| 04:37:28 | done: 87.9 MB/s on average over the hotspot, went on from the 2.41 GB already there, both devices with internet |
+
+The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the router it would have been about 4 min.
+
+- **RULE (user, 04:37): the question appears in both chats, on both devices.** It's easy to miss: today only the sending device has it, as a box at the bottom of its chat. Whoever answers first decides for both; it disappears on the other ("Answered on SuperX: Switch").
+- *Proposed, waiting for the user's yes:* with Velox not on screen, [Switch] also sits in the transfer's own progress notification (no extra one, no sound). The home rows stay as decided on 23 Dec (section 9): no route questions there.
+- The time from tap to moving was 47 s, nearly all of it the join: the file stood still meanwhile. By section 16 it would have kept going over the router (about 1 GB in that time).
+- The naming works: "Velox-SuperX_HS" had no old password on the phone, and it was joined at the first try.
+- Open: does the hotspot close about 5 min after the transfer (check from inside Windows' Mobile hotspot page)?
