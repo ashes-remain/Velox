@@ -1661,6 +1661,20 @@ public static class Race
     }
 
     // ---------------- a direct link over the router's network (TDLS), asked for by the phone ----------------
+    /// <summary>Once per start, for the log: what Windows says this Wi-Fi card can do with a second connection at the same time.</summary>
+    public static void LogSecondWifi() => Node.Bg(() =>
+    {
+        try
+        {
+            Thread.Sleep(20_000);
+            using var q = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh", "wlan show wirelesscapabilities") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+            var t = q?.StandardOutput.ReadToEnd() ?? "";
+            var l = t.Split('\n').Select(x => x.Trim()).Where(x => x.Contains("STA", StringComparison.Ordinal) || x.Contains("Dual", StringComparison.OrdinalIgnoreCase) || x.Contains("P2P", StringComparison.Ordinal) || x.Contains("TDLS", StringComparison.OrdinalIgnoreCase)).Take(12).ToList();
+            Dbg.Log("wifi", $"{CardAndDriver()}{(l.Count > 0 ? ": " + string.Join(" · ", l) : "")}");
+        }
+        catch (Exception e) { Dbg.Log("wifi", "card: " + e.Message); }
+    }, "wifi-caps");
+
     /// <summary>This PC's Wi-Fi card and its driver version: what was found out about TDLS belongs to them.</summary>
     static string CardAndDriver()
     {

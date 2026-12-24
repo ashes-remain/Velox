@@ -310,8 +310,11 @@ public sealed class InfoItem : EventItem
             last.Live = atEnd && (DateTime.Now - last.Time).TotalSeconds < 15;
             run.Clear();
         }
+        // What failed during a test is on its card; the red lines around the card only repeat it (v0.2.3).
+        var tests = events.OfType<ResultItem>().Select(r => (from: r.Time.AddSeconds(-5 - (r.Data != null ? Proto.L(r.Data, "secs") : 0)), to: r.Time.AddSeconds(10))).ToList();
         foreach (var e in events)
         {
+            if (e is InfoItem { IsFailed: true } f && tests.Any(t => f.Time >= t.from && f.Time <= t.to)) { f.Hidden = true; continue; }
             if (e is InfoItem i) { run.Add(i); continue; }
             Close(false);
         }

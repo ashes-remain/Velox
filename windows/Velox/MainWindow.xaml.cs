@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         PeerList.ItemsSource = Node.Peers;
         PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
-        ShowOld();
+        ShowOld(); Race.LogSecondWifi();
         SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
         MidSwitch.Asked += (p, s, text, sound) => Ui.Run(() => AskToast(p, s, text, sound));
         MidSwitch.Closed += (p, s) => Ui.Run(() => DropToast("q" + s.Id));
