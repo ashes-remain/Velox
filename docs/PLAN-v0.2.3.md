@@ -552,4 +552,12 @@ No open questions left. Building starts when the user says "build".
   - Windows 10: in the normal right-click menu. **Windows 11: under "Show more options"**, and the newest versions can hide that button. The first menu needs a signed package: docs/LATER.md.
 - Not in this build, confirmed: PC test as a checklist, several devices at once, the "already exists" question, everything under "decided: later" and the ideas.
 
+## 33. Sharing: the route is settled before it starts (user, 24 Dec 05:32)
+- **RULE (user):** in "Send to" (phone Share menu and Windows right-click) choosing the device isn't enough; the route has to be determined before the file starts. From a file manager he can't see the chat's route button.
+- *Proposed, shown as a sketch, asked the user:* every device row carries its route on the right: "Auto · Hotspot", or the route picked by hand.
+  - Tap the device → sends, over the route shown. One tap when it's right.
+  - Tap the route → the choices open under that device: Auto, Router, Wi-Fi Direct, Hotspot, each with a bar and its last speed (measured with that device; "not tested yet" without one) and one line if it takes a device offline. Pick, then send.
+  - It's the same pick as in the chat, not a second setting: it stays until changed, on both devices.
+  - Before a big file on Auto, Velox's usual questions stay (section 16): never offline without a yes.
+
 Postponed things, not in this build: docs/LATER.md.
