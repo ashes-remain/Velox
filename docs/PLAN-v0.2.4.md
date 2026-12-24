@@ -40,7 +40,8 @@ Passed: both PCs hosted, both joins worked at the first try, both logs show a re
   - Minimum: a box for several lines that grows to about 5, then scrolls. Enter sends, Shift+Enter makes a new line (the keys have to be read before the box gets them: `PreviewKeyDown`).
   - Bigger picture: (a) what he really wants is the log on the phone, so a third button beside [Copy again] [Show the file]: **[Send it…]**, which opens "Send to" with the file. (b) Ctrl+V of a picture or of files copied in Explorer sends them. The minimum alone still means copy, switch chat, paste, send, and a 73 KB message in the chat.
 - Seen in the same video:
-  - The right-click menu of the message box is Windows' own white one, and its marked line can't be read. Same black menu as everywhere.
+  - **"Paste" can't be read in the message box's right-click menu (user, photo 07:45): white letters on a white menu.** The menu is Windows' own white one, but its text takes Velox's light colour. Cut and Copy show only because they're off (nothing selected), and Windows draws those in grey. Fix: Velox's black menu here too, for every text box (rename, settings, "Send to"). To check: Cut, Copy and Paste readable both when on and when off.
+  - Confirmed by the user (07:45): pasting into a text document gives the whole log, so only Velox's box cuts it.
   - The speed panel still shows a "Wi-Fi Direct: Didn't work: didn't work last time" row for two PCs, from an old record. Leave it out (v0.2.3, section 18).
   - Names in the speed panel are cut ("Dell A", "Supe") with room left below: give each direction its own line, like on the card.
 - Both Wi-Fi cards say they can host Wi-Fi Direct on 5 GHz ("P2P GO on 5 GHz: Supported"), the Dell's too: good news for real Wi-Fi Direct between two PCs (LATER.md). The SuperX's card can't hold a second Wi-Fi connection ("Secondary STAs: 0"), so a PC without a cable does have to leave its router to join.
