@@ -15,7 +15,7 @@
                     core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
                     <!-- Selectable: drag to select part of it, Ctrl+C. Right-click or long-press on a word takes that word; on an empty place, or ⋮, the whole message. -->
-                    <TextBox DataObject.Copying="OnMsgCopying" PreviewMouseRightButtonDown="OnMsgRight" ContextMenuOpening="OnMsgMenuOpening" SelectionChanged="OnMsgSelection" Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
+                    <TextBox DataObject.Copying="OnMsgCopying" PreviewMouseRightButtonDown="OnMsgRight" ContextMenuOpening="OnMsgMenuOpening" SelectionChanged="OnMsgSelection" LostKeyboardFocus="OnMsgLeft" IsInactiveSelectionHighlightEnabled="True" Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
                              Background="Transparent" BorderThickness="0" Padding="0" IsTabStop="False" Cursor="IBeam"
                              SelectionBrush="{StaticResource Yellow}" CaretBrush="Transparent">
                         <TextBox.ContextMenu><ContextMenu/></TextBox.ContextMenu>

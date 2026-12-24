@@ -530,7 +530,7 @@ object Sender {
                 }
                 crc.reset(); crc.update(bb.array(), 0, len)
                 } catch (e: OutOfMemoryError) { if (bowOut(ck)) return else throw e }
-                catch (e: SourceError) { throw e } catch (e: Exception) { throw SourceError("can't read ${items[idx].path} (${e.message ?: e.javaClass.simpleName})") }
+                catch (e: SourceError) { throw e } catch (e: Exception) { throw SourceError(if (e is SecurityException) "Android no longer lets Velox read ${items[idx].path} (a shared file is only readable while Velox stays open): share it again" else "can't read ${items[idx].path} (${e.message ?: e.javaClass.simpleName})") }
                 val t1 = System.nanoTime()
                 c.out.writeInt(idx); c.out.writeLong(off); c.out.writeInt(len); c.out.writeInt(crc.value.toInt())
                 c.out.write(bb.array(), 0, len)
@@ -908,7 +908,7 @@ object Receiver {
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
         // The Velox you asked another device for: its installer opens by itself.
         if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {
-            Core.apkAskedAt = 0L; if (Alerts.foreground) Logs.install(Core.ctx, it)
+            Core.apkAskedAt = 0L; Logs.received(it)
         }
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"

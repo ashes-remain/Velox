@@ -37,6 +37,8 @@ public partial class MainWindow : Window
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
         PeerList.ItemsSource = Node.Peers;
+        PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
+        EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
         ShowOld();
         SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
         MidSwitch.Asked += (p, s, text, sound) => Ui.Run(() => AskToast(p, s, text, sound));
@@ -561,7 +563,19 @@ public partial class MainWindow : Window
     }
 
     /// <summary>An empty place in the bubble: the menu for the whole message.</summary>
-    void OnBubbleRight(object sender, MouseButtonEventArgs e) { if (sender is FrameworkElement { DataContext: TextItem } fe && e.OriginalSource is not System.Windows.Documents.Run) { OnItemMenu(fe, e); e.Handled = true; } }
+    void OnBubbleRight(object sender, MouseButtonEventArgs e)
+    {
+        // On the words themselves the text box decides (OnMsgMenuOpening).
+        for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, sender); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d is TextBox) return;
+        if (sender is FrameworkElement { DataContext: TextItem } fe) { OnItemMenu(fe, e); e.Handled = true; }
+    }
+
+    /// <summary>What's selected stays until you go somewhere else (the menu and the handles don't count).</summary>
+    void OnMsgLeft(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox t || e.NewFocus is MenuItem or ContextMenu) return;
+        t.Select(0, 0); if (ReferenceEquals(t, _hBox)) HideHandles();
+    }
 
     /// <summary>Two ember handles to pull with a finger: WPF has none of its own.</summary>
     System.Windows.Controls.Primitives.Popup? _hA, _hB; TextBox? _hBox;

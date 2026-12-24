@@ -181,10 +181,10 @@ object Routes {
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
                 // The router's channel failed because Wi-Fi Direct was still busy: once more on it, after a pause.
-                if (attempt == -1 && routerRetried < 2 && (r == 0 || r == 2)) {
+                if (attempt == -1 && routerRetried < 1 && (r == 0 || r == 2)) {
                     routerRetried++; attempts.add(0, -1)
-                    Dbg.log("p2p", "trying the router's channel again in 4 s (try ${routerRetried + 1})")
-                    Budget.sleep(4000); continue
+                    Dbg.log("p2p", "trying the router's channel once more in 2 s")
+                    Budget.sleep(2000); continue
                 }
                 // "Wi-Fi is busy" (v0.2.0): wait for Wi-Fi to settle (up to ~8 s) instead of failing in 3 s.
                 if (r == 2 && busyWaits < 4) {
@@ -682,6 +682,9 @@ object Routes {
     val quietJoin = object : InheritableThreadLocal<Boolean>() { override fun initialValue() = false }
 
     /** Someone is being asked to join a network, here or on the other device: nothing else may run out of time. */
+    /** What a join with [p] waits for, for its row on the home screen ("" when nothing waits). */
+    fun waitingFor(p: Peer): String = manualJoin.value?.takeIf { joinPeer == null || joinPeer == p.id || joinPeer == p.name }?.let { "Waiting for you to join ${it.first}" }
+        ?: remoteJoin.value?.takeIf { it.first == p.id }?.let { "Waiting for it to join ${it.second}" } ?: ""
     fun waitingForUser() = manualJoin.value != null || remoteJoin.value != null || dialogUp
     /** Android's own "Connect to …?" is on screen (Velox's screen is paused behind it). */
     @Volatile private var dialogUp = false

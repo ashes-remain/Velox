@@ -363,7 +363,9 @@ object Core {
         }
         myId = prefs.getString("id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
         if (myHw.isNotEmpty() && idHw != myHw) prefs.edit().putString("id_hw", myHw).apply()
-        myName = prefs.getString("name", null) ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+        // A name you typed always wins; else the device's own name from Android ("Galaxy Tab S9 Ultra"), else the model.
+        myName = prefs.getString("name", null) ?: ownName()
+        if (prefs.getBoolean("setup_done", false) && !prefs.contains("had_older")) prefs.edit().putBoolean("had_older", true).apply()
         Proto.autoBuffers = prefs.getBoolean("lab_auto_buf", false)
         try {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -476,6 +478,11 @@ object Core {
         // Our echo must not bounce back: record it as already known.
         p.sentState = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
         publishOnly()
+    }
+
+    private fun ownName(): String {
+        val n = try { android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.trim() } catch (_: Exception) { null }
+        return n?.takeIf { it.length in 2..40 } ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
     }
 
     fun publish() { publishOnly(); try { shareStates() } catch (_: Exception) {} }
@@ -989,8 +996,8 @@ object Core {
     @Volatile var apkAskedAt = 0L
     fun requestApk(p: Peer, c: Context) {
         apkAskedAt = now()
-        if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: it arrives as a file here, open it to update"))
-        else android.os.Handler(android.os.Looper.getMainLooper()).post { Logs.downloadApk(c) }
+        if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: its installer opens when it's here"))
+        else Logs.updateNow(c)
     }
 
     /** This device runs the newer Velox: tell [p] to update (another phone also gets this phone's installer). */

@@ -41,13 +41,42 @@ object Logs {
 
     private val stampRe = Regex("^(?:\\d{8} )?\\d\\d:\\d\\d:\\d\\d\\.\\d{3} ")
 
-    fun collectBoth(p: Peer, latest: Boolean = false): File? {
+    /** Only the test that ended at [at] ("" if this log doesn't have it any more). */
+    private fun around(log: String, at: Long): String {
+        val lines = log.split('\n')
+        val day = SimpleDateFormat("yyyyMMdd", Locale.US); val full = SimpleDateFormat("yyyyMMdd HH:mm:ss", Locale.US)
+        val re = Regex("^(?:(\\d{8}) )?(\\d\\d:\\d\\d:\\d\\d)")
+        var best = -1; var near = 12 * 60_000L          // a test's card comes up to some 10 minutes after its first line
+        for ((i, l) in lines.withIndex()) {
+            if (!l.contains("$DIVIDER Test ")) continue
+            val m = re.find(l) ?: continue
+            val t = try { full.parse("${m.groupValues[1].ifEmpty { day.format(Date()) }} ${m.groupValues[2]}")!!.time } catch (_: Exception) { continue }
+            if (at - t >= -20_000 && at - t < near) { near = at - t; best = i }
+        }
+        if (best < 0) return ""
+        val end = (best + 1 until lines.size).firstOrNull { lines[it].contains("$DIVIDER Test ") } ?: minOf(lines.size, best + 400)
+        return lines.subList(best, end).joinToString("\n") { tag(it) }
+    }
+
+    /** The test on one card, from both devices' logs; the log saved with the card when it's gone there. */
+    fun collectTest(p: Peer, e: ResultEvent): Pair<File?, String> {
+        val mine = around(Dbg.text(), e.time); val raw = theirs(p); val th = if (raw.startsWith("(")) raw else around(raw, e.time)
+        if (mine.isEmpty() && (th.isEmpty() || th.startsWith("(")))
+            return save("===== ${Core.myName}, saved with the card =====\n${(listOf(e.title) + e.lines + "" + e.log).joinToString("\n")}\n") to "that test isn't in the logs any more: the one saved with the card was used"
+        return save("===== ${Core.myName} =====\n${mine.ifEmpty { "(that test isn't in this log any more)" }}\n\n===== ${p.name} =====\n${th.ifEmpty { "(that test isn't in this log any more)" }}\n") to if (th.startsWith("(")) th.trim('(', ')') else ""
+    }
+
+    private fun theirs(p: Peer): String {
         val f = CompletableFuture<org.json.JSONObject>()
         Core.pending["log:" + p.id] = f
-        val theirs = try {
+        return try {
             if (Core.send(p, Proto.obj("t" to "log_req"))) f.get(8, TimeUnit.SECONDS).optString("text") else "(${p.name} isn't connected)"
         } catch (_: Exception) { "(${p.name} didn't answer)" } finally { Core.pending.remove("log:" + p.id) }
-        val text = "===== ${Core.myName} =====\n${sections(Dbg.text(), latest)}\n\n===== ${p.name} =====\n${sections(theirs, latest)}\n"
+    }
+
+    fun collectBoth(p: Peer, latest: Boolean = false): File? = save("===== ${Core.myName} =====\n${sections(Dbg.text(), latest)}\n\n===== ${p.name} =====\n${sections(theirs(p), latest)}\n")
+
+    private fun save(text: String): File? {
         try {
             val cm = Core.ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             android.os.Handler(android.os.Looper.getMainLooper()).post { cm.setPrimaryClip(ClipData.newPlainText("Velox logs", text)) }
@@ -80,48 +109,140 @@ object Logs {
     } catch (_: Exception) { emptyList() }
 
     @Volatile private var ready: File? = null
-    /** [Update now]: downloads the app and opens Android's installer. Shows how far it is on the card. */
+    /** How far the download is (-1: none running). */
+    val percent = MutableStateFlow(-1)
+    /** Android doesn't let Velox install apps yet. */
+    val blocked = MutableStateFlow(false)
+    @Volatile private var cancelled = false
+    @Volatile private var openWhenBack = false
+    fun cancelUpdate() { cancelled = true }
+    fun isReady(v: String) = ready?.let { it.exists() && it.name.contains(v) } == true
+
+    private fun certs(pi: android.content.pm.PackageInfo?): Set<String> = try {
+        @Suppress("DEPRECATION")
+        (if (android.os.Build.VERSION.SDK_INT >= 28) pi?.signingInfo?.apkContentsSigners else pi?.signatures)?.map { it.toCharsString() }?.toSet() ?: emptySet()
+    } catch (_: Exception) { emptySet() }
+
+    /** Is [f] really a newer Velox, signed with Velox's own key? The reason if not (v0.2.3: looked at before the installer opens). */
+    fun wrongWith(f: File): String? {
+        val pm = Core.ctx.packageManager
+        @Suppress("DEPRECATION") val fl = if (android.os.Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else android.content.pm.PackageManager.GET_SIGNATURES
+        val a = try { pm.getPackageArchiveInfo(f.path, fl) } catch (_: Exception) { null } ?: return "it isn't a complete app file"
+        if (a.packageName != Core.ctx.packageName) return "it's another app (${a.packageName})"
+        val mine = certs(try { pm.getPackageInfo(Core.ctx.packageName, fl) } catch (_: Exception) { null }); val its = certs(a)
+        if (its.isEmpty() || mine.isEmpty() || its != mine) return "it isn't signed with Velox's own key"
+        if (!newerThan(a.versionName?.substringBefore("-") ?: "0", Proto.VERSION)) return "it's version ${a.versionName}, not newer than this one"
+        return null
+    }
+
+    /** GitHub's own SHA-256 and size of a release file ("" and 0 when they can't be read). */
+    private fun digest(tag: String, name: String): Pair<String, Long> = try {
+        val c = URL("https://api.github.com/repos/ashes-remain/Velox/releases/tags/$tag").openConnection() as HttpURLConnection
+        c.connectTimeout = 8000; c.readTimeout = 8000
+        val a = org.json.JSONObject(c.inputStream.bufferedReader().readText()).getJSONArray("assets")
+        (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("name") == name }?.let { it.optString("digest").removePrefix("sha256:").lowercase() to it.optLong("size") } ?: ("" to 0L)
+    } catch (e: Exception) { Dbg.log("update", "GitHub's checksum: ${e.message}"); "" to 0L }
+    private fun sha(f: File): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 18)
+        f.inputStream().use { while (true) { val n = it.read(b); if (n < 0) break; d.update(b, 0, n) } }
+        return d.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * [Update now] / [Install now] (v0.2.3): a file that's already here and right is used, never downloaded twice; an
+     * unfinished one goes on where it stopped. Android's permission to install is asked while it downloads.
+     */
     fun updateNow(ctx: Context) {
         val url = apkUrl ?: run { openReleasesPage(ctx); return }
-        if (updating.value.startsWith("Downloading")) return
         ready?.takeIf { it.exists() }?.let { install(ctx, it); return }
-        updating.value = "Downloading…"
+        if (percent.value >= 0) return
+        cancelled = false; percent.value = 0; updating.value = "Checking…"
         kotlin.concurrent.thread(isDaemon = true) {
             try {
+                val name = url.substringAfterLast('/'); val tag = url.substringBeforeLast('/').substringAfterLast('/')
                 val dir = Platform.receiveRoot().also { it.mkdirs() }
-                val f = File(dir, url.substringAfterLast('/')); val part = File(dir, f.name + ".part")
-                val c = URL(url).openConnection() as HttpURLConnection
-                c.connectTimeout = 15_000; c.readTimeout = 30_000; c.instanceFollowRedirects = true
-                if (c.responseCode != 200) throw IllegalStateException("GitHub answered ${c.responseCode}")
-                val total = c.contentLengthLong; var got = 0L
-                c.inputStream.use { i -> part.outputStream().use { o ->
-                    val b = ByteArray(128 shl 10)
-                    while (true) { val n = i.read(b); if (n < 0) break; o.write(b, 0, n); got += n
-                        updating.value = if (total > 0) "Downloading… ${got * 100 / total} %" else "Downloading… ${Platform.size(got)}" }
-                } }
-                if (total > 0 && got != total) throw IllegalStateException("the download stopped early")
-                f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it")
-                Dbg.log("update", "downloaded ${f.name} (${Platform.size(got)}): opening the installer")
-                updating.value = "Downloaded: opening the installer"
+                val f = File(dir, name); val part = File(dir, "$name.part")
+                if (f.exists() && wrongWith(f) == null) Dbg.log("update", "$name is already here and right: no download")
+                else {
+                    if (!allowed(ctx)) android.os.Handler(android.os.Looper.getMainLooper()).post { askInstallPermission(ctx) }
+                    val (want, size) = digest(tag, name)
+                    for (round in 0..1) {
+                        var have = if (round == 0 && want.isNotEmpty() && part.exists()) part.length() else 0L
+                        if (size > 0 && have >= size) have = 0
+                        val c = URL(url).openConnection() as HttpURLConnection
+                        c.connectTimeout = 15_000; c.readTimeout = 30_000; c.instanceFollowRedirects = true
+                        if (have > 0) { c.setRequestProperty("Range", "bytes=$have-"); Dbg.log("update", "going on at ${Platform.size(have)}") }
+                        if (c.responseCode !in listOf(200, 206)) throw IllegalStateException("GitHub answered ${c.responseCode}")
+                        if (c.responseCode == 200) have = 0
+                        val total = if (size > 0) size else have + c.contentLengthLong.coerceAtLeast(0); var got = have; val t0 = now()
+                        c.inputStream.use { i -> java.io.FileOutputStream(part, have > 0).use { o ->
+                            val b = ByteArray(128 shl 10)
+                            while (true) {
+                                if (cancelled) throw java.util.concurrent.CancellationException()
+                                val n = i.read(b); if (n < 0) break; o.write(b, 0, n); got += n
+                                if (total > 0) percent.value = (got * 100 / total).toInt().coerceIn(0, 100)
+                                updating.value = "${percent.value} % · ${Platform.size(got)}${if (total > 0) " of ${Platform.size(total)}" else ""} · ${SpeedState.fmt((got - have) / 1e6 / maxOf(0.5, (now() - t0) / 1000.0))} MB/s"
+                            }
+                        } }
+                        if ((total <= 0 || got == total) && (want.isEmpty() || sha(part) == want)) break
+                        part.delete()
+                        if (round == 1) throw IllegalStateException("the file isn't the one GitHub published, so it wasn't kept")
+                        Dbg.log("update", "the file wasn't right: once more from the start")
+                    }
+                    f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it")
+                    wrongWith(f)?.let { w -> f.delete(); throw IllegalStateException(w) }
+                    Dbg.log("update", "$name is here and right")
+                }
                 ready = f
                 install(ctx, f)
-            } catch (e: Exception) { Dbg.log("update", "update: ${e.message}"); updating.value = "Couldn't download it (${e.message}). Tap Update now to try again." }
+            } catch (_: java.util.concurrent.CancellationException) { updating.value = ""; Dbg.log("update", "stopped by you (it goes on from there next time)") }
+            catch (e: Exception) { Dbg.log("update", "update: ${e.message}"); updating.value = "Couldn't download it (${e.message}). Tap Update now to try again." }
+            finally { percent.value = -1 }
         }
     }
 
-    /** Opens Android's installer for an .apk (asking for "install unknown apps" first, once). */
+    /** A Velox you asked another device for has arrived: it counts as downloaded, once it's looked at. */
+    fun received(f: File) {
+        val w = wrongWith(f)
+        if (w != null) { Dbg.log("update", "${f.name} from another device: not opened, $w"); updating.value = "${f.name} wasn't opened: $w"; return }
+        ready = f
+        if (Alerts.foreground) install(Core.ctx, f) else { openWhenBack = true; updating.value = "Downloaded. Tap Install when Android asks." }
+    }
+
+    private fun allowed(ctx: Context) = android.os.Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
+    fun askInstallPermission(ctx: Context) {
+        blocked.value = true
+        try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
+    /** Back in Velox: allowed meanwhile and the file is here → the installer opens by itself, no second tap. */
+    fun onResumed(ctx: Context) {
+        val ok = allowed(ctx); if (ok) blocked.value = false
+        val f = ready
+        if (openWhenBack && ok && f != null && f.exists()) { openWhenBack = false; install(ctx, f) }
+    }
+
+    /** Opens Android's installer for a checked .apk. */
     fun install(ctx: Context, f: File) {
-        if (android.os.Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-            updating.value = "Allow Velox to install apps, then tap Update now again"
-            try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        if (!allowed(ctx)) {
+            openWhenBack = true; blocked.value = true
+            updating.value = "Downloaded. Allow Velox to install apps, then come back: it goes on by itself"
             return
         }
+        blocked.value = false
         try {
+            updating.value = "Downloaded. Tap Install when Android asks."
             val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) { Dbg.log("update", "installer: ${e.message}"); updating.value = "Open ${f.name} in Download/Velox to install it" }
     }
+
+    /** Older Velox downloads in Velox's own folder (never a newer one). */
+    fun oldDownloads(): List<File> = try {
+        val re = Regex("^Velox-(\\d+\\.\\d+\\.\\d+)[^/]*\\.apk(\\.part)?$")
+        Platform.receiveRoot().listFiles()?.filter { f -> re.find(f.name)?.let { !newerThan(it.groupValues[1], Proto.VERSION) } == true } ?: emptyList()
+    } catch (_: Exception) { emptyList() }
 
     /**
      * v0.2.0: GitHub's public release feed (not the API: its ~60 checks an hour are shared by every device on one
@@ -166,25 +287,6 @@ object Logs {
 
     /** The newer release's .apk on GitHub (the file itself, not the page). */
     @Volatile var apkUrl: String? = null
-
-    /**
-     * Downloads the newer Velox straight into Download/Velox (Android's downloader: a notification shows its progress;
-     * tapping it opens the installer). Falls back to the Releases page if there's no file to fetch.
-     */
-    fun downloadApk(ctx: Context, url: String? = apkUrl) {
-        if (url == null) { openReleasesPage(ctx); return }
-        try {
-            val name = url.substringAfterLast('/')
-            val dm = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-            dm.enqueue(android.app.DownloadManager.Request(android.net.Uri.parse(url))
-                .setTitle(name).setDescription("Velox update")
-                .setMimeType("application/vnd.android.package-archive")
-                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Velox/$name"))
-            android.widget.Toast.makeText(ctx, "Downloading $name into Download/Velox…", android.widget.Toast.LENGTH_SHORT).show()
-            Dbg.log("update", "downloading $url")
-        } catch (e: Exception) { Dbg.log("update", "download: ${e.message}"); openReleasesPage(ctx) }
-    }
 
     fun openReleasesPage(ctx: Context) {
         try { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/ashes-remain/Velox/releases")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}

@@ -734,6 +734,14 @@ object PhoneSwitch {
         setManual(p, before ?: "auto")
     }
 
+    /** Only the pick (from "Send to"): the link itself is made when the file starts. */
+    fun pickOnly(p: Peer, route: String) {
+        val want = route.takeIf { it != "auto" }
+        if (p.manualRoute == want) return
+        p.manualRoute = want; Core.publish()
+        p.add(InfoEvent(if (want == null) "Route: Auto" else "Route: ${Proto.routeLabel(want)} (chosen)"))
+    }
+
     fun setManual(p: Peer, route: String) {
         if (testBusy(p)) return
         if (p.plat == "windows") {
@@ -1107,6 +1115,7 @@ object PhoneHotspot {
         hostLohs(out)
     }
 
+    @Volatile private var lohs24 = false
     private fun hostLohs(out: (JSONObject) -> Unit) {
         fun failed(why: String) { Dbg.log("lohs", "failed: $why"); out(Proto.obj("t" to "lohs_failed", "reason" to why)) }
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -1118,7 +1127,7 @@ object PhoneHotspot {
         val h = Handler(Looper.getMainLooper())
         h.post {
             try {
-                wm.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                val cb = object : WifiManager.LocalOnlyHotspotCallback() {
                     override fun onStarted(r: WifiManager.LocalOnlyHotspotReservation) { if (!f.complete(r)) r.close() }
                     override fun onStopped() { onLohsStopped() }
                     override fun onFailed(reason: Int) {
@@ -1127,10 +1136,21 @@ object PhoneHotspot {
                             else -> "Android refused (code $reason)"
                         }))
                     }
-                }, h)
+                }
+                // Android 16 lets an app ask for 5 GHz here; before, Android chose (nearly always slow 2.4 GHz).
+                var asked = false
+                if (Build.VERSION.SDK_INT >= 36 && wm.is5GHzBandSupported && !lohs24) try {
+                    val ch = android.util.SparseIntArray(); ch.put(android.net.wifi.SoftApConfiguration.BAND_5GHZ, 0)
+                    wm.startLocalOnlyHotspotWithConfiguration(android.net.wifi.SoftApConfiguration.Builder().setChannels(ch).build(), { it.run() }, cb)
+                    asked = true; Dbg.log("lohs", "asked for 5 GHz")
+                } catch (e: Throwable) { Dbg.log("lohs", "5 GHz can't be asked here: ${e.message}") }
+                if (!asked) wm.startLocalOnlyHotspot(cb, h)
             } catch (e: Exception) { f.completeExceptionally(e) }
         }
-        val got: WifiManager.LocalOnlyHotspotReservation? = try { Budget.await(f, 12_000) } catch (e: Exception) { failed(e.message ?: "could not start"); return }
+        val got: WifiManager.LocalOnlyHotspotReservation? = try { Budget.await(f, 12_000) } catch (e: Exception) {
+            // The phone won't do 5 GHz: once more, its own way.
+            if (Build.VERSION.SDK_INT >= 36 && !lohs24) { lohs24 = true; Dbg.log("lohs", "not on 5 GHz (${e.message}): once more, Android's choice"); hostLohs(out); return }
+            failed(e.message ?: "could not start"); return }
         val r = got ?: run { failed("Android didn't start it in time"); return }
         reservation = r; hosting = true
         var ssid = ""; var pass = ""

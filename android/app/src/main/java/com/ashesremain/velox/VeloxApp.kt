@@ -104,6 +104,7 @@ class VeloxService : Service() {
         if (intent?.action == "pause_all" || intent?.action == "resume_all") { Alerts.pauseAll(intent.action == "pause_all"); return START_STICKY }
         if (intent?.action == "cancel_all") { com.ashesremain.velox.net.Alerts.cancelAll(); return START_STICKY }
         if (intent?.action == "join_skip") { kotlin.concurrent.thread(isDaemon = true) { com.ashesremain.velox.net.Routes.skipJoin() }; return START_STICKY }
+        if (intent?.action == "hold") com.ashesremain.velox.net.Dbg.log("service", "keeps the permission for shared files")     // the permission came with this start
         if (intent?.action == "swq") {
             val sid = intent.getStringExtra("sid") ?: ""; val key = intent.getStringExtra("key") ?: ""
             kotlin.concurrent.thread(isDaemon = true) { try { com.ashesremain.velox.net.MidSwitch.answerById(sid, key) } catch (e: Throwable) { com.ashesremain.velox.net.Dbg.log("switch", e.toString()) } }
