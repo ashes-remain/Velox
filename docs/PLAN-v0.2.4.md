@@ -252,7 +252,6 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 | 16 | Dell ↔ Huawei P30 Pro | the oldest phone so far (Android 10): no "Save this network?" page (Android 11+), so another way of joining; Huawei closes background apps |
 | 17 | Dell ↔ Galaxy Tab S9 Ultra | the tablet is known good with the SuperX (51-88 MB/s), so what is slower here is the Dell |
 | 18 | Dell ↔ OnePlus CPH2749 (the user says "the Oppo") | the phone that is slow in every app, and didn't join Wi-Fi Direct by itself |
-
 | 19 | Dell ↔ Samsung A15 (added 25 Dec 00:20) | the cheapest phone: drops its own Wi-Fi while it hosts; the hotspot between it and the Red Magic failed on 0.1.9 and wasn't tried since |
 | 20 | All of them at once (added 25 Dec 00:20), last, after the pairs | (a) every device once in the list, right name, nothing listed twice; (b) two phones send to the Dell at the same moment: the second must say "Waiting: Dell AIO is receiving another transfer" and go on by itself; (c) while the Dell is off the router on Wi-Fi Direct with one phone, another phone sends it a file: it must arrive in the end, without cutting the first |
 
