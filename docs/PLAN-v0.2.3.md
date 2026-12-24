@@ -451,7 +451,7 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
 - The naming works: "Velox-SuperX_HS" had no old password on the phone, and it was joined at the first try.
 - **The hotspot didn't close (user, 04:44, log): still on 7 min after the transfer, no attempt in the log.** Not a fault but 0.2.2's rule: a link stays open while Velox runs when nobody lost the internet (`Watch`, `CloseWhenIdle`); 5 minutes only when someone did. (Claude had told the user 5 min: wrong.)
   - By the user's wish of 03:56 ("I prefer it to be closed after using it, because it solves a lot of problems") this rule goes. New: after a test at once; after a transfer when nothing was sent for a while. The route picked by hand stays picked, the link is made again with the next file.
-  - **DECIDED (user, 04:46): 5 minutes after the last file or message, when both devices have internet.** Replaces the 10 min in "Carried over". Someone is offline because of the link → sooner; *proposed:* 1 min, no warning card needed then.
+  - **DECIDED (user, 04:46): 5 minutes after the last file or message, when both devices have internet.** Replaces the 10 min in "Carried over". Someone offline because of the link: the user wants it longer than the 1 min Claude proposed (24 Dec 05:19), because picking the next file takes time. So one rule for all: 5 min (section 30).
   - One line when it closes: "Hotspot closed: nothing sent for 5 min".
 
 ## 26. RM11 → SuperX, second file on the open hotspot, then Back to router (user, 24 Dec 04:47-04:48, both logs)
@@ -522,3 +522,10 @@ The rest of the file (5.41 GB) took 1 min 53 s from the tap to the end; on the r
   - Fix: `Settings.ACTION_WIFI_SETTINGS` first everywhere (pop-up button, notification, over another app, Wi-Fi off), the panel only if that fails. No maker's page by name: universal only.
   - **DECIDED (user, 05:12): the phone's normal Wi-Fi settings.** He opens his usual page with a long press on the Wi-Fi tile; on standard Android that long press asks for exactly `ACTION_WIFI_SETTINGS`, so it should be the same page on the RM11. First thing to check in the build; log which page answered (package and activity).
   - He also sees the hotspot sooner there, and soonest after turning Wi-Fi off and on: that makes the phone search from scratch (its list was 241 s old at 04:35, section 13). So the line "Not in the list? Turn Wi-Fi off and on." stays, only when he comes back without being joined: turning Wi-Fi off also cuts the router, and a file on its way there pauses until the phone is back, then goes on by itself.
+
+## 30. Time to pick the next file (user, 24 Dec 05:19)
+- **One idle rule for every link: 5 minutes after the last file or message, also when a device is offline because of it.** The offline device keeps its line "This PC is offline while Wi-Fi Direct is open", with [Back to router] for whoever wants the internet sooner.
+- **Picking a file counts as using the link:** while Velox's file or folder picker is open, the 5 minutes stand still on both devices (10 min at most, in case the picker is forgotten).
+- **The user's trouble:** Android's own picker (`OpenMultipleDocuments`) forgets the sorting and the icon view every time. "It's really been bothering me a lot." Velox can't set the sorting there. It can open it in the folder used last (`EXTRA_INITIAL_URI`): do that.
+- **The Share menu was agreed for the spec (SPEC.md, "Share-menu integration") and never built:** the manifest has no `SEND` / `SEND_MULTIPLE`. With it he picks in his own file manager, sorted his way: select → Share → Velox → tap the device. *Proposed for v0.2.3, asked the user.* Watch out: Android's permission to read shared files can end when Velox is closed, so continuing after a restart needs a clear message; most file managers can't share folders.
+- **Later, not now (user):** a file manager inside Velox. "We were just working on the connection first."
