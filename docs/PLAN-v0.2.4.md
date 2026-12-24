@@ -134,7 +134,7 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **All devices together: one more entry in the same menu, on Android and Windows (user, 08:17; final, replaces Settings and the click on the empty space).**
 1. Both logs: latest test (these two devices)
 2. Both logs: everything (these two devices)
-3. **All logs: last 12 hours** (new; user, 08:22, for the battery overnight. My suggestion, waiting for his yes: it takes the place of "All logs: all devices", so the menu stays at four): the last 12 hours of this device and of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as the others (Copy again, Show the file, Send it…).
+3. **All logs: last 12 hours** (new; user, 08:22, for the battery overnight. agreed 08:24: it takes the place of "All logs: all devices", so the menu stays at four. Look at the length again once a version is stable and lives longer than a day): the last 12 hours of this device and of every device that's connected now, one part per device, those that don't answer named. Saved as a file too, with the same buttons as the others (Copy again, Show the file, Send it…).
    - Read from the log files, not from the lines in memory: after a restart only the last 1500 lines are loaded, a day of testing can be more.
    - Not cut at an update, as a night may cross one: "Velox started again" gets the version in it.
    - On top of each phone's part, the battery: one row per hour (screen on/off, charging, Velox's estimate, files, the phone's total) and the sum of the hours that weren't charging.
