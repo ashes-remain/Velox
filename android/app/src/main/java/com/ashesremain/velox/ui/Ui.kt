@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -154,7 +155,11 @@ fun VeloxUi(act: MainActivity) {
         LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId }
         // The Ghost V, drawn sharp at this screen's size: brighter at home, dimmer in chats (user's pick, v0.2.1).
         LaunchedEffect(screen) { Wall.alpha.floatValue = if (screen == Screen.Home) 0.34f else 0.24f }
+        // Velox needs the user to join a network: everything behind goes out of focus and one message is left (v0.2.3).
+        val joining by Routes.manualJoin.collectAsState()
+        val soft = joining != null && android.os.Build.VERSION.SDK_INT >= 31
         Box(Modifier.fillMaxSize().background(Bg)) {
+            Box(Modifier.fillMaxSize().then(if (soft) Modifier.blur(22.dp) else Modifier)) {
             WallBackground()
             Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
                 if (setup) { Setup(act) { act.finishSetup(); setup = false; if (act.nearbyOk()) Prep.runIfDue() }; return@Box }
@@ -167,6 +172,8 @@ fun VeloxUi(act: MainActivity) {
                 // The join pop-up shows wherever you are in Velox (v0.2.2), not only in the chat.
                 if (screen == Screen.Home || screen == Screen.Prefs) Box(Modifier.align(Alignment.TopCenter).padding(top = 60.dp).widthIn(max = 560.dp)) { ManualJoinBanner() }
             }
+            }
+            joining?.let { (ssid, pass) -> JoinMessage(ssid, pass, soft) }
         }
     }
 }
@@ -1859,58 +1866,68 @@ fun ShareVeloxDialog(act: MainActivity, onClose: () -> Unit) {
 
 // ---------------------------------------------------------------- joining a network by hand
 /**
- * The join pop-up (v0.2.1, owner's design): a card (not a full-screen dialog, so the test's own Stop stays in reach)
- * with the network to join in big letters, its password, [Open Wi-Fi] and one button: Skip in a test, Cancel
- * otherwise. No countdown. It closes by itself once this phone is on the right network. The other device shows
- * "Waiting for … to join" with the same Skip.
+ * The join message (v0.2.3, owner's design): the whole screen, one thing to do. The network's name, its password, one
+ * yellow button that copies the password and opens the phone's normal Wi-Fi settings, and Cancel. Tapping beside it
+ * does nothing; Back is Cancel. It closes by itself once the phone is on the network. No countdown.
  */
 @Composable
-fun ManualJoinBanner() {
-    val mj by Routes.manualJoin.collectAsState()
-    val rj by Routes.remoteJoin.collectAsState()
+fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
     val note by Routes.joinNote.collectAsState()
-    val running by SpeedState.running.collectAsState()
+    val test by SpeedState.running.collectAsState()
+    val inTest = test || SpeedState.helping != null
     val ctx = LocalContext.current
-    val shape = RoundedCornerShape(18.dp)
-    if (mj == null && rj != null) {
-        val (id, ssid) = rj!!
-        val who = Core.peers.value.firstOrNull { it.id == id }?.name ?: "the other device"
-        Row(Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Waiting for $who to join", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                Text(ssid, color = Yellow, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("No countdown: the test goes on once it's joined.", color = TextLo, fontSize = 12.sp)
-            }
-            BigButton("Skip", Surface2, Modifier.height(44.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
-        }
-        return
+    val shape = RoundedCornerShape(24.dp)
+    fun cancel() { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+    fun copy() {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("password", pass))
     }
-    val v = mj ?: return
-    Column(
-        Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    BackHandler { cancel() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (soft) 0.62f else 0.95f))
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            .systemBarsPadding().padding(20.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Text(if (running) "Join this network to test the hotspot route" else "Join this network for the faster link", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text(v.first, color = Yellow, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Password: ${v.second}", color = TextHi, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text("Copy", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("password", v.second))
-                Toast.makeText(ctx, "Password copied", Toast.LENGTH_SHORT).show()
-            }.padding(8.dp))
-        }
-        if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Text("Not listed? Turn Wi-Fi off and on. No countdown: Velox goes on by itself once you're connected.", color = TextLo, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton("Open Wi-Fi", Yellow, Modifier.weight(1f).height(46.dp), dark = true) {
-                try { ctx.startActivity(Routes.wifiPanelIntent()) } catch (_: Exception) {
-                    try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-                }
+        Column(
+            Modifier.widthIn(max = 460.dp).fillMaxWidth().emberGlow(0.8f, 24.dp).glass(shape).border(1.5.dp, EmberEdge.copy(alpha = 0.7f), shape)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("Connect to this hotspot", color = TextHi, fontSize = 16.sp)
+            Text(ssid, color = Yellow, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 31.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Spacer(Modifier.height(10.dp))
+            Text("Password", color = TextLo, fontSize = 13.sp)
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable { copy(); Toast.makeText(ctx, "Password copied", Toast.LENGTH_SHORT).show() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                // A typeface where 0 and O, 1 and l can't be mixed up.
+                Text(pass, color = TextHi, fontWeight = FontWeight.Bold, fontSize = 25.sp, letterSpacing = 1.5.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(12.dp))
+                Icon(Icons.Filled.ContentCopy, "Copy the password", tint = Yellow, modifier = Modifier.size(22.dp))
             }
-            BigButton(if (running) "Skip hotspot" else "Cancel", Surface2, Modifier.weight(1f).height(46.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+            if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(14.dp))
+            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.openWifi(ctx) }
+            Spacer(Modifier.height(4.dp))
+            BigButton(if (inTest) "Skip hotspot" else "Cancel", Surface2, Modifier.fillMaxWidth().height(48.dp)) { cancel() }
         }
+    }
+}
+
+/** On the other device: a small line while the phone joins (nothing to do here, so nothing is covered). */
+@Composable
+fun ManualJoinBanner() {
+    val rj by Routes.remoteJoin.collectAsState()
+    val shape = RoundedCornerShape(18.dp)
+    val (id, ssid) = rj ?: return
+    val who = Core.peers.value.firstOrNull { it.id == id }?.name ?: "the other device"
+    Row(Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Waiting for $who to join", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text(ssid, color = Yellow, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        BigButton("Skip", Surface2, Modifier.height(44.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
     }
 }
 
