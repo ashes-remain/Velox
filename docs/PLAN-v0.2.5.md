@@ -143,7 +143,7 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 
 ## 15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
 Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
-- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays light violet** (#C9B5FF for text and bars, #B79CFF for signs; he left violet or light blue to me, and blue is Bluetooth's). **Hotspot = a really bright orange, #FF8A1F** (was #F26B1D): as far from the error red as from the yellow (measured).
+- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays violet, a little darker (user, 17:12)**, and one shade for text, bars and signs. Drawn in two steps, sent: **1** #B092FF · **2** #A07AFF (my advice: as strong as the yellow and the orange, further from Bluetooth's blue, still easy to read on black). Waiting for his pick. **Hotspot = a really bright orange, #FF8A1F** (was #F26B1D): as far from the error red as from the yellow (measured).
 - Drawn with both yellows and sent: Velox's own (my advice) and Muse's gold (#E8C476), which turns grey-beige on the small dark badge. **PICKED (17:02): Velox's own yellow.**
 - Muse's blue for Wi-Fi Direct isn't used: blue is Bluetooth's.
 - Yellow also means "tap here" and "FASTEST". So that they don't mix: the router's badge is never a solid yellow area, and in test results only the router's sign is yellow, its name and speed stay white unless it won.
@@ -159,7 +159,7 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 ## 17. FASTEST burns (user, 25 Dec 17:02: "some sort of fire glowing out of the word")
 - Drawn with real app code and filmed: heat rises from the letters, cools and flickers; the word itself stays still, light yellow with a thin dark edge, so it stays readable. The film is the approved kind of look, once he says so.
 - A small field of numbers (156 × 60), no shader: works on Android 8 and up, and the same way on Windows. About 1.3 ms a step on the build machine, 30 steps a second.
-- **It burns for 10 seconds, then stays as a still picture of the flame (user, 17:09).** Again for 10 seconds when the speed test is opened again. Only the newest result burns, older ones in the chat keep the still flame. With battery saver, or animations switched off in Android or Windows: still from the start.
+- **It burns for 5 seconds, then stays as a still picture of the flame (user, 17:12; first said 10).** Again for 5 seconds when the speed test is opened again. Only the newest result burns, older ones in the chat keep the still flame. With battery saver, or animations switched off in Android or Windows: still from the start.
 - "About the same" (no winner): no fire.
 - The code: `tools/look/Fire.kt` and `tools/look/preview.patch` (all of today's drawings) on the branch `test/look`.
 
