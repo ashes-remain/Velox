@@ -585,3 +585,18 @@ Counted over every log he sent:
 - For B: before the quit at 05:44:08 the P30 Pro had been without Wi-Fi for 12 s (the Red Magic's hotspot closed 05:43:56), so that trial is weaker than it looked. It's a third case of "host closes, phone doesn't come home", and the first two were 73 s and longer.
 - Small: sizes count 1 MB as 1,048,576 bytes (`Platform.size`), speeds as 1,000,000. Whoever divides gets 35.4 instead of 37.0. One way for both, on phone and PC: 1,000,000.
 - "FASTEST" on the hotspot (39.6 against 36.5) is the 15 % rule again: here it should say "about the same".
+
+## 23. A fast link lives only as long as its chat (user, 25 Dec 05:52: "as soon as you leave the chat ... the link cuts off immediately unless there is a file that's being sent, and goes straight to the router")
+**His rule: leave the chat → the fast link (Wi-Fi Direct or hotspot) closes at once, both go home to the router. The only exception is a file on its way.** It replaces the 5 idle minutes as the normal way out.
+- **What it takes away:** the Red Magic's hotspot that kept the P30 Pro off the router for 5 min 23 s after his pick had already changed (05:38:33-05:43:56), two links at once, "still on Wi-Fi Direct though both are on the router" (05:20-05:21), a PC left without internet. In section 20, most of "A link is open with another device" is no longer needed: B's link is gone before C's chat opens.
+- **What it doesn't:** the stuck file (22 A) and the phone that doesn't come home (22 B). **B has to be fixed first or together: this rule sends phones home far more often, and every time would leave the P30 Pro without Wi-Fi.**
+
+Details (Claude's proposal):
+- **Whose chat?** The device that made the link. The receiver often never opens the chat, and a PC may have it open all day.
+- A file on its way, sending or receiving, in either direction, also one waiting to go on: the link stays, and closes when it's done if the chat isn't open any more. A paused file doesn't hold it.
+- The file picker, the camera or "Open" from the chat isn't leaving it.
+- Another app in front or the screen off: closes after 1 minute, not at once (a quick look at a message shouldn't cost a new link). Velox's own home screen or another chat: at once.
+- Chat left open and nothing sent: the 5 minutes stay as the net underneath.
+- A picked route stays picked; only the link goes, and the next file makes it again (1.5 to 8 s seen tonight).
+- Closing follows 22 B: the one who joined leaves first, then the host closes. "Home" is checked.
+- The same on the PC (chat closed, other chat, window minimised or in the tray).
