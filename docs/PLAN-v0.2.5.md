@@ -94,6 +94,8 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 "We need to stay put on our background. We have to determine it. … And don't forget the blur."
 - **What happened:** 0.1.25 had this picture (the V in flames with the arrows and the file), blurred and darkened. 0.2.0 replaced it with the plain Ghost V, 0.2.1 redrew that as vector art. 0.2.4 changed nothing (Glass.kt is the same file as in 0.2.3).
 - **Decided: his picture, blurred, on home and in chats, and it isn't changed again unless he asks.** The black glass cards stay as they are and show it through them.
-- **Waiting for his pick**, drawn with the real screens (pictures sent 25 Dec): **A** as in 0.1.25 (brownish black, washed out) · **B** the same soft blur on pure black, home 50 %, chat 34 % (my advice) · **C** light blur, home 62 %, chat 42 %.
+- **PICKED (user, 15:28): B, "looks fantastic", with the V further down:** soft blur (9 px at 800 wide) on pure black, home 50 %, chat 34 %. Rejected: A as in 0.1.25 (brownish black), C light blur.
+- **Where the V stands:** its tip just above the bottom bar with Scan code, My code and Settings (13 px of 860 above it in the drawing), counted from the bar and not from the screen, so it fits every phone. Above it the picture fades into black, no edge. Up to three devices stay clear of the V; with five its lower half still shows.
+- The same place in chats, so it doesn't jump when a chat opens; the taller bar there covers the tip. It doesn't move with the keyboard.
 - Build: one picture from the original (1189 × 2576), blurred once at the size of the screen, brightness set when drawn; the small blurred copy for the glass cards is made from it as now. `GhostArt` goes from the phone.
 - Wide screens (S9 Ultra on its side, the PC): the picture is upright, so it needs its own place there, the V on the right as now. He called the PC's look "really cool, keep it" on 23 Dec: ask before the PC changes.
