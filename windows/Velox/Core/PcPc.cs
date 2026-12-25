@@ -294,7 +294,7 @@ public static class PcPc
     {
         string ssid = Proto.S(j, "ssid"), pass = Proto.S(j, "pass"), ip = Proto.S(j, "ip", HostIp);
         bool test = Proto.B(j, "test");
-        void Say(string s) { Node.Say(s); Node.Send(p, Proto.Obj(("t", "test_line"), ("text", s))); }
+        void Say(string s) { Node.Say(s); Race.Mirror(p, s); }
         JsonObject Fail(string why) => Proto.Obj(("t", "pchs_result"), ("ok", false), ("reason", why));
         void Tell(JsonObject o) { if (!Node.SendAny(p, (JsonObject)o.DeepClone())) { Node.AwaitControl(p, 20_000); Node.SendAny(p, o); } }
         var restore = _joined?.ssid == ssid ? _joined.Value.restore : Wlan.Home();

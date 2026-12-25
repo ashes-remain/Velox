@@ -1108,12 +1108,15 @@ public static class Race
 
     static int _lineNo;
     static readonly string LineRun = Guid.NewGuid().ToString("N")[..8];
+    /// <summary>A line for the other device's log, numbered like all of them (v0.2.4: those between two PCs weren't).</summary>
+    public static void Mirror(Peer p, string text) => Queue(p, Proto.Obj(("t", "test_line"), ("text", text), ("no", Interlocked.Increment(ref _lineNo)), ("run", LineRun)));
+
     /// <summary>In order, numbered, and kept while the other device can't be reached: a line, or a message that must come after them.</summary>
     static void Queue(Peer p, JsonObject j)
     {
         lock (p.PendingLines)
         {
-            if (p.PendingLines.IsEmpty && Node.Send(p, (JsonObject)j.DeepClone())) return;
+            if (p.PendingLines.IsEmpty && Node.Send(p, (JsonObject)j.DeepClone())) { if (j.ContainsKey("no")) { p.SentLines.Enqueue((Proto.NowMs(), j.ToJsonString())); while (p.SentLines.Count > 10) p.SentLines.TryDequeue(out _); } return; }
             j["late"] = true; p.PendingLines.Enqueue(j.ToJsonString());
         }
     }
@@ -1296,7 +1299,7 @@ public static class Race
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
-        LabelPeer = p; TestPeer = p; JoinWait.Done(p, "a new test starts");
+        Dbg.With(p); LabelPeer = p; TestPeer = p; JoinWait.Done(p, "a new test starts");
         Interlocked.Exchange(ref StartedAt, Proto.NowMs());
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
@@ -2507,7 +2510,7 @@ public static class RouteSwitch
     public static void SetManual(Peer p, string route)
     {
         int no = Interlocked.Increment(ref _pickNo);
-        p.PickMine = true;
+        Dbg.With(p); p.PickMine = true;
         StopCurrent($"you picked {route} for {p.Name}");
         if (route != "auto" && !Trust.IsOpen(p))
         {

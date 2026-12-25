@@ -1363,7 +1363,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 "current" -> "Whatever connects you now, ~10 s, nothing set up"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
-                else -> if (!here && !there) "Tests every route. Takes about 2 minutes." else ""
+                else -> if (!here && !there) "Tests every route. Takes about 1 minute." else ""
             }
             if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1671,7 +1671,7 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
             }
             VCard {
                 Text("Automatic route switch", color = TextHi, fontWeight = FontWeight.SemiBold)
-                Text("A file starts over the router at once. From 200 MB on, Velox sets a faster link up next to it and moves over when it's ready. It asks first if that takes a device offline.", color = TextLo, fontSize = 13.sp)
+                Text("Velox takes the fastest way it knows for each file, and asks first when a device would lose its internet. A fast link closes when you leave the chat.", color = TextLo, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("On", autoRoute) { autoRoute = true; prefs.edit().putBoolean("auto_route", true).apply() }
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }

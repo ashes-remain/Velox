@@ -388,8 +388,10 @@ public static class Beacon
             return;
         }
         if (!s.Open) { s.Answer(Proto.Obj(("s", "no"))); return; }
-        var p = Node.PeerFor(s.Id);
-        if (op == "smart")
+        var p = Node.PeerFor(s.Id); Dbg.With(p);
+        // It hears this PC but can't reach it: this PC calls instead.
+        if (op == "call") { var ip = Proto.S(j, "ip"); if (ip.Length > 0 && p.Control == null) { Dbg.Log("bt", $"{p.Name} can't reach this PC over the router: calling it at {ip}"); p.DialFails = 0; Node.Dial(p, ip); } }
+        else if (op == "smart")
         {
             // The phone asks us to link: pref 0 = we pick, 1 = hotspot, 2 = Wi-Fi Direct.
             int pref = Proto.I(j, "pref");
@@ -506,6 +508,13 @@ public static class Beacon
             throw new IOException($"{p.Name} didn't accept in time");
         }
         catch { l.Dispose(); throw; }
+    }
+
+    /// <summary>"I hear you, but I can't reach you: call me at [ip]."</summary>
+    public static void AskToCall(Peer p, string ip)
+    {
+        try { using var t = OpenTalk(p, "calling back"); t.Ask(Proto.Obj(("op", "call"), ("ip", ip))); Thread.Sleep(500); }
+        catch (Exception e) { Dbg.Log("bt", $"asking {p.Name} to call: {e.Message}"); }
     }
 
     /// <summary>About 1200 characters each, and never through the middle of an emoji.</summary>

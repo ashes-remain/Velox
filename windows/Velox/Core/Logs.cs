@@ -7,22 +7,54 @@ namespace Velox.Core;
 /// <summary>"Collect both logs", the update check, the Releases link and the one firewall rule.</summary>
 public static class Logs
 {
-    /// <summary>
-    /// Gets the other device's debug log and puts it after this PC's in one file (Downloads\Velox) and in
-    /// <paramref name="text"/>. Returns the file, or null if it couldn't be written.
-    /// </summary>
     public const string Divider = "━━━━━━";
 
-    /// <summary>Marks the last test in a section "(newest)"; with [latest], keeps only that test onwards.</summary>
-    public static string Sections(string log, bool latest)
+    /// <summary>The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed panel, on phone and PC.</summary>
+    public static readonly (string kind, string label)[] Kinds = { ("new", "Both logs: new since last time"), ("all", "Both logs: everything"), ("hour", "All logs: last hour"), ("half", "All logs: last 12 hours") };
+
+    /// <summary>
+    /// This PC's part. With [p]: only lines about the two (and about this PC itself); lines with other devices are left
+    /// out and counted. A line Velox can't place stays in.
+    /// </summary>
+    public static string Part(string kind, Peer? p)
     {
-        var lines = log.Split('\n').ToList();
-        int last = lines.FindLastIndex(l => l.Contains(Divider + " Test "));
-        if (last < 0) return string.Join("\n", lines.Select(Tag));
-        lines[last] = lines[last].TrimEnd() + " (newest)";
-        if (latest) lines = lines.Skip(last).ToList();
-        return string.Join("\n", lines.Select(Tag));
+        try { Battery.SoFar(); } catch { }
+        var all = Dbg.All(); var now = DateTime.Now;
+        DateTime from = kind switch { "new" => long.TryParse(Settings.Get("lm_" + p?.Id), out var t) ? new DateTime(t) : DateTime.MinValue, "hour" => now.AddHours(-1), "half" => now.AddHours(-12), _ => DateTime.MinValue };
+        var l = all;
+        if (from > DateTime.MinValue)
+        {
+            // A test that was running at that moment is taken from its beginning.
+            var d = all.LastOrDefault(x => x.at >= from.AddMinutes(-10) && x.at <= from && x.text.Contains(Divider + " Test "));
+            if (d.text != null && !all.Any(x => x.at >= d.at && x.at <= from && (x.text.Contains("Done in ") || x.text.Contains("Speed test:")))) from = d.at;
+            l = all.Where(x => x.at >= from).ToList();
+        }
+        // The last hour is this version's only: what an older one wrote says nothing about it.
+        if (kind == "hour" && l.FindLastIndex(x => x.text.Contains("──── Updated from")) is > 0 and var up) l = l.Skip(up).ToList();
+        var left = new Dictionary<string, int>();
+        if (p != null)
+        {
+            var me = Dbg.Id8(p); var others = Node.AllPeers().Where(q => !ReferenceEquals(q, p) && q.Name != p.Name && q.Name.Length > 2).ToList();
+            l = l.Where(x =>
+            {
+                var who = Dbg.Whose(x.text);
+                var o = who == me || x.text.Contains(Divider) || x.text.Contains(p.Name) ? null
+                    : who.Length > 0 ? others.FirstOrDefault(q => Dbg.Id8(q) == who)?.Name ?? "another device" : others.FirstOrDefault(q => x.text.Contains(q.Name))?.Name;
+                if (o != null) left[o] = left.GetValueOrDefault(o) + 1;
+                return o == null;
+            }).ToList();
+        }
+        var sb = new System.Text.StringBuilder($"===== {Node.MyName} =====\n{Dbg.Head()}");
+        if (left.Count > 0) sb.Append("Left out: " + string.Join(", ", left.OrderByDescending(x => x.Value).Select(x => $"{x.Value} line{(x.Value == 1 ? "" : "s")} with {x.Key}")) + "\n");
+        if (kind == "half" && l.Where(x => x.text.Contains("[battery] last ")).ToList() is { Count: > 0 } bat) sb.Append("\nBattery, hour by hour:\n" + string.Join("\n", bat.Select(x => Dbg.Plain(x.text).Replace(" [battery] last ", "  "))) + "\n");
+        sb.Append('\n');
+        int newest = l.FindLastIndex(x => x.text.Contains(Divider + " Test "));
+        for (int i = 0; i < l.Count; i++) sb.Append(Tag(Dbg.Plain(l[i].text))).Append(i == newest ? " (newest)\n" : "\n");
+        if (l.Count == 0) sb.Append("(nothing new since then)\n");
+        return sb.ToString();
     }
+    /// <summary>The next "new since last time" with [p] starts here.</summary>
+    public static void MarkNow(Peer p) => Settings.Set("lm_" + p.Id, (Race.Running && ReferenceEquals(Race.TestPeer, p) ? DateTime.Now.AddMilliseconds(Interlocked.Read(ref Race.StartedAt) - Proto.NowMs() - 2000) : DateTime.Now).Ticks.ToString());
 
     /// <summary>"[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours.</summary>
     static string Tag(string l)
@@ -52,18 +84,21 @@ public static class Logs
         return string.Join("\n", lines.Skip(best).Take((end < 0 ? Math.Min(lines.Count, best + 400) : end) - best).Select(Tag));
     }
 
-    public static string? CollectBoth(Peer p, out string text, bool latest = false, DateTime? around = null)
+    /// <summary>The other device's part, already sorted there; it may be between two networks right now, so up to 20 s for the connection.</summary>
+    static string Theirs(Peer p, string kind, int wait = 20_000)
     {
-        string theirs;
+        if (p.Control == null && !Node.AwaitControl(p, wait)) return $"({p.Name} isn't connected)";
+        if (!Trust.IsOpen(p)) return $"({p.Name} hasn't accepted this PC yet)";
         var t = Node.Expect("log:" + p.Id);
-        if (Node.Send(p, Proto.Obj(("t", "log_req"))))
-        {
-            var r = Node.Await("log:" + p.Id, t, 8000);
-            theirs = r != null ? Proto.S(r, "text") : $"({p.Name} didn't answer)";
-        }
-        else { Node.Pending.TryRemove("log:" + p.Id, out _); theirs = $"({p.Name} isn't connected)"; }
-        text = around is { } at ? $"===== {Node.MyName} =====\n{Around(Dbg.Text(), at)}\n\n===== {p.Name} =====\n{(theirs.StartsWith("(") ? theirs : Around(theirs, at) is { Length: > 0 } x ? x : "(that test isn't in this log any more)")}\n"
-            : $"===== {Node.MyName} =====\n{Sections(Dbg.Text(), latest)}\n\n===== {p.Name} =====\n{Sections(theirs, latest)}\n";
+        if (!Node.Send(p, Proto.Obj(("t", "log_req"), ("kind", kind), ("save", false)))) { Node.Pending.TryRemove("log:" + p.Id, out _); return $"({p.Name} isn't connected)"; }
+        var r = Node.Await("log:" + p.Id, t, 12_000);
+        if (r == null) return $"({p.Name} didn't answer)";
+        var text = Proto.S(r, "text");
+        return Proto.I(r, "v") >= 2 ? text : $"===== {p.Name} (an older Velox: it sends everything) =====\n{text}";
+    }
+
+    static string? Save(string text)
+    {
         try
         {
             Directory.CreateDirectory(Files.ReceiveRoot);
@@ -72,6 +107,36 @@ public static class Logs
             return f;
         }
         catch (Exception e) { Dbg.Log("logs", e.Message); return null; }
+    }
+
+    /// <summary>One entry of the menu. "Both": this PC and [p]. "All": this PC and every device that's connected.</summary>
+    public static string? Collect(string kind, Peer? p, out string text)
+    {
+        bool both = kind is "new" or "all";
+        var sb = new System.Text.StringBuilder(Part(kind, both ? p : null));
+        void Add(Peer q, int wait) { var x = Theirs(q, kind, wait); sb.Append('\n').Append(x.StartsWith("(") ? $"===== {q.Name} =====\n{x}\n" : x); }
+        if (both && p != null) { Add(p, 20_000); MarkNow(p); }
+        else foreach (var q in Node.AllPeers().Where(q => q.Control != null || ReferenceEquals(q, p)).ToList()) Add(q, 5_000);
+        text = sb.ToString();
+        return Save(text);
+    }
+
+    /// <summary>The test on one card, from both devices' logs ("" when it's in neither).</summary>
+    public static string? CollectTest(Peer p, DateTime at, out string text)
+    {
+        var mine = Around(string.Join("\n", Dbg.All().Select(x => Dbg.Plain(x.text))), at); var raw = Theirs(p, "all"); var th = raw.StartsWith("(") ? raw : Around(raw, at);
+        text = mine.Length == 0 && (th.Length == 0 || th.StartsWith("(")) ? ""
+            : $"===== {Node.MyName} =====\n{(mine.Length > 0 ? mine : "(that test isn't in this log any more)")}\n\n===== {p.Name} =====\n{(th.Length > 0 ? th : "(that test isn't in this log any more)")}\n";
+        return text.Length > 0 ? Save(text) : null;
+    }
+
+    /// <summary>The other device asks for this PC's part.</summary>
+    public static void Answer(ControlConn cc, Peer p, JsonObject j)
+    {
+        var kind = Proto.S(j, "kind", "all"); bool both = kind is "new" or "all";
+        cc.Send(Proto.Obj(("t", "log_resp"), ("v", 2), ("text", Part(kind, both ? p : null))));
+        if (both) MarkNow(p);
+        Dbg.Log("logs", $"sent this PC's log to {p.Name} ({kind})");
     }
 
     public static void OpenReleases()
@@ -263,19 +328,6 @@ public static class Logs
         }
         catch (Exception e) { Dbg.Log("update", "check failed: " + e.Message); }
     });
-
-    /// <summary>"Collect both logs" on the other device: this PC keeps its own copy too.</summary>
-    public static void SaveOwn(Peer p)
-    {
-        try
-        {
-            Directory.CreateDirectory(Files.ReceiveRoot);
-            var f = Path.Combine(Files.ReceiveRoot, $"velox-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-            File.WriteAllText(f, $"===== {Node.MyName} (collected by {p.Name}) =====\n{Sections(Dbg.Text(), false)}\n");
-            Dbg.Log("logs", $"saved this PC's log as {Path.GetFileName(f)} (asked by {p.Name})");
-        }
-        catch (Exception e) { Dbg.Log("logs", "save: " + e.Message); }
-    }
 
     /// <summary>"0.1.14" &gt; "0.1.13" (numbers compared, not text).</summary>
     public static bool NewerThan(string a, string b)

@@ -26,9 +26,20 @@ public static class Visit
         Node.Publish();
     }
 
+    /// <summary>"Clear preferences": every choice between the two, and the speeds they were based on, on both devices. The chat stays.</summary>
+    public static void ClearPrefs(Peer p, bool fromPeer = false)
+    {
+        Keep(p, null, tell: false); Auto.Forget(p); RouteSwitch.Forget(p); Mover.Forget(p);
+        Settings.RemoveWhere(k => k == "lastrace_" + p.Id || k == "verdict_" + p.Id || k == "pchost_" + p.Id);
+        p.ManualRoute = null; p.StayPicked = false;
+        if (!fromPeer) Node.SendAny(p, Proto.Obj(("t", "clear_prefs")));
+        p.Add(new InfoItem(fromPeer ? $"{p.Name} cleared the preferences between you" : "Preferences cleared: the next file starts on Auto, with nothing known", fromPeer));
+        Node.Publish();
+    }
+
     public static void Entered(Peer p)
     {
-        OpenId = p.Id;
+        OpenId = p.Id; p.StayPicked = false;
         var k = Kept(p);
         if (p.ActiveRoute == null && p.ManualRoute != k && Mover.LiveWith(p).Count == 0) { p.ManualRoute = k; Node.Publish(); }
     }

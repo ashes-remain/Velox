@@ -13,21 +13,21 @@
         <DataTemplate DataType="{x:Type core:TextItem}">
             <Border x:Name="bubble" MouseRightButtonUp="OnBubbleRight" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
                     core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,-3,-6,0" VerticalAlignment="Top"
+                            Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
                 <StackPanel>
                     <!-- Selectable: drag to select part of it, Ctrl+C. Right-click or long-press on a word takes that word; on an empty place, or ⋮, the whole message. -->
-                    <TextBox DataObject.Copying="OnMsgCopying" PreviewMouseRightButtonDown="OnMsgRight" ContextMenuOpening="OnMsgMenuOpening" SelectionChanged="OnMsgSelection" LostKeyboardFocus="OnMsgLeft" IsInactiveSelectionHighlightEnabled="True" Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
+                    <TextBox DataObject.Copying="OnMsgCopying" PreviewMouseRightButtonDown="OnMsgRight" PreviewMouseLeftButtonDown="OnMsgDown" PreviewMouseLeftButtonUp="OnMsgUp" ContextMenuOpening="OnMsgMenuOpening" SelectionChanged="OnMsgSelection" LostKeyboardFocus="OnMsgLeft" IsInactiveSelectionHighlightEnabled="True" Text="{Binding Shown, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" FontSize="14" Foreground="{StaticResource TextHi}"
                              Background="Transparent" BorderThickness="0" Padding="0" IsTabStop="False" Cursor="IBeam"
                              SelectionBrush="{StaticResource Yellow}" CaretBrush="Transparent">
                         <TextBox.ContextMenu><ContextMenu/></TextBox.ContextMenu>
                     </TextBox>
-                    <Button Content="{Binding MoreLabel}" Click="OnToggleMore" Style="{StaticResource Btn}" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="10,2"
+                    <TextBlock Text="{Binding MoreLabel}" MouseLeftButtonUp="OnToggleMore" FontWeight="SemiBold" FontSize="12.5" Foreground="{StaticResource Yellow}" Background="Transparent" Cursor="Hand" Margin="0,6,0,0"
                             Visibility="{Binding IsLong, Converter={StaticResource Vis}}"/>
-                    <DockPanel Margin="0,2,0,0">
-                        <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,0,0,0"
-                                Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
-                        <TextBlock Text="{Binding TimeLine}" FontSize="11" Foreground="{StaticResource TextLo}"/>
-                    </DockPanel>
+                    <TextBlock Text="{Binding TimeLine}" FontSize="11" Foreground="{StaticResource TextLo}" Margin="0,4,0,0"/>
                 </StackPanel>
+                </DockPanel>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Mine}" Value="True">
@@ -490,8 +490,8 @@
                                     ToolTip="Connects with no shared router: hotspot first (the PC keeps its internet)."/>
                             <Button x:Name="RouteBtn" Style="{StaticResource Btn}" Foreground="{StaticResource Yellow}" Content="Auto ▾" Click="OnRouteMenu" Margin="8,0,0,0"
                                     ToolTip="Auto finds the fastest way for each file. A route you pick holds until you leave this chat."/>
-                            <Button x:Name="ClearChatBtn" Style="{StaticResource Btn}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                    FontWeight="Normal" FontSize="15" Foreground="{StaticResource Red}" Padding="11,6" Margin="8,0,0,0" Click="OnClearChat" ToolTip="Clear chat"/>
+                            <Button x:Name="ChatMoreBtn" Style="{StaticResource Btn}" Content="&#xE712;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                    FontWeight="Normal" FontSize="15" Padding="11,6" Margin="8,0,0,0" Click="OnChatMenu" ToolTip="Logs · preferences · clear chat"/>
                         </StackPanel>
                         <StackPanel>
                             <TextBlock x:Name="PeerName" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
@@ -520,8 +520,8 @@
                             <Button Style="{StaticResource Btn}" Content="Folder" Click="OnPickFolder"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource RedBtn}" Content="Send" Click="OnSendText" Margin="0"/>
-                        <TextBox x:Name="MsgBox" Margin="0,0,8,0" KeyDown="OnMessageKey" VerticalContentAlignment="Center"
-                                 ToolTip="Type a message, or drop files and folders anywhere"/>
+                        <TextBox x:Name="MsgBox" Margin="0,0,8,0" PreviewKeyDown="OnMessageKey" VerticalContentAlignment="Center" AcceptsReturn="True" TextWrapping="Wrap" MaxLines="5" VerticalScrollBarVisibility="Auto"
+                                 ToolTip="Enter sends, Shift+Enter makes a new line. Paste pictures and files here, or drop them anywhere"/>
                     </DockPanel>
                 </Border>
                 <ListBox x:Name="EventList" Foreground="{StaticResource TextHi}" Background="Transparent" BorderThickness="0" Padding="16,8"
@@ -554,16 +554,7 @@
                             <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
                         </ComboBox>
                         <DockPanel Margin="0,0,0,10">
-                            <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="More ▾" Click="OnMore" Margin="8,0,0,0">
-                                <Button.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem x:Name="EnduranceItem" Header="60 s endurance" Click="OnEndurance"/>
-                                        <MenuItem Header="Copy debug log" Click="OnCopyLog"/>
-                                        <MenuItem Header="Both logs: latest test" Click="OnLatestLogs"/>
-                                        <MenuItem Header="Both logs: everything" Click="OnBothLogs"/>
-                                        <MenuItem Header="Export history" Click="OnExport"/>
-                                    </ContextMenu>
-                                </Button.ContextMenu>
+                            <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Logs ▾" Click="OnMore" Margin="8,0,0,0">
                             </Button>
                             <Button x:Name="TestBtn" Style="{StaticResource YellowBtn}" Content="Test" Click="OnTest" Margin="0"/>
                         </DockPanel>
@@ -613,20 +604,15 @@
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
                                                             <StackPanel Margin="0,7,0,0">
-                                                                <Grid>
-                                                                    <Grid.ColumnDefinitions>
-                                                                        <ColumnDefinition Width="*"/>
-                                                                        <ColumnDefinition Width="Auto"/>
-                                                                    </Grid.ColumnDefinitions>
-                                                                    <StackPanel Orientation="Horizontal" ToolTip="{Binding Full}">
-                                                                        <TextBlock Text="{Binding FromGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
-                                                                        <TextBlock Text="{Binding FromName}" FontSize="12" Foreground="#C9C8CF" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="96"/>
-                                                                        <TextBlock Text="&#xE72A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="#6E6D75" VerticalAlignment="Center" Margin="6,0"/>
-                                                                        <TextBlock Text="{Binding ToGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
-                                                                        <TextBlock Text="{Binding ToName}" FontSize="12" Foreground="#C9C8CF" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="96"/>
-                                                                    </StackPanel>
-                                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"/>
-                                                                </Grid>
+                                                                <!-- Each way on its own line, so no name is cut while there's room (v0.2.4). -->
+                                                                <WrapPanel ToolTip="{Binding Full}">
+                                                                    <TextBlock Text="{Binding FromGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
+                                                                    <TextBlock Text="{Binding FromName}" FontSize="12" Foreground="#E6E1DC" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                                                    <TextBlock Text="&#xE72A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="#C9C8CF" VerticalAlignment="Center" Margin="6,0"/>
+                                                                    <TextBlock Text="{Binding ToGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
+                                                                    <TextBlock Text="{Binding ToName}" FontSize="12" Foreground="#E6E1DC" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                                                </WrapPanel>
+                                                                <TextBlock Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="0,2,0,0"/>
                                                                 <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="4" Margin="0,4,0,0" BorderThickness="0"
                                                                              Background="{StaticResource Surface2}" Foreground="{Binding Brush}"/>
                                                             </StackPanel>
@@ -655,11 +641,12 @@
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="RouteNote" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Tests every route. Takes about 2 minutes."/>
+                                   Text="Tests every route. Takes about 1 minute."/>
                         <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
                         <WrapPanel x:Name="LogButtons" Visibility="Collapsed" Margin="0,0,0,8">
                             <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Copy again" Click="OnCopyAgain"/>
-                            <Button x:Name="ShowLogFile" Style="{StaticResource Btn}" Padding="10,4" Content="Show the file" Click="OnShowLogFile"/>
+                            <Button x:Name="ShowLogFile" Style="{StaticResource Btn}" Padding="10,4" Content="Show the file" Margin="0,0,6,0" Click="OnShowLogFile"/>
+                            <Button x:Name="SendLogFile" Style="{StaticResource Btn}" Padding="10,4" Content="Send it…" Click="OnSendLogFile"/>
                         </WrapPanel>
                         <TextBlock x:Name="FullLogToggle" Text="Show the full log ▾" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,4"
                                    Cursor="Hand" MouseLeftButtonUp="OnToggleFullLog"/>
@@ -680,5 +667,20 @@
             </Border>
         </Grid>
     </Grid>
+        <!-- "On Eyad RM11, connect to this hotspot" (v0.2.4): the same message as on the phone, while this PC waits for it. -->
+        <Grid x:Name="JoinCover" Visibility="Collapsed" Background="#99000000" Panel.ZIndex="50">
+            <Border MaxWidth="500" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="22" Padding="34,28" Background="#F2050101" BorderBrush="#B4FF8A5C" BorderThickness="1.5">
+                <StackPanel>
+                    <TextBlock x:Name="JoinWho" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TextHi}"/>
+                    <TextBlock x:Name="JoinSsid" FontSize="28" FontWeight="ExtraBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Yellow}" Margin="0,8,0,14"/>
+                    <StackPanel x:Name="JoinPassBox">
+                        <TextBlock Text="Password" FontSize="13" HorizontalAlignment="Center" Foreground="{StaticResource TextHi}"/>
+                        <TextBlock x:Name="JoinPass" FontSize="26" FontWeight="Bold" FontFamily="Consolas" HorizontalAlignment="Center" Foreground="{StaticResource TextHi}" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <TextBlock Text="Saved already? Just tap it on the phone. This goes away by itself." FontSize="12.5" HorizontalAlignment="Center" Foreground="{StaticResource TextHi}" Opacity="0.8" Margin="0,16,0,0"/>
+                    <Button x:Name="JoinCancel" Style="{StaticResource Btn}" Content="Cancel" Click="OnJoinSkip" HorizontalAlignment="Center" Padding="28,9" Margin="0,18,0,0"/>
+                </StackPanel>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

@@ -191,7 +191,7 @@ public static class Node
             NetworkChange.NetworkAddressChanged += (_, _) =>
             {
                 if (Proto.NowMs() - Interlocked.Exchange(ref _netAt, Proto.NowMs()) < 1000) return;
-                Lan.Clear();
+                Lan.Clear(); foreach (var q in AllPeers()) q.DialFails = 0;
                 Dbg.Log("net", "this PC's network changed: telling the other devices");
                 Bg(() => { Thread.Sleep(800); Interlocked.Exchange(ref _poke, 3); Publish(); }, "net-change");
             };
@@ -213,6 +213,7 @@ public static class Node
             }
         }, "home");
         Beacon.Start();
+        Battery.Start();
         Hotspot.WatchRadio();
     }
 
@@ -246,7 +247,7 @@ public static class Node
     }
 
     /// <summary>Normally the lower id dials; after 5 s stuck, either side does.</summary>
-    public static bool ShouldDial(Peer p) => p.Control == null && !p.Dialing && !Trust.Blocked(p) &&
+    public static bool ShouldDial(Peer p) => p.Control == null && (p.DialFails < 6 || Proto.NowMs() - p.DialSaid > 60_000 || p.RouteIp != null || p.Queue.Count > 0) && !p.Dialing && !Trust.Blocked(p) &&
         (string.CompareOrdinal(MyId, p.Id) < 0 || Proto.NowMs() - Interlocked.Read(ref p.LostAt) > 5000);
 
     /// <summary>The rename pen: the new name here, and the other devices update at once.</summary>
@@ -498,6 +499,7 @@ public static class Node
         p.Addrs[route] = ip;
         p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
+        if (!wasOnline) Dbg.Log("net", $"heard {p.Name} at {ip}");
         if (!wasOnline || !Peers.Contains(p)) Publish();
         if (ShouldDial(p) && p.Ip != null) Dial(p, p.Ip);
     }
@@ -510,13 +512,31 @@ public static class Node
             try
             {
                 var c = Proto.Connect(ip, Proto.KindControl);
+                p.DialFails = 0;
                 var cc = new ControlConn(c, true);
                 cc.Send(Hello(cc));
                 p.Dialing = false;
                 cc.Loop();
             }
-            catch { p.Dialing = false; }
+            catch (Exception e) { p.Dialing = false; CallFailed(p, ip, e); }
         }, "dial");
+    }
+
+    /// <summary>
+    /// Heard, but it can't be reached (v0.2.4): the router passes one device's broadcasts to the other and nothing else (seen
+    /// 24 Dec: only its restart helped). Said once, in plain words, and the other side is asked over Bluetooth to call instead:
+    /// one direction is enough.
+    /// </summary>
+    static void CallFailed(Peer p, string ip, Exception e)
+    {
+        long t = Proto.NowMs(); p.DialFails++;
+        if (t - p.DialSaid > 30_000) { p.DialSaid = t; Dbg.Log("net", $"calling {p.Name} at {ip} failed ({p.DialFails}×): {e.Message}"); }
+        var mine = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(ip))?.Ip;
+        if (Proto.RouteOf(ip) != "router" || p.DialFails < 3 || p.Control != null || t - p.Seen.GetValueOrDefault("router") > 8_000 || mine == null || t - p.StuckAt < 300_000) return;
+        p.StuckAt = t;
+        if (p.BtNearby && p.Plat == "android" && Trust.Accepted(p)) { Beacon.AskToCall(p, mine); Thread.Sleep(6_000); }
+        if (p.Control == null && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000)
+            p.Add(new InfoItem($"{Wlan.Current()?.Profile ?? "Your router"} isn't passing anything between {MyName} and {p.Name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."));
     }
 
     public static bool OneShot(string ip, JsonObject j)
@@ -675,6 +695,7 @@ public static class Node
     /// <summary>The other device is who it says: it's judged, and the connection becomes the one with it.</summary>
     static void Greeted(ControlConn cc, Peer p0)
     {
+        Dbg.With(p0);          // everything this connection does is about that device
         Trust.Judge(cc, p0);
         if (cc.IsClosed) return;
         // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
@@ -753,6 +774,8 @@ public static class Node
             // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
             try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
             Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+            // The last lines may have gone into a connection that was just dying: once more, the numbers sort out doubles.
+            foreach (var (at, line) in p0.SentLines.ToArray()) if (Proto.NowMs() - at < 60_000) { var o = JsonNode.Parse(line)!.AsObject(); o["late"] = true; Send(p0, o); }
             // Catch up: the test log first (in order), then notes, then the route state.
             while (p0.PendingLines.TryPeek(out var l) && Send(p0, l.StartsWith('{') ? JsonNode.Parse(l)!.AsObject() : Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
             while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
@@ -898,6 +921,7 @@ public static class Node
                 }
                 break;
             case "route_close": Bg(() => { if (!Race.Running && p.ActiveRoute != null) RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p)); }, "back-to-router"); break;
+            case "clear_prefs": Bg(() => Visit.ClearPrefs(p, fromPeer: true), "clear-prefs"); break;
             case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
             case "apk_req":
                 // The phone runs an older Velox and asks for this PC's app: send it as a normal transfer.
@@ -918,7 +942,7 @@ public static class Node
             }
             case "clean_done": Complete("clean:" + p.Id); break;
             case "log_req":
-                Bg(() => { cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); Logs.SaveOwn(p); }, "log");
+                Bg(() => Logs.Answer(cc, p, j), "log");
                 break;
             case "log_resp": Complete("log:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()), ("cable", Lan.All().Where(a => a.Wired).Select(a => a.Mbps).DefaultIfEmpty(0).Max()))); break;

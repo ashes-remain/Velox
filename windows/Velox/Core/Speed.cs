@@ -200,5 +200,4 @@ public static class Speed
     {
         try { Directory.CreateDirectory(Settings.DataDir); File.AppendAllText(HistoryPath, j.ToJsonString() + "\n"); } catch { }
     }
-    public static string History() { try { return File.ReadAllText(HistoryPath); } catch { return ""; } }
 }

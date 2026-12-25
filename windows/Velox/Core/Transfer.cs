@@ -362,7 +362,7 @@ public static class Sender
         }
         var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0), ("title", ev.Title));
 
-        JsonObject reply; int silent = 0;
+        JsonObject reply; int silent = 0; bool byBt = false;
         while (true)
         {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
@@ -375,7 +375,7 @@ public static class Sender
                 if (other != null && !Lan.All().Any(a => Proto.RouteOf(a.Ip) == "router")) { ev.Status = $"Waiting: {other.Name} still has a file on its way"; continue; }
                 if (!tried && p.BtNearby && other == null)
                 {
-                    tried = true;
+                    tried = true; byBt = true;
                     ev.Status = "Connecting over Bluetooth…";
                     Node.Bg(() => AutoConnect(p), "autoconnect");
                 }
@@ -490,7 +490,11 @@ public static class Sender
         }
         ev.Status = "Sending";
         ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
-        ev.Route = p.Route;
+        // Named after the address the data really goes to (v0.2.4: "Sent · Router" once stood on a file that went over Wi-Fi Direct).
+        ev.Route = p.RouteIp != null ? p.Route : Proto.RouteOf(p.Ip);
+        // Velox went against the pick, because the file comes first: said once, quietly, on its card.
+        if (p.ManualRoute != null && p.ManualRoute != ev.Route && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {Proto.RouteLabel(ev.Route)}");
+        else if (byBt && ev.Route != "router" && p.ManualRoute == null && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"The router didn't connect the two, so it went over {Proto.RouteLabel(ev.Route)}");
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
         Pace.Start(p, ev);

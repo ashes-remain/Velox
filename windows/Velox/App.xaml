@@ -99,7 +99,14 @@
             <Setter Property="Background" Value="{StaticResource Yellow}"/>
             <Setter Property="Foreground" Value="#17140A"/>
         </Style>
+        <!-- Windows' own menu of a text box is white and took Velox's light letters: a black one with the same three words (v0.2.4). -->
+        <ContextMenu x:Key="EditMenu">
+            <MenuItem Header="Cut" Command="ApplicationCommands.Cut"/>
+            <MenuItem Header="Copy" Command="ApplicationCommands.Copy"/>
+            <MenuItem Header="Paste" Command="ApplicationCommands.Paste"/>
+        </ContextMenu>
         <Style TargetType="TextBox">
+            <Setter Property="ContextMenu" Value="{StaticResource EditMenu}"/>
             <Setter Property="Background" Value="{StaticResource Surface1}"/>
             <Setter Property="Foreground" Value="{StaticResource TextHi}"/>
             <Setter Property="BorderBrush" Value="{StaticResource Line}"/>

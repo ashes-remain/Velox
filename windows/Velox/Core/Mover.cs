@@ -94,7 +94,7 @@ public static class Mover
         if (p.ActiveRoute != null && (pick == null || pick == p.ActiveRoute))
         {
             RouteSwitch.Busy(p);
-            if (pick == null && auto) { job.Settled = true; Work(ev, () => OnLink(p, job)); }
+            if (pick == null && auto) { job.Settled = true; Work(p, ev, () => OnLink(p, job)); }
             return;
         }
         if (p.ActiveRoute != null && RouteSwitch.HasRouterNow(p)) { RouteSwitch.Deactivate(p); Node.AwaitControl(p, 10_000); }
@@ -103,7 +103,7 @@ public static class Mover
         {
             // Your pick: Velox only asks, quietly, and not at all when the route is kept for this device.
             job.Settled = true;
-            if (shared && auto && !Visit.IsKept(p)) Work(ev, () => Look(p, job, mine: true));
+            if (shared && auto && !Visit.IsKept(p)) Work(p, ev, () => Look(p, job, mine: true));
             return;
         }
         if (pick == null)
@@ -114,14 +114,14 @@ public static class Mover
             return;
         }
         job.Settled = true;
-        if (shared && Beside(p, pick)) Work(ev, () => Picked(p, job, pick, left));
+        if (shared && Beside(p, pick)) Work(p, ev, () => Picked(p, job, pick, left));
         else { InWork[ev.Xfer] = 0; try { Picked(p, job, pick, left); } finally { InWork.TryRemove(ev.Xfer, out _); } }
     }
 
-    static void Work(TransferItem ev, Action f)
+    static void Work(Peer p, TransferItem ev, Action f)
     {
         InWork[ev.Xfer] = 0;
-        Node.Bg(() => { try { f(); } catch (Exception e) { Dbg.Log("mover", e.ToString()); } finally { InWork.TryRemove(ev.Xfer, out _); } }, "mover");
+        Node.Bg(() => { try { Dbg.With(p); f(); } catch (Exception e) { Dbg.Log("mover", e.ToString()); } finally { InWork.TryRemove(ev.Xfer, out _); } }, "mover");
     }
 
     /// <summary>The line on the transfer's card, here and on the other device, with one button here.</summary>
@@ -187,7 +187,7 @@ public static class Mover
         var ev = job.Ev;
         if (left >= Auto.TestFirst && Auto.Know(p, "direct", true) <= 0 && Auto.Know(p, "hotspot", true) <= 0)
         {
-            Work(ev, () =>
+            Work(p, ev, () =>
             {
                 Free(ev, () => { if (CardAsk.Ask(p, ev, "These two haven't been tested here yet. Test first (about 1 minute)?", new[] { ("test", "Test first"), ("no", "Just send") }, 20_000) == "test") TestFirst(p, ev); });
                 Look(p, job);
@@ -199,16 +199,16 @@ public static class Mover
         {
             var what = Weigh(p, ev, v, w, left, !w.Cost, "known");
             if (what == "go") { First(p, job, w, v); return; }
-            if (what == "ask") { Work(ev, () => Free(ev, () => Offer(p, job, w, v))); return; }
+            if (what == "ask") { Work(p, ev, () => Free(ev, () => Offer(p, job, w, v))); return; }
         }
-        Work(ev, () => Look(p, job));
+        Work(p, ev, () => Look(p, job));
     }
 
     /// <summary>The fast link first, and the whole file over it. Not ready after 5 s: the router carries the file meanwhile.</summary>
     static void First(Peer p, OutgoingJob job, Auto.Way w, double v)
     {
         var ev = job.Ev; var ready = new ManualResetEventSlim(false);
-        Work(ev, () => { try { Go(p, job, w, v, ready.Set); } finally { ready.Set(); } });
+        Work(p, ev, () => { try { Go(p, job, w, v, ready.Set); } finally { ready.Set(); } });
         // A PC that has to leave the router can't carry the file over it at the same time.
         if (!ready.Wait(Beside(p, w.Route) ? Auto.ReadyMs : 60_000)) Dbg.Log("auto", $"{ev.Title}: {Proto.RouteLabel(w.Route)} isn't ready after 5 s: starting over the router meanwhile");
     }
@@ -310,19 +310,13 @@ public static class Mover
         var price = offline ? $" {(p.Plat == "windows" ? "One of the two PCs" : Node.MyName)} has no internet while it's on (this file: about {Auto.Time(secs)})." : "";
         var stay = ("no", ev.Route is "router" or "" ? "Stay on the router" : "Stay");
         var opts = !mine && offline ? new[] { ("always", "Always"), ("one", "Only this file"), stay } : new[] { ("one", "Switch"), stay };
+        if (mine && (v >= Auto.Fine || p.StayPicked)) return;
         var key = CardAsk.Ask(p, ev, (mine ? $"The router does {Auto.Mb(v)} MB/s here. " : "") + $"{label} is {fast}.{price}", opts);
         if (key.Length == 0) return;
-        if (key == "no") { Note(p, ev, ""); return; }
+        if (key == "no") { Note(p, ev, ""); if (mine) p.StayPicked = true; return; }      // not asked again in this visit
         if (key == "always") Auto.SetAlways(p, true);
-        var pick = p.ManualRoute;
+        if (mine) { RouteSwitch.SetManual(p, w.Route); return; }       // as if you had picked it yourself now
         Yes(p, ev, w.Route);
-        // Picked by hand stays picked: when this file is over, back to it.
-        if (pick != null) Node.Bg(() =>
-        {
-            while (!ev.Finished) Thread.Sleep(1000);
-            Thread.Sleep(3000);
-            if (p.ManualRoute == pick && p.ActiveRoute == w.Route && LiveWith(p).Count == 0) { Dbg.Log("auto", $"back to {Proto.RouteLabel(pick)}: only that file was moved"); RouteSwitch.SetManual(p, pick); }
-        }, "moved-one");
     }
 
     /// <summary>"Test first": the file waits (you asked for it), the test runs, and the file goes on with what was learned.</summary>
@@ -438,7 +432,7 @@ public static class Mover
         else if (a.StartsWith("again:") && Sender.JobOf(ev.Xfer) is { } job && !Busy(ev.Xfer))
         {
             var r = a[6..];
-            Work(ev, () => { if (Beside(p, r)) Picked(p, job, r, Math.Max(0, ev.Total - ev.Shown), true); else Pausing(p, job, r, Pace.Avg(ev, 10_000), false); });
+            Work(p, ev, () => { if (Beside(p, r)) Picked(p, job, r, Math.Max(0, ev.Total - ev.Shown), true); else Pausing(p, job, r, Pace.Avg(ev, 10_000), false); });
         }
     }
 
@@ -446,8 +440,8 @@ public static class Mover
     public static void Yes(Peer p, TransferItem ev, string route)
     {
         if (Sender.JobOf(ev.Xfer) is not { } job) return;
-        if (Beside(p, route)) Work(ev, () => Picked(p, job, route, Math.Max(0, ev.Total - ev.Shown), true));
-        else Work(ev, () => Pausing(p, job, route, Pace.Avg(ev, 10_000), false));
+        if (Beside(p, route)) Work(p, ev, () => Picked(p, job, route, Math.Max(0, ev.Total - ev.Shown), true));
+        else Work(p, ev, () => Pausing(p, job, route, Pace.Avg(ev, 10_000), false));
     }
 
     /// <summary>A device has to leave the router for [route]: the file waits a few seconds, then goes on there (or on the router).</summary>

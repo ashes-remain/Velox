@@ -24,12 +24,15 @@ public static class VAsk
         var a = new Button { Content = yes, Style = (Style)res["YellowBtn"], Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, IsDefault = true, Padding = new Thickness(12, 10, 12, 10) };
         var b = new Button { Content = no, Style = (Style)res["Btn"], Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 10, 12, 10) };
         a.Click += (_, _) => { answer = true; w.Close(); }; b.Click += (_, _) => { answer = false; w.Close(); };
-        sp.Children.Add(a); sp.Children.Add(b);
+        sp.Children.Add(a); if (no.Length > 0) sp.Children.Add(b);
         w.Content = new Border { Child = sp, Padding = new Thickness(24), CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Color.FromRgb(5, 1, 1)), BorderBrush = new SolidColorBrush(Color.FromArgb(0xB4, 0xFF, 0x8A, 0x5C)), BorderThickness = new Thickness(1) };
         w.PreviewKeyDown += (_, k) => { if (k.Key == Key.Escape) w.Close(); };
         w.ShowDialog();
         return answer;
     }
+
+    /// <summary>Something to know, with one button.</summary>
+    public static void Tell(Window? owner, string title, string text) => Show(owner, title, text, "OK", "");
 
     static Window? _trust;
     /// <summary>"Sam's phone wants to connect" [Accept] [Not now] [Block], with the code to compare; null takes it away.</summary>

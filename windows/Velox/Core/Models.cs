@@ -47,23 +47,17 @@ public sealed class TextItem : EventItem
     public string Text { get; }
     /// <summary>The message's id on both devices (deleting your own deletes it on both).</summary>
     public string Id { get; init; } = Guid.NewGuid().ToString();
-    // Long messages (a pasted log) fold to their first 10 lines, with "Show more".
+    // Long messages (a pasted log) fold to their first 10 lines; one click anywhere on them opens and closes them (v0.2.4).
     const int FoldLines = 10, FoldChars = 900;
-    public bool IsLong => Text.Count(c => c == '\n') >= FoldLines || Text.Length > FoldChars;
+    string Body => Text.TrimEnd();
+    int LineCount => Body.Count(c => c == '\n') + 1;
+    /// <summary>Folded only when that hides something worth it.</summary>
+    public bool IsLong => LineCount >= FoldLines + 5 || Body.Length > FoldChars + 300;
     bool _expanded;
     public bool Expanded { get => _expanded; set { _expanded = value; On(); On(nameof(Shown)); On(nameof(MoreLabel)); } }
-    public string Shown
-    {
-        get
-        {
-            if (!IsLong || Expanded) return Text;
-            var lines = Text.Split('\n');
-            var head = string.Join("\n", lines.Take(FoldLines));
-            if (head.Length > FoldChars) head = head[..FoldChars];
-            return head.TrimEnd() + " …";
-        }
-    }
-    public string MoreLabel => Expanded ? "Show less" : $"Show more ({Text.Split('\n').Length} lines)";
+    string Head { get { var h = string.Join("\n", Body.Split('\n').Take(FoldLines)); return (h.Length > FoldChars ? h[..FoldChars] : h).TrimEnd(); } }
+    public string Shown => !IsLong || Expanded ? Body : Head + " …";
+    public string MoreLabel { get { if (Expanded) return "Show less"; int n = LineCount - Head.Count(c => c == '\n') - 1; return n > 0 ? $"Show {n} more line{(n == 1 ? "" : "s")}" : "Show more"; } }
     bool _pending;
     /// <summary>Not sent yet: waits for the device to connect.</summary>
     public bool Pending { get => _pending; set { _pending = value; On(); On(nameof(TimeLine)); } }
@@ -625,6 +619,12 @@ public sealed class Peer : Notify
     public volatile string ApIp = "";
     /// <summary>Its best speeds with anybody (see Auto.Card).</summary>
     public volatile JsonObject? AutoCard;
+    /// <summary>"Stay on the router" was answered: not asked again until the next visit.</summary>
+    public volatile bool StayPicked;
+    /// <summary>Calls to it that failed in a row, when that was said last, and when the router was found to be stuck.</summary>
+    public int DialFails; public long DialSaid, StuckAt;
+    /// <summary>The last test lines sent, for after a reconnect: one written into a dying connection counts as sent.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<(long at, string line)> SentLines = new();
     /// <summary>This PC is connected to the phone's own hotspot: the "router" is the phone itself.</summary>
     public bool ViaItsHotspot => ApIp.Length > 0 && Control?.C.RemoteIp == ApIp;
     /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
@@ -751,9 +751,10 @@ public static class Fmt
     }
     public static string Size(long b) => b switch
     {
-        >= 1L << 30 => $"{b / 1073741824.0:0.00} GB",
-        >= 1L << 20 => $"{b / 1048576.0:0.0} MB",
-        >= 1L << 10 => $"{b / 1024.0:0} KB",
+        // 1 MB is 1,000,000 bytes, like the speeds: who divides gets what the card says (v0.2.4).
+        >= 1_000_000_000L => $"{b / 1e9:0.00} GB",
+        >= 1_000_000L => $"{b / 1e6:0.0} MB",
+        >= 1_000L => $"{b / 1e3:0} KB",
         _ => $"{b} B"
     };
 }
