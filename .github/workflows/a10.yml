@@ -1,0 +1,20 @@
+name: A10
+on: { push: { branches: ['test/a10'] } }
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { api: [28, 29, 30, 33] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          B=https://github.com/ashes-remain/Velox/releases/download
+          curl -sL -o v3.apk $B/v0.2.3-beta/Velox-0.2.3-beta.apk; curl -sL -o v4.apk $B/v0.2.4-beta/Velox-0.2.4-beta.apk; ls -l *.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/3[456]* | tail -1); J=$(ls $ANDROID_HOME/platforms/android-3[3456]/android.jar | tail -1)
+          mkdir -p o; javac -source 8 -target 8 -cp $J -d o probe/src/p/M.java; $BT/d8 --lib $J --output . o/p/*.class
+          $BT/aapt2 link -o u.apk --manifest probe/AndroidManifest.xml -I $J; zip -q u.apk classes.dex; $BT/zipalign -f 4 u.apk probe.apk
+          keytool -genkeypair -keystore k -storepass 123456 -alias a -dname CN=a -keyalg RSA; $BT/apksigner sign --ks k --ks-pass pass:123456 probe.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: "${{ matrix.api }}", arch: x86_64, target: google_apis, disable-animations: true, script: bash tools/run.sh }
+      - run: cat out.txt
