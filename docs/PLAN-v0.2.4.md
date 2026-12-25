@@ -355,15 +355,28 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
   - Proposed, to be decided by the user: ask once per PC and remember it. "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds." [Always] [Only this file] [Keep the router]. "Always" is then Auto's rule for that PC; changed in ⋮.
 - The channel lines: "this phone: router channel 161 · Hotspot unknown" while the phone is on the hotspot: 161 is the hotspot's.
 
-## 20. The rules of Auto, revised (user, 25 Dec 03:21: "we need to revise the rules of the auto route, right?") PROPOSED, not agreed yet
-Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast enough"; under 30 s left nothing moves; another route has to be 1.25× faster; a PC that would lose its internet means a question. Five numbers that don't know each other. "Fast enough" is wrong for big files: 10 GB takes 222 s at 45 MB/s and 105 s at 100.
+## 20. The rules of Auto, revised (user, 25 Dec 03:21-03:26)
+Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast enough"; under 30 s left nothing moves; another route has to be 1.25× faster; a PC that would lose its internet means a question, which came after 23 s.
 
-**One rule instead: the route on which the whole file arrives first, setup included.**
-1. The file always starts at once over what's there; the better link is made next to it.
-2. With records (per direction): move when it saves 10 s or more. Examples: P30 Pro → Dell (13.5 / 66.9 MB/s) from about 250 MB; Red Magic → OnePlus (77 / 101) from about 5 GB. This replaces 200 MB, 40 MB/s, 30 s and 1.25×.
-3. Without records: as today (try Wi-Fi Direct from 200 MB; the file itself is the measurement).
-4. A near tie (under 10 %): the route that needs no tap and costs no internet, then Wi-Fi Direct.
-5. A PC would lose its internet: asked once per PC, at the start: [Always] [Only this file] [Keep its internet]. "Keep its internet" = the hotspot, if it's faster than the router and needs no tap, else the router. Changeable in ⋮.
-6. Slower than promised: as today, back to what was faster, once.
-7. The file's card says why: "Wi-Fi Direct: saves about 1 min 10 s".
-Unchanged: a pick by hand wins, and above it the file comes first.
+**Decided by the user (03:26):**
+1. The file starts at once over the router. **The router gets 5 seconds** to warm up and show what it can do.
+2. **Under 50 MB/s after those 5 seconds → on to the next route.** (Was 40.)
+3. **Nobody loses the internet → by itself, in the background,** while the file goes on. **Somebody would lose it → an offer,** and the file goes on over the router meanwhile.
+4. **Every change of route goes home first:** both devices back on the router, if that's where they were, everything as it was found; then the new link. See below.
+
+**How, in detail:**
+- "Next route": the fastest one on record in the file's direction; without a record Wi-Fi Direct. Near tie (under 10 %): the one without a tap and without losing internet.
+- Not when the file would be done sooner anyway: it moves only if the whole file arrives at least 5 s earlier, setup included (P30 Pro → Dell, 13.5 against 66.9 MB/s: from about 170 MB). Replaces 200 MB, 30 s and 1.25×.
+- Speed still rising at 5 s: up to 2 s more.
+- The card says why: "Wi-Fi Direct: saves about 1 min 10 s". Slower than promised: back, once, as today.
+
+**Open, asked 25 Dec 03:26:**
+- Above 50 MB/s: stay always, or move for very big files when it costs nothing and saves 30 s or more (50 GB at 77 against 101 MB/s: 2 min 29 s)?
+- The offer remembers the answer: [Always] [Only this file] [Keep its internet]?
+
+**Going home first, in detail:**
+- For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
+- "The way it was found": devices that had no router in common don't wait for one. Then the new link is agreed on over Bluetooth, or over the old link before it closes.
+- Phones on Wi-Fi Direct never left the router: only the old link closes.
+- A router that doesn't connect the two (24 Dec): 10 s at most, then Bluetooth.
+- One setup at a time (section 15). This holds for tests, picks by hand and Auto alike.
