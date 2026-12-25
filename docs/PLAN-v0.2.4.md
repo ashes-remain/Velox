@@ -375,6 +375,17 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 - Claude's doubt, open: All routes took 88-154 s tonight; 5 GB over Wi-Fi Direct at 67 MB/s takes 75 s. What the test can find on top is that the hotspot is faster (100 against 67): saves 25 s at 5 GB, 49 s at 10, 98 s at 20. Suggested: from 20 GB; with the shorter test of section 21 (about 1 min) from 15 GB. Below that the file is the test.
 - **A test Velox starts by itself before a file stays cancelled** (as in 0.2.3; asked by the user 04:27, Claude's advice): it holds the file up, against the golden rule, and the first file measures the same thing for free.
 
+**Which route, Wi-Fi Direct or hotspot? (user, 04:30)**
+| Who | Without a history | With a history, equal (within 10 %) | With a history, one faster |
+|---|---|---|---|
+| two phones | Wi-Fi Direct (both keep the internet, no tap) | Wi-Fi Direct | the faster one |
+| phone and PC on a cable | Wi-Fi Direct (both keep it) | Wi-Fi Direct | the faster one |
+| phone and PC without a cable | Wi-Fi Direct, as an offer | **the PC's hotspot: nobody loses the internet**, no question | the faster one; Wi-Fi Direct as an offer |
+| two PCs | hotspot (the only one) | hotspot | hotspot |
+- Why Wi-Fi Direct first with a PC without a cable: its one radio has to serve the router and its own hotspot at once. Dell: 65-67 against 29-51 MB/s. The SuperX goes either way (24 Dec: 97 / 106 hotspot against 75 / 57, three hours later 73 / 92 against 117 / 87), and that's what a test is for.
+
+**Two devices that never met (user, 04:30: "torn apart" between losing 2-3 minutes on a test and knowing more).** Agreed 04:30: test offered from 15 GB. Proposed for the rest: the file goes first by the four steps, and **when it's done, one quiet line on its card, once per pair: "Find the fastest route between these two? (about 1 minute) [Test]"**. The file never waits, and the knowledge still comes. What a test adds to the first file: the other route.
+
 **AGREED as a first version (user, 03:52: "that sounds like an initially good plan"; "let's try for 30 seconds and see how it works out").** In short:
 
 | Router, after 5 s | Nobody loses the internet | Somebody would lose it |
