@@ -70,8 +70,21 @@ try:
     step("cut in the middle, 80 MB"); n = send("cut.bin", 80, "Wi-Fi Direct", 0); say("up:", a.waitlog(r"Now on Wi-Fi Direct.*", 60, n)); time.sleep(8); b.su("svc wifi disable"); time.sleep(6); a.shot("13"); b.su("svc wifi enable"); say("cut:", a.waitlog(r"Sent 1 file.*cut.bin", 240, n)); a.shot("14"); b.shot("14")
     step("killed with a pick, started again"); n = len(a.log()); a.su(f"am force-stop {P}"); time.sleep(3); a.su(f"am start -n {P}/.MainActivity"); time.sleep(15); say(a.waitlog(r".*from last time.*", 5, n)); a.tap("Beta"); time.sleep(2); a.shot("15"); b.shot("15"); say("route on a:", "Auto" if a.find("Auto") else "NOT Auto")
     step("a message while the other one has no Wi-Fi"); b.su("svc wifi disable"); time.sleep(12); n = len(a.log()); a.tap("Message"); a.su("input text hello_over_bluetooth"); time.sleep(1); a.shot("16"); w = a.find("hello_over"); a.su(f"input tap 1010 {w[1] if w else 2200}"); say("bt:", a.waitlog(r"\[bt\].*message.*", 60, n)); time.sleep(3); a.shot("17"); b.su("svc wifi enable"); time.sleep(15); b.shot("17"); a.su("input keyevent 4"); time.sleep(1); a.su("input keyevent 4"); time.sleep(2)
-    step("Hotspot picked, 30 MB"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(2); n = send("hs.bin", 30, "Hotspot", 0); time.sleep(20); a.shot("18"); b.shot("18"); say("hotspot:", a.waitlog(r"Sent 1 file.*hs.bin", 200, n)); time.sleep(2); a.shot("19")
-    step("speed test, all routes"); n = len(a.log()); a.tap("Speed test"); time.sleep(3); a.shot("20"); a.tap("Test", True) or a.tap("Start"); time.sleep(45); a.shot("21"); b.shot("21"); say("test:", a.waitlog(r"Race finished.*|Done:.*|Fastest.*", 260, n)); time.sleep(4); a.shot("22"); b.shot("22")
+    step("speed test, all routes"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(3); a.find("Speed test") or a.tap("Beta"); n = len(a.log()); a.tap("Speed test", True); time.sleep(3); a.shot("20"); a.tap("Test", True) or a.tap("Start"); r = None; k = 0
+    for _ in range(30):
+        r = a.waitlog(r"Race finished.*|Done:.*|Fastest.*", 6, n)
+        if r: break
+        for d in (a, b):
+            if d.find("Skip hotspot"): d.shot(f"21_{k}"); k += 1; d.tap("Skip hotspot")
+            elif d.find("Device to use") or d.find("wants to use a temporary"): d.shot(f"21s_{k}"); k += 1; d.tap("DIRECT-") or d.tap("AndroidShare"); d.tap("Connect", True)
+            elif d.find("Something came up"): d.tap("OK", True)
+    say("test:", r); time.sleep(5); a.shot("22"); b.shot("22"); say(re.findall(r"\[test\].*MB/s.*", a.log()[n:])[-12:]); a.su("input keyevent 4"); time.sleep(1); a.shot("23")
+    step("Hotspot picked, 60 MB"); n = send("hs.bin", 60, "Hotspot", 0)
+    for _ in range(12):
+        time.sleep(3)
+        for d in (a, b):
+            if d.find("Device to use") or d.find("wants to use a temporary"): d.shot("18s"); d.tap("DIRECT-") or d.tap("AndroidShare"); d.tap("Connect", True)
+    a.shot("18"); b.shot("18"); say("hotspot:", a.waitlog(r"Sent 1 file.*hs.bin", 150, n)); time.sleep(2); a.shot("19")
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
