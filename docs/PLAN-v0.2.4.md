@@ -1,6 +1,6 @@
 # Velox v0.2.4: notes for the next build
 
-The single source for v0.2.4. Started 24 Dec 2026 while testing v0.2.3-beta. **Status:** notes only, nothing is built until the owner says "build". Rhythm agreed 24 Dec, 07:16: one build a day, two at most, tested through the day in between.
+The single source for v0.2.4. Started 24 Dec 2026 while testing v0.2.3-beta. **Status:** built 25 Dec ("go ahead. Build it. Godspeed.", 06:17), checked in the cloud, see "What the run-through found" at the end. Rhythm agreed 24 Dec, 07:16: one build a day, two at most, tested through the day in between.
 
 **DECIDED (user, 25 Dec 06:15): one big build, everything in it, not two.** One build a day, so the day is for testing and not for installing. Not started until he says "build".
 - Built in steps, each its own commit and compiled by itself, so a fault can be traced to its step: 1 the stuck file, letting go of the hotspot, coming home, clean start (22 A, B, 23) · 2 the other MUST points · 3 leaving the chat, picks, kept route (23) · 4 Auto in four steps (20) and shorter tests (21) · 5 new devices, keys (10) · 6 menus, logs, looks, the small things.
@@ -643,3 +643,15 @@ Counted over every log he sent:
 - He knows better: no offers of a faster route, no "Router is slow here", every file takes this route, small ones too. Only the golden rule stands above it: it doesn't come up → the file goes another way, one quiet line, and the next file tries the kept route again.
 - Router kept = "never take this PC offline", the lasting no that was lost when picks started to end with the visit.
 - Not the same as [Always] on the offer: that stays Auto and only stops asking. So the words differ: "Keep" here, "Always" there.
+
+
+## What the run-through found before anybody had it (25 Dec)
+New: **two virtual phones** (branch `test/duo`) that really find each other over Bluetooth and Wi-Fi and connect with Wi-Fi Direct. Slow (1-4 MB/s) but the same code as on the phones. Passed there: first contact with the question, a small file, Wi-Fi Direct picked, leaving with a file on its way (the link closes 1.4 s after it's done), leaving asks and closes, no addresses left behind, Auto's sum, a link cut in the middle of a file, a killed app, a message over Bluetooth (3.5 s).
+Fixed because of it:
+- A message to a device that hadn't answered the question yet said "not now" at once (phone and PC).
+- "Wi-Fi Direct didn't answer" stood on a file before it had been asked.
+- A killed Velox got its old pick back from the other device. A pick is written down now and ends at the next start, on both.
+- After a cut the file was offered into the dying connection and then waited 30 s: it's offered again the moment there's a new connection.
+- The PC wrote its settings straight into the file that now holds its key and the accepted devices: written beside it first now, with a spare.
+- PC: "Waiting for … to join" stayed in the speed panel after the wait.
+Not tested by any of this, needs his devices: real speeds, a PC joining Wi-Fi Direct, hotspots with a PC, the P30 Pro coming home (22 B), the locked talk between Windows' Bluetooth and a phone.
