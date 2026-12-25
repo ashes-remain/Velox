@@ -66,6 +66,13 @@ object Crypto {
         c.doFinal(box, 12, box.size - 12)
     } catch (_: Exception) { null }
 
+    /** How fast one core locks data here, for the later decision about locking whole files. */
+    fun speed(): Double {
+        val k = random(32); val d = ByteArray(1 shl 20); val t0 = System.nanoTime(); var n = 0
+        while (System.nanoTime() - t0 < 150_000_000L) { seal(k, d, ""); n++ }
+        return n * d.size / 1e6 / ((System.nanoTime() - t0) / 1e9)
+    }
+
     /** Smaller first: both sides put the two halves in the same order. */
     fun less(a: ByteArray, b: ByteArray): Boolean { for (i in a.indices) { val x = a[i].toInt() and 0xFF; val y = b[i].toInt() and 0xFF; if (x != y) return x < y }; return false }
 

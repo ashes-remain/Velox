@@ -61,6 +61,7 @@ public static class Trust
     /// <summary>At the update: whoever has a chat with something in it is known already. No row of questions on day one.</summary>
     public static void AtStart()
     {
+        Node.Bg(() => { Thread.Sleep(8_000); Dbg.Log("keys", $"AES-GCM: {Crypto.Speed():0} MB/s on one core"); }, "aes");
         if (Settings.Get("tr_ready").Length > 0) return;
         int n = 0;
         foreach (var p in Node.AllPeers())

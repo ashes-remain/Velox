@@ -2437,7 +2437,7 @@ public static class RouteSwitch
     /// <summary>Goes back to the router after about 15 s with nothing to send (5 min for Bluetooth links).</summary>
     static void Watch(Peer p) => Node.Bg(() =>
     {
-        int noControl = 0, homeN = 0; long bytes = -1, movedAt = Proto.NowMs();
+        int noControl = 0, homeN = 0, smallN = 0; long bytes = -1, movedAt = Proto.NowMs(), carried = 0; var had = new HashSet<string>();
         while (p.ActiveRoute != null)
         {
             Thread.Sleep(500);
@@ -2447,6 +2447,11 @@ public static class RouteSwitch
             // Made over Bluetooth because there was no router (v0.2.4): both are on one again, so it isn't needed any more.
             if (_btHold && files.Count == 0 && p.ManualRoute == null && Lan.HasCable() && HasRouter(p)) { if (++homeN >= 6) { Dbg.Log("home", "both are on the router again: the link made without it closes"); Deactivate(p); return; } }
             else homeN = 0;
+            // Made over Bluetooth for something small, and it costs this PC its Wi-Fi (seen: offline for 41 KB): it closes right after.
+            foreach (var e in files) if (had.Add(e.Xfer)) carried += e.Total;
+            if (_btHold && files.Count == 0 && p.Queue.Count == 0 && p.ManualRoute == null && p.ActiveRoute == "direct" && carried is > 0 and < 200_000_000 && !Lan.HasCable() && Wlan.Home().Length > 0)
+            { if (++smallN >= 20) { Dbg.Log("home", "the small file is through: the link closes, this PC gets its Wi-Fi back"); Deactivate(p); return; } }
+            else smallN = 0;
             if (files.Count > 0) Touch(p);          // a file on its way, or waiting to go on, holds the link
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle && Proto.NowMs() - movedAt < 30_000) { Busy(p); continue; }
@@ -2611,7 +2616,7 @@ public static class RouteSwitch
                 while (!back && Proto.NowMs() - t0 < 20_000) { back = p.Control != null && p.Route == "router"; if (!back) { Node.AwaitControl(p, 1000); Thread.Sleep(300); } }
                 p.Switching = ""; Node.Publish();
                 Dbg.Log("route", back ? $"back on the router with {p.Name} after {(Proto.NowMs() - t0) / 1000.0:0.0} s" : $"{p.Name} isn't on the router 20 s after the pick");
-                if (!back) Say(p, $"{p.Name} isn't back yet. It needs to be on {(Wlan.Home() is { Length: > 0 } h ? h : "the same network as " + Node.MyName)}: check its Wi-Fi");
+                if (!back) Say(p, $"{p.Name} doesn't answer over {(Wlan.Home() is { Length: > 0 } h ? h : "the router")} yet. Files go another way meanwhile.");
             }, "to-router");
         }
     }

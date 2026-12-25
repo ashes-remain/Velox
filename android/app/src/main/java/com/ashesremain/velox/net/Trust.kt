@@ -77,6 +77,7 @@ object Trust {
 
     /** At the update: whoever has a chat with something in it is known already. No row of questions on day one. */
     fun atStart() {
+        kotlin.concurrent.thread(isDaemon = true, name = "velox-aes") { Thread.sleep(10_000); Dbg.log("keys", "AES-GCM: ${Crypto.speed().toInt()} MB/s on one core") }
         val pr = prefs(); if (pr.getBoolean("tr_ready", false)) return
         var n = 0
         for (p in Core.allPeers()) if (!p.id.startsWith("bt-") && !pr.contains(key(p.id)) && p.events.value.any { it is TransferEvent || it is TextEvent || it is ResultEvent }) { save(p.id, "yes", ""); n++ }

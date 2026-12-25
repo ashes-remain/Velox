@@ -729,10 +729,6 @@ object PhoneSwitch {
     }
 
     // ---------------- the route picked by hand ----------------
-    /**
-     * "Approve hotspot": joins the hotspot once with plenty of time, so you can tap Connect on Android's prompt.
-     * Android remembers that approval; from then on Velox joins it by itself, without a prompt. Then back to Auto.
-     */
     /** Velox is closing: every open link goes back to how it was (PCs are told to close theirs). */
     fun closeAll() {
         for (q in Core.peers.value) {
@@ -750,19 +746,6 @@ object PhoneSwitch {
         val busy = SpeedState.running.value || (SpeedState.remote.value != null && now() - SpeedState.remoteAt < 30_000)
         if (busy) p.add(InfoEvent("A speed test is running: change the route when it ends"))
         return busy
-    }
-
-    @Deprecated("left the menu in v0.2.4") fun approveHotspot(p: Peer) {
-        if (testBusy(p)) return
-        p.add(InfoEvent("Approving the hotspot: tap Connect on Android's pop-up when it shows (only needed once)"))
-        val before = p.manualRoute
-        setManual(p, "hotspot")
-        val until = now() + 75_000
-        while (now() < until && p.activeRoute != "hotspot") Thread.sleep(500)
-        if (p.activeRoute == "hotspot") p.add(InfoEvent("Hotspot approved: Android joins it by itself from now on"))
-        else p.add(InfoEvent("The hotspot wasn't approved this time; try again and tap Connect on the pop-up"))
-        Thread.sleep(1500)
-        setManual(p, before ?: "auto")
     }
 
     /** Only the pick (from "Send to"): the link itself is made when the file starts. */

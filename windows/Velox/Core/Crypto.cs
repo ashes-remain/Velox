@@ -80,6 +80,15 @@ public static class Crypto
         var d = n.ToString("000000");
         return new Met(HKDF.DeriveKey(HashAlgorithmName.SHA256, myEph.Agree(theirs.EphPub), 32, h, Encoding.UTF8.GetBytes("velox-key")), d[..3] + " " + d[3..]);
     }
+    /// <summary>How fast one core locks data here, for the later decision about locking whole files.</summary>
+    public static double Speed()
+    {
+        var key = Random(32); var iv = new byte[12]; var tag = new byte[16]; var d = new byte[1 << 20]; var o = new byte[1 << 20];
+        using var g = new AesGcm(key, 16); var sw = System.Diagnostics.Stopwatch.StartNew(); int n = 0;
+        while (sw.ElapsedMilliseconds < 150) { g.Encrypt(iv, d, o, tag); n++; }
+        return n * (double)d.Length / 1e6 / sw.Elapsed.TotalSeconds;
+    }
+
     /// <summary>What a device signs with its own key: everything of this meeting that's its own, and the other side's promise.</summary>
     public static byte[] Signed(Side mine, byte[] theirCommit) => Join(Encoding.UTF8.GetBytes("velox-auth"), mine.All, theirCommit);
 }
