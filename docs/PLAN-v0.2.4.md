@@ -358,9 +358,14 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 ## 20. The rules of Auto, revised (user, 25 Dec 03:21-03:26)
 **The whole of Auto in four steps (after the user, 04:06: "too many scenarios and too many assumptions ... This is supposed to be just a file sharing system"). The code is built as these four steps, one after the other; everything below only fills in numbers. A case that doesn't fit changes a step, it doesn't become a fifth one.**
 1. **Start now**, on the link that's open with this device, else on the router.
-2. **After 5 seconds, look:** would another route get the file there sooner?
+2. **Know the fastest route? Take it, right away.** Don't know it? Give this one 5 seconds and look: would another route get the file there sooner?
 3. **It costs nobody anything → do it. It costs somebody the internet → ask.**
 4. **Anything goes wrong → back to the router**, and the file goes on.
+
+**The elephant in the room (user, 04:08: "why are we determining the fastest route if we're not going to take it anyway in the auto route?").** He's right: waiting 5 s for what a test has already shown is wasted. So:
+- **With a history** (a test, or a real file of 200 MB or more, between these two on this network): no 5 seconds. The fastest route is set up from the first moment; the router only carries the file until it's ready (4.3 s for Dell and P30 Pro). It still has to save the time in the table below, counted with the whole file. The offer, if one is needed, comes at once too.
+- **Without a history:** the 5 seconds, then the table.
+- What the file really reaches is written down each time, so a history that's no longer true corrects itself with the next file.
 
 **AGREED as a first version (user, 03:52: "that sounds like an initially good plan"; "let's try for 30 seconds and see how it works out").** In short:
 
