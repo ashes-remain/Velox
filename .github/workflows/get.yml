@@ -26,17 +26,3 @@ jobs:
         run: |
           git config user.name smoke; git config user.email smoke@local
           git checkout --orphan shots-and; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-and
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: gh release download v0.2.4-beta -D out; Get-ChildItem out; Copy-Item (Get-ChildItem out/*.exe)[0] out/Velox.exe -ErrorAction SilentlyContinue
-        env: { GH_TOKEN: '${{ github.token }}' }
-      - run: pip install pillow uiautomation opencv-python-headless
-      - run: mkdir shots; python tools/get_win.py > shots/get_win.txt 2>&1; Get-Content shots/get_win.txt
-        timeout-minutes: 8
-      - if: always()
-        shell: bash
-        run: |
-          git config user.name smoke; git config user.email smoke@local
-          git checkout --orphan shots-win; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-win
