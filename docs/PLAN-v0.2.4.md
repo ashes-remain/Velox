@@ -613,5 +613,10 @@ Counted over every log he sent:
 
 **The whole of it in one line, his sequence (06:02):** enter the chat = Auto, on the router → a small file goes over the router; a bigger one takes the known fastest route right away, or looks for 5 s first if it isn't known → more files use the link that's open → leave = "Send another file / Disconnect" → closed, home, Auto again. Every visit starts the same.
 
-**Router picked by hand = peace (user, 06:04: "he wants the ease of mind ... he does not want to be bothered"):** for that visit no offer of a faster route, no switching, no question when leaving. Changing it is one tap in the route menu. The one exception is the golden rule: the router doesn't answer → the file goes another way, with one quiet line on its card.
-- On Auto the offer is a line with buttons on the file's card, silent, no pop-up and no notification: the file goes on whether it's answered or not, and it's gone when the file is done.
+**On Auto Velox may act. On your pick Velox may only ask (user, 06:04-06:05: "if it's too slow, he gets a prompt. He deserves to know ... maybe he chose the router for a reason").** Router picked by hand:
+- Velox never moves the file by itself, also when it would cost nobody anything.
+- Too slow (the same numbers as on Auto: under 50 MB/s, and the file needs 30 s or more on the router) and a clearly faster route is there → the quiet line on the card: "Router is slow here (10 MB/s). Wi-Fi Direct is about 3× faster." [Switch] [Stay on the router]. If it costs somebody the internet, the line says so: "Dell AIO has no internet meanwhile."
+- "Stay on the router" → not asked again during this visit. "Switch" = as if he had picked that route by hand now.
+- Small and quick files: nothing is said.
+- The one time Velox goes against the pick is the golden rule: the router doesn't answer → the file goes another way, one quiet line on its card.
+- The offer, on Auto and on a pick, is a line with buttons on the file's card, silent, no pop-up and no notification: the file goes on whether it's answered or not, and it's gone when the file is done.
