@@ -39,3 +39,4 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 **A Windows installer (owner, 24 Dec 05:31): never.** Velox stays one portable .exe, "tap to open"; installers cause problems.
 
 Also: Smart compression, Shizuku, tricks for one phone brand, Lab settings for streams and piece size, a random hotspot name each time, the PC setting "Keep the PC's internet / Always fastest".
+- **Public release: no log buttons in the chat or the speed test (user, 25 Dec 2026).** Copying logs moves into Settings, out of sight.
