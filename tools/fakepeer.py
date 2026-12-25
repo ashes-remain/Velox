@@ -92,7 +92,7 @@ class Peer:
 def scenario(shot, tap, press):
     """shot(name) takes a picture; tap(text) opens a device's chat; press(text) presses a button of a question."""
     print("== 1. a new device with a key asks")
-    a = Peer("Samsung SM-X916B", "android"); time.sleep(4); shot("1_online")
+    A = a = Peer("Samsung SM-X916B", "android"); time.sleep(4); shot("1_online")
     a.msg("this must be ignored"); time.sleep(1); a.knock(); print("  asked:", a.gate("asked")); time.sleep(2); shot("1b_question"); press("Accept"); ok = a.gate("open"); print("  accepted:", ok); assert ok, "never accepted"
     print("== 2. an old Velox without a key asks"); b = Peer("SuperX", "windows", "0.2.3"); time.sleep(3)
     b.msg("Movie night?"); time.sleep(3); shot("1c_question_old"); press("Accept"); time.sleep(2); b.msg("I put the poster in the folder too")
@@ -110,6 +110,8 @@ def scenario(shot, tap, press):
     f = [("The Odyssey (2026)/The Odyssey (2026) 2160p.mkv", 90_000_000), ("The Odyssey (2026)/The Odyssey (2026) 2160p.srt", 90_000)]
     r = a.offer(x, "The Odyssey (2026) (2 files)", f); print("offer:", r and r["t"])
     th = threading.Thread(target=a.data, args=(x, f, r or {}, 6, 0.65, True)); th.start(); time.sleep(8.5); shot("3_filling")
+    a.send({"t": "offer_show", "xfer": x, "oid": "o1", "text": "Wi-Fi Direct is about 5× faster. Test PC has no internet for about 30 seconds.", "opts": [["always", "Always"], ["one", "Only this file"], ["stay", "Stay on the router"]]})
+    tap("Samsung SM-X916B"); time.sleep(2); shot("3b_offer"); press("Only this file", True); j = a.wait("offer_ans:" + x, 6); print("  offer answered:", j and j.get("key"))
     th.join(); a.send({"t": "pause", "xfer": x, "on": True, "moving": "Wi-Fi Direct"}); time.sleep(2.5); shot("4_moving_list")
     a.msg("Something newer than the card\n" + "\n".join(f"line {i} of a long log" for i in range(40))); time.sleep(1)
     tap("Samsung SM-X916B"); time.sleep(3); shot("5_moving_chat")
@@ -119,7 +121,11 @@ def scenario(shot, tap, press):
     assert d and d.get("ok"), "the transfer didn't finish"
     print("== 5. somebody copies the name and ID"); n0 = len(a.log)
     l = Peer("Samsung SM-X916B", "android", lie=True); time.sleep(3); print("  a liar is closed:", any("closed" in e for e in l.log))
-    c = Peer("Samsung SM-X916B", "android"); time.sleep(3); c.msg("I'm not him"); c.knock(); print("  another key is asked about:", c.gate("asked", 8)); time.sleep(1); shot("6b_fake"); press("Not now"); print("  refused:", c.gate("no", 8)); c.s.close()
+    a.s.shutdown(socket.SHUT_RDWR); time.sleep(2)
+    c = Peer("Samsung SM-X916B", "android"); time.sleep(3); c.msg("I'm not him"); c.knock(); print("  another key is asked about:", c.gate("asked", 8)); time.sleep(1); shot("6b_fake"); press("Not now"); print("  refused:", c.gate("no", 8)); c.s.shutdown(socket.SHUT_RDWR)
     a2 = Peer("Samsung SM-X916B", "android", key=a.key); time.sleep(2); a2.knock(); print("  the real one is still open:", a2.gate("open", 8)); a2.msg("Back again"); time.sleep(1)
     a2.send({"t": "log_req", "id": "x1", "kind": "hour"}); time.sleep(4); lr = [e for e in a2.log if e.get("t") == "log_resp"]; print("  log answered:", len(lr), {k: (v if len(str(v)) < 60 else len(str(v))) for k, v in (lr[0] if lr else {}).items()})
+    print("== 6. the join message, long message, a sent message"); a2.send({"t": "join_wait", "ssid": "Velox-TestPC_HS", "on": True, "hb": True, "wid": "w1"}); time.sleep(2); shot("6c_join")
+    a2.send({"t": "join_wait", "ssid": "Velox-TestPC_HS", "on": False, "hb": True, "wid": "w1"}); time.sleep(1.5); shot("6d_join_gone")
+    a2.send({"t": "keep_route", "route": "router"}); time.sleep(1.5); shot("6e_kept"); a2.send({"t": "keep_route", "route": ""}); time.sleep(1)
     return a2, b

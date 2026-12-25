@@ -31,12 +31,12 @@ for c, _ in ua.WalkControl(win):
     if c.ControlTypeName == "ButtonControl" and c.Name == "Fix": c.Click(simulateMove=False); break
 time.sleep(12); r = rules(); i = r.find("Velox"); print("rule after:", i >= 0); print(r[max(0, i - 80):i + 700] if i >= 0 else ""); shot("0b_fixed")
 try:
-    def press(t):
+    def press(t, main=False):
         for w in ua.GetRootControl().GetChildren():
             for c, _ in ua.WalkControl(w):
-                if c.Name == t and c.ControlTypeName in ("ButtonControl", "TextControl") and w.Name != "Velox": c.Click(simulateMove=False); print("  pressed", t); return
+                if c.Name == t and c.ControlTypeName in ("ButtonControl", "TextControl") and (main or w.Name != "Velox"): c.Click(simulateMove=False); print("  pressed", t); return
         print("  no button", t)
-    scenario(shot, tap, press)
+    a2, _ = scenario(shot, tap, press)
     for c, _ in ua.WalkControl(win):
         if c.AutomationId == "ChatMoreBtn": c.Click(simulateMove=False); break
     time.sleep(1.5); shot("7a_chatmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(1)
@@ -44,7 +44,7 @@ try:
     for c, _ in ua.WalkControl(win):
         if c.AutomationId == "MsgBox":
             subprocess.run(["powershell", "-command", "Set-Clipboard -Value \"first line`r`nsecond line`r`nthird line\""]); c.Click(simulateMove=False); time.sleep(.5); ua.SendKeys("{Ctrl}v"); time.sleep(1); shot("7b_paste")
-            c.RightClick(simulateMove=False); time.sleep(1); shot("7c_editmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(.5); ua.SendKeys("{Enter}"); time.sleep(2); shot("7d_sent"); break
+            c.RightClick(simulateMove=False); time.sleep(1); shot("7c_editmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(.5); ua.SendKeys("{Enter}"); time.sleep(3); shot("7d_sent"); print("  the message arrived:", [e.get("text") for e in a2.log if e.get("t") == "msg"][-1:]); break
     # The menu behind the three dots: words, not squares.
     for b in reversed([c for c, _ in ua.WalkControl(win) if c.ControlTypeName == "ButtonControl" and c.Name == "\ue712"]):
         b.Click(simulateMove=False); break

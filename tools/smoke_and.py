@@ -38,7 +38,7 @@ su("settings put global hide_error_dialogs 1"); su("logcat -c"); su(f"am start -
 sh("forward", "tcp:47701", "tcp:47701")
 from fakepeer import scenario
 try:
-    scenario(shot, tap, lambda t: (tap(t), time.sleep(1)))
+    scenario(shot, tap, lambda t, m=False: (tap(t), time.sleep(1)))
     dots("7a_menu"); su("input keyevent 4"); time.sleep(1)
     su("input keyevent 4"); time.sleep(2); shot("7_home_after"); tap("Show offline"); time.sleep(2); shot("8_offline_open")
 except Exception:
