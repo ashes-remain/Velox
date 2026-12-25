@@ -720,6 +720,16 @@ object Routes {
     /** Someone is being asked to join a network, here or on the other device: nothing else may run out of time. */
     // ---- a hotspot the user joined by hand for Velox: Android doesn't let an app leave it (v0.2.3) ----
     private val askedByHand = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    /**
+     * After a join by hand in a test the phone is still in its Wi-Fi settings, which search for networks the whole time and
+     * spoil the measuring (seen 24 Dec): wait until Velox is on screen again, 15 s at most (v0.2.4).
+     */
+    private fun backToVelox() {
+        if (Alerts.foreground || SpeedState.testingWith() == null) return
+        SpeedState.line("Joined. Come back to Velox: the measuring starts then")
+        val until = now() + 15_000
+        while (!Alerts.foreground && now() < until && !Budget.stopped) { Budget.hold(); Thread.sleep(300) }
+    }
     fun joinedByHand() = Beacon.wifiSsid().let { it.isNotEmpty() && it in askedByHand }
     @Volatile private var idleSince = 0L
     /** (the hotspot the phone is still on, the Wi-Fi it was on before), once nothing uses that hotspot any more for 20 s. */
@@ -898,7 +908,7 @@ object Routes {
                     Dbg.log("join", "$ssid joined after ${secs()} s by Velox's own request${if (popup) " (behind the message)" else ""}"); return j } }
                 // (After the short pause, Android's own answer wins: closing that request would drop the link it made.)
                 val byHand = alreadyOn(ssid, pc) ?: if (popup) wifiNets().firstOrNull { Proto.net(it.ip) !in before && (!pc || it.ip.startsWith("192.168.137.")) }?.let { bound(it, "joined by hand") } else null
-                if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s by the phone's Wi-Fi settings"); return byHand }; continue }
+                if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s by the phone's Wi-Fi settings"); backToVelox(); return byHand }; continue }
                 if (joinStopped || (popup && manualJoin.value == null)) throw UserSkipped(if (skippedThere.isNotEmpty()) "skipped by $skippedThere" else if (SpeedState.running.value || SpeedState.helping != null) "skipped by you" else "cancelled by you")
 
                 val t = now(); val dt = t - last; last = t

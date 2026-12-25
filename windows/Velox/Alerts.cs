@@ -283,30 +283,6 @@ public partial class MainWindow
         catch (Exception e) { Dbg.Log("alerts", "notification: " + e.Message); }
     }
 
-    /// <summary>A faster route for a running file: its own notification with the answers on it, unless that chat is open.</summary>
-    void AskToast(Peer p, SwitchItem s, string text, bool sound)
-    {
-        if (!_toasts || Looking(p)) return;
-        try
-        {
-            static string X(string v) => System.Security.SecurityElement.Escape(v) ?? "";
-            var acts = string.Concat(s.Options.Select(o => $"<action content=\"{X(o.Label)}\" arguments=\"key={X(o.Key)}\" activationType=\"foreground\"/>"));
-            var doc = new Windows.Data.Xml.Dom.XmlDocument();
-            doc.LoadXml($"<toast scenario=\"reminder\" launch=\"open\"><visual><binding template=\"ToastGeneric\"><text>{X(text)}</text><text>{X($"With {p.Name}. The file goes on meanwhile.")}</text></binding></visual>" +
-                (sound ? "<audio src=\"ms-winsoundevent:Notification.Default\"/>" : "<audio silent=\"true\"/>") + $"<actions>{acts}</actions></toast>");
-            var n = new Windows.UI.Notifications.ToastNotification(doc) { Tag = "q" + s.Id, Priority = Windows.UI.Notifications.ToastNotificationPriority.High };
-            n.Activated += (_, a) =>
-            {
-                var arg = (a as Windows.UI.Notifications.ToastActivatedEventArgs)?.Arguments ?? "";
-                if (arg.StartsWith("key=")) Task.Run(() => MidSwitch.Answer(p, s, arg[4..]));
-                else Dispatcher.BeginInvoke(() => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => x.Id == p.Id) ?? PeerList.SelectedItem; });
-            };
-            Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(AppId).Show(n);
-        }
-        catch (Exception e) { Dbg.Log("alerts", "question: " + e.Message); }
-    }
-    void DropToast(string tag) { try { if (_toasts) Windows.UI.Notifications.ToastNotificationManager.History.Remove(tag, "", AppId); } catch { } }
-
     void Toast(Peer p, string text, bool red, bool sound = false)
     {
         if (!_toasts || IsActive) return;

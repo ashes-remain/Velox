@@ -204,7 +204,7 @@ object Prep {
         val rf = Platform.linkInfo().optInt("freq")
         val keeps = if (prefs().contains("hs_keeps")) (if (prefs().getBoolean("hs_keeps", false)) 1 else 0) else -1
         return JSONObject().put("prep", state).put("rf", rf).put("dRouter", canHostOnRouter(rf)).put("dFreq", prefs().getInt("cd_any", 0))
-            .put("hsBand", hsBand()).put("keeps", keeps).put("sdk", Build.VERSION.SDK_INT)
+            .put("hsBand", hsBand()).put("tdls", if (Tdls.supported()) 1 else 0).put("keeps", keeps).put("sdk", Build.VERSION.SDK_INT)
     }
 
     fun announce() {

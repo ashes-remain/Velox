@@ -184,7 +184,6 @@ public static class Node
         }, "home");
         Beacon.Start();
         Hotspot.WatchRadio();
-        TransferItem.SlowAllowed = RouteSwitch.SlowOfferAllowed;
     }
 
     /// <summary>The quick check: not while a link is being changed; asked twice; a link replaced meanwhile doesn't count (v0.2.3).</summary>
@@ -276,7 +275,7 @@ public static class Node
     });
 
     public static JsonObject Hello(bool once = false) => Proto.Obj(
-        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
+        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once), ("auto", Auto.Card()),
         ("hw", MyHw), ("enc", 0), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At));
 
     // ---------------- server ----------------
@@ -623,6 +622,7 @@ public static class Node
             p0.Name = Proto.S(j, "name", p0.Name);
             p0.Plat = Proto.S(j, "plat", p0.Plat);
             p0.Version = Proto.S(j, "ver", p0.Version);
+            if (j["auto"] is JsonObject au) p0.AutoCard = (JsonObject)au.DeepClone();
             cc.Peer = p0;
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
             p0.ApIp = Proto.S(j, "ap");
@@ -723,9 +723,10 @@ public static class Node
                 Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == nx) is { } e) { e.MoveNote = nt; e.MoveAct = ""; e.RaiseAll(); } });
                 break;
             }
-            case "swq_show": MidSwitch.OnShow(p, j); break;
-            case "swq_answer": Bg(() => MidSwitch.OnAnswer(p, j), "answer"); break;
-            case "swq_done": MidSwitch.OnDone(p, j); break;
+            case "offer_show": CardAsk.OnShow(p, j); break;
+            case "offer_ans": CardAsk.OnAnswer(p, j); break;
+            case "offer_done": CardAsk.OnDone(p, j); break;
+            case "always": Auto.SetAlways(p, Proto.B(j, "on"), tell: false); break;
             case "picking": RouteSwitch.Pick(p, Proto.B(j, "on"), tell: false); break;
             case "tdls_a": Complete("tdls:" + p.Id); break;
             case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;

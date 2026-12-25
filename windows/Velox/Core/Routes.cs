@@ -1132,9 +1132,12 @@ public static class Race
     static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0, string state = "") =>
         Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams), ("state", state.Length > 0 ? state : Outcome.Of(ok, note)));
 
+    /// <summary>Marks a result whose two rounds were far apart.</summary>
+    static JsonObject Tag(JsonObject o) { if (_low is { } l) { o["about"] = true; o["low_up"] = l.u; o["low_down"] = l.d; } return o; }
+
     /// <summary>What a finished measurement says: the numbers, or why there are none (nothing got through, or impossible).</summary>
     static JsonObject Measured(string route, double up, double down, double rtt, string note, int streams) =>
-        up > 0 || down > 0 ? Entry(route, true, up, down, rtt, note, streams)
+        up > 0 || down > 0 ? Tag(Entry(route, true, up, down, rtt, note, streams))
         : ThrownOut.Length > 0 ? Entry(route, false, rtt: rtt, note: ThrownOut, state: "impossible")
         : Entry(route, false, rtt: rtt, note: "no data got through", state: "no_data");
 
@@ -1158,7 +1161,7 @@ public static class Race
     /// </summary>
     public static (double up, double down, int streams) Measure(Peer p, string route, string ip, bool deep)
     {
-        ThrownOut = "";
+        ThrownOut = ""; _low = null;
         if (IsOwnAddress(ip)) { Progress(p, $"{Label(route)}: skipped ({ip} is this PC itself, not {p.Name})"); return (0, 0, 8); }
         Dbg.Log("test", $"{Label(route)}: measured on {ip}");
         var r = MeasureRaw(p, route, ip, deep);
@@ -1211,44 +1214,46 @@ public static class Race
         if (u0 <= 0 && Budget.Active) { Progress(p, $"{Label(route)}: no data gets through; skipping"); return (0, 0, first); }
         double d0 = Speed.Download(ip, secs0, first);
         double bu = u0, bd = d0; int bs = first;
-        // A quick test: this one round is the result (8 streams unless a deep test proved 16 on a strong link).
+        // A quick test: this one round is the result.
         if (!deep)
         {
             Progress(p, $"{Label(route)} · {first} streams: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
-            return (bu, bd, saved == 16 && Allow16(p) ? 16 : first);
+            return (u0, d0, route == "router" && saved == 16 && Allow16(p) ? 16 : first);
         }
-        // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
+        // v0.2.4: the first round only warms the link up; one counted round is the result. No comparing of stream counts
+        // any more: over 33 tests it measured mostly its own noise. A second round only where it decides something.
         Progress(p, $"{Label(route)} · warming up: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
-        // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
-        if (Math.Max(u0, d0) < 120)
+        int n = route == "router" && Allow16(p) ? 16 : 8;
+        var rounds = new List<(double u, double d)>();
+        for (int k = 1; k <= 2; k++)
         {
-            Progress(p, $"{Label(route)}: a slow link, so one full round is enough");
-            double us = Speed.Upload(ip, 4, first), ds = Speed.Download(ip, 4, first);
-            return us > 0 || ds > 0 ? (us, ds, first) : (bu, bd, first);
-        }
-        // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link; a wired
-        // PC counts as strong); the weaker device decides. Otherwise 8, measured twice. Order 8 → 16 → 16 → 8 so a
-        // slide over time hits both alike; 16 is kept only if it wins by more than 5%.
-        bool try16 = Allow16(p);
-        if (!try16) Progress(p, $"{Label(route)}: 8 streams (16 is only tried when both devices have a strong Wi-Fi 6 link)");
-        var r8 = new List<(double u, double d)>(); var r16 = new List<(double u, double d)>();
-        foreach (var n in try16 ? new[] { 8, 16, 16, 8 } : new[] { 8, 8 })
-        {
+            if (k == 2 && !Decides(route, Math.Min(rounds[0].u, rounds[0].d))) break;
             if (Budget.Left() < 7000) break;
             double u = Speed.Upload(ip, 3, n), d = Speed.Download(ip, 3, n);
-            Progress(p, $"{Label(route)} · {n} streams: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
-            (n == 8 ? r8 : r16).Add((u, d));
+            Progress(p, $"{Label(route)} · {(k == 1 ? "measured" : "once more, it's close")}: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
+            if (u > 0 || d > 0) rounds.Add((u, d));
+            if (rounds.Count == 0) break;
         }
-        if (r8.Count == 0) return (bu, bd, first);
-        double u8 = r8.Average(x => x.u), d8 = r8.Average(x => x.d);
-        bu = u8; bd = d8; bs = 8;
-        if (r16.Count > 0)
+        if (rounds.Count == 0) return (bu, bd, first);
+        bu = rounds.Average(x => x.u); bd = rounds.Average(x => x.d);
+        if (rounds.Count == 2)
         {
-            double u16 = r16.Average(x => x.u), d16 = r16.Average(x => x.d);
-            Progress(p, $"{Label(route)} · on average: 8 streams {Fmt.MB(Math.Min(u8, d8))}, 16 streams {Fmt.MB(Math.Min(u16, d16))}");
-            if (Math.Min(u16, d16) > Math.Min(u8, d8) * 1.05) { bu = u16; bd = d16; bs = 16; }
+            // Two rounds more than 25 % apart: the result says "about", and Auto counts with the lower one.
+            static bool Apart(double a, double b) => Math.Max(a, b) > Math.Min(a, b) * 1.25;
+            if (Apart(rounds[0].u, rounds[1].u) || Apart(rounds[0].d, rounds[1].d)) _low = (Math.Min(rounds[0].u, rounds[1].u), Math.Min(rounds[0].d, rounds[1].d));
         }
-        return (bu, bd, bs);
+        lock (SeenNow) SeenNow.Add(Math.Min(bu, bd));
+        return (bu, bd, n);
+    }
+
+    /// <summary>This test's results so far (the slower direction).</summary>
+    static readonly List<double> SeenNow = new();
+    static (double u, double d)? _low;
+    /// <summary>Close to another route's result, or the router close to one of Auto's two lines (30 and 50 MB/s).</summary>
+    static bool Decides(string route, double v)
+    {
+        static bool Close(double a, double b) => Math.Max(a, b) < Math.Min(a, b) * Auto.Equal;
+        lock (SeenNow) return v > 0 && (SeenNow.Any(x => Close(x, v)) || route == "router" && (Close(v, Auto.Slow) || Close(v, Auto.Fine)));
     }
 
     /// <summary>The Stop button (here or on the phone): ends the race now and undoes what it set up.</summary>
@@ -1291,8 +1296,8 @@ public static class Race
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
-        Eta((want.Contains("router") ? 35 : 0) + (want.Contains("direct") ? 45 : 0) + (want.Contains("hotspot") ? 45 : 0));
-        AskedHands.Clear();
+        Eta((want.Contains("router") ? 18 : 0) + (want.Contains("direct") ? 25 : 0) + (want.Contains("hotspot") ? 30 : 0));
+        AskedHands.Clear(); lock (SeenNow) SeenNow.Clear();
         var routes = new JsonArray();
         var started = Proto.NowMs();
         bool own = !Budget.Active;
@@ -1377,7 +1382,7 @@ public static class Race
             if (want.Contains("direct"))
             {
                 Progress(p, $"Route {++k}/{total}: Wi-Fi Direct…{(Lan.All().Any(a => a.Wired) ? "" : " (the PC goes offline for a moment)")}");
-                Eta(45 + (want.Contains("hotspot") ? 45 : 0));
+                Eta(25 + (want.Contains("hotspot") ? 30 : 0));
                 var de = Leg("direct", deep, () => Direct(p, deep));
                 de["host"] = p.Name; routes.Add(de);
                 if (!Proto.B(de, "ok") && Proto.S(de, "note") is not ("not in time" or "nothing happened for 20 s")) SayResult(p, de, want.Contains("hotspot") ? " · going on to the hotspot" : "");
@@ -1390,7 +1395,7 @@ public static class Race
                 // Let the phone settle back on the router after Wi-Fi Direct.
                 if (want.Contains("direct")) { Node.AwaitControl(p, 10_000); Budget.Sleep(1000); }
                 Budget.Check();
-                Eta(45);
+                Eta(30);
                 var he = Leg("hotspot", deep, () => HotspotRoute(p, deep));
                 he["host"] = Node.MyName;
                 // The other way round is the phone's Wi-Fi Direct group, which this PC joins as ordinary Wi-Fi: one link.
@@ -1414,17 +1419,17 @@ public static class Race
                 RouteSwitch.SaveRace(p, o);
                 if (!Proto.B(o, "ok")) continue;
                 if (Proto.S(o, "route") == "router") RouterLimit.Note(p, FastMetric.Score(Proto.D(o, "up"), Proto.D(o, "down")));
-                // The winner: the best of each route's best, by the fastest-route setting (Most stable by default).
-                double score = FastMetric.Score(Proto.D(o, "up"), Proto.D(o, "down"));
-                if (score > best) { best = score; winner = Proto.S(o, "route"); }
                 if (Proto.I(o, "streams") > 0)
                 {
                     streams[Proto.S(o, "route")] = Proto.I(o, "streams");
                     Settings.SetInt($"bs2_{p.Id}_{Proto.S(o, "route")}", Proto.I(o, "streams"));
                 }
             }
+            // Each way by itself, and less than 15 % apart is the same (v0.2.4).
+            var win = Auto.Verdict(p, routes, "up", "down"); winner = win.winner;
+            if (routes.OfType<JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == winner) is { } wo) best = FastMetric.Score(Proto.D(wo, "up"), Proto.D(wo, "down"));
             // "a" measured and sent "up" to "b" (the same text on both devices: one shared result).
-            var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", winner), ("streams", streams),
+            var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", winner), ("same", win.same), ("streams", streams),
                 ("secs", (Proto.NowMs() - started) / 1000), ("a", Node.MyName), ("b", p.Name));
             if (_btMode && routes.Count > 0)
             {
@@ -1440,7 +1445,7 @@ public static class Race
             if (routes.Count > 0)
             {
                 // One route alone has nothing to beat: compare it with what the other routes measured before.
-                var verdict = routes.Count == 1 ? OneRouteVerdict(p, winner, best) : Verdict(p, winner, best);
+                var verdict = routes.Count == 1 ? OneRouteVerdict(p, winner, best) : win.line.Length > 0 ? win.line : Verdict(p, winner, best);
                 if (verdict.Length > 0) { result["verdict"] = verdict; Progress(p, verdict); Settings.Set("verdict_" + p.Id, verdict); }
                 // The phone may still be coming back from the PC hotspot: if it can't get the result now, it gets it
                 // as soon as it's back (it hung ~1 min on "No result in time" before).
@@ -1462,7 +1467,7 @@ public static class Race
                 if (AskedHands.ContainsKey(p.Id) && Hotspot.AnyOn() && !Hotspot.OursOn)
                     p.Add(new InfoItem($"{p.Name} is still on {Node.MyName}'s hotspot, joined by hand. Put it back on your own Wi-Fi in its Wi-Fi settings."));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
-                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
+                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : win.same ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
                 // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
                 // goes back to its router (and can't hop onto it later).
                 if (winner != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
@@ -1757,6 +1762,8 @@ public static class Race
     {
         var card = CardAndDriver();
         if (Lan.HasCable() || card.Length == 0 || p.Plat != "android" || MyRouterIp(ip) is not { } mine) return (up, down, "");
+        // This card (with this driver) has answered before: no direct link. Asked again after a new driver (v0.2.4).
+        if (Settings.Get("tdls_no") == card || Settings.Get("tdls_" + p.Id) == "no|" + card) { Dbg.Log("tdls", "not tried: this card doesn't do a direct link"); return (up, down, ""); }
         Progress(p, "Router: asking the phone for a direct link to this PC (TDLS)…");
         var t = Node.Expect("tdls:" + p.Id);
         Node.Send(p, Proto.Obj(("t", "tdls"), ("on", true), ("ip", mine), ("say", true)));
@@ -1767,7 +1774,7 @@ public static class Race
         double before = FastMetric.Score(up, down), after = FastMetric.Score(u2, d2);
         bool works = after > before * 1.25;
         Dbg.Log("tdls", $"{card}: {Fmt.MB(before)} through the router, {Fmt.MB(after)} after asking for a direct link: {(works ? "it works" : "no direct link")}");
-        Settings.Set("tdls_" + p.Id, (works ? "yes|" : "no|") + card);
+        Settings.Set("tdls_" + p.Id, (works ? "yes|" : "no|") + card); Settings.Set("tdls_no", works ? "" : card);
         if (works) { Progress(p, $"Router: a direct link works with this PC ({Fmt.MB(after)} against {Fmt.MB(before)}): used for files from now on"); return (u2, d2, "direct (TDLS)"); }
         Node.Send(p, Proto.Obj(("t", "tdls"), ("on", false), ("ip", mine)));
         Progress(p, "Router: no direct link with this PC: through the router, as before");
@@ -2044,11 +2051,12 @@ public static class RouteSwitch
     }
 
     /// <summary>Forgets every speed result and learned setting with this phone (Clear chat's checkbox).</summary>
-    public static void Forget(Peer p) => Settings.RemoveWhere(k => k.Contains(p.Id) && new[] { "rs_", "rt_", "bs2_", "bs_", "tbl_" }.Any(k.StartsWith));
+    public static void Forget(Peer p) => Settings.RemoveWhere(k => k.Contains(p.Id) && new[] { "rs_", "rt_", "bs2_", "bs_", "tbl_", "auh_", "tested_", "autotest_" }.Any(k.StartsWith));
 
     /// <summary>Every finished transfer is also a measurement of the route it used.</summary>
-    public static void Record(Peer p, string route, long bytes, long ms)
+    public static void Record(Peer p, string route, long bytes, long ms, bool outward, bool slowDisk)
     {
+        if (ms > 0 && !slowDisk) Auto.Note(p, route.Length == 0 ? "router" : route, outward, bytes * 8.0 / ms / 1000.0, bytes);
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (bytes < (1L << 30) || ms <= 0) return;
         var last = Ui.Get(() => p.Events.OfType<TransferItem>().LastOrDefault(e => e.Finished), null);
@@ -2190,18 +2198,6 @@ public static class RouteSwitch
         if (on) Picking[p.Id] = Proto.NowMs(); else Picking.TryRemove(p.Id, out _);
         Touch(p);
         if (tell) Node.Bg(() => Node.Send(p, Proto.Obj(("t", "picking"), ("on", on))), "picking");
-    }
-
-    /// <summary>
-    /// May a slow transfer offer "Run a speed test"? Only in Auto, with a phone, no test running, and no fresh test
-    /// that already found the current route to be the best.
-    /// </summary>
-    public static bool SlowOfferAllowed(TransferItem t)
-    {
-        var p = Node.AllPeers().FirstOrDefault(x => x.Id == t.PeerId);
-        if (p == null || p.ManualRoute != null || p.Plat != "android" || Race.Running) return false;
-        if (BestOf(p) is { } b && b.route == (p.ActiveRoute ?? "router")) return false;
-        return true;
     }
 
     /// <summary>A transfer or a chat message with [p]: the 5 minutes start again.</summary>

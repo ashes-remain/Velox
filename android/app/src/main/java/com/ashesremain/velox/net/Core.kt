@@ -51,7 +51,8 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             val rs = j.optJSONArray("routes")
             val one = (rs?.length() ?: 0) == 1
             val me = Core.myName; val other = p?.name ?: "the other device"
-            fun turned(o: JSONObject) { val u = o.optDouble("up", 0.0); val d = o.optDouble("down", 0.0); o.put("out", if (there) d else u); o.put("in", if (there) u else d); o.remove("up"); o.remove("down") }
+            fun turned(o: JSONObject) { val u = o.optDouble("up", 0.0); val d = o.optDouble("down", 0.0); o.put("out", if (there) d else u); o.put("in", if (there) u else d); o.remove("up"); o.remove("down")
+                if (o.has("low_up")) { o.put("low_out", o.optDouble(if (there) "low_down" else "low_up")); o.put("low_in", o.optDouble(if (there) "low_up" else "low_down")); o.remove("low_up"); o.remove("low_down") } }
             val routes = JSONArray()
             if (rs != null) for (i in 0 until rs.length()) {
                 val o = JSONObject(rs.getJSONObject(i).toString()); turned(o)
@@ -65,11 +66,12 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
                         (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
                 else "$name: ${Outcome.words(o)}"
             }
-            j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
+            val win = if (p != null && !one) Auto.verdict(p, routes) else null
+            (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
-            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
+            val data = JSONObject().put("routes", routes).put("winner", if (one || win?.same == true) "" else w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else if (win?.same == true) "Speed test · about the same" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -113,6 +115,8 @@ class TransferEvent(
     /** The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does. */
     @Volatile var moveNote = ""
     @Volatile var moveAct = ""
+    /** A question about this file, on its card (v0.2.4). */
+    @Volatile var offer: CardOffer? = null
     /** The link being set up for this transfer (to skip it), and that you skipped it. */
     @Volatile var setupRun: Any? = null
     @Volatile var skipSetup = false
@@ -139,27 +143,6 @@ class TransferEvent(
         while (samples.size > 2 && t - samples.first()[0] > 5_000) samples.removeFirst()
         val a = samples.first(); val dt = t - a[0]
         return if (dt < 1_500) mbps() else (s - a[1]).coerceAtLeast(0) * 8.0 / dt / 1000.0
-    }
-
-    // ---- "⚡ Slower than 50 MB/s · [Run a speed test]" (v0.1.22): once per transfer, never for a chosen route ----
-    @Volatile var slowDismissed = false
-    private var slowShown = false
-    private var sAt = 0L; private var sBytes = 0L; private var slowSince = 0L; private var recent = -1.0
-
-    /** Called about once a second by the card. */
-    fun showSlow(allowed: () -> Boolean): Boolean {
-        if (finished || paused || startMs == 0L || slowDismissed) return false
-        val t = now(); val sh = shown()
-        if (sAt == 0L) { sAt = t; sBytes = sh; return false }
-        if (t - sAt >= 5000) { recent = (sh - sBytes) * 8.0 / (t - sAt) / 1000.0; sAt = t; sBytes = sh }
-        if (recent < 0) return false
-        if (recent >= 400.0) { if (slowShown) slowDismissed = true; slowSince = 0; return false }   // recovered: gone for good
-        if (slowSince == 0L) slowSince = t
-        if (t - slowSince < 15_000) return false
-        if (recent > 0 && (total - sh).coerceAtLeast(0) * 8.0 / (recent * 1_000_000) < 60) return false   // under a minute left
-        if (!slowShown && !allowed()) return false
-        slowShown = true
-        return true
     }
 
     fun shown(): Long { val c = confirmed.get(); return if (c >= 0) c else done.get() }
@@ -233,6 +216,8 @@ class Peer(val id: String) {
     @Volatile var cable = false
     /** Its hosting report card (v0.2.0): what it can host, from its own checks. Null: an older Velox or a PC. */
     @Volatile var card: JSONObject? = null
+    /** Its best speeds with anybody (see [Auto.card]). */
+    @Volatile var auto: JSONObject? = null
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
     @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
@@ -522,7 +507,7 @@ object Core {
     fun hello(once: Boolean = false) = Proto.obj(
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
         "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at,
-        "card" to Prep.card()
+        "card" to Prep.card(), "auto" to Auto.card()
     )
 
     // ---------------- server ----------------
@@ -793,6 +778,7 @@ object Core {
             p.plat = j.optString("plat", p.plat)
             p.version = j.optString("ver", p.version)
             Prep.onCard(p, j.optJSONObject("card"))
+            j.optJSONObject("auto")?.let { p.auto = it }
             cc.peer = p
             // The same device under an older ID (Velox reinstalled there): one entry, not two.
             // What "fastest" means: the pair agrees on the one set last (the golden rule).
@@ -869,10 +855,11 @@ object Core {
             "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }
             "xfer_disk" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.otherDisk = j.optInt("share") }
             "keep_route" -> { Visit.keep(p, j.optString("route").ifEmpty { null }, tell = false); if (p.activeRoute == null) { p.manualRoute = Visit.kept(p); publish() } }
-            "swq_show" -> MidSwitch.onShow(p, j)
-            "swq_answer" -> thread(isDaemon = true) { MidSwitch.onAnswer(p, j) }
+            "offer_show" -> MidSwitch.onShow(p, j)
+            "offer_ans" -> MidSwitch.onAnswer(p, j)
+            "always" -> Auto.setAlways(p, j.optBoolean("on"), tell = false)
             "picking" -> KeepAlive.pick(p, j.optBoolean("on"), tell = false)
-            "swq_done" -> MidSwitch.onDone(p, j)
+            "offer_done" -> MidSwitch.onDone(p, j)
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
             "pref_sync" -> if (j.optString("key") == "fast_metric") FastMetric.set(j.optString("value"), from = p)

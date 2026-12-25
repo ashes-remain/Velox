@@ -1130,19 +1130,6 @@ fun EventView(e: Event, tick: Long, p: Peer) {
                 if (o.detail.isNotEmpty()) Text(o.detail, color = TextLo, fontSize = 12.sp)
             }
         }
-        is SwitchEvent -> Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
-                .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                e.options.forEachIndexed { i, (k, l) ->
-                    SmallAction(l, if (k == "no") Icons.Filled.Close else if (i == 0) Icons.Filled.PlayArrow else Icons.Filled.Schedule) { Thread { try { MidSwitch.answer(p, e, k) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
-                }
-            }
-        }
         is ResumeEvent -> {
             Core.tick.collectAsState().value
             Column(
@@ -1273,14 +1260,19 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             // One line about the link it moves to (v0.2.3), with one button while it still means something.
             if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                val act = if (e.finished) "" else e.moveAct
-                val word = when { act == "skip" -> "Skip"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
-                if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
+                val act = if (e.finished && e.moveAct != "test") "" else e.moveAct
+                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
+                if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else if (act == "test") Icons.Filled.Bolt else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
             }
-            val slow = remember(t / 1000, e.paused, e.finished) { try { e.showSlow { PhoneSwitch.slowAllowed(p) } } catch (_: Throwable) { false } }
-            if (slow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("⚡ Slower than 50 MB/s", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                SmallAction("Run a speed test", Icons.Filled.Bolt) { e.slowDismissed = true; Thread { PhoneSwitch.slowTest(p, e) }.start() }
+            // A question about this file: silent, and the file goes on either way (v0.2.4).
+            e.offer?.takeIf { !e.finished }?.let { o ->
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(o.text, color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((k, l) in o.options) SmallAction(l, if (k == "no") Icons.Filled.Close else if (k == "always") Icons.Filled.Check else Icons.Filled.Bolt) { Thread { MidSwitch.tap(p, e, k) }.start() }
+                    }
+                }
             }
             if (gone) Text("Moved or deleted", color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             else if (e.note.isNotEmpty()) Text(e.note, color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -1449,7 +1441,10 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     if (rows.isEmpty()) { Text("No test with this device yet. Press Test.", color = TextLo, fontSize = 13.sp); return }
     val (a, b) = Core.myName to p.name
     val ranked = rows.filter { it.state == "done" && (it.up > 0 || it.down > 0) }.sortedByDescending { FastMetric.score(it.up, maxOf(it.down, 0.0)) }
-    val winner = if (!live && ranked.size > 1) ranked[0].route else ""
+    fun score(r: CheckRow) = FastMetric.score(r.up, maxOf(r.down, 0.0))
+    // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
+    val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
+    if (!live && ranked.size > 1 && winner.isEmpty()) Text("${Proto.routeLabel(ranked[0].route)} and ${Proto.routeLabel(ranked[1].route)}: about the same", color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     for (row in rows) {
         val col = routeCol(row.route)
         val win = row.route == winner

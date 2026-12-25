@@ -84,7 +84,7 @@ object Tuning {
         val chunk = if (avg < 4L shl 20) 1 shl 20 else 2 shl 20
         val learned = prefs.getInt("bs2_${peerId}_$route", 0)
         val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
-        if (total >= 64L shl 20) streams = if (learned == 16 && fast) 16 else if (fast) 8 else 4
+        if (total >= 64L shl 20) streams = if (learned == 16 && fast && route == "router") 16 else if (fast) 8 else 4
         return fit(streams, chunk) to chunk
     }
 }
@@ -468,7 +468,7 @@ object Sender {
             // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
             if (ev.ok && r.optLong("active") > 0) { ev.startMs = ev.endMs - r.optLong("active"); ev.pausedMs = 0; ev.pauseStart = 0 }
             if (ev.ok) Resume.deleteOut(xfer)
-            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
+            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs(), true, ev.diskSlow()); Mover.finished(p, ev) }
             PhoneSwitch.busy()
             ev.finished = true
             if (ev.ok) summary(ev, p.name) else Dbg.log("xfer", "sending ${ev.title} to ${p.name} failed: ${r.optString("error")}")
@@ -939,7 +939,7 @@ object Receiver {
         History.touch()
         RouteSwitch.idle(inc.peer)
         PhoneSwitch.busy()
-        if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs())
+        if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs(), false, ev.diskSlow())
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
         // The Velox you asked another device for: its installer opens by itself.
         if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {

@@ -77,7 +77,7 @@ object Speed {
     @Volatile var thrownOut = ""
 
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
-        thrownOut = ""
+        thrownOut = ""; about = false; low = null
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
         Dbg.log("test", "$label: measured on $ip")
@@ -132,37 +132,42 @@ object Speed {
             SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
             return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
         }
-        // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
+        // v0.2.4: the first round only warms the link up; one counted round is the result. No comparing of stream counts
+        // any more: over 33 tests it measured mostly its own noise. A second round only where it decides something.
         SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-        // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
-        if (maxOf(u0, d0) < 120) {
-            SpeedState.line("$label: a slow link, so one full round is enough")
-            val u = upload(ip, 4, first, factory); val d = download(ip, 4, first, factory)
-            return if (u > 0 || d > 0) Triple(u, d, first) else Triple(up, down, first)
-        }
-        // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link) and memory
-        // to spare; the weaker device decides. Otherwise 8, measured twice.
-        val try16 = allow16()
-        if (!try16) SpeedState.line("$label: 8 streams (16 is only tried when both devices have a strong Wi-Fi 6 link)")
-        val order = if (try16) listOf(8, 16, 16, 8) else listOf(8, 8)
-        val r8 = mutableListOf<Pair<Double, Double>>(); val r16 = mutableListOf<Pair<Double, Double>>()
-        for (n in order) {
+        val n = if (route == "router" && allow16()) 16 else 8
+        val rounds = mutableListOf<Pair<Double, Double>>()
+        for (k in 1..2) {
+            if (k == 2 && !decides(route, minOf(rounds[0].first, rounds[0].second))) break
             if (Budget.left() < 7000) break
             val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
-            SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            (if (n == 8) r8 else r16) += u to d
+            SpeedState.line("$label · ${if (k == 1) "measured" else "once more, it's close"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
+            if (u > 0 || d > 0) rounds += u to d
+            if (rounds.isEmpty()) break
         }
-        fun avg(l: List<Pair<Double, Double>>) = l.map { it.first }.average() to l.map { it.second }.average()
-        if (r8.isEmpty()) return Triple(up, down, first)
-        val (u8, d8) = avg(r8)
-        up = u8; down = d8; bestN = 8
-        if (r16.isNotEmpty()) {
-            val (u16, d16) = avg(r16)
-            SpeedState.line("$label · on average: 8 streams ${SpeedState.mb(minOf(u8, d8))}, 16 streams ${SpeedState.mb(minOf(u16, d16))}")
-            // 16 is kept only if it clearly wins (more than 5%); otherwise 8, which is lighter.
-            if (minOf(u16, d16) > minOf(u8, d8) * 1.05) { up = u16; down = d16; bestN = 16 }
+        if (rounds.isEmpty()) return Triple(up, down, first)
+        up = rounds.map { it.first }.average(); down = rounds.map { it.second }.average()
+        if (rounds.size == 2) {
+            // Two rounds more than 25 % apart: the result says "about", and Auto counts with the lower one.
+            fun apart(a: Double, b: Double) = maxOf(a, b) > minOf(a, b) * 1.25
+            about = apart(rounds[0].first, rounds[1].first) || apart(rounds[0].second, rounds[1].second)
+            low = minOf(rounds[0].first, rounds[1].first) to minOf(rounds[0].second, rounds[1].second)
         }
-        return Triple(up, down, bestN)
+        seen += minOf(up, down)
+        return Triple(up, down, n)
+    }
+
+    /** This test's results so far (the slower direction). */
+    private val seen = java.util.concurrent.CopyOnWriteArrayList<Double>()
+    @Volatile private var about = false
+    @Volatile private var low: Pair<Double, Double>? = null
+    fun newTest() { seen.clear(); about = false; low = null }
+    /** Marks a result whose two rounds were far apart. */
+    fun tag(o: JSONObject) { if (about) { o.put("about", true); low?.let { o.put("low_up", it.first).put("low_down", it.second) } } }
+    /** Close to another route's result, or the router close to one of Auto's two lines (30 and 50 MB/s). */
+    private fun decides(route: String, v: Double): Boolean {
+        fun close(a: Double, b: Double) = maxOf(a, b) < minOf(a, b) * Auto.EQUAL
+        return v > 0 && (seen.any { close(it, v) } || route == "router" && (close(v, Auto.SLOW) || close(v, Auto.FINE)))
     }
 
     /** The other device's Wi-Fi link (band, link speed), or null. */
@@ -459,11 +464,12 @@ object SpeedState {
         }
         val w = j.optString("winner")
         val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
-        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
+        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
         if (route1(j) != "current") Mover.forget(p)
-        p.add(ResultEvent.from(j, lines.value, p, there = p.plat == "windows"))
+        val card = ResultEvent.from(j, lines.value, p, there = p.plat == "windows")
+        Auto.learn(p, card.data); p.add(card)
         running.value = false; etaAt = 0
     }
 

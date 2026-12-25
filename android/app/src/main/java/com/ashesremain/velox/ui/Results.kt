@@ -48,7 +48,7 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
     var open by remember(e) { mutableStateOf(false) }
     var log by remember { mutableStateOf(false) }
     val rs = remember(e) { routesOf(e) }
-    val win = rs.filter { it.optBoolean("ok") }.maxByOrNull { FastMetric.score(it.optDouble("out"), it.optDouble("in")) }
+    val win = rs.filter { it.optBoolean("ok") }.let { ok -> ok.firstOrNull { it.optString("route") == e.data?.optString("take") } ?: ok.maxByOrNull { FastMetric.score(it.optDouble("out"), it.optDouble("in")) } }
     if (!latest && !open) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(Modifier.clip(RoundedCornerShape(16.dp)).acrylic(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,6 +94,7 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     if (cmp) for (o in rs) was(o)?.first?.let { top = maxOf(top, it.optDouble("out", 0.0), it.optDouble("in", 0.0)) }
     if (top <= 0) top = 1.0
     val me = short(Core.myName); val other = short(p.name)
+    e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
     for (o in rs) {
         val r = o.optString("route"); val ok = o.optBoolean("ok"); val host = o.optString("host"); val w = if (cmp && ok) was(o) else null
         Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -105,8 +106,8 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
             if (r == e.data?.optString("winner") && r.isNotEmpty()) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
         }
         if (ok) {
-            Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r))
-            Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r))
+            Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
+            Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
         }
         val ways = o.optJSONArray("ways")
         var said = false
@@ -129,14 +130,14 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
 }
 
 @Composable
-private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color) {
+private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color, about: Boolean = false) {
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
         Text(name, color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (was > 0) {
             val d = (v - was) / was
             Text(if (abs(d) <= 0.05) "same" else (if (d > 0) "+" else "−") + SpeedState.fmt(abs(v - was) / 8), color = if (abs(d) <= 0.05) TextLo else if (d > 0) Green else EmberHot, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
         }
-        Text(SpeedState.fmt(v / 8), color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(" MB/s", color = TextLo, fontSize = 11.sp)
+        Text((if (about) "about " else "") + SpeedState.fmt(v / 8), color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(" MB/s", color = TextLo, fontSize = 11.sp)
     }
     BoxWithConstraints(Modifier.padding(top = 3.dp).fillMaxWidth().height(9.dp)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.015f, 1f)).clip(RoundedCornerShape(5.dp)).background(col))

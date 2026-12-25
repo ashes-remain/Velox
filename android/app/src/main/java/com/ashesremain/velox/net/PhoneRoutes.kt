@@ -24,8 +24,8 @@ import kotlin.concurrent.thread
  */
 object PhoneSwitch {
     /** About how long a test's parts take, for "about N min left" (s). */
-    private const val ROUTER_S = 45
-    private const val WAY_S = 45
+    private const val ROUTER_S = 20
+    private const val WAY_S = 25
     @Volatile private var restWays = 0
     private const val SLOW = 160.0                 // Mbit/s = 20 MB/s
     private const val ROUTER_FRESH = 3_600_000L
@@ -187,7 +187,8 @@ object PhoneSwitch {
     }
 
     /** Every finished transfer is also a measurement of the route it used. */
-    fun record(p: Peer, route: String, bytes: Long, ms: Long) {
+    fun record(p: Peer, route: String, bytes: Long, ms: Long, out: Boolean, slowDisk: Boolean) {
+        if (ms > 0 && !slowDisk) Auto.note(p, route.ifEmpty { "router" }, out, bytes * 8.0 / ms / 1000.0, bytes)
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         p.events.value.lastOrNull { it is TransferEvent && it.finished }?.let { it as TransferEvent }?.let { ev ->
@@ -719,29 +720,8 @@ object PhoneSwitch {
         finally { Routes.quietJoin.set(false); Budget.finish() }
     }
 
-    /** Runs the full quick test here (as the Test button does) and waits for it to end. */
-    /** May a slow transfer offer "Run a speed test"? Auto only, no test running, nothing better already confirmed. */
-    fun slowAllowed(p: Peer): Boolean {
-        if (p.manualRoute != null || SpeedState.running.value) return false
-        if (p.plat == "android") {
-            val best = summary(p).filter { it.value.second && it.value.first > 0 && now() - it.value.third < 86_400_000L }.maxByOrNull { it.value.first }?.key
-            if (best != null && best == (p.activeRoute ?: "router")) return false
-        }
-        return true
-    }
-
-    /** The slow line's button: pause on both sides, test, resume (the resend goes the fastest way). */
-    fun slowTest(p: Peer, e: TransferEvent) {
-        try {
-            p.add(InfoEvent("The transfer is paused for a speed test; it resumes on the fastest route"))
-            if (!e.paused) Sender.userPause(p, e, true)
-            Thread.sleep(1500)
-            runTestAndWait(p)
-        } catch (x: Exception) { Dbg.log("test", "slow test: ${x.message}") }
-        finally { if (e.paused || (e.finished && !e.ok && !e.cancelled)) Sender.userPause(p, e, false) }
-    }
-
-    private fun runTestAndWait(p: Peer) {
+    /** Runs the whole test here (as the Test button does) and waits for it to end. */
+    fun runTestAndWait(p: Peer) {
         SpeedState.startTest(p, "all")
         val until = now() + SpeedState.DEEP_MS + 30_000
         Thread.sleep(500)
@@ -947,7 +927,7 @@ object PhoneSwitch {
                 Hosts.measured(p, route, h, u, d, p.linkFreq); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
                 val sc = FastMetric.score(u, d)
-                if (sc > bestScore) { bestScore = sc; best = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq) }
+                if (sc > bestScore) { bestScore = sc; best = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> if (same == null) Speed.tag(e) } }
             } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible"; way(h, false, 0.0, 0.0, lastWhy, state) }
             else { lastWhy = "no data got through"; state = "no_data"; way(h, false, 0.0, 0.0, lastWhy, state); SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
             if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)
@@ -976,7 +956,9 @@ object PhoneSwitch {
      * Is a router result really going through the router? Through it every byte is on the air twice, so about a third of
      * the link's rate is all it can reach; well above that, the two phones are talking to each other directly (TDLS).
      */
-    private fun viaText(mbps: Double, mine: JSONObject, theirs: JSONObject?): String {
+    private fun viaText(p: Peer, mbps: Double, mine: JSONObject, theirs: JSONObject?): String {
+        // "Direct" only when both can do it (v0.2.4: the P30 Pro can't, and 10 MB/s didn't look like it either).
+        if (!Tdls.supported() || p.card?.optInt("tdls", -1) == 0) return "through the router"
         val l = listOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).filter { it > 0 }.minOrNull() ?: return ""
         return if (mbps > l * 0.45) "direct" else "through the router"
     }
@@ -1006,7 +988,7 @@ object PhoneSwitch {
             SpeedState.line("Waiting for this phone's self-check to finish…")
             while (Prep.running.value && !Budget.stopped) { Budget.hold(); Thread.sleep(500) }
         }
-        asWifi.clear(); theirRf = 0; Routes.remoteDone(p, "a new test starts")
+        asWifi.clear(); theirRf = 0; Speed.newTest(); Routes.remoteDone(p, "a new test starts")
         // Every test starts from zero on both phones, with the connection back on the router.
         cleanBoth(p)
         allRace = false
@@ -1046,14 +1028,14 @@ object PhoneSwitch {
                                 val rtt = Speed.tcpRttMs(ip)
                                 val (u, d, n) = Speed.measure(ip, "router", true, "Router", peerId = p.id)
                                 var note = Beacon.wifiSsid()
-                                val via = if (p.plat == "android") viaText(minOf(u, d), mine, theirs) else ""
+                                val via = if (p.plat == "android") viaText(p, minOf(u, d), mine, theirs) else ""
                                 if (via.isNotEmpty()) note = listOf(note, if (via == "direct") "direct between the phones" else via).filter { it.isNotEmpty() }.joinToString(" · ")
                                 if (u > 0 || d > 0) {
                                     SpeedState.line("Router: ${dirs(p, u, d)}${if (via.isNotEmpty()) " · $via" else ""}")
                                     SpeedState.line("Router: up ${SpeedState.fmt(u / 8)} MB/s / down ${SpeedState.fmt(d / 8)} MB/s")
                                     saveRouter(p, minOf(u, d), u, d)
                                     RouterLimit.note(p, FastMetric.score(u, d), minOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).takeIf { it > 0 } ?: 0)
-                                    routes.put(entry("router", true, u, d, rtt, note, n))
+                                    routes.put(entry("router", true, u, d, rtt, note, n).also { e -> Speed.tag(e) })
                                 } else if (Speed.thrownOut.isNotEmpty()) { SpeedState.line("Router: ${Speed.thrownOut}$next"); routes.put(entry("router", false, note = Speed.thrownOut, state = "impossible")) }
                                 else { SpeedState.line("Router: didn't work (no data got through)$next"); routes.put(entry("router", false, note = "no data got through", state = "no_data")) }
                             } else {
@@ -1085,21 +1067,24 @@ object PhoneSwitch {
                 }
             }
             Budget.check()
-            // The winner: the best of each route's best, judged by the fastest-route setting (Most stable by default).
-            var winner = ""; var best = 0.0
+            var best = 0.0
             val streams = JSONObject()
             for (i in 0 until routes.length()) {
                 val o = routes.getJSONObject(i)
                 if (!o.optBoolean("ok")) continue
                 val sc = FastMetric.score(o.optDouble("up"), o.optDouble("down"))
-                if (sc > best) { best = sc; winner = o.optString("route") }
+                best = maxOf(best, sc)
                 if (o.optInt("streams") > 0) { streams.put(o.optString("route"), o.optInt("streams")); prefs().edit().putInt("bs2_${p.id}_" + o.optString("route"), o.optInt("streams")).apply() }
             }
+            // Each way by itself, and less than 15 % apart is the same (v0.2.4).
+            val win = Auto.verdict(p, routes, "up", "down"); val winner = win.winner
+            (0 until routes.length()).map { routes.getJSONObject(it) }.firstOrNull { it.optString("route") == winner }?.let { best = FastMetric.score(it.optDouble("up"), it.optDouble("down")) }
             val dfs = isDfs(mine.optInt("freq"))
             val limit = RouterLimit.line()
             val verdict = when {
                 winner.isEmpty() -> ""
                 dfs && winner == "router" -> "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
+                win.line.isNotEmpty() -> win.line
                 else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
             }
             val res = Proto.obj("t" to "race_result", "routes" to routes, "winner" to winner, "streams" to streams,
@@ -1138,7 +1123,8 @@ object PhoneSwitch {
     fun onRaceShare(p: Peer, j: JSONObject) {
         SpeedState.remoteEnded(p)
         val routes = j.optJSONArray("routes") ?: return
-        p.add(ResultEvent.from(j, SpeedState.lines.value, p, there = true))
+        val card = ResultEvent.from(j, SpeedState.lines.value, p, there = true)
+        Auto.learn(p, card.data); p.add(card)
         Mover.forget(p); LiveTest.end()
         for (i in 0 until routes.length()) {
             val o = routes.getJSONObject(i)

@@ -331,7 +331,7 @@ public static class PcPc
             double rtt = Speed.TcpRttMs(ip);
             Speed.Upload(ip, 2, 8); Speed.Download(ip, 2, 8);          // warm-up, not counted
             double up = 0, down = 0;
-            for (int i = 0; i < 2; i++) { up += Speed.Upload(ip, 3, 8) / 2; down += Speed.Download(ip, 3, 8) / 2; }
+            up = Speed.Upload(ip, 3, 8); down = Speed.Download(ip, 3, 8);         // one counted round (v0.2.4)
             int ch = Wlan.Current()?.Channel ?? 0;
             result = Proto.Obj(("t", "pchs_result"), ("ok", up > 0 || down > 0), ("reason", up > 0 || down > 0 ? "" : "no data got through"), ("up", up), ("down", down), ("rtt", rtt), ("freq", ch > 0 ? (ch <= 14 ? 2407 + 5 * ch : 5000 + 5 * ch) : 0));
             // The result goes before leaving the hotspot, and again once back on the router (the host keeps the first).

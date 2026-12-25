@@ -61,25 +61,6 @@ object Alerts {
         })
     }
 
-    private const val ID_QUESTION = 17
-    /** A faster route for a running transfer: its own notification with the answers on it, unless that chat is open. */
-    fun question(p: Peer, s: SwitchEvent, text: String, sound: Boolean) {
-        if (looking(p)) return
-        try {
-            val b = NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
-                .setContentTitle(text).setContentText("With ${p.name}. The file goes on meanwhile.")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("With ${p.name}. The file goes on meanwhile."))
-                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setAutoCancel(true).setColor(YELLOW).setSilent(!sound).setContentIntent(openIntent(p))
-            s.options.take(3).forEachIndexed { i, (k, l) ->
-                b.addAction(0, l, PendingIntent.getService(ctx, 40 + i, Intent(ctx, VeloxService::class.java).setAction("swq").putExtra("sid", s.id).putExtra("key", k),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            }
-            nm().notify(p.id, ID_QUESTION, b.build())
-        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
-    }
-    fun doneQuestion(p: Peer) { try { nm().cancel(p.id, ID_QUESTION) } catch (_: Exception) {} }
-
     /** "Continue sending …?" after an interruption: needs an answer too. */
     fun resumeAsk(p: Peer, text: String) {
         if (looking(p)) return

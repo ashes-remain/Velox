@@ -69,13 +69,13 @@ object Budget {
 
     /**
      * v0.2.1: waiting for the user (the join pop-up) is never on the clock. Called in the wait loop: every run going on
-     * keeps at least 30 s ahead, and the idle clock starts again, so the test resumes with its time intact.
+     * keeps at least 90 s ahead, and the idle clock starts again, so the test resumes with its time intact.
      */
     @Volatile private var heldUntil = 0L
     fun hold() {
         val t = now()
         heldUntil = t + 2_500
-        for (r in runs) { if (r.end < t + 30_000) r.end = t + 30_000; if (r.stepEnd < t + 30_000) r.stepEnd = t + 30_000; r.lastProgress = t }
+        for (r in runs) { if (r.end < t + 90_000) r.end = t + 90_000; if (r.stepEnd < t + 90_000) r.stepEnd = t + 90_000; r.lastProgress = t }
     }
 
     /** v0.2.1: this run has at least [ms] left (a host keeps its group open until the joiner has really given up). */

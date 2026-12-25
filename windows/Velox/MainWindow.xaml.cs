@@ -41,8 +41,7 @@ public partial class MainWindow : Window
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
         ShowOld(); Race.LogSecondWifi();
         SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
-        MidSwitch.Asked += (p, s, text, sound) => Ui.Run(() => AskToast(p, s, text, sound));
-        MidSwitch.Closed += (p, s) => Ui.Run(() => DropToast("q" + s.Id));
+        Mover.WantTest += p => Ui.Run(() => { if (ReferenceEquals(_peer, p) && !_testing) StartTest(p, "all"); else Task.Run(() => Race.Run(p)); });
         VersionTag.Text = $"{Proto.Version} beta";
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
@@ -52,9 +51,9 @@ public partial class MainWindow : Window
             LiveTest.End(); _showDetails = false;
             ShowRace(r); RefreshBars();
             // The results stay in that device's chat, with the whole log behind a click.
-            Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList(), Race.LastPeer));
+            if (Race.LastPeer is { } lp) { var card = ResultItem.From(r, _speed.ToList(), lp); Auto.Learn(lp, card.Data); lp.Add(card); }
         });
-        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); p.Add(ResultItem.From(r, _speed.ToList(), p, there: true)); });
+        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); var card = ResultItem.From(r, _speed.ToList(), p, there: true); Auto.Learn(p, card.Data); p.Add(card); });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -249,7 +248,12 @@ public partial class MainWindow : Window
         {
             var ranked = nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0))
                 .OrderByDescending(x => FastMetric.Score(x.Value.up, x.Value.down)).ToList();
-            if (ranked.Count > 1) winner = ranked[0].Key;
+            if (ranked.Count > 1)
+            {
+                // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
+                double S(int i) => FastMetric.Score(ranked[i].Value.up, ranked[i].Value.down);
+                if (S(0) >= S(1) * Auto.Equal) winner = ranked[0].Key;
+            }
         }
         string pcName = Node.MyName, phone = p.Name;
         var bars = new List<RouteBar>();
@@ -701,30 +705,6 @@ public partial class MainWindow : Window
         Node.Forget(p);
     }
 
-    /// <summary>"Slower than 50 MB/s · Run a speed test": pauses the transfer on both sides, tests, then resumes on the winner.</summary>
-    void OnSlowTest(object sender, RoutedEventArgs e)
-    {
-        var it = ItemOf(sender); var p = _peer; if (it == null || p == null || _testing) return;
-        it.SlowDismissed = true; it.Refresh();
-        OpenSpeed(); _speed.Clear(); SetTesting(true);
-        AddSpeedLine($"The transfer is paused for a speed test with {p.Name}; it resumes on the fastest route.");
-        Task.Run(() =>
-        {
-            try
-            {
-                if (!it.Paused) Sender.UserPause(p, it, true);
-                Thread.Sleep(1500);
-                Race.Run(p, null, deep: false);
-            }
-            catch (Exception x) { Dbg.Log("test", "slow test: " + x.Message); }
-            finally
-            {
-                Ui.Run(() => SetTesting(false));
-                if (it.Paused || it.CanContinue) Sender.UserPause(p, it, false);
-            }
-        });
-    }
-
     void OnRemoveText(object sender, RoutedEventArgs e) => OnDeleteText(sender, e);
 
     /// <summary>Deletes a message (your own on both devices).</summary>
@@ -748,9 +728,14 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, true));
     }
 
-    void OnSwitchPick(object sender, RoutedEventArgs e)
+    /// <summary>An answer to the question on a file's card (v0.2.4).</summary>
+    void OnOfferPick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is SwitchItem.Choice c && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, c.Item, c.Key));
+        if ((sender as FrameworkElement)?.DataContext is not CardOffer.Choice c || _peer is not { } p) return;
+        // The card is the nearest transfer up the tree.
+        DependencyObject? d = sender as DependencyObject;
+        while (d != null && (d as FrameworkElement)?.DataContext is not TransferItem) d = System.Windows.Media.VisualTreeHelper.GetParent(d);
+        if ((d as FrameworkElement)?.DataContext is TransferItem t) Task.Run(() => CardAsk.Tap(p, t, c.Key));
     }
 
     /// <summary>The button on a transfer's line about its link: Skip, Back to router, or Try … again.</summary>
@@ -1217,6 +1202,8 @@ public partial class MainWindow : Window
         w.ShowDialog();
     }
 
+    void StartTest(Peer p, string route) { if (route == "all") OnTest(this, new RoutedEventArgs()); }
+
     void OnTest(object sender, RoutedEventArgs e)
     {
         if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
@@ -1224,15 +1211,9 @@ public partial class MainWindow : Window
         var route = PickedRoute;
         if (p.Plat != "android" && p.Plat != "windows" && route != "current") { OnFullTest(sender, e); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
-        // A PC without a cable is offline on Wi-Fi Direct: asked before the test, not in the middle of it.
-        bool stay = false;
-        if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable())
-        {
-            var q = MessageBox.Show(this, "This PC goes offline while Wi-Fi Direct is tested.\n\nIf Wi-Fi Direct wins, stay on it afterwards? (This PC has no internet while it's open; it closes after 5 minutes without files.)",
-                "Velox speed test", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No);
-            if (q == MessageBoxResult.Cancel) return;
-            stay = q == MessageBoxResult.Yes;
-        }
+        // A PC without a cable is offline on Wi-Fi Direct: said before the test, not in the middle of it.
+        if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable()
+            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet for about 30 seconds while Wi-Fi Direct is measured. Then it goes back to your Wi-Fi.", "Test", "Cancel") != true) return;
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
                                     : $"Testing {Race.Label(route)} with {p.Name} (this can take a few minutes)…");
@@ -1241,7 +1222,6 @@ public partial class MainWindow : Window
         Task.Run(() =>
         {
             try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); }
-            if (stay && p.ManualRoute == null && RouteSwitch.BestOf(p) is { route: "direct" }) RouteSwitch.SetUp(p, "direct", true, false, _ => { });
         });
     }
 
@@ -1262,13 +1242,13 @@ public partial class MainWindow : Window
             {
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
-                var name = Race.Label(route) + (route == winner ? "  ·  FASTEST" : "");
+                var name = Race.Label(route) + (route == winner && !Proto.B(r, "same") ? "  ·  FASTEST" : "");
                 string a = Proto.S(r, "a").Length > 0 ? Proto.S(r, "a") : Node.MyName, b = Proto.S(r, "b").Length > 0 ? Proto.S(r, "b") : (Race.LastPeer?.Name ?? "the other device");
                 AddSpeedLine(Proto.B(o, "ok")
                     ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
-        AddSpeedLine(winner == "" ? "No working route found." : $"Fastest: {Race.Label(winner)}");
+        if (winner == "") AddSpeedLine("No working route found."); else if (Proto.S(r, "verdict").Length == 0) AddSpeedLine($"Fastest: {Race.Label(winner)}");
         if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); AddSpeedLine(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
     }

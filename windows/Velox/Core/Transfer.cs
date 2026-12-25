@@ -24,7 +24,7 @@ public static class Tuning
         // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
         // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
         // Big jobs: 8 streams (4 on 2.4 GHz); 16 only where a deep test on this route kept 16 (strong links only).
-        if (total >= (64L << 20)) streams = learned == 16 && fast ? 16 : fast ? 8 : 4;
+        if (total >= (64L << 20)) streams = learned == 16 && fast && route == "router" ? 16 : fast ? 8 : 4;
         return (streams, chunk);
     }
 }
@@ -487,7 +487,6 @@ public static class Sender
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
         Pace.Start(p, ev);
-        MidSwitch.Watch(p, ev);
         Race.TdlsFor(p, ev);
         bool source = false;
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
@@ -561,7 +560,7 @@ public static class Sender
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
             if (ev.Ok) Files.Summary(ev, p.Name); else Dbg.Log("xfer", $"sending {ev.Title} to {p.Name} failed: {Proto.S(r, "error")}");
-            if (ev.Ok) RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
+            if (ev.Ok) { RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, true, ev.DiskSlow); Mover.Finished(p, ev); }
             if (ev.Ok)
             {
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
@@ -1020,7 +1019,7 @@ public static class Receiver
         ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
         if (ok) Files.Summary(ev, inc.Peer.Name); else Dbg.Log("xfer", $"receiving {ev.Title} from {inc.Peer.Name} ended incomplete");
-        if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
+        if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, false, ev.DiskSlow);
         History.Touch();
         RouteSwitch.Idle(inc.Peer);
         ev.Status = ok ? "Received" : "Failed: incomplete";
