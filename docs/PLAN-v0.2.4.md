@@ -414,6 +414,15 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - A link Velox didn't make (joined by hand) is used, never closed by itself: there it's an offer.
 - After a test nothing should be left open; what is left was picked by hand or is waiting out its 5 minutes.
 
+**A link is open with another device (user, 03:57: "it should now identify that this is a new device. It gets back to the router first. The router is always first."):**
+- A file, message or test for device C while the fast link belongs to B: that link closes, home to the router, then C from the start. "Current link first" counts only for the device it's with.
+- **Not by opening C's chat, only when something is to be sent.** The way home starts when the file picker opens (or the Share menu names C), so the 1 to 10 seconds pass while the files are being chosen. Picker cancelled: nothing is made again, the next file to B makes its link.
+- **A file still running with B is never cut.** This device is still on the router (two phones on Wi-Fi Direct): C's file runs over the router meanwhile, and only its faster link waits. It isn't (a PC without a cable, a phone that joined as Wi-Fi): C's card says "Waiting: Dell AIO is still getting a file" and goes on by itself.
+- B is told quietly ("Eyad RM11 is back on the router"), no notification.
+- No router in common with C: B's link closes, then Bluetooth, as always.
+- Later, not now: a host (a phone's group, a PC's hotspot) could keep B and take C in as well. To look at with "send to several devices at once".
+- Test case: Dell without a cable on Wi-Fi Direct with the P30 Pro, file done, then at once a file to the Red Magic; and the same while the first file still runs.
+
 **Going home first, in detail:**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
 - "The way it was found": devices that had no router in common don't wait for one. Then the new link is agreed on over Bluetooth, or over the old link before it closes.
