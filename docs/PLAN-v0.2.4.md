@@ -367,6 +367,7 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 **How, in detail:**
 - "Next route": the fastest one on record in the file's direction; without a record Wi-Fi Direct. Near tie (under 10 %): the one without a tap and without losing internet.
 - Not when the file would be done sooner anyway: it moves only if the whole file arrives at least 5 s earlier, setup included (P30 Pro → Dell, 13.5 against 66.9 MB/s: from about 170 MB). Replaces 200 MB, 30 s and 1.25×.
+- The offer (somebody would lose the internet) isn't made for a file that's done within 30 seconds on the router (user, 03:45): 405 MB at 13.5 MB/s, 600 MB at 20. By itself, the 5 seconds saved decide.
 - Speed still rising at 5 s: up to 2 s more.
 - The card says why: "Wi-Fi Direct: saves about 1 min 10 s". Slower than promised: back, once, as today.
 
