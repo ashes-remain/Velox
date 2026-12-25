@@ -99,7 +99,7 @@ diff -ru android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt /tmp/robo/a
  }
 diff -ru android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt
 --- android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 08:30:45.737480549 +0300
-+++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 17:10:13.153315781 +0300
++++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 17:12:47.578047755 +0300
 @@ -17,6 +17,10 @@
  import androidx.compose.ui.window.Dialog
  import androidx.compose.material.icons.filled.CameraAlt
@@ -314,14 +314,15 @@ diff -ru android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt /tmp/robo/app/
  
  // ---------------------------------------------------------------- speed panel (v0.1.24)
 -val RouterCol = Color(0xFF2DD4C4)
-+val RouterCol: Color get() = if (Wall.router == 1) Yellow else Color(0xFFE8C476)
- val DirectCol = Color(0xFFB79CFF)
+-val DirectCol = Color(0xFFB79CFF)
 -val HotspotCol = Color(0xFFF26B1D)
++val RouterCol: Color get() = if (Wall.router == 1) Yellow else Color(0xFFE8C476)
++val DirectCol = Color(0xFFA07AFF)
 +val HotspotCol = Color(0xFFFF8A1F)
  fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; else -> HotspotCol }
  /** Small text in the log: a little lighter, easy to read on the dark screen. */
 -fun routeTextCol(r: String) = when (r) { "router" -> Color(0xFF5EE6D8); "direct" -> Color(0xFFC9B5FF); "hotspot" -> Color(0xFFFF8F4D); else -> TextLo }
-+fun routeTextCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> Color(0xFFC9B5FF); "hotspot" -> HotspotCol; else -> TextLo }
++fun routeTextCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; "hotspot" -> HotspotCol; else -> TextLo }
  fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct" -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
  
  /** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */
