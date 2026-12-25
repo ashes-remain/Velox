@@ -52,11 +52,12 @@ Proposed details:
 "Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
 Bluetooth itself worked: with the Red Magic on another router, a message reached the P30 Pro over Bluetooth in 7.9 s, 5 s of them waiting for the tap on Accept.
 **DECIDED (user, 25 Dec 15:01): the mark goes next to the green dot, not beside the badge.** Two places, two meanings:
-- **At the device's picture: how it's there.** Green dot = online. A small blue Bluetooth sign right beside the dot = its beacon is heard. No text.
+- **At the device's picture: how it can be reached** (refined by the user, 15:03). Green dot = reachable over a network (router or an open link). Small blue Bluetooth sign = its beacon is heard. Both = both. **Only the beacon: only the blue sign, in the dot's place, no green.** Neither: offline, as now. It's the Bluetooth shape, not a plain blue dot, so nobody has to know what blue means. No text.
 - **The badge on the right: what is in use.** Router, Wi-Fi Direct or Hotspot while connected. "Bluetooth" stands there only while Bluetooth really is the route: the two talk over it and nothing else connects them (messages going over Bluetooth).
-- Only a beacon heard, no connection: dot and Bluetooth sign, **no badge** (today the Bluetooth badge shows there). The line "Bluetooth · tap to connect" stays.
+- Only a beacon heard, no connection: the blue sign alone, **no badge** (today the green dot and the Bluetooth badge show there). The line "Bluetooth · tap to connect" stays.
 - The badge appears with the first message over Bluetooth and goes when a real route connects, or a minute after the last one.
 - The sign must not flicker: with a connection the scan is on low power, so it stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
+- It stays under "Online now" (it can be reached), and "Send to" says "Bluetooth" there, not "Online · Bluetooth".
 - The same in "Send to" and in the PC's list, which shows a row of all ways today.
 
 ## 5. Seen in the same log
