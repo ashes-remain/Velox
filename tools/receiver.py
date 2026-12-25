@@ -1,5 +1,5 @@
 """A stand-in PC that receives files on the host's port 47701 (the emulator sees the host as 10.0.2.2)."""
-import json, socket, struct, threading, time, uuid, zlib, base64, os
+import keys, json, socket, struct, threading, time, uuid, zlib, base64, os
 def frame(s, j): b = json.dumps(j).encode(); s.sendall(struct.pack(">I", len(b)) + b)
 def rd(s, n):
     b = bytearray()
@@ -12,14 +12,14 @@ def readf(s): return json.loads(rd(s, struct.unpack(">I", rd(s, 4))[0]))
 class PC:
     def __init__(self, name="Zeta PC", mbps=12, cut_at=None):
         self.id = "ffffffff-ffff-4fff-bfff-ffffffffffff"; self.name = name; self.mbps = mbps; self.cut_at = cut_at; self.t0 = time.time()
-        self.x = {}; self.ctl = []; self.log = []; self.lock = threading.Lock(); self.conns = []; self.sent = 0; self.ts = time.time()
+        self.key = keys.new(); self.opened = False; self.x = {}; self.ctl = []; self.log = []; self.lock = threading.Lock(); self.conns = []; self.sent = 0; self.ts = time.time()
         self.l = socket.socket(); self.l.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.l.bind(("0.0.0.0", 47701)); self.l.listen(64)
         threading.Thread(target=self.accept, daemon=True).start(); threading.Thread(target=self.hello, daemon=True).start()
     def say(self, *a): m = f"  [{time.time() - self.t0:6.1f}] " + " ".join(map(str, a)); self.log.append(m); print(m, flush=True)
     def hello(self):
         u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         while True:
-            u.sendto(json.dumps({"app": "velox", "v": 1, "id": self.id, "name": self.name, "plat": "windows", "port": 47701, "paths": ["router"], "ver": "0.2.3"}).encode(), ("127.0.0.1", 47700)); time.sleep(2)
+            u.sendto(json.dumps({"app": "velox", "v": 1, "id": self.id, "name": self.name, "plat": "windows", "port": 47701, "paths": ["router"], "ver": "0.2.4"}).encode(), ("127.0.0.1", 47700)); time.sleep(2)
     def accept(self):
         while True: c, a = self.l.accept(); threading.Thread(target=self.serve, args=(c,), daemon=True).start()
     def tell(self, j):
@@ -36,10 +36,18 @@ class PC:
         except Exception as e:
             if not isinstance(e, EOFError): self.say("connection:", repr(e)[:120])
     def control(self, c):
-        frame(c, {"t": "hello", "id": self.id, "name": self.name, "plat": "windows", "ver": "0.2.3", "once": False, "hw": "", "enc": 0}); self.ctl.append(c)
+        m = keys.Meet(self.key)
+        frame(c, {"t": "hello", "id": self.id, "name": self.name, "plat": "windows", "ver": "0.2.4", "once": False, **m.hello()}); self.ctl.append(c)
         while True:
             j = readf(c); t = j.get("t")
-            if t in ("offer", "route_want", "route_set", "xfer_stop", "cancel", "xfer_note", "pause", "swq_show", "route_state"): self.say("got", t, {k: (v if len(str(v)) < 90 else "…") for k, v in j.items() if k not in ("t", "files", "xfer")})
+            if t in ("offer", "route_want", "route_set", "xfer_stop", "cancel", "xfer_note", "pause", "offer_show", "always", "clear_prefs", "route_state"): self.say("got", t, {k: (v if len(str(v)) < 90 else "…") for k, v in j.items() if k not in ("t", "files", "xfer")})
+            if t == "hello" and "pub" in j: frame(c, m.auth(j))
+            if t == "auth": self.say("keys proven:", m.proven(j), "code", m.code); self.opened and frame(c, {"t": "gate", "s": "open", "about": {}})
+            if t == "knock":
+                self.say("knock:", j.get("what"))
+                if not self.opened: frame(c, {"t": "gate", "s": "asked"}); time.sleep(7); self.opened = True
+                frame(c, {"t": "gate", "s": "open", "about": {}})
+            if t == "gate": self.say("gate from the phone:", j.get("s"))
             if t == "ping": frame(c, {"t": "pong", "n": j["n"], "ts": j["ts"]})
             elif t == "ka": frame(c, {"t": "ka"})
             elif t == "xfer_alive": frame(c, {"t": "xfer_alive_a", "xfer": j["xfer"], "alive": True})

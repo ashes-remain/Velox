@@ -31,7 +31,20 @@ for c, _ in ua.WalkControl(win):
     if c.ControlTypeName == "ButtonControl" and c.Name == "Fix": c.Click(simulateMove=False); break
 time.sleep(12); r = rules(); i = r.find("Velox"); print("rule after:", i >= 0); print(r[max(0, i - 80):i + 700] if i >= 0 else ""); shot("0b_fixed")
 try:
-    scenario(shot, tap)
+    def press(t):
+        for w in ua.GetRootControl().GetChildren():
+            for c, _ in ua.WalkControl(w):
+                if c.Name == t and c.ControlTypeName in ("ButtonControl", "TextControl") and w.Name != "Velox": c.Click(simulateMove=False); print("  pressed", t); return
+        print("  no button", t)
+    scenario(shot, tap, press)
+    for c, _ in ua.WalkControl(win):
+        if c.AutomationId == "ChatMoreBtn": c.Click(simulateMove=False); break
+    time.sleep(1.5); shot("7a_chatmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(1)
+    # The message box: several lines, Enter sends.
+    for c, _ in ua.WalkControl(win):
+        if c.AutomationId == "MsgBox":
+            subprocess.run(["powershell", "-command", "Set-Clipboard -Value \"first line`r`nsecond line`r`nthird line\""]); c.Click(simulateMove=False); time.sleep(.5); ua.SendKeys("{Ctrl}v"); time.sleep(1); shot("7b_paste")
+            c.RightClick(simulateMove=False); time.sleep(1); shot("7c_editmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(.5); ua.SendKeys("{Enter}"); time.sleep(2); shot("7d_sent"); break
     # The menu behind the three dots: words, not squares.
     for b in reversed([c for c, _ in ua.WalkControl(win) if c.ControlTypeName == "ButtonControl" and c.Name == "\ue712"]):
         b.Click(simulateMove=False); break
@@ -74,7 +87,7 @@ u.PostMessageW(h, 0x0010, 0, 0); time.sleep(3)
 print("after X: visible", u.IsWindowVisible(h), "processes", alive()); shot("10_tray")
 subprocess.run([exe]); time.sleep(3); print("opened again: visible", u.IsWindowVisible(h), "processes", alive())
 # A newer Velox asks the running one to close and takes over.
-open(os.path.join(data, "running.txt"), "w").write("0.2.2"); q = subprocess.Popen([exe, "--tray"]); time.sleep(20)
+open(os.path.join(data, "running.txt"), "w").write("0.2.3"); q = subprocess.Popen([exe, "--tray"]); time.sleep(20)
 print("take-over: old ended", p.poll() is not None, "new runs", q.poll() is None, "window visible", bool(hwnd()) and u.IsWindowVisible(hwnd()))
 print("right-click entry after the take-over:", reg())
 subprocess.run(["taskkill", "/F", "/IM", "Velox.exe"], capture_output=True)

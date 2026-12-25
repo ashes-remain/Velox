@@ -31,12 +31,15 @@ def find(t):
 def tap(t):
     p = find(t); print("tap", t, p)
     if p: su(f"input tap {p[0]} {p[1]}")
+def dots(name):
+    w, h = map(int, re.search(r"(\d+)x(\d+)", su("wm size")).groups()); su(f"input tap {int(w * .945)} {int(h * .073)}"); time.sleep(2); shot(name)
 def running(): return su(f"pidof {P}").strip()
 su("settings put global hide_error_dialogs 1"); su("logcat -c"); su(f"am start -n {P}/.MainActivity"); time.sleep(12); shot("0_start"); time.sleep(20)
 sh("forward", "tcp:47701", "tcp:47701")
 from fakepeer import scenario
 try:
-    scenario(shot, tap)
+    scenario(shot, tap, lambda t: (tap(t), time.sleep(1)))
+    dots("7a_menu"); su("input keyevent 4"); time.sleep(1)
     su("input keyevent 4"); time.sleep(2); shot("7_home_after"); tap("Show offline"); time.sleep(2); shot("8_offline_open")
 except Exception:
     import traceback; traceback.print_exc(); shot("error")
@@ -56,7 +59,7 @@ try:
         q = su(f"content query --uri content://media/external/file --projection _id:_display_name | grep {name}"); i = re.search(r"_id=(\d+)", q)
         su(f"am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/file/{i[1]} --grant-read-uri-permission -n {P}/.MainActivity"); time.sleep(4)
     print("== picked Hotspot, the PC can't; the connection is cut in the middle")
-    share(240, "movie1.bin"); shot("22_sendto"); tap("Zeta PC"); time.sleep(2); tap("Hotspot"); time.sleep(1); shot("23_route"); tap("Send over"); time.sleep(12); shot("24_sending"); time.sleep(20); shot("25_later")
+    share(240, "movie1.bin"); shot("22_sendto"); tap("Zeta PC"); time.sleep(2); tap("Hotspot"); time.sleep(1); shot("23_route"); tap("Send over"); time.sleep(5); shot("23b_waiting_to_accept"); time.sleep(9); shot("24_sending"); time.sleep(20); shot("25_later")
     for _ in range(12):
         if any(x["ok"] for x in pc.x.values()): break
         time.sleep(5)

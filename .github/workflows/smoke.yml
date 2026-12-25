@@ -12,9 +12,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - run: dotnet publish windows/Velox/Velox.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
-      - run: pip install pillow uiautomation
+      - run: pip install pillow uiautomation cryptography
       - run: python tools/smoke_win.py > shots_win.txt 2>&1; Get-Content shots_win.txt; Move-Item shots_win.txt shots/win_out.txt
-        timeout-minutes: 8
+        timeout-minutes: 12
       - if: always()
         shell: bash
         run: |
@@ -32,6 +32,7 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - run: pip install cryptography
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
