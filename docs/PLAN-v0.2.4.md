@@ -258,7 +258,7 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
 | 20 | All of them at once (added 25 Dec 00:20), last, after the pairs | (a) every device once in the list, right name, nothing listed twice; (b) two phones send to the Dell at the same moment: the second must say "Waiting: Dell AIO is receiving another transfer" and go on by itself; (c) while the Dell is off the router on Wi-Fi Direct with one phone, another phone sends it a file: it must arrive in the end, without cutting the first |
 
 - For each pair: All routes, then one real file of 1-2 GB each way on Auto, then "Both logs: everything". Files on the inside storage, not on a memory card.
-- The Dell has no cable at the moment: its internet goes while Wi-Fi Direct or a hotspot runs. Its Wi-Fi ceiling is about 40 MB/s (390 Mbps link).
+- The Dell has no cable at the moment: its internet goes while Wi-Fi Direct or a hotspot runs. Its Wi-Fi does more than the 40 MB/s written here before: 66 MB/s in a test and 58 MB/s with a real file over Wi-Fi Direct (section 17).
 - **Found in the code while preparing (not seen on a device yet):** up to Android 11, a Bluetooth scan finds nothing while the phone's **Location switch** is off, even with the permission given, and Android reports no error. Velox never checks the switch, so such a phone would just look empty. To do: on Android 8-11, if Location is off, one line on the home screen, "Turn on Location so Bluetooth can find devices", which opens that page; and the state in the log.
 
 ## 13. The OnePlus is fast without the router (user, 25 Dec 00:22, no log yet)
@@ -284,7 +284,7 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
   - It isn't every mix: the SuperX's hotspot offers WPA2 and WPA3 too (`RSN-PSK+SAE`) and the Red Magic joins it each time. It's the new kind (`RSNO`).
   - **Keep up, not only step back (user: "Can't we keep up?"): the newest security both sides have.** Each phone says in its card what it can do (`isWiFiDirectR2Supported`, `isPccModeSupported`). Both can and join with Wi-Fi Direct's own connect → the new one stays on. One can't, a PC joins, or the join as ordinary Wi-Fi is needed → the host opens the group with WPA2 (`LEGACY_ONLY`). A join that fails on security → the host reopens the group with WPA2 once, by itself, before anyone sees a password. Log the security of every group (`WifiP2pGroup.getSecurityType`).
   - WPA2 here is still encrypted (AES), with a random password.
-  - Test before the build: OnePlus ↔ Dell, Wi-Fi Direct with the OnePlus hosting. The Dell joins as ordinary Wi-Fi with WPA2 too: if it fails the same way, it's the OnePlus's group; if it gets in, it's the Red Magic.
+  - **Tested (25 Dec 03:00): the Dell got into the OnePlus's group at the first try, with WPA2, three times out of three with Velox's own join (3.3 s for the address).** So the OnePlus's group lets WPA2 devices in, and it's the Red Magic that can't. The fix stays the same: the host opens a WPA2-only group for it.
   - Bigger: a join by hand that fails twice isn't asked for again; the other phone hosts.
 - **MUST: "Skip" ends the whole route.** It should go on to the other host: the OnePlus joined the Red Magic's group in 0.6 s, but the hotspot test never got there. The log also says "skipped by you" when it was skipped on the other phone.
 - **MUST, proven: the line "Waiting for Eyad RM11 to join…" came and went 5 times (01:22:02-01:22:31).** The "it's over" message of a wait is repeated 6 times (after 0, 1.5, 4.5, 9.5, 17.5, 27.5 s), and the next wait had the same network name, so `Routes.onRemoteJoin` ended the new one: `|| remoteJoin.value?.second == ssid`. With a wait number (`wid`), only the number counts.
@@ -314,3 +314,24 @@ On H155-383's network, channel 36. The realme has Wi-Fi 5 with a 36.5 MB/s link 
 ## 16. Small things in the chat (user, 25 Dec, from another chat)
 - ⋮ on text messages goes to the top right, sent and received, phone and PC (0.2.3 promised it).
 - "Show more (11 lines)" can open nothing: 11 is the total, and the last line was empty. Ignore empty lines at the end, show what's hidden ("Show 14 more lines"), and fold only when at least 5 lines would be hidden. Phone and PC.
+
+## 17. OnePlus 15 ↔ Dell, no cable, tests 5 and 6 and a real folder (user, 25 Dec 03:00-03:03, both logs)
+| Route | OnePlus → Dell | Dell → OnePlus |
+|---|---|---|
+| Router | 22.9 | 23.6 |
+| Wi-Fi Direct, OnePlus hosts | 65.0 | 66.3 |
+| Hotspot, Dell hosts (test 6) | 35.5 | 41.2 |
+
+- **Real folder over Wi-Fi Direct: 4 files, 2.99 GB in 55.3 s, 58.1 MB/s** (47-69 on the way). Nothing broke, both logs name the route rightly.
+- Passed: the Dell's hotspot came up on 5 GHz (before: 2.4 GHz or 157), and in test 6 the OnePlus joined it by Velox's own request in 7.7 s. No direct link (TDLS) with the Dell's card, as with the SuperX's.
+- **MUST: the hotspot in test 5 failed with "Binding socket to network 250 failed: EPERM".** The phone was on the hotspot (03:01:24.7), then Android swapped that network for another one to the same hotspot (went away 25.97, up again 26.80). Velox went on using the first one, 4 tries, then "didn't work (failed)". Fix: when binding fails, look for the network that holds our 192.168.137.x address now and go on with that one, for up to 10 s. Also for running files.
+- "Hotspot: didn't work (failed)" on the Dell should give the phone's reason.
+- The phone's log says "Wi-Fi Direct unknown (the link's channel isn't known)" though it hosts the group; the Dell knows it (36). And the Dell's hotspot is seen on 5805 MHz (channel 161), but the log says 149.
+- OnePlus battery, first hour: Velox about 4.3 of 530 mAh.
+
+## 18. Long messages: one tap opens, one tap closes (user, 25 Dec 03:05: "That was catastrophic")
+He opened a very long log in the chat by mistake and had to scroll all the way to close it.
+- A long message opens with one tap anywhere on it and closes with one tap anywhere on it, phone and PC. Today only the words "Show more" / "Show less" do that, and "Show less" is at the very end.
+- When it closes, the chat stays at that message (its top in view), not somewhere far below.
+- Long-press (phone) and dragging (PC) still select words. The menu of a long message is on ⋮ only; a short one keeps the tap for the menu.
+- "Show more" / "Show less" stay as a hint.
