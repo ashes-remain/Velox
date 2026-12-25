@@ -371,8 +371,8 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - The card says why: "Wi-Fi Direct: saves about 1 min 10 s". Slower than promised: back, once, as today.
 
 **Above 50 MB/s the time saved decides (user, 03:29: "If it's saving more than like 5 minutes, I would say do the switch"):**
-- 5 minutes saved, setup included. In sizes: about 30 GB at 50 against 100 MB/s, about 99 GB at 77 against 101.
-- Proposed on top, not agreed yet: 5 minutes where somebody would lose the internet (an offer), 1 minute where it costs nobody anything (6.5 GB and 21 GB in the same two cases).
+- Nobody loses the internet: by itself, from **2 minutes** saved (user, 03:33; Claude had said 1), setup included: about 12.5 GB at 50 against 100 MB/s, about 40 GB at 77 against 101.
+- Somebody would lose it: an offer, from **5 minutes** saved (about 30 GB and 99 GB in the same two cases).
 - Always counted with what's left of the file and the speed measured now, not with the whole size.
 
 **Open:** the offer remembers the answer: [Always] [Only this file] [Keep its internet]? (asked 03:21 and 03:26)
