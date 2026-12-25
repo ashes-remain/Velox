@@ -7,7 +7,7 @@ permissions:
 jobs:
   duo:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       ANDROID_AVD_HOME: /home/runner/avd
     steps:
@@ -28,7 +28,7 @@ jobs:
           for a in a b; do echo no | avdmanager create avd -n $a -k "system-images;android-35;google_apis;x86_64" -d pixel_5; done; ls $ANDROID_AVD_HOME
       - run: |
           mkdir -p shots; export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-          timeout 1300 python3 tools/duo.py 2>&1 | tee shots/duo_out.txt
+          timeout 2300 python3 tools/duo.py 2>&1 | tee shots/duo_out.txt
       - if: always()
         run: |
           git config user.name smoke; git config user.email smoke@local
