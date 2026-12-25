@@ -16,3 +16,20 @@ Velox minimised with a chat open on a fast link, then a file shared to Velox fro
 - Check with it: Android throws Velox's screen away while the file manager is in front (`screen` is only `remember`ed): Velox then opens on the home screen with the link still up and no chat it belongs to.
 
 **Decided (owner, 25 Dec 13:52: "The one with the open connection right now has the priority"):** the device with an open fast link stands first in the "Send to" list, already chosen, with "Connected · Wi-Fi Direct" (or Hotspot) under its name. No fast link open: the device whose chat is open. Neither: the list as now, nothing chosen. Only the yellow button sends, and tapping another device changes the choice. The same on the phone and the PC.
+
+## 2. Send to several devices at once (owner's idea, 25 Dec 13:53; was "v0.3" in LATER.md)
+In "Send to" (phone and PC) every device gets a tick box, and there's "Select all".
+- **Two or more ticked: everything goes over the router** (owner). The route rows disappear, one line says "All of them go over the router". One ticked: as now, with its routes.
+
+Already there: each device has its own queue and its own sending thread, on both sides, so files to different devices run side by side. Not tried with several real devices yet.
+
+To do besides the boxes:
+- These files are pinned to the router: Auto's look after 5 s, the offers, the "slow router" line and kept routes don't touch them, and the devices' own picks aren't changed by it.
+- No link over Bluetooth for them (`autoConnect`): that would set up a fast link with one of them in the middle.
+- A fast link that's open closes first, as in section 1; with a file on its way it closes after that file.
+- Streams are shared out (8 for one device today), so five devices don't mean 40 streams.
+
+Proposed details:
+- "Select all" ticks the devices that are on the router now. Offline ones can be ticked by hand and get the file when they're back. One that's only near over Bluetooth says "not on the router" and isn't ticked by it.
+- After Send with several devices: the home screen, where each device's row shows its own progress, instead of one of the chats.
+- All start together. The router's speed is shared between them, so a slow device takes air from the others.
