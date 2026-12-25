@@ -63,3 +63,17 @@ Bluetooth itself worked: with the Red Magic on another router, a message reached
 ## 5. Seen in the same log
 - **New devices: passed on real phones.** Forgotten and accepted twice, once over the router (14:55:06) and once over Bluetooth with the two on different networks (14:56:24). First real proof of the locked Bluetooth talk between Android 16 and Android 10.
 - **Late line:** the P30 Pro shows "Eyad RM11: Waiting for P30 Pro to accept · code 307 702" at 14:56:57, 28 s after it accepted. The Red Magic's own waiting line is mirrored to the other device when the two connect. Fix: that line isn't mirrored.
+
+## 6. MUST: "Both logs: last hour" (user, 25 Dec 15:15: "This is very important")
+Today "last hour" exists only as "All logs" (every line, every connected device). Wanted: only the two of this chat, both devices, last hour.
+- The chat's ⋮ (phone and PC) stays at four entries: **Both logs: last hour** (first), Both logs: new since last time, Both logs: everything, All logs: last 12 hours.
+- "All logs: last hour" stays in the speed test's menu when no chat is open, where "both" means nothing.
+- It keeps the hour whole after a test that was already running (as "new" does), leaves out lines about other devices and says how many, and doesn't move the "new since last time" mark.
+- `log_req` gets the kind `hour2`. An older Velox doesn't know it and would send everything: ask it for `hour` instead.
+
+## 7. The Wi-Fi lock is held too long (user, 25 Dec 15:15: 13 minutes with no file)
+- **Why:** since v0.2.0 the Wi-Fi locks are on while Velox is **on screen**, while a fast link is open, or while it works, plus 30 s. Not the beacon and not the connection checks. The log says the reason ("Wi-Fi locks on: on screen"). The CPU lock is right already: only for work.
+- **What it costs:** Wi-Fi's power saving is off meanwhile. How much is unknown: "Velox's share" counts checks, beacon and CPU, not this lock.
+- It also makes Android search for networks less often, which already got in the way of joining hotspots and of coming home (v0.2.3 section 13, v0.2.4).
+- **Proposed:** being on screen is no reason any more. On with the offer of a file (before the first byte), a test, a setup; off 30 s after. An open fast link with nothing running: keep it on for now (it ends with its chat anyway), look at it separately.
+- **Check:** the first seconds of a file and small files must not get slower, and a device must not look offline while Velox is on screen. The hourly battery line, on battery, with Velox on screen and nothing sent, before and after.
