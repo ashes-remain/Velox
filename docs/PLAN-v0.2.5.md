@@ -115,7 +115,8 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - **PICKED (25 Dec 15:47): C clear**, the fire shows through a little, with the chat bubbles **a little darker** so an arrow behind them doesn't disturb the text. Keep the see-through effect, only toned down. **PICKED (25 Dec 15:55): 2 = 50 % black over the glass** ("keeps the transparency and does not distract"); it was 20 %. Only messages and file cards in the chat; home rows, bars and buttons stay at 20 %. The PC the same (`Glass.Kind="chat"` and `"mine"` on `test/look` still have 35 % there: set both to 50 %, 128 of 255). A message still waiting to be sent (`dim`, 45 %) must stay darker than a normal one: 65 %.
 - Home rows, bubbles, file cards and the speed panel all use the same glass, so all change together.
 
-## 11. The ⋮ of longer messages is missing (seen while drawing section 10)
+## 11. MUST: the ⋮ of longer messages is missing (seen while drawing section 10)
+**Confirmed on the Red Magic (user, 26 Dec 01:21, screenshot): "Where are my 3 dots?"** A log sent as a message has none, and it's the one message he needs Copy for. On a long open message the ⋮ stays at the top right.
 A message that wraps to a second line shows no ⋮: the text takes the whole width and pushes it out (`SelectionContainer(Modifier.weight …)` in the message's row, Ui.kt). Short ones have it. Seen in the drawing with the real screen code. Fix: the weight on a box around the text, so 30 dp always stay for the ⋮ (tried in the drawing: works).
 
 ## 12. Share Velox comes up to the home screen (user, 25 Dec 16:38)
@@ -164,6 +165,14 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - **It burns for 5 seconds, then stays as a still picture of the flame (user, 17:12; first said 10).** Again for 5 seconds when the speed test is opened again. Only the newest result burns, older ones in the chat keep the still flame. With battery saver, or animations switched off in Android or Windows: still from the start.
 - "About the same" (no winner): no fire.
 - The code: `tools/look/Fire.kt` and `tools/look/preview.patch` (all of today's drawings) on the branch `test/look`.
+
+## 18. Battery (user, 26 Dec 01:21: "now we should worry about the battery, right?")
+**P30 Pro on 0.2.4, 25 Dec 16:33 to 01:18 (not charging):** 68 % → 56 % in 8 h 45 min, with use in between. The one clean hour (19:45-20:45, screen off 59 min): 1 %. Velox's estimate for all of it: 9.0 mAh. For comparison: 15:22-16:33 Velox was closed (Quit), and the phone went from 78 % to 68 %. No sign that Velox is the big user, but no proof either: 1 % steps are coarse, and the estimate is made of fixed figures nobody has measured.
+**The counter is wrong when the phone sleeps (read in the code, `Battery.tick`), fix with it:**
+- A gap of more than an hour is cut to one hour: 203 min show only "beacon on 73 min". Corrected, Velox's share is about 14 mAh instead of 9 (still about 0.3 % of 4200 mAh).
+- The whole gap is booked on what is true at waking up, and the phone usually wakes because someone switched the screen on: "screen off 13 min" in 203 min. Fix: book the gap on the state before it, and count screen on/off from Android's own messages.
+- "Velox about 13.7 of 0 mAh": without a battery counter show the percent instead.
+**What to do:** section 7 first (the Wi-Fi lock while Velox is on screen), the only real cost found so far. Then a measured comparison: the same phone, screen off, two hours with Velox and two without. **Waiting for:** the Red Magic's own log (it has Android's battery counter) and Android's battery page with Velox on it.
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
