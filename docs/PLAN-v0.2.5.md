@@ -88,3 +88,12 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - Found with it: that line is a leftover. It belongs to "My code" and stays on the home screen after the code is closed, when there's nothing to scan any more (`QrPair.closeMine` doesn't clear `myStatus`). So: under the code while it's open, gone when it closes. Down there only what's still true ("That isn't a Velox code"), for a few seconds.
 - **"Online now" moves up** by what gets free.
 - The PC's own corner ("Ready to receive") the same way: the name, one line under it.
+- Seen while drawing it: with nobody online, "Online now" and the lines under it slip to the middle (the list is only as wide as its widest line). Fix: the list takes the full width.
+
+## 9. The background: the fire V is back, and it stays (user, 25 Dec 15:21)
+"We need to stay put on our background. We have to determine it. … And don't forget the blur."
+- **What happened:** 0.1.25 had this picture (the V in flames with the arrows and the file), blurred and darkened. 0.2.0 replaced it with the plain Ghost V, 0.2.1 redrew that as vector art. 0.2.4 changed nothing (Glass.kt is the same file as in 0.2.3).
+- **Decided: his picture, blurred, on home and in chats, and it isn't changed again unless he asks.** The black glass cards stay as they are and show it through them.
+- **Waiting for his pick**, drawn with the real screens (pictures sent 25 Dec): **A** as in 0.1.25 (brownish black, washed out) · **B** the same soft blur on pure black, home 50 %, chat 34 % (my advice) · **C** light blur, home 62 %, chat 42 %.
+- Build: one picture from the original (1189 × 2576), blurred once at the size of the screen, brightness set when drawn; the small blurred copy for the glass cards is made from it as now. `GhostArt` goes from the phone.
+- Wide screens (S9 Ultra on its side, the PC): the picture is upright, so it needs its own place there, the V on the right as now. He called the PC's look "really cool, keep it" on 23 Dec: ask before the PC changes.
