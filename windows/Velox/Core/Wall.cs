@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -17,7 +17,7 @@ public static class Wall
 {
     /// <summary>How bright the wallpaper is shown over pure black (user's pick: between home 34 % and chat 24 %).</summary>
     public const double Strength = 0.45;
-    const int Down = 8;
+    const int Down = 4;
     public static BitmapSource? Sharp { get; private set; }
     static readonly Dictionary<string, BitmapSource> glass = new();
     public static Size Size { get; private set; }
@@ -58,13 +58,14 @@ public static class Wall
         var sharp = Snap(full, w, h, dpi);
         // The blurred backdrop for glass: small, soft.
         var soft = new Grid { Width = w, Height = h, Background = Brushes.Black };
-        soft.Children.Add(new Image { Source = sharp, Width = w, Height = h, Stretch = Stretch.Fill, Effect = new BlurEffect { Radius = 60, KernelType = KernelType.Gaussian } });
+        soft.Children.Add(new Image { Source = sharp, Width = w, Height = h, Stretch = Stretch.Fill, Effect = null });
         var blur = Snap(soft, w, h, 1.0 / Down);
         glass.Clear();
         // 80 % see-through: the blurred wallpaper (at the shown strength) darkened only 20 % toward black.
         glass["card"] = Tint(blur, w, h, Color.FromArgb(51, 0, 0, 0), null);
+        glass["chat"] = Tint(blur, w, h, Color.FromArgb(89, 0, 0, 0), null);
         glass["dim"] = Tint(blur, w, h, Color.FromArgb(115, 0, 0, 0), null);
-        glass["mine"] = Tint(blur, w, h, Color.FromArgb(51, 0, 0, 0), Color.FromArgb(140, 0x4A, 0x08, 0x06));
+        glass["mine"] = Tint(blur, w, h, Color.FromArgb(89, 0, 0, 0), Color.FromArgb(140, 0x4A, 0x08, 0x06));
         Sharp = sharp; Size = new Size(w, h);
         target.Source = sharp; target.Opacity = Strength;
         Changed?.Invoke();
@@ -112,7 +113,7 @@ public static class Wall
         var img = new BitmapImage(new Uri("pack://application:,,,/vx_fire.jpg"));
         bool wide = w > 760;
         double left = wide ? 310 : 0, right = wide ? 250 : 0, bar = 76;
-        double k = Math.Min((h - bar) * 0.74 / 561, (w - left - right) * 1.10 / 559);
+        double k = Math.Min((h - bar) * 0.74 / 561, (w - left - right) * 0.95 / 559);
         var c = new Canvas { Width = w, Height = h };
         var i = new Image { Source = img, Width = 1594 * k, Height = 1288 * k, Stretch = Stretch.Fill };
         Canvas.SetLeft(i, left + (w - left - right) / 2 - 802 * k); Canvas.SetTop(i, h - bar - 10 - 881 * k);

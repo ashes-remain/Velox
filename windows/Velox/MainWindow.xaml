@@ -12,7 +12,7 @@
 
         <DataTemplate DataType="{x:Type core:TextItem}">
             <Border x:Name="bubble" MouseRightButtonUp="OnBubbleRight" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
-                    core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                    core:Glass.Kind="chat" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Content="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="11" Padding="7,3" Margin="8,-3,-6,0" VerticalAlignment="Top"
                             Style="{StaticResource Btn}" Click="OnItemMenu" ToolTip="Copy · Delete"/>
@@ -208,7 +208,7 @@
 
         <DataTemplate DataType="{x:Type core:TransferItem}">
             <Border x:Name="card" HorizontalAlignment="{Binding Align}" Width="400" CornerRadius="16" Padding="14" Margin="0,4"
-                    core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1">
+                    core:Glass.Kind="chat" BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="10" Padding="7,4" Margin="6,0,0,0"
