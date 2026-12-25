@@ -438,7 +438,7 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 
 **The offer's buttons (user, 03:54): [Always] [Only this file] [Stay on the router].** "Keep its internet" was confusing: it's a plain no, and the button says what happens.
 - "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds."
-- Always: remembered for this PC until "Clear preferences" in ⋮ (section 8). Only this file: asked again next time. Stay on the router: for this file, really the router (not the hotspot), asked again next time. A lasting no is what picking Router by hand already does.
+- Always: remembered for this PC until "Clear preferences" in ⋮ (section 8). Only this file: asked again next time. Stay on the router: for this file, really the router (not the hotspot), asked again next time. A lasting no doesn't exist any more (section 23: leaving the chat goes back to Auto).
 
 **Under 30 MB/s on the router: no guessing (user, 03:43: "the Wi-Fi direct can never get any slower than that, unless that device or the connection itself is broken somehow").**
 - Router under 30 → Wi-Fi Direct, with or without a history: by itself if nobody loses the internet, else an offer. 30 to 50 → the rules with history or guess. 50 and more → the time saved.
@@ -598,7 +598,9 @@ Counted over every log he sent:
 - **Only two things close it (user, 05:55): going to Velox's home screen, or into another device's chat** (also by tapping a notification from it). At once.
 - **Another app in front or the screen off isn't leaving: the link stays** (user, 05:55), with the 5 minutes as the net.
 - Chat left open and nothing sent: the 5 minutes stay as the net underneath.
-- A picked route stays picked; only the link goes, and the next file makes it again (1.5 to 8 s seen tonight).
+- **Leaving the chat also ends the pick: coming back it's always Auto, on the router (user, 06:02: "whenever you go to the home screen and you enter a chat again, it always reverts back to auto").** On both devices. A pick is for this visit only; while you're in the chat it wins as before. With a file on its way it holds until the file is done. The link is made again by the next file that needs it (1.5 to 8 s seen tonight).
+  - Changes section 20: "a lasting no is what picking Router by hand already does" is no longer true. "Stay on the router" on the offer is the no, per file. "Always" (the yes) stays until "Clear preferences".
+  - A route picked in "Send to" is for those files only.
 - Closing follows 22 B: the one who joined leaves first, then the host closes. "Home" is checked.
 - The same on the PC: home or another chat closes it; minimised or in the tray doesn't.
 - **DECIDED: a question every time you leave the chat on a fast link (user, 05:59 and 06:01: "you're gonna send one more file, but you're not gonna remember it until you get on the home screen ... this back is different from any other backs").** Never on the router. If it gets annoying it goes again (his words), so it stands in one place in the code.
@@ -608,3 +610,5 @@ Counted over every log he sent:
   - Joined by hand: one more line, "You joined this one by hand, so you'd have to do it again."
   - After Disconnect the home screen shows the cleaning up: "Closing Wi-Fi Direct with Galaxy A15…" → "Back on the router".
   - No answer: nothing is cut; the 5 minutes stay as the net.
+
+**The whole of it in one line, his sequence (06:02):** enter the chat = Auto, on the router → a small file goes over the router; a bigger one takes the known fastest route right away, or looks for 5 s first if it isn't known → more files use the link that's open → leave = "Send another file / Disconnect" → closed, home, Auto again. Every visit starts the same.
