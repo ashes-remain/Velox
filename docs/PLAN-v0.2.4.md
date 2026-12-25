@@ -356,6 +356,12 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 - The channel lines: "this phone: router channel 161 · Hotspot unknown" while the phone is on the hotspot: 161 is the hotspot's.
 
 ## 20. The rules of Auto, revised (user, 25 Dec 03:21-03:26)
+**The whole of Auto in four steps (after the user, 04:06: "too many scenarios and too many assumptions ... This is supposed to be just a file sharing system"). The code is built as these four steps, one after the other; everything below only fills in numbers. A case that doesn't fit changes a step, it doesn't become a fifth one.**
+1. **Start now**, on the link that's open with this device, else on the router.
+2. **After 5 seconds, look:** would another route get the file there sooner?
+3. **It costs nobody anything → do it. It costs somebody the internet → ask.**
+4. **Anything goes wrong → back to the router**, and the file goes on.
+
 **AGREED as a first version (user, 03:52: "that sounds like an initially good plan"; "let's try for 30 seconds and see how it works out").** In short:
 
 | Router, after 5 s | Nobody loses the internet | Somebody would lose it |
