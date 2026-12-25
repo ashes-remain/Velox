@@ -553,6 +553,7 @@ Counted over every log he sent:
   |---|---|
   | Dell's hotspot, 03:12:58 and 03:17:47 (released: the PC case does call `leave()`) | 1.6 s and 1.5 s |
   | A15's hotspot, 05:18:56 and 05:36:03 (not released) | never by itself (73 s until he did it; 98 s to the end of the log) |
+  - **Tried on the phone (user, 05:44): Velox quit on the P30 Pro, Wi-Fi not touched, and it was back on the router at once.** So Velox was holding it, not the phone or the router. Quitting also closes the Wi-Fi Direct link that was open then, but at 05:18:56-05:19:44 there was none and it stayed away all the same: that leaves the hotspot request.
   - Always release on loss. And in the right order: the phone that joined leaves first, then the host closes (2 s at most).
   - This is very likely the whole of the "73 s without Wi-Fi" above; the fresh scans at 0/5/10 s stay as the net underneath.
 - **C. His instinct, checked: right.** 05:36:03 is the proof: the link was closed before the two had any other way to each other. And from then on Velox itself pulled the P30 Pro away twice (05:36:27, 05:37:10) before it could get home. Home first is already the rule in section 20; now with "checked" and "nothing else pulls at it". Alone it wouldn't have saved this file: A would have blocked it on the router too.
