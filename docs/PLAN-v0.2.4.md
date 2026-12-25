@@ -562,3 +562,9 @@ Counted over every log he sent:
 - **F. The card says what's true:** "sending over the router" only when the router answers.
 - `Mover.around` waits 12 s for a pause of a file that isn't moving: nothing arrived for 10 s → don't wait.
 - The bet (moves by itself within 15 s): it did move in 15 s, and carried nothing. Lost.
+
+**It arrived after all (user, 05:48, photo of both phones):** both Velox quit and opened again, and the file went on by itself over Wi-Fi Direct: 839.6 MB, 76.0 MB of it already there, 37.0 MB/s, 21.6 s, complete on both. The test had said 36.5.
+- Fits A: quitting threw away the A15's old attempt, so the next offer was accepted. Nothing was wrong with the link, the pieces or the record.
+- Continuing after a restart works on this pair, without a question and without sending anything twice.
+- Small: sizes count 1 MB as 1,048,576 bytes (`Platform.size`), speeds as 1,000,000. Whoever divides gets 35.4 instead of 37.0. One way for both, on phone and PC: 1,000,000.
+- "FASTEST" on the hotspot (39.6 against 36.5) is the 15 % rule again: here it should say "about the same".
