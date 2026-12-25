@@ -30,13 +30,19 @@ public partial class MainWindow : Window
         });
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();
-        _ = Velox.Core.Hotspot.RestoreName();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
+        _ = Velox.Core.Hotspot.CleanStart();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
         SetupTray();
         Firewall.Changed += () => Dispatcher.BeginInvoke(ShowFirewall);
         ShowFirewall();
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
         PeerList.ItemsSource = Node.Peers;
+        PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
+        EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
+        ShowOld(); Race.LogSecondWifi();
+        SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
+        MidSwitch.Asked += (p, s, text, sound) => Ui.Run(() => AskToast(p, s, text, sound));
+        MidSwitch.Closed += (p, s) => Ui.Run(() => DropToast("q" + s.Id));
         VersionTag.Text = $"{Proto.Version} beta";
         SpeedLines.ItemsSource = _speed;
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
@@ -48,6 +54,7 @@ public partial class MainWindow : Window
             // The results stay in that device's chat, with the whole log behind a click.
             Race.LastPeer?.Add(ResultItem.From(r, _speed.ToList(), Race.LastPeer));
         });
+        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); p.Add(ResultItem.From(r, _speed.ToList(), p, there: true)); });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -70,8 +77,9 @@ public partial class MainWindow : Window
             n++;
             if (n % 3000 == 0) Task.Run(Resume.SweepDaily);
             if (n % 2 == 0) { TickAlerts(); TickTray(); }
+            if (Velox.Core.Logs.UpdatePercent >= 0) ShowUpdate();
             if (n % 10 == 0) { ShowBars(); ShowUpdate(); ShowFold(); _peer?.Refold(); }
-            if (n % 100 == 0 && Firewall.Problem.Length > 0) Task.Run(() => Firewall.Check());
+            if (n % 14 == 0 && Firewall.Problem.Length > 0) Task.Run(() => Firewall.Check());
             // The open chat always shows its latest items (and the newest one is scrolled into view).
             if (_peer != null && !ReferenceEquals(EventList.ItemsSource, _peer.Events)) { EventList.ItemsSource = _peer.Events; shownCount = -1; }
             if (_peer != null && _peer.Events.Count != shownCount)
@@ -200,7 +208,8 @@ public partial class MainWindow : Window
 
     void RefreshBars()
     {
-        var p = _peer;
+        // No chat open: the latest test, with its device's name (never "no test" when there was one).
+        var p = _peer ?? Race.LastPeer;
         if (p == null) { RouteBars.ItemsSource = null; NoTestText.Visibility = Visibility.Visible; DetailsLink.Visibility = Visibility.Collapsed; return; }
         var sum = RouteSwitch.Summary(p);
         // The panel belongs to the open chat (v0.2.0): a test with another device shows only a small strip.
@@ -245,7 +254,7 @@ public partial class MainWindow : Window
                 nums[route] = (u, d, e.route != null && e.ok && Fresh(e), justRan && leg != null ? leg.State : "done", why, lines);
             }
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        BarsTitle.Text = live ? "TESTING NOW" : "LAST TEST";
+        BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
         string winner = "";
         if (!live)
@@ -314,7 +323,7 @@ public partial class MainWindow : Window
         var p = _peer; var route = (string)it.Tag;
         if ((p.ManualRoute ?? "auto") == route) return;
         if (Race.Running || _testing) { AddSpeedLine("A speed test is running: change the route when it ends."); ShowRouteMode(); return; }
-        if (route == "direct" && !Lan.All().Any(a => a.Wired) && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) until you change the route back. Continue?",
+        if (route == "direct" && !Lan.All().Any(a => a.Wired) && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) while it's open. Continue?",
                 "Velox", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) { ShowRouteMode(); return; }
         RouteModePick.IsEnabled = false;
         Task.Run(() => { try { RouteSwitch.SetManual(p, route); } finally { Ui.Run(() => { RouteModePick.IsEnabled = true; ShowRouteMode(); }); } });
@@ -334,6 +343,7 @@ public partial class MainWindow : Window
         EventList.ItemsSource = _peer.Events;
         ShowRouteMode();
         RefreshBars();
+        Race.TdlsOpen(_peer);
         ScrollToEnd();
         ClearOpenChat();
         ShowBars();
@@ -366,14 +376,17 @@ public partial class MainWindow : Window
     void OnPickFiles(object sender, RoutedEventArgs e)
     {
         var d = new OpenFileDialog { Multiselect = true, Title = "Send files" };
-        if (d.ShowDialog(this) == true) SendPaths(d.FileNames);
+        Picking(() => { if (d.ShowDialog(this) == true) SendPaths(d.FileNames); });
     }
 
     void OnPickFolder(object sender, RoutedEventArgs e)
     {
         var d = new OpenFolderDialog { Multiselect = true, Title = "Send folders" };
-        if (d.ShowDialog(this) == true) SendPaths(d.FolderNames);
+        Picking(() => { if (d.ShowDialog(this) == true) SendPaths(d.FolderNames); });
     }
+
+    /// <summary>While the picker is open the link's 5 idle minutes stand still, on both devices.</summary>
+    void Picking(Action a) { var p = _peer; if (p != null) RouteSwitch.Pick(p, true, tell: true); try { a(); } finally { if (p != null) RouteSwitch.Pick(p, false, tell: true); } }
 
     void OnDragOver(object sender, DragEventArgs e)
     {
@@ -497,19 +510,114 @@ public partial class MainWindow : Window
             _ => null
         };
         if (string.IsNullOrEmpty(text)) return;
-        for (int i = 0; i < 5; i++)
-        {
-            try { Clipboard.SetText(text); break; }
-            catch { Thread.Sleep(50); }   // the clipboard can be busy for a moment
-        }
-        ShowCopied();
+        CopyText(text);
     }
 
-    /// <summary>A small "Copied" tick that fades by itself.</summary>
-    void ShowCopied()
+    /// <summary>
+    /// Every copy in Velox (v0.2.3): tried for up to a second (another program can hold the clipboard), read back, and
+    /// with Windows line ends, so several commands from a phone don't paste as one line. Says "Copied" only when it's true.
+    /// </summary>
+    public static bool Clip(string text)
     {
-        var tip = new ToolTip { Content = "Copied ✓", Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse, IsOpen = true };
-        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        text = text.Replace("\r\n", "\n").Replace("\n", "\r\n");
+        for (var until = Proto.NowMs() + 1000; Proto.NowMs() < until; Thread.Sleep(60))
+            try { Clipboard.SetDataObject(text, true); if (Clipboard.GetText().Length == text.Length) return true; } catch { }
+        Dbg.Log("pc", "couldn't copy: another program holds the clipboard");
+        return false;
+    }
+    void CopyText(string text) { if (Clip(text)) ShowCopied(); else ShowCopied("Couldn't copy: another program is using the clipboard. Try again"); }
+
+    // ---------------- taking part of a message ----------------
+    /// <summary>Ctrl+C or Copy on a part of a message: the same helper, with Windows line ends.</summary>
+    void OnMsgCopying(object sender, DataObjectCopyingEventArgs e)
+    {
+        if (sender is not TextBox t || t.SelectionLength == 0) return;
+        e.CancelCommand();
+        CopyText(t.SelectedText);
+    }
+
+    /// <summary>Right-click, or a long press with a finger, on a word: just that word (unless it's inside what's selected).</summary>
+    void OnMsgRight(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not TextBox t) return;
+        int i = t.GetCharacterIndexFromPoint(e.GetPosition(t), false);
+        if (i < 0 || i >= t.Text.Length || char.IsWhiteSpace(t.Text[i])) { t.Select(0, 0); t.Tag = "whole"; return; }
+        t.Tag = "word";
+        if (t.SelectionLength > 0 && i >= t.SelectionStart && i <= t.SelectionStart + t.SelectionLength) { e.Handled = true; return; }
+        int a = i, b = i;
+        while (a > 0 && !char.IsWhiteSpace(t.Text[a - 1])) a--;
+        while (b < t.Text.Length && !char.IsWhiteSpace(t.Text[b])) b++;
+        t.Focus(); t.Select(a, b - a);
+        e.Handled = true;
+    }
+
+    void OnMsgMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not TextBox t || t.DataContext is not TextItem item) return;
+        e.Handled = true;
+        if (t.SelectionLength == 0) { OnItemMenu(t, e); return; }
+        var cm = new ContextMenu { PlacementTarget = t, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, VerticalOffset = 14 };
+        var one = new MenuItem { Header = "Copy" }; one.Click += (_, _) => CopyText(t.SelectedText);
+        var all = new MenuItem { Header = "Copy all" }; all.Click += (_, _) => CopyText(item.Text);
+        cm.Items.Add(one); cm.Items.Add(all); cm.IsOpen = true;
+        ShowHandles(t);
+    }
+
+    /// <summary>An empty place in the bubble: the menu for the whole message.</summary>
+    void OnBubbleRight(object sender, MouseButtonEventArgs e)
+    {
+        // On the words themselves the text box decides (OnMsgMenuOpening).
+        for (var d = e.OriginalSource as DependencyObject; d != null && !ReferenceEquals(d, sender); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if (d is TextBox) return;
+        if (sender is FrameworkElement { DataContext: TextItem } fe) { OnItemMenu(fe, e); e.Handled = true; }
+    }
+
+    /// <summary>What's selected stays until you go somewhere else (the menu and the handles don't count).</summary>
+    void OnMsgLeft(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox t || e.NewFocus is MenuItem || e.NewFocus is ContextMenu) return;
+        t.Select(0, 0); if (ReferenceEquals(t, _hBox)) HideHandles();
+    }
+
+    /// <summary>Two ember handles to pull with a finger: WPF has none of its own.</summary>
+    System.Windows.Controls.Primitives.Popup? _hA, _hB; TextBox? _hBox;
+    void ShowHandles(TextBox t)
+    {
+        HideHandles();
+        if (!Tablet.TabletDevices.Cast<TabletDevice>().Any(d => d.Type == TabletDeviceType.Touch)) return;
+        _hBox = t;
+        System.Windows.Controls.Primitives.Popup Make(bool start)
+        {
+            var th = new System.Windows.Controls.Primitives.Thumb { Width = 30, Height = 34, Cursor = Cursors.SizeWE };
+            var f = new FrameworkElementFactory(typeof(Border)); f.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            var dot = new FrameworkElementFactory(typeof(System.Windows.Shapes.Ellipse)); dot.SetValue(WidthProperty, 18.0); dot.SetValue(HeightProperty, 18.0); dot.SetValue(VerticalAlignmentProperty, VerticalAlignment.Top);
+            dot.SetValue(System.Windows.Shapes.Shape.FillProperty, new SolidColorBrush(Color.FromRgb(0xFF, 0x5A, 0x2E))); f.AppendChild(dot);
+            th.Template = new ControlTemplate(typeof(System.Windows.Controls.Primitives.Thumb)) { VisualTree = f };
+            th.DragDelta += (_, _) =>
+            {
+                var pt = Mouse.GetPosition(t); pt.Y -= 14;
+                int i = t.GetCharacterIndexFromPoint(pt, true); if (i < 0) return;
+                int a = t.SelectionStart, b = a + t.SelectionLength;
+                if (start) a = Math.Min(i, b - 1); else b = Math.Max(i + 1, a + 1);
+                t.Select(Math.Max(0, a), Math.Min(t.Text.Length, b) - Math.Max(0, a)); PlaceHandles();
+            };
+            return new System.Windows.Controls.Primitives.Popup { PlacementTarget = t, Placement = System.Windows.Controls.Primitives.PlacementMode.Relative, AllowsTransparency = true, StaysOpen = true, Child = th };
+        }
+        _hA = Make(true); _hB = Make(false); PlaceHandles(); _hA.IsOpen = _hB.IsOpen = true;
+    }
+    void PlaceHandles()
+    {
+        if (_hBox is not { } t || _hA == null || _hB == null) return;
+        var a = t.GetRectFromCharacterIndex(t.SelectionStart); var b = t.GetRectFromCharacterIndex(t.SelectionStart + t.SelectionLength);
+        _hA.HorizontalOffset = a.X - 15; _hA.VerticalOffset = a.Bottom; _hB.HorizontalOffset = b.X - 15; _hB.VerticalOffset = b.Bottom;
+    }
+    void HideHandles() { if (_hA != null) _hA.IsOpen = false; if (_hB != null) _hB.IsOpen = false; _hA = _hB = null; _hBox = null; }
+    void OnMsgSelection(object sender, RoutedEventArgs e) { if (ReferenceEquals(sender, _hBox) && _hBox!.SelectionLength == 0) HideHandles(); }
+
+    /// <summary>A small "Copied" tick that fades by itself.</summary>
+    void ShowCopied(string text = "Copied ✓")
+    {
+        var tip = new ToolTip { Content = text, Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse, IsOpen = true };
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(text.Length > 12 ? 2600 : 900) };
         t.Tick += (_, _) => { t.Stop(); tip.IsOpen = false; };
         t.Start();
     }
@@ -583,7 +691,7 @@ public partial class MainWindow : Window
 
     void OnCopyAll(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is TextItem t) try { Clipboard.SetText(t.Text); } catch { }
+        if ((sender as FrameworkElement)?.DataContext is TextItem t) CopyText(t.Text);
     }
 
     void OnToggleMore(object sender, RoutedEventArgs e)
@@ -596,9 +704,15 @@ public partial class MainWindow : Window
         if ((sender as FrameworkElement)?.DataContext is ResumeItem r && _peer is { } p) Task.Run(() => Resume.Answer(p, r, true));
     }
 
-    void OnSwitchYes(object sender, RoutedEventArgs e)
+    void OnSwitchPick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, true));
+        if ((sender as FrameworkElement)?.DataContext is SwitchItem.Choice c && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, c.Item, c.Key));
+    }
+
+    /// <summary>The button on a transfer's line about its link: Skip, Back to router, or Try … again.</summary>
+    void OnMoveAct(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is TransferItem t && _peer is { } p) Task.Run(() => { try { Mover.Act(p, t); } catch (Exception x) { Dbg.Log("mover", x.ToString()); } });
     }
 
     void OnSetupSkip(object sender, RoutedEventArgs e)
@@ -613,11 +727,6 @@ public partial class MainWindow : Window
         DependencyObject? d = sender as DependencyObject;
         while (d != null && !((d as FrameworkElement)?.DataContext is RouteAskItem)) d = System.Windows.Media.VisualTreeHelper.GetParent(d);
         if ((d as FrameworkElement)?.DataContext is RouteAskItem item) RouteAsk.Answer(item, o.Key);
-    }
-
-    void OnSwitchNo(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is SwitchItem s && _peer is { } p) Task.Run(() => MidSwitch.Answer(p, s, false));
     }
 
     void OnResumeNo(object sender, RoutedEventArgs e)
@@ -656,21 +765,31 @@ public partial class MainWindow : Window
         if (sender is not FrameworkElement fe || _peer is not { } p) return;
         var item = fe.DataContext;
         var cm = new ContextMenu { PlacementTarget = fe, FontFamily = new FontFamily("Segoe UI") };
-        var copy = new MenuItem { Header = "Copy" };
+        // A test's card has its logs right there (v0.2.3): "this test" is the test on the card, also an old one.
+        if (item is ResultItem test)
+        {
+            void Add(string h, Action a) { var mi = new MenuItem { Header = h }; mi.Click += (_, _) => a(); cm.Items.Add(mi); }
+            Add("Both logs: this test", () => TestLogs(p, test));
+            Add("Both logs: everything", () => BothLogs(false));
+            Add("Copy this PC's log", () => CopyText(Dbg.Text()));
+            Add("Export history", () => OnExport(sender, e));
+            cm.Items.Add(new Separator());
+        }
+        var copy = new MenuItem { Header = item is TextItem ? "Copy all" : item is ResultItem ? "Copy result" : "Copy" };
         copy.Click += (_, _) =>
         {
             string text = item switch
             {
+                TextItem m => m.Text,
                 ResultItem r => string.Join("\n", new[] { r.Title }.Concat(r.Lines).Concat(new[] { "", "Full log:" }).Concat(r.Log)),
                 TransferItem x => string.Join("\n", new[] { x.Title, x.Summary, x.DetailText, x.RouteText }.Concat(x.Paths.Take(50)).Where(s => !string.IsNullOrEmpty(s))),
                 InfoItem i => i.Text,
                 _ => ""
             };
             if (text.Length == 0) return;
-            for (int k = 0; k < 5; k++) { try { Clipboard.SetText(text); break; } catch { Thread.Sleep(50); } }
-            ShowCopied();
+            CopyText(text);
         };
-        var del = new MenuItem { Header = "Delete" };
+        var del = new MenuItem { Header = item is TextItem ? "Delete (this PC)" : "Delete" };
         del.Click += (_, _) =>
         {
             if (item is TransferItem t && !t.Finished) { OnRemoveItem(sender, e); return; }
@@ -692,6 +811,7 @@ public partial class MainWindow : Window
                     });
                 }
             }
+            if (item is TextItem txt) { Node.DeleteText(p, txt); return; }
             if (item is EventItem ev) p.Remove(ev);
         };
         cm.Items.Add(copy); cm.Items.Add(del);
@@ -725,7 +845,11 @@ public partial class MainWindow : Window
         try { _tray = new Tray(() => BringUp(), TrayMenu); } catch (Exception e) { Dbg.Log("tray", e.Message); }
         Closing += (_, e) =>
         {
-            if (App.Quitting || _tray == null || Settings.Get("close_button", "tray") != "tray") { App.Quitting = true; return; }
+            if (App.Quitting || _tray == null || Settings.Get("close_button", "tray") != "tray")
+            {
+                if (!App.Quitting && Volatile.Read(ref Node.ActiveBulk) > 0) { e.Cancel = true; Dispatcher.BeginInvoke(AskQuit); return; }
+                App.Quitting = true; return;
+            }
             e.Cancel = true;
             Hide();
             if (!Settings.GetBool("tray_told", false)) { Settings.SetBool("tray_told", true); ToastText("Velox is still running", "It's next to the clock. Quit from its menu there."); }
@@ -746,11 +870,30 @@ public partial class MainWindow : Window
         Activate(); Topmost = true; Topmost = false; Focus();
     }
 
+    /// <summary>Quit, but not in the middle of a file without asking.</summary>
+    public void AskQuit()
+    {
+        var run = Node.Peers.SelectMany(p => p.Events.OfType<TransferItem>()).Where(x => !x.Finished && !x.Paused && x.StartMs > 0).ToList();
+        if (run.Count == 0) { App.Quit(); return; }
+        var w = new Window { Title = "Quit Velox", Width = 420, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterScreen, Topmost = true, Background = (Brush)Application.Current.Resources["Bg"], Foreground = (Brush)Application.Current.Resources["TextHi"] };
+        var sp = new StackPanel { Margin = new Thickness(20) };
+        sp.Children.Add(new TextBlock { Text = "A transfer is running", FontSize = 17, FontWeight = FontWeights.Bold });
+        sp.Children.Add(new TextBlock { Text = $"{run[0].Title} is at {(int)run[0].Percent} %. If you quit now, it can be continued later.", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 16), Foreground = (Brush)Application.Current.Resources["TextLo"] });
+        var row = new WrapPanel();
+        var fin = new Button { Content = "Finish, then quit", Style = (Style)Application.Current.Resources["YellowBtn"] }; var now = new Button { Content = "Quit now", Style = (Style)Application.Current.Resources["Btn"], Margin = new Thickness(8, 0, 0, 0) };
+        fin.Click += (_, _) => { w.Close(); Hide(); Task.Run(() => { while (run.Any(x => !x.Finished) || Volatile.Read(ref Node.ActiveBulk) > 0) Thread.Sleep(1000); Thread.Sleep(1500); Ui.Run(App.Quit); }); };
+        now.Click += (_, _) => { w.Close(); App.Quit(); };
+        row.Children.Add(fin); row.Children.Add(now); sp.Children.Add(row); w.Content = sp;
+        w.SourceInitialized += (_, _) => DarkFrameOf(w);
+        System.Media.SystemSounds.Asterisk.Play();
+        w.Show(); w.Activate();
+    }
+
     void TrayMenu()
     {
         var cm = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
         var open = new MenuItem { Header = "Open Velox" }; open.Click += (_, _) => BringUp();
-        var quit = new MenuItem { Header = "Quit" }; quit.Click += (_, _) => App.Quit();
+        var quit = new MenuItem { Header = "Quit" }; quit.Click += (_, _) => AskQuit();
         cm.Items.Add(open); cm.Items.Add(quit);
         cm.IsOpen = true;
     }
@@ -795,10 +938,28 @@ public partial class MainWindow : Window
     string _laterFor = "";
     void OnUpdateNow(object sender, RoutedEventArgs e)
     {
-        var who = _peer;
-        Velox.Core.Logs.DownloadExe(m => { if (who != null) who.Add(new InfoItem(m)); else Node.Say(m); });
+        Velox.Core.Logs.UpdateNow(Node.Say);
         ShowUpdate();
     }
+    void OnUpdateCancel(object sender, RoutedEventArgs e) => Velox.Core.Logs.CancelUpdate();
+
+    // Old downloads: offered once per version, and only files Velox downloaded itself.
+    List<string> _old = new();
+    void ShowOld()
+    {
+        if (Settings.Get("old_asked") == Proto.Version) return;
+        _old = Velox.Core.Logs.OldDownloads();
+        if (_old.Count == 0) return;
+        long size = _old.Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } });
+        OldText.Text = $"{_old.Count} older Velox file{(_old.Count == 1 ? "" : "s")} in Downloads\\Velox ({Fmt.Size(size)}). This one ({Proto.Version}) doesn't need {(_old.Count == 1 ? "it" : "them")}.";
+        OldBar.Visibility = Visibility.Visible;
+    }
+    void OnOldDelete(object sender, RoutedEventArgs e)
+    {
+        int n = 0; foreach (var f in _old) try { File.Delete(f); n++; } catch (Exception x) { Dbg.Log("update", $"{Path.GetFileName(f)}: {x.Message}"); }
+        Dbg.Log("update", $"deleted {n} of {_old.Count} old Velox downloads"); OnOldKeep(sender, e);
+    }
+    void OnOldKeep(object sender, RoutedEventArgs e) { Settings.Set("old_asked", Proto.Version); OldBar.Visibility = Visibility.Collapsed; }
     void OnUpdateLater(object sender, RoutedEventArgs e) { _laterFor = Velox.Core.Logs.Newer ?? ""; ShowUpdate(); }
 
     // ---------------- speed test ----------------
@@ -815,6 +976,46 @@ public partial class MainWindow : Window
     }
 
     // ---------------- results card, link bar, versions, logs ----------------
+
+    void OnResultToggle(object sender, MouseButtonEventArgs e) { if ((sender as FrameworkElement)?.DataContext is ResultItem r) { r.Toggle(); e.Handled = true; } }
+    void OnResultShrink(object sender, RoutedEventArgs e) { if ((sender as FrameworkElement)?.DataContext is ResultItem r) r.Toggle(); }
+
+    /// <summary>"Compare with the last test": open on one card, open on all of them, also after a restart.</summary>
+    void OnCompare(object sender, MouseButtonEventArgs e)
+    {
+        Settings.SetBool("cmp_open", !ResultItem.Compare); e.Handled = true;
+        foreach (var p in Node.Peers) foreach (var r in p.Events.OfType<ResultItem>()) r.RaiseAll();
+    }
+
+    /// <summary>The test on this card in both devices' logs, found by its time; the log saved with the card when it's gone there.</summary>
+    void TestLogs(Peer p, ResultItem r)
+    {
+        AddSpeedLine($"Collecting the logs of the test of {r.Time:d MMM HH:mm}…");
+        Task.Run(() =>
+        {
+            var full = Velox.Core.Logs.CollectBoth(p, out var text, false, around: r.Time);
+            bool own = !text.Contains(Velox.Core.Logs.Divider + " Test ");
+            if (own) text = $"===== {Node.MyName}, saved with the card =====\n{string.Join("\n", new[] { r.Title }.Concat(r.Lines).Append("").Concat(r.Log))}\n";
+            Ui.Run(() => LogsReady(text, full, own ? "that test isn't in the logs any more: the one saved with the card was used" : ""));
+        });
+    }
+
+    void LogsReady(string text, string? file, string note)
+    {
+        bool ok = Clip(text);
+        AddSpeedLine((ok ? file != null ? "Both logs saved and copied" : "Both logs copied (couldn't save the file)" : file != null ? "Both logs saved, but not copied: another program is using the clipboard" : "Couldn't save or copy the logs") + (note.Length > 0 ? $" · {note}" : ""));
+        ShowCopied(ok ? "Both logs copied ✓" : "Couldn't copy the logs. They're saved in Downloads\\Velox");
+        _logText = text; _logFile = file;
+        LogButtons.Visibility = Visibility.Visible; ShowLogFile.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        t.Tick += (_, _) => { t.Stop(); if (ReferenceEquals(_logText, text)) LogButtons.Visibility = Visibility.Collapsed; }; t.Start();
+    }
+    string _logText = ""; string? _logFile;
+    void OnCopyAgain(object sender, RoutedEventArgs e) => CopyText(_logText);
+    void OnShowLogFile(object sender, RoutedEventArgs e)
+    {
+        if (_logFile is { } f) try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f}\"") { UseShellExecute = true }); } catch { }
+    }
 
     void OnResultClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
@@ -852,9 +1053,8 @@ public partial class MainWindow : Window
         if (p.ActiveRoute != null && p.Route != "router" && !p.Events.OfType<TransferItem>().Any(x => x.IsMoving))
         {
             bool wired = Lan.All().Any(a => a.Wired);
-            LinkBarText.Text = p.ActiveRoute == "direct" && !wired
-                ? $"On {Race.Label(p.ActiveRoute)}: this PC has no internet meanwhile, so it closes 5 min after the last transfer or message"
-                : $"On {Race.Label(p.ActiveRoute)}: stays open while Velox runs";
+            LinkBarText.Text = p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message"
+                : $"On {Race.Label(p.ActiveRoute)}: closes 5 min after the last file or message";
             LinkBar.Visibility = Visibility.Visible;
         }
         else LinkBar.Visibility = Visibility.Collapsed;
@@ -865,7 +1065,7 @@ public partial class MainWindow : Window
         var p = _peer; if (p == null) return;
         if (Race.Running) { AddSpeedLine("A speed test is running: go back to the router when it ends."); return; }
         // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
-        Task.Run(() => { if (p.ManualRoute != null) RouteSwitch.SetManual(p, "router"); else RouteSwitch.Deactivate(p); });
+        Task.Run(() => { if (p.ManualRoute != null) RouteSwitch.SetManual(p, "router"); else RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p)); });
     }
 
     void OnOpenReleases(object sender, RoutedEventArgs e)
@@ -886,7 +1086,7 @@ public partial class MainWindow : Window
         }
         // This PC is the older one (or GitHub has a newer Velox): get the file itself, no Releases page.
         var who = p;
-        Velox.Core.Logs.DownloadExe(m => { if (who != null) who.Add(new InfoItem(m)); else Node.Say(m); });
+        Velox.Core.Logs.UpdateNow(m => { if (who != null) who.Add(new InfoItem(m)); else Node.Say(m); });
     }
 
     void ShowUpdate()
@@ -900,7 +1100,9 @@ public partial class MainWindow : Window
         UpdateNotes.Text = notes; UpdateNotes.Visibility = notes.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var st = Velox.Core.Logs.Updating;
         UpdateState.Text = st; UpdateState.Visibility = st.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateBtn.IsEnabled = st.Length == 0 || st.StartsWith("Downloaded");
+        int pct = Velox.Core.Logs.UpdatePercent; bool loading = pct >= 0;
+        UpdateProgress.Visibility = loading ? Visibility.Visible : Visibility.Collapsed; UpdateBarFill.Value = Math.Max(0, pct);
+        UpdateBtn.IsEnabled = !loading; UpdateBtn.Content = Velox.Core.Logs.UpdateReady != null ? "Restart now" : "Update now";
         // Once per version, a silent notification too.
         if (Settings.Get("upd_told") != v) { Settings.Set("upd_told", v); ToastText($"Velox {v} is ready to install", "Open Velox to see what's new and update."); }
     }
@@ -916,19 +1118,15 @@ public partial class MainWindow : Window
         Task.Run(() =>
         {
             var f = Velox.Core.Logs.CollectBoth(p, out var text, latest);
-            Ui.Run(() =>
-            {
-                try { Clipboard.SetText(text); } catch { }
-                AddSpeedLine(f != null ? $"Both logs saved and copied: {f}" : "Both logs copied (couldn't save the file).");
-                if (f != null) try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f}\"") { UseShellExecute = true }); } catch { }
-            });
+            Ui.Run(() => LogsReady(text, f, ""));
         });
     }
 
     void OnCopyLog(object sender, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(Dbg.Text()); AddSpeedLine("Debug log copied: paste it to Claude."); }
-        catch (Exception ex) { AddSpeedLine("Couldn't copy the log: " + ex.Message); }
+        bool ok = Clip(Dbg.Text());
+        AddSpeedLine(ok ? "Debug log copied: paste it to Claude." : "Couldn't copy the log: another program is using the clipboard. Try again.");
+        ShowCopied(ok ? "Copied ✓" : "Couldn't copy. Try again");
     }
 
     string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
@@ -942,7 +1140,7 @@ public partial class MainWindow : Window
             "router" => "Deep test of the router route: 1/2/4/8 streams, storage, link info and the bottleneck.",
             "hotspot" => "Deep test of the PC hotspot route (the PC keeps its internet).",
             "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Deep test of Wi-Fi Direct (this PC keeps its internet over the cable)." : "Deep test of Wi-Fi Direct. The PC goes offline during this test.") : "Not available: this PC has no Wi-Fi adapter.",
-            _ => "Every route, measured fresh (it waits while there's progress). This can take a few minutes. The winner is saved for automatic switching."
+            _ => "Tests every route. Takes about 2 minutes."
         };
     }
 
@@ -981,14 +1179,27 @@ public partial class MainWindow : Window
         if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
-        if (route == "router" || (p.Plat != "android" && p.Plat != "windows" && route != "current")) { OnFullTest(sender, e); return; }
+        if (p.Plat != "android" && p.Plat != "windows" && route != "current") { OnFullTest(sender, e); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
+        // A PC without a cable is offline on Wi-Fi Direct: asked before the test, not in the middle of it.
+        bool stay = false;
+        if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable())
+        {
+            var q = MessageBox.Show(this, "This PC goes offline while Wi-Fi Direct is tested.\n\nIf Wi-Fi Direct wins, stay on it afterwards? (This PC has no internet while it's open; it closes after 5 minutes without files.)",
+                "Velox speed test", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No);
+            if (q == MessageBoxResult.Cancel) return;
+            stay = q == MessageBoxResult.Yes;
+        }
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
                                     : $"Testing {Race.Label(route)} with {p.Name} (this can take a few minutes)…");
         if (route == "current") AddSpeedLine("Current link: measuring what connects you now…");
         var only = route == "all" ? null : new List<string> { route };
-        Task.Run(() => { try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); } });
+        Task.Run(() =>
+        {
+            try { Race.Run(p, only, deep: route != "all"); } finally { Ui.Run(() => SetTesting(false)); }
+            if (stay && p.ManualRoute == null && RouteSwitch.BestOf(p) is { route: "direct" }) RouteSwitch.SetUp(p, "direct", true, false, _ => { });
+        });
     }
 
     void OnBtConnect(object sender, RoutedEventArgs e)
@@ -1141,11 +1352,17 @@ public class SettingsWindow : Window
         sp.Children.Add(Label("The window's close button"));
         sp.Children.Add(Pick(new[] { ("Hide to the tray", "tray"), ("Quit Velox", "quit") }, "close_button", "tray"));
 
-        sp.Children.Add(Label("Automatic route switch (transfers of 64 MB or more)"));
+        sp.Children.Add(Label("\"Send with Velox\" in the right-click menu"));
+        var sm = Toggle(new[] { ("On", true), ("Off", false) }, "send_menu", true);
+        foreach (Button b in sm.Children) b.Click += (_, _) => Task.Run(() => { if (SendMenu.Enabled) SendMenu.Write(); else SendMenu.Remove(any: true); });
+        sp.Children.Add(sm);
+        sp.Children.Add(new TextBlock { Text = "There while Velox runs. On Windows 11 it's under \"Show more options\".", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
+
+        sp.Children.Add(Label("Automatic route switch (files of 200 MB or more)"));
         sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));
         sp.Children.Add(new TextBlock
         {
-            Text = "Speed comes first. A fast link that takes a device's internet away closes 5 minutes after the last transfer or message; one that doesn't stays open while Velox runs.",
+            Text = "A file starts over the router at once and moves to a faster link when one is ready. A fast link closes 5 minutes after the last file or message.",
             TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
             Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"]
         });

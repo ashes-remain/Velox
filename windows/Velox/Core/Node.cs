@@ -161,6 +161,7 @@ public static class Node
             NetworkChange.NetworkAddressChanged += (_, _) =>
             {
                 if (Proto.NowMs() - Interlocked.Exchange(ref _netAt, Proto.NowMs()) < 1000) return;
+                Lan.Clear();
                 Dbg.Log("net", "this PC's network changed: telling the other devices");
                 Bg(() => { Thread.Sleep(800); Interlocked.Exchange(ref _poke, 3); Publish(); }, "net-change");
             };
@@ -175,7 +176,7 @@ public static class Node
                 try
                 {
                     if (!WindowSeen) continue;
-                    if (ActiveBulk == 0) foreach (var p in PeerMap.Values) if (p.Control != null) Bg(() => { if (Ping(p) < 0) Dbg.Log("net", $"{p.Name} didn't answer a quick check"); }, "check");
+                    if (ActiveBulk == 0) foreach (var p in PeerMap.Values) if (p.Control != null) Bg(() => Check(p), "check");
                     Publish();
                 }
                 catch { }
@@ -184,6 +185,18 @@ public static class Node
         Beacon.Start();
         Hotspot.WatchRadio();
         TransferItem.SlowAllowed = RouteSwitch.SlowOfferAllowed;
+    }
+
+    /// <summary>The quick check: not while a link is being changed; asked twice; a link replaced meanwhile doesn't count (v0.2.3).</summary>
+    static void Check(Peer p)
+    {
+        bool Changing() => Race.Running || JoinWait.PeerId != null || p.Closing || RouteAsk.Setting(p) || Proto.NowMs() - Interlocked.Read(ref _netAt) < 10_000;
+        if (Changing()) return;
+        var c = p.Control;
+        if (Ping(p) >= 0) return;
+        if (!ReferenceEquals(c, p.Control) || Changing()) return;
+        if (Ping(p) >= 0 || !ReferenceEquals(c, p.Control) || Changing()) return;
+        Dbg.Log("net", $"{p.Name} didn't answer two quick checks");
     }
 
     /// <summary>Pings every live link; a link silent for 15 s is dead and gets dropped.</summary>
@@ -437,6 +450,7 @@ public static class Node
         p.Plat = Proto.S(j, "plat", p.Plat);
         // Track the address per route (router, hotspot, Wi-Fi Direct) by its subnet.
         var route = Proto.RouteOf(ip);
+        if (j["addrs"] is JsonArray ads) { var w = ads.OfType<JsonObject>().Where(a => Proto.B(a, "wired")).ToList(); p.Cable = w.Count > 0; p.CableMbps = w.Count > 0 ? w.Max(a => Proto.L(a, "mbps")) : 0; }
         p.Addrs[route] = ip;
         p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
@@ -656,7 +670,7 @@ public static class Node
                     try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
                     Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
                     // Catch up: the test log first (in order), then notes, then the route state.
-                    while (p0.PendingLines.TryPeek(out var l) && Send(p0, Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
+                    while (p0.PendingLines.TryPeek(out var l) && Send(p0, l.StartsWith('{') ? JsonNode.Parse(l)!.AsObject() : Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
                     while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
                     p0.SentState = ""; Publish();
                     if (p0.Plat == "android") Send(p0, RouteSwitch.TableMsg(p0));
@@ -684,17 +698,31 @@ public static class Node
                 if (nn.Length > 0 && nn != p.Name) { p.Name = nn; Publish(); History.Changed(p); }
                 break;
             }
-            case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), j["on"]?.GetValue<bool>() == true); break;
-            case "join_skip": JoinWait.PeerId = null; break;
-            case "test_end": Race.RemoteEnded(p); break;
+            case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), Proto.B(j, "on"), Proto.B(j, "hb"), Proto.S(j, "wid")); break;
+            case "join_skip": JoinWait.Done(p, "skipped there"); break;
+            case "test_end": if (FirstTime(j)) Race.RemoteEnded(p); break;
             case "card": break;   // a phone's hosting report card: phones use it between themselves
             // PC ↔ PC through one PC's hotspot (v0.2.0)
             case "pchs_join": Bg(() => PcPc.OnJoin(p, j), "pchs-join"); break;
             case "pchs_result": Complete("pchs:" + p.Id); break;
             case "pchs_leave": Bg(() => PcPc.OnLeave(p), "pchs-leave"); break;
+            case "pchs_left": Bg(() => PcPc.OnLeft(p), "pchs-left"); break;
+            case "pchs_host": Bg(() => PcPc.OnHost(p, j), "pchs-host"); break;
+            case "pchs_hosted": Complete("pchh:" + p.Id); break;
             case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
-            case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name); break;
+            case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;
+            case "xfer_note":
+            {
+                var nx = Proto.S(j, "xfer"); var nt = Proto.S(j, "text");
+                Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == nx) is { } e) { e.MoveNote = nt; e.MoveAct = ""; e.RaiseAll(); } });
+                break;
+            }
+            case "swq_show": MidSwitch.OnShow(p, j); break;
+            case "swq_answer": Bg(() => MidSwitch.OnAnswer(p, j), "answer"); break;
+            case "swq_done": MidSwitch.OnDone(p, j); break;
+            case "picking": RouteSwitch.Pick(p, Proto.B(j, "on"), tell: false); break;
+            case "tdls_a": Complete("tdls:" + p.Id); break;
             case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;
             case "pong":
                 if (Pings.TryGetValue(Proto.I(j, "n"), out var pt))
@@ -706,7 +734,7 @@ public static class Node
             case "pref_sync":
                 if (Proto.S(j, "key") == "fast_metric") FastMetric.Set(Proto.S(j, "value"), from: p);
                 break;
-            case "inet_a": RouteSwitch.OnPhoneInet(p, Proto.B(j, "ok")); break;
+            case "inet_a": break;
             case "msg":
                 RouteSwitch.Touch(p);
                 // A message sent again after a reconnect isn't shown twice.
@@ -741,7 +769,7 @@ public static class Node
             case "route_skip": RouteSwitch.OnSkip(p); break;
             case "xfer_sync": Bg(() => XferSync.OnAsk(p, j), "sync"); break;
             case "xfer_state": Complete("xfersync:" + p.Id); break;
-            case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes"), Proto.S(j, "force")), "route"); break;
+            case "route_want": Bg(() => RouteSwitch.OnWant(p, Proto.L(j, "bytes"), Proto.S(j, "force"), Proto.B(j, "bg"), Proto.B(j, "quiet")), "route"); break;
             case "route_failed": Complete("routeconn:" + p.Id); break;
             case "route_wait": RouteSwitch.OnUserWait(p, Proto.S(j, "sid")); break;
             case "resume_offer": Resume.OnOffer(p, j); break;
@@ -755,7 +783,7 @@ public static class Node
                     Bg(() => RouteSwitch.SetManual(p, r), "manual");
                 }
                 break;
-            case "route_close": Bg(() => { if (!Race.Running) RouteSwitch.Deactivate(p); }, "back-to-router"); break;
+            case "route_close": Bg(() => { if (!Race.Running && p.ActiveRoute != null) RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p)); }, "back-to-router"); break;
             case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
             case "apk_req":
                 // The phone runs an older Velox and asks for this PC's app: send it as a normal transfer.
@@ -779,7 +807,7 @@ public static class Node
                 Bg(() => { cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); Logs.SaveOwn(p); }, "log");
                 break;
             case "log_resp": Complete("log:" + p.Id); break;
-            case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()))); break;
+            case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()), ("cable", Lan.All().Where(a => a.Wired).Select(a => a.Mbps).DefaultIfEmpty(0).Max()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
             case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;
             case "hotspot_result": Complete("hot:" + p.Id); break;
@@ -787,13 +815,35 @@ public static class Node
                 var routes = j["routes"] is JsonArray ra ? ra.Select(x => x?.GetValue<string>() ?? "").ToList() : null;
                 Bg(() => Race.Run(p, routes, Proto.B(j, "deep")), "race");
                 break;
-            case "race_progress": Budget.Progress(); Say(Proto.S(j, "text")); break;
-            case "test_line": Budget.Progress(); Say($"{p.Name}: {Proto.S(j, "text")}"); break;
+            case "race_progress": if (FreshLine(p, j)) { Budget.Progress(); Heard(p, j); Say(Proto.S(j, "text")); } break;
+            case "test_line": if (FreshLine(p, j)) { Budget.Progress(); Heard(p, j); Say($"{p.Name}: {Proto.S(j, "text")}"); } break;
+            // Another PC ran a test with this one: the same result card here, and the same records (v0.2.3).
+            case "race_result": if (FirstTime(j)) Race.Shared(p, j); break;
             case "note": p.Add(new InfoItem($"{p.Name}: {Proto.S(j, "text")}", true)); break;
             case "route_state": OnRouteState(p, j); break;
             case "xfer_streams": Receiver.SetStreams(Proto.S(j, "xfer"), Proto.I(j, "n")); break;
         }
     }
+
+    // Test lines carry a number: one that comes twice counts once, and missing ones are logged.
+    static readonly ConcurrentDictionary<string, (string run, int no)> LastLine = new();
+    static bool FreshLine(Peer p, JsonObject j)
+    {
+        int no = Proto.I(j, "no"); if (no <= 0) return true;
+        var run = Proto.S(j, "run"); var last = LastLine.TryGetValue(p.Id, out var l) && l.run == run ? l.no : 0;
+        if (no <= last) return false;
+        if (last > 0 && no > last + 1) Dbg.Log("test", $"{p.Name}: {no - last - 1} log line(s) never arrived");
+        LastLine[p.Id] = (run, no); return true;
+    }
+    /// <summary>What a test line from another device tells beside its words: it runs a test, how long still, and that it has joined.</summary>
+    static void Heard(Peer p, JsonObject j)
+    {
+        var s = Proto.S(j, "text"); bool late = Proto.B(j, "late");
+        if (s.StartsWith("Joined") || s.Contains("measuring", StringComparison.OrdinalIgnoreCase)) JoinWait.Done(p, "it says \"" + (s.Length > 40 ? s[..40] : s) + "\"");
+        if (!late) Race.RemoteLine(p, s, Proto.I(j, "left"));
+    }
+    static readonly ConcurrentDictionary<string, byte> GotMids = new();
+    static bool FirstTime(JsonObject j) { var m = Proto.S(j, "mid"); return m.Length == 0 || GotMids.TryAdd(m, 0); }
 
     /// <summary>Sends a message, or keeps it (marked waiting) until the device is connected. Never lost.</summary>
     public static void SendText(Peer p, string text)

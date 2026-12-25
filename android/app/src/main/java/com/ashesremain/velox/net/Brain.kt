@@ -248,6 +248,7 @@ object Prep {
     @Volatile private var againAt = 0L
     private var againN = 0
     fun quietRecheck() {
+        if (SpeedState.testingWith() != null) return
         if (running.value || busyNow() || Build.VERSION.SDK_INT < 29 || !Radios.wifiOn()) return
         val rf = Platform.linkInfo().optInt("freq")
         if (againAt > 0L) { if (now() < againAt) return; againAt = 0L; if (++againN > 5) return; Dbg.log("prep", "checking Wi-Fi Direct again (it wasn't ready before)") }
@@ -384,6 +385,11 @@ object Hosts {
         return listOf(first, other(first))
     }
 
+    /** The last measured speed in one direction ([mine]: this phone sends), over the hosts that work; 0 if unknown. */
+    fun dir(p: Peer, route: String, mine: Boolean): Double = listOf("us", "them").maxOf { h ->
+        if (!usable(p, route, h)) 0.0 else rec(p, route, h)?.let { it.optDouble(if (mine) "lastFwd" else "lastBack", 0.0).takeIf { v -> v > 0 } ?: it.optDouble(if (mine) "fwd" else "back", 0.0) } ?: 0.0
+    }
+
     fun forget(p: Peer) { prefs().edit().remove(key(p)).remove("tw_n_${p.id}").remove("tw_y_${p.id}").apply() }
 }
 
@@ -506,7 +512,7 @@ object Radios {
             // notification that opens it.
             if (Alerts.foreground || Routes.canOverlay()) {
                 Dbg.log("radio", "Wi-Fi is off: showing Android's Wi-Fi panel")
-                try { Core.ctx.startActivity(Routes.wifiPanelIntent()) } catch (e: Exception) { Dbg.log("radio", "Wi-Fi panel: ${e.message}") }
+                Routes.openWifi()
             } else { Dbg.log("radio", "Wi-Fi is off: asking with a notification"); Alerts.wifiOff(forWhat) }
             if (forWhat.isNotEmpty()) SpeedState.line("Waiting for ${Core.myName} to turn Wi-Fi on (for $forWhat)…")
         }
@@ -549,21 +555,68 @@ object Tdls {
     fun set(ip: String, on: Boolean): Boolean = try { wm().setTdlsEnabled(java.net.InetAddress.getByName(ip), on); true }
         catch (e: Throwable) { Dbg.log("tdls", "${if (on) "on" else "off"} for $ip: ${e.message}"); false }
 
-    fun kept(p: Peer) = prefs().getBoolean("tdls_${p.id}", false)
-    fun keep(p: Peer, on: Boolean) = prefs().edit().putBoolean("tdls_${p.id}", on).apply()
-
-    /** The other phone asks for TDLS towards it (or off). */
-    fun onAsk(j: JSONObject) {
-        val ip = j.optString("ip"); if (ip.isEmpty() || !supported()) return
-        set(ip, j.optBoolean("on"))
+    /** The other device asks for a direct link towards it (or off). */
+    fun onAsk(p: Peer, j: JSONObject) {
+        val ip = j.optString("ip").ifEmpty { p.control?.remoteIp ?: "" }; if (ip.isEmpty()) return
+        val ok = supported() && set(ip, j.optBoolean("on"))
+        if (j.optBoolean("on") && now() - (lastSaid[p.id] ?: 0L) > 600_000) { lastSaid[p.id] = now(); Dbg.log("tdls", "direct link towards ${p.name} ($ip): ${if (ok) "asked Android for it" else "this phone doesn't support it"}") }
+        if (j.optBoolean("say")) Core.send(p, Proto.obj("t" to "tdls_a", "ok" to ok))
     }
+    private val lastSaid = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val lastOn = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    /** Before an Auto send over the router: switch TDLS on with [p] if a test showed it's faster. */
-    fun before(p: Peer, theirIp: String, myIp: String?) {
-        if (!kept(p) || !supported() || myIp == null) return
-        set(theirIp, true)
-        Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to myIp))
-        Dbg.log("tdls", "TDLS on with ${p.name} for this send (faster in its last test)")
+    private fun plainKey(p: Peer) = "tdlsplain_${p.id}_${Beacon.wifiSsid()}"
+    /** The plain router was clearly faster with this device here (they were far apart): until Bluetooth sees them close. */
+    private fun plain(p: Peer) = !p.btNearby && prefs().getBoolean(plainKey(p), false)
+
+    /**
+     * v0.2.3: between two Android devices on the same router the direct link (TDLS) is simply on: one hop beats two
+     * when they're near each other, and if it isn't possible the data goes through the router as always. Asked for when
+     * the chat opens and again before a send.
+     */
+    fun on(p: Peer, why: String, force: Boolean = false) {
+        if (p.plat != "android" || !supported() || p.activeRoute != null || p.route != "router") return
+        val ip = p.control?.remoteIp ?: return
+        if (Proto.routeOf(ip) != "router" || (!force && now() - (lastOn[p.id] ?: 0L) < 20_000)) return
+        if (plain(p) && !force) { Dbg.log("tdls", "off with ${p.name} here: the plain router was faster"); return }
+        val mine = myIpNear(ip) ?: return
+        lastOn[p.id] = now()
+        set(ip, true); Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine))
+        Dbg.log("tdls", "direct link with ${p.name} asked for ($why)")
+    }
+    private fun myIpNear(ip: String): String? = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }.firstOrNull { Proto.net(it) == Proto.net(ip) }
+    } catch (_: Exception) { null }
+
+    /**
+     * A router transfer that stays slow with the devices far apart (not seen over Bluetooth): about 5 s without the
+     * direct link, once per transfer. The plain router stays only if it's more than 25 % faster.
+     */
+    fun checkFar(p: Peer, ev: TransferEvent) {
+        if (p.plat != "android" || !supported()) return
+        kotlin.concurrent.thread(isDaemon = true, name = "tdls-check") {
+            try {
+                val ip = p.control?.remoteIp ?: return@thread
+                val k = "tdlschk_${p.id}_${Beacon.wifiSsid()}"
+                if (plain(p) || now() - prefs().getLong(k, 0) < 7 * 86_400_000L) return@thread
+                var slow = 0
+                while (!ev.finished && slow < 15) {
+                    Thread.sleep(1000)
+                    if (ev.route != "router" || p.btNearby) return@thread
+                    slow = if (!ev.paused && ev.startMs > 0 && Pace.avg(ev, 5_000).let { it > 0 && it < 120 }) slow + 1 else 0
+                }
+                if (ev.finished || Mover.busy(ev.xfer)) return@thread
+                val with = Pace.avg(ev, 5_000); val mine = myIpNear(ip) ?: return@thread
+                set(ip, false); Core.send(p, Proto.obj("t" to "tdls", "on" to false, "ip" to mine))
+                Thread.sleep(7_000)
+                val without = Pace.avg(ev, 5_000)
+                val better = without > with * 1.25
+                Dbg.log("tdls", "far apart and slow: ${SpeedState.mb(with)} with the direct link, ${SpeedState.mb(without)} without: ${if (better) "off" else "back on"}")
+                prefs().edit().putLong(k, now()).putBoolean(plainKey(p), better).apply()
+                if (!better) { set(ip, true); Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine)) }
+            } catch (e: Throwable) { Dbg.log("tdls", e.toString()) }
+        }
     }
 }
 
@@ -642,6 +695,20 @@ object Battery {
  * Quiet mode (battery): the CPU and Wi-Fi locks only during transfers, tests and setups. After ~10 idle minutes with
  * Velox off screen: Bluetooth scans and adverts in low power, a discovery ping every 25 s, and no new links dialled.
  */
+object WifiLocks {
+    /** Set by the service: lets go of Velox's Wi-Fi locks at once. */
+    @Volatile var release: (() -> Unit)? = null
+    private val searching = java.util.concurrent.atomic.AtomicInteger()
+    /** Someone is looking for a network: no Wi-Fi lock now (it makes Android scan less while Velox is on screen). */
+    val off get() = searching.get() > 0
+
+    fun <T> letGo(why: String, block: () -> T): T {
+        if (searching.incrementAndGet() == 1) { Dbg.log("quiet", "Wi-Fi locks off while $why"); try { release?.invoke() } catch (_: Exception) {} }
+        try { return block() } finally { searching.decrementAndGet() }
+    }
+}
+
+/** Quiet mode: see above. */
 object Quiet {
     @Volatile var quiet = false
     @Volatile private var lastActive = now()

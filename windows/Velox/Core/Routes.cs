@@ -283,6 +283,8 @@ public static class Wlan
     {
         var cur = Current()?.Profile;
         if (!string.IsNullOrEmpty(cur) && !IsGroupProfile(cur)) { if (Settings.Get("home_wifi") != cur) Settings.Set("home_wifi", cur); return cur; }
+        // On a cable and not on Wi-Fi: it stays that way afterwards (its one radio is then free for hosting).
+        if (Lan.HasCable()) return null;
         var h = Settings.Get("home_wifi");
         return h.Length > 0 ? h : null;
     }
@@ -345,7 +347,8 @@ public static class Wlan
         var prof = ProfileName(ssid);
         if (DeleteProfile(prof)) Owned.Remove(prof);
         if (!rejoin) return;
-        var home = !string.IsNullOrEmpty(restoreProfile) && !IsGroupProfile(restoreProfile) ? restoreProfile : Settings.Get("home_wifi");
+        Lan.Clear();
+        var home = !string.IsNullOrEmpty(restoreProfile) && !IsGroupProfile(restoreProfile) ? restoreProfile : Lan.HasCable() ? "" : Settings.Get("home_wifi");
         if (string.IsNullOrEmpty(home)) return;
         // Reconnect, check, and try again if Windows didn't go back by itself.
         for (int attempt = 0; attempt < 3; attempt++)
@@ -354,8 +357,8 @@ public static class Wlan
             var end = Proto.NowMs() + 10_000;
             while (Proto.NowMs() < end)
             {
-                if (Current()?.Profile == home) { Node.Say($"Back on {home}"); return; }
-                Thread.Sleep(1000);
+                if (Current()?.Profile == home) { Lan.Clear(); Node.Say($"Back on {home}"); return; }
+                Thread.Sleep(300);
             }
         }
         Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
@@ -446,10 +449,14 @@ public static class Wlan
         catch { return ""; }
     }
 
-    public static bool WaitForIp(string prefix, int ms)
+    /// <summary>
+    /// Waits for this PC's address on a network it just joined and returns it (null: none). v0.2.3: the address itself,
+    /// never a list read a moment ago (an empty address made 4 of 6 PC ↔ PC sends fail), and with only a made-up
+    /// 169.254 address after 6 s the network is left and joined once more ([rejoin]), which asks for one again.
+    /// </summary>
+    public static string? WaitForIp(string prefix, int ms, Func<bool>? rejoin = null)
     {
-        var start = Proto.NowMs();
-        var end = start + ms;
+        var start = Proto.NowMs(); var end = start + ms; long selfSince = 0; bool again = false;
         while (Proto.NowMs() < end)
         {
             bool selfOnly = false;
@@ -460,16 +467,24 @@ public static class Wlan
                     {
                         if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                         var a = ua.Address.ToString();
-                        if (a.StartsWith(prefix)) return true;
-                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && a.StartsWith("169.254.")) selfOnly = true;
+                        if (a.StartsWith(prefix) && !(prefix == "192.168.137." && a == "192.168.137.1")) { Lan.Clear(); return a; }
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && ni.OperationalStatus == OperationalStatus.Up && a.StartsWith("169.254.")) selfOnly = true;
                     }
             }
             catch { }
-            // Windows gave the Wi-Fi a made-up address (169.254.x.x): the group didn't hand one out; stop waiting.
-            if (selfOnly && Proto.NowMs() - start > 12_000) { Dbg.Log("direct", "Wi-Fi has only a 169.254 address: no address from the group"); return false; }
-            Thread.Sleep(500);
+            if (!selfOnly) selfSince = 0; else if (selfSince == 0) selfSince = Proto.NowMs();
+            if (selfSince > 0 && Proto.NowMs() - selfSince > 6_000)
+            {
+                if (again || rejoin == null) { Dbg.Log("direct", "Wi-Fi has only a 169.254 address: nobody hands one out there"); LastError = "nobody handed this PC an address there"; return null; }
+                again = true; selfSince = 0; end = Math.Max(end, Proto.NowMs() + 15_000);
+                Dbg.Log("direct", "only a made-up address (169.254) after 6 s: leaving and joining once more");
+                try { Netsh("wlan disconnect"); } catch { }
+                Thread.Sleep(1200);
+                if (!rejoin()) return null;
+            }
+            Thread.Sleep(300);
         }
-        return false;
+        return null;
     }
 }
 
@@ -477,20 +492,51 @@ public static class Wlan
 public static class Hotspot
 {
     static NetworkOperatorTetheringManager? _mgr;
-    static (string ssid, string pass)? _orig;
-    static bool _reused;
-    /// <summary>The hotspot Velox started is on (not one you turned on yourself).</summary>
-    public static bool OursOn { get { try { return _mgr != null && !_reused && _mgr.TetheringOperationalState == TetheringOperationalState.On; } catch { return false; } } }
-    /// <summary>Windows' Mobile Hotspot is on (started by anyone).</summary>
-    public static bool AnyOn()
+    /// <summary>Starting, stopping and renaming never overlap (v0.2.3: a clean-up ran into the next start).</summary>
+    static readonly SemaphoreSlim Gate = new(1, 1);
+
+    /// <summary>
+    /// The name says whose hotspot it is: "Velox-…" is Velox's own and Velox closes it; any other name is yours, and
+    /// Velox leaves it on, with your name and password.
+    /// </summary>
+    static bool OurName(string ssid) => ssid.StartsWith("Velox-");
+
+    static NetworkOperatorTetheringManager? Mgr()
     {
+        if (_mgr != null) return _mgr;
         try
         {
-            var prof = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
-            if (prof == null) return false;
-            return NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof).TetheringOperationalState == TetheringOperationalState.On;
+            var prof = NetworkInformation.GetInternetConnectionProfile() ?? NetworkInformation.GetConnectionProfiles().FirstOrDefault(x => x.GetNetworkConnectivityLevel() != NetworkConnectivityLevel.None);
+            return prof == null ? null : NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof);
         }
-        catch { return false; }
+        catch { return null; }
+    }
+
+    /// <summary>The hotspot's address is there: it's really on, whatever Windows' settings page shows.</summary>
+    public static bool AddressUp() => Wlan.LocalIpIn("192.168.137.") == "192.168.137.1";
+    static bool Says() { try { return Mgr()?.TetheringOperationalState == TetheringOperationalState.On; } catch { return false; } }
+    /// <summary>Velox's own hotspot is on.</summary>
+    public static bool OursOn { get { try { return (Says() || AddressUp()) && OurName(Mgr()?.GetCurrentAccessPointConfiguration().Ssid ?? ""); } catch { return false; } } }
+    /// <summary>A Mobile Hotspot is on (started by anyone).</summary>
+    public static bool AnyOn() => Says() || AddressUp();
+    static void LogState(string when) => Dbg.Log("hotspot", $"{when}: Windows says {(Says() ? "on" : "off")}, its address is {(AddressUp() ? "there" : "gone")}");
+
+    /// <summary>
+    /// Ready for someone to join: the address 192.168.137.1 is there and Windows listens for address requests (UDP 67).
+    /// Telling the other device to join a second too early left it without an address. At most 5 s.
+    /// </summary>
+    static async Task Ready()
+    {
+        var t0 = Proto.NowMs(); bool addr = false, dhcp = false;
+        while (Proto.NowMs() - t0 < 5000)
+        {
+            addr = AddressUp();
+            try { dhcp = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(x => x.Port == 67); } catch { }
+            if (addr && dhcp) break;
+            await Task.Delay(150);
+        }
+        Lan.Clear();
+        Dbg.Log("hotspot", $"ready after {(Proto.NowMs() - t0) / 1000.0:0.0} s (address {(addr ? "yes" : "no")}, hands out addresses {(dhcp ? "yes" : "not seen")})");
     }
 
     public record Result(string? Error, string Ssid, string Pass, bool Reused, bool Restarted = false);
@@ -502,8 +548,8 @@ public static class Hotspot
     public static volatile Func<int>? PhoneBand;
 
     static string FailKey() => "hs5fail_" + (Wlan.Current()?.Profile ?? "cable");
-    /// <summary>5 GHz failed here lately (this PC, this router or cable): don't try it again for a week.</summary>
-    static bool Failed5Lately() => long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
+    /// <summary>5 GHz failed here lately (this PC, this router or cable): not tried again for a week, except in a test (a test tries everything).</summary>
+    static bool Failed5Lately() => !Race.Running && long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
 
     /// <summary>
     /// The hotspot's name and password are Windows' own (Settings → Mobile hotspot), never renamed: they're unique to
@@ -556,6 +602,20 @@ public static class Hotspot
     /// </summary>
     public static async Task<Result> StartAsync(string ssid, string pass, Action<string>? say = null)
     {
+        await Gate.WaitAsync();
+        try
+        {
+            LogState("before starting");
+            var res = await StartNow(say);
+            if (res.Error == null) await Ready();
+            return res;
+        }
+        finally { Gate.Release(); }
+    }
+
+    static async Task<Result> StartNow(Action<string>? say)
+    {
+        string ssid, pass;
         var bandHint = PhoneBand; PhoneBand = null;   // for this start only
         var mgr = await Manager(say);
         if (mgr == null) return new("Windows found no connection it can share. Mobile Hotspot needs the PC to be online (Wi-Fi or Ethernet).", "", "", false);
@@ -567,46 +627,38 @@ public static class Hotspot
         try { can5 = bandApi && cur.IsBandSupported(TetheringWiFiBand.FiveGigahertz); } catch { }
         bool is5 = false;
         try { is5 = bandApi && cur.Band == TetheringWiFiBand.FiveGigahertz; } catch { }
-        _orig = null;
-        // v0.2.1: a hotspot Velox started earlier (before a Bluetooth reconnect, say) is still Velox's: never "already on".
-        if (mgr.TetheringOperationalState == TetheringOperationalState.On && Settings.Get("hs_ours") == "1")
+        if (mgr.TetheringOperationalState == TetheringOperationalState.On && OurName(ssid))
         {
-            _reused = false;
-            Dbg.Log("hotspot", $"on, and Velox started it ({ssid})");
+            Dbg.Log("hotspot", $"on already, and it's Velox's own ({ssid})");
             return new(null, ssid, pass, false);
         }
         if (mgr.TetheringOperationalState == TetheringOperationalState.On)
         {
-            Settings.Set("hs_ours", "");
-            // Already on (turned on by hand): it stays on afterwards. 5 GHz comes first: if it isn't set to 5 GHz,
-            // restart it on 5 GHz (devices on it drop for a few seconds); if that fails, back to how it was.
-            _reused = true;
+            // Yours, turned on by hand: it stays on afterwards. But 5 GHz comes first: many people just turn it on and
+            // never see which band it uses, so Velox moves it there (devices on it drop for a few seconds); if that
+            // fails, back to how it was.
             if (is5 || !can5) { _origBand = null; Dbg.Log("hotspot", $"already on ({(is5 ? "5 GHz" : "this card can't host 5 GHz")})"); return new(null, ssid, pass, true); }
-            // Set to "Any": Windows doesn't say which band it chose. Ask the phone first; restart only for a real
-            // 2.4 GHz, and never where 5 GHz failed lately.
             int seen = 0;
             try { seen = bandHint?.Invoke() ?? 0; } catch { }
             if (seen >= 4900) { _origBand = null; Dbg.Log("hotspot", $"already on, and the phone sees 5 GHz ({seen} MHz): left as it is"); return new(null, ssid, pass, true); }
-            if (seen == 0) { _origBand = null; Dbg.Log("hotspot", "already on (band set to Any; the phone isn't on it yet): left as it is"); return new(null, ssid, pass, true); }
-            if (Failed5Lately()) { _origBand = null; say?.Invoke("Your hotspot is on 2.4 GHz; 5 GHz didn't work on this PC lately, so it stays as it is."); return new(null, ssid, pass, true); }
+            if (Failed5Lately()) { _origBand = null; say?.Invoke("Hotspot on 2.4 GHz (slow): 5 GHz didn't start on this PC lately."); return new(null, ssid, pass, true); }
             _origBand = cur.Band;
-            say?.Invoke("Your Mobile Hotspot runs on 2.4 GHz (the phone sees it there): restarting it on 5 GHz (about 3× faster)…");
+            Dbg.Log("hotspot", "your hotspot isn't set to 5 GHz: restarting it there");
             try { await mgr.StopTetheringAsync(); } catch { }
             await Task.Delay(1500);
             var r5 = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
-            if (r5.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "restarted on 5 GHz"); return new(null, ssid, pass, true, Restarted: true); }
+            if (r5.Status == TetheringOperationStatus.Success) { say?.Invoke("Your hotspot was on 2.4 GHz: moved to 5 GHz"); Settings.Set(FailKey(), ""); return new(null, ssid, pass, true, Restarted: true); }
             Dbg.Log("hotspot", $"5 GHz restart failed: {r5.Status}; back to the band it had");
             Settings.Set(FailKey(), Proto.NowMs().ToString());
             var back = await StartOn(mgr, _origBand ?? TetheringWiFiBand.Auto, bandApi);
-            if (back.Status == TetheringOperationStatus.Success) { say?.Invoke("5 GHz didn't start: the hotspot is back as it was (likely 2.4 GHz: slow)."); return new(null, ssid, pass, true); }
+            if (back.Status == TetheringOperationStatus.Success) { say?.Invoke("Hotspot on 2.4 GHz (slow): 5 GHz didn't start on this PC."); return new(null, ssid, pass, true); }
             return new(StartError(back), ssid, pass, true);
         }
-        _reused = false;
         _origBand = null;
         try { if (bandApi) _origBand = cur.Band; } catch { }
         // v0.2.1: Velox's own hotspot runs as "Velox-" + your hotspot's name, so a phone that saved your hotspot for
         // internet never hops onto Velox's by itself. Your name comes back when Velox turns it off.
-        if (!ssid.StartsWith("Velox-") && ssid.Length > 0)
+        if (!OurName(ssid) && ssid.Length > 0)
             try
             {
                 var nn = "Velox-" + ssid; if (System.Text.Encoding.UTF8.GetByteCount(nn) > 32) nn = nn[..Math.Min(nn.Length, 32)];
@@ -618,7 +670,6 @@ public static class Hotspot
             }
             catch (Exception e) { Dbg.Log("hotspot", "rename: " + e.Message); }
         else if (ssid.StartsWith("Velox-")) Dbg.Log("hotspot", $"this PC's hotspot is called {ssid} (an old Velox name): used as it is");
-        Settings.Set("hs_ours", "1");
         // A PC on a cable often has its Wi-Fi radio off: turn it on first (Windows asks the app, not the user).
         if (await WifiRadioOn(say)) await Task.Delay(1500);
         NetworkOperatorTetheringOperationResult r;
@@ -633,7 +684,7 @@ public static class Hotspot
                 await Task.Delay(2500);
                 r = await mgr.StartTetheringAsync();
             }
-            if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); return new(null, ssid, pass, false); }
+            if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); Settings.Set(FailKey(), ""); return new(null, ssid, pass, false); }
             Dbg.Log("hotspot", $"5 GHz: {r.Status} {r.AdditionalErrorMessage}".Trim());
             Settings.Set(FailKey(), Proto.NowMs().ToString());
             say?.Invoke("Windows wouldn't start the hotspot on 5 GHz; starting it with the band on Any (likely 2.4 GHz: slower)…");
@@ -823,20 +874,14 @@ public static class Hotspot
         return false;
     }
 
-    /// <summary>Puts your hotspot's own name back (after Velox ran it as "Velox-…"). Also on the next start after a crash.</summary>
-    public static async Task RestoreName(NetworkOperatorTetheringManager? mgr = null)
+    /// <summary>Puts your hotspot's own name back (after Velox ran it as "Velox-…"), only while it's off.</summary>
+    static async Task RestoreName(NetworkOperatorTetheringManager mgr)
     {
         var orig = Settings.Get("hs_orig_name");
         if (orig.Length == 0) return;
         try
         {
-            if (mgr == null)
-            {
-                var prof = Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
-                if (prof == null) return;
-                mgr = NetworkOperatorTetheringManager.CreateFromConnectionProfile(prof);
-                if (mgr.TetheringOperationalState == TetheringOperationalState.On) return;   // in use: next time
-            }
+            if (mgr.TetheringOperationalState == TetheringOperationalState.On) return;   // never while it runs
             var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Ssid = orig; await mgr.ConfigureAccessPointAsync(cfg);
             Settings.Set("hs_orig_name", "");
             Dbg.Log("hotspot", $"name put back: {orig}");
@@ -844,17 +889,50 @@ public static class Hotspot
         catch (Exception e) { Dbg.Log("hotspot", "name back: " + e.Message); }
     }
 
-    public static async Task StopAsync()
+    /// <summary>At every start: a Velox hotspot left on by a crash is closed, and your hotspot's name comes back.</summary>
+    public static async Task CleanStart()
     {
-        var mgr = _mgr;
-        if (mgr == null) return;
-        if (!_reused) try { await mgr.StopTetheringAsync(); } catch { }
-        if (!_reused) { Settings.Set("hs_ours", ""); await RestoreName(mgr); }
-        // Your band setting comes back (for a hotspot you turned on, it applies the next time it starts).
-        if (_origBand is { } b)
-            try { var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Band = b; await mgr.ConfigureAccessPointAsync(cfg); } catch { }
-        _mgr = null; _orig = null; _origBand = null;
+        LogState("at start");
+        if (OursOn) { Dbg.Log("hotspot", "a hotspot of Velox's was still on from before: closing it"); await StopAsync(); }
+        else { await Gate.WaitAsync(); try { if (Mgr() is { } m) await RestoreName(m); } finally { Gate.Release(); } }
     }
+
+    /// <summary>
+    /// Closes Velox's own hotspot and makes sure it's really gone. Yours stays on, unless [any]: you picked Router by
+    /// hand and nobody else is on it.
+    /// </summary>
+    public static async Task StopAsync(bool any = false)
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            var mgr = Mgr();
+            if (mgr == null) return;
+            string ssid = ""; try { ssid = mgr.GetCurrentAccessPointConfiguration().Ssid; } catch { }
+            bool on = Says() || AddressUp();
+            if (on && (OurName(ssid) || any))
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    try { await mgr.StopTetheringAsync(); } catch (Exception e) { Dbg.Log("hotspot", "stop: " + e.Message); }
+                    for (var end = Proto.NowMs() + 5000; Proto.NowMs() < end && (AddressUp() || Says());) await Task.Delay(150);
+                    if (!AddressUp() && !Says()) break;
+                    Dbg.Log("hotspot", "still on after stopping it: once more");
+                }
+                Lan.Clear();
+                LogState($"closed {ssid}");
+            }
+            await RestoreName(mgr);
+            // Your band setting comes back (for a hotspot you turned on, it applies the next time it starts).
+            if (_origBand is { } b)
+                try { var cfg = mgr.GetCurrentAccessPointConfiguration(); cfg.Band = b; await mgr.ConfigureAccessPointAsync(cfg); } catch { }
+            _mgr = null; _origBand = null;
+        }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary>How many devices are on the hotspot right now (0 if Windows doesn't say).</summary>
+    public static int Clients() { try { return (int)(Mgr()?.ClientCount ?? 0); } catch { return 0; } }
 }
 
 /// <summary>
@@ -870,7 +948,39 @@ public static class Race
     /// <summary>The device the running test is with (the panel belongs to the open chat).</summary>
     public static volatile Peer? TestPeer;
     /// <summary>The phone's own test with this PC ended (v0.2.1 test_end).</summary>
-    public static void RemoteEnded(Peer p) => Dbg.Log("test", $"{p.Name}: its test ended");
+    public static void RemoteEnded(Peer p)
+    {
+        if (RemoteWith == p.Id) { RemoteWith = null; Interlocked.Exchange(ref EtaAt, 0); }
+        JoinWait.Done(p, "its test ended"); Dbg.Log("test", $"{p.Name}: its test ended"); Node.Publish();
+    }
+
+    /// <summary>The device that runs a test with this PC right now (the row in the list fills with it), and when it last said something.</summary>
+    public static volatile string? RemoteWith; static long _remoteAt;
+    public static void RemoteLine(Peer p, string s, int left)
+    {
+        if (Running) return;
+        if (s.Contains(Logs.Divider + " Test ")) { RemoteWith = p.Id; Interlocked.Exchange(ref StartedAt, Proto.NowMs()); Interlocked.Exchange(ref EtaAt, 0); JoinWait.Done(p, "a new test starts"); }
+        if (RemoteWith != p.Id) return;
+        Interlocked.Exchange(ref _remoteAt, Proto.NowMs());
+        if (left > 0) Eta(left);
+    }
+    /// <summary>A test with [p] is going on, here or there. It also ends by itself: a lost "ended" message can't leave the row filling.</summary>
+    public static bool TestingWith(Peer p) => (Running && ReferenceEquals(TestPeer, p)) || (RemoteWith == p.Id && Proto.NowMs() - Interlocked.Read(ref _remoteAt) < 30_000);
+
+    /// <summary>Another PC tested with this one and sends the result: the same card here, and the same records.</summary>
+    public static void Shared(Peer p, JsonObject j)
+    {
+        RemoteEnded(p);
+        if (j["routes"] is not JsonArray a) return;
+        foreach (var o in a.OfType<JsonObject>())
+        {
+            var m = (JsonObject)o.DeepClone(); (m["up"], m["down"]) = (Proto.D(o, "down"), Proto.D(o, "up"));
+            RouteSwitch.SaveRace(p, m);
+        }
+        Mover.Forget(p);
+        SharedResult?.Invoke(p, j);
+    }
+    public static event Action<Peer, JsonObject>? SharedResult;
     public static bool Running => Volatile.Read(ref _running) == 1;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
@@ -932,13 +1042,34 @@ public static class Race
     }
     public static readonly string[] All = { "router", "direct", "hotspot" };
 
+    /// <summary>About when the running test will be done ("about N min left", and the filling row).</summary>
+    public static long EtaAt, StartedAt;
+    public static void Eta(int secs) => Interlocked.Exchange(ref EtaAt, Proto.NowMs() + secs * 1000L);
+    public static string LeftText { get { long e = Interlocked.Read(ref EtaAt); if (e == 0) return ""; long s = Math.Max(0, (e - Proto.NowMs()) / 1000); return s < 45 ? "nearly done" : $"about {(s + 30) / 60} min left"; } }
+    /// <summary>How far the running test is, 0 to 1, by the time it usually takes.</summary>
+    public static double Part { get { long now = Proto.NowMs(), a = Math.Max(0, now - Interlocked.Read(ref StartedAt)), l = Math.Max(4000, Interlocked.Read(ref EtaAt) - now); return Math.Clamp((double)a / (a + l), 0, 0.97); } }
+
+    static int _lineNo;
+    static readonly string LineRun = Guid.NewGuid().ToString("N")[..8];
+    /// <summary>In order, numbered, and kept while the other device can't be reached: a line, or a message that must come after them.</summary>
+    static void Queue(Peer p, JsonObject j)
+    {
+        lock (p.PendingLines)
+        {
+            if (p.PendingLines.IsEmpty && Node.Send(p, (JsonObject)j.DeepClone())) return;
+            j["late"] = true; p.PendingLines.Enqueue(j.ToJsonString());
+        }
+    }
+
     static void Progress(Peer p, string s)
     {
         Budget.Progress();
         Node.Say(s);
         // The phone shows the same log live; lines it can't get right now (the PC is switching networks) are kept
         // and sent in order when it's back, so both logs end up the same.
-        if (!p.PendingLines.IsEmpty || !Node.Send(p, Proto.Obj(("t", "race_progress"), ("text", s)))) p.PendingLines.Enqueue(s);
+        var j = Proto.Obj(("t", "race_progress"), ("text", s), ("no", Interlocked.Increment(ref _lineNo)), ("run", LineRun));
+        if (Interlocked.Read(ref EtaAt) > 0) j["left"] = Math.Max(1, (Interlocked.Read(ref EtaAt) - Proto.NowMs()) / 1000);
+        Queue(p, j);
     }
 
     static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0, string state = "") =>
@@ -977,6 +1108,9 @@ public static class Race
         var link = Wlan.Current()?.RxMbps ?? 0;
         var top = Math.Max(r.up, r.down);
         bool cable = Lan.HasCable();
+        // A cable's own speed is a limit too, on either PC (v0.2.3: 13.8 MB/s "over" a 100 Mbit/s cable).
+        long wire = route != "router" ? 0 : new[] { cable && Wlan.Current() == null ? Lan.All().Where(a => a.Wired).Max(a => a.Mbps) : 0, p.CableMbps }.Where(m => m > 0).DefaultIfEmpty(0).Min();
+        if (wire > 0 && top > wire * 1.05) { Dbg.Log("test", $"counted {Fmt.MB(top)} on a {wire} Mbit/s cable: set to what the cable can carry"); r = (Math.Min(r.up, wire * 0.97), Math.Min(r.down, wire * 0.97), r.streams); top = Math.Max(r.up, r.down); }
         if ((route == "router" && link > 0 && !cable && top > link * 1.2) || top > 8000)
         {
             ThrownOut = route == "router" && link > 0 && !cable ? $"impossible result thrown out ({Fmt.N(top / 8)} MB/s on a {Fmt.N(link / 8.0)} MB/s link)" : $"impossible result thrown out ({Fmt.N(top / 8)} MB/s; over 1000 MB/s isn't possible here)";
@@ -1005,7 +1139,7 @@ public static class Race
         // Always 8 streams in a quick test (old "best" counts were often noise). A few seconds each way, so the
         // result is the steady speed. A link that gives nothing is dead and skipped.
         int first = 8;
-        int secs0 = _sprint ? 2 : route == "router" ? 3 : 4;
+        int secs0 = _sprint || deep ? 2 : route == "router" ? 3 : 4;    // a deep test's first round only warms the link up
         // Warm-up, not counted: a new link starts slow (Wi-Fi rate, Windows settling in, TCP ramp-up).
         if (route != "router" && Speed.Upload(ip, 1, first) <= 0 && Budget.Active)
         {
@@ -1029,7 +1163,12 @@ public static class Race
         // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
         Progress(p, $"{Label(route)} · warming up: up {Fmt.MB(u0)} / down {Fmt.MB(d0)}");
         // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
-        if (Math.Max(u0, d0) < 120) { Progress(p, $"{Label(route)}: a slow link, so one round is enough"); return (bu, bd, first); }
+        if (Math.Max(u0, d0) < 120)
+        {
+            Progress(p, $"{Label(route)}: a slow link, so one full round is enough");
+            double us = Speed.Upload(ip, 4, first), ds = Speed.Download(ip, 4, first);
+            return us > 0 || ds > 0 ? (us, ds, first) : (bu, bd, first);
+        }
         // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link; a wired
         // PC counts as strong); the weaker device decides. Otherwise 8, measured twice. Order 8 → 16 → 16 → 8 so a
         // slide over time hits both alike; 16 is kept only if it wins by more than 5%.
@@ -1069,10 +1208,10 @@ public static class Race
     /// <summary>Quick tests (Auto's own, before a big job) end within this.</summary>
     public const int LimitMs = 90_000;
     /// <summary>
-    /// v0.2.0 deep test (every test someone starts): aims to finish, waits while progress shows, gives up after ~20 s
-    /// with nothing happening. Typically 3–4 minutes; a hidden 6-minute safety net.
+    /// The deep test (every test someone starts): aims to finish, waits while progress shows, gives up after ~20 s
+    /// with nothing happening. About 2 minutes; a hidden 10-minute safety net (everything is tried).
     /// </summary>
-    public const int DeepMs = 360_000, IdleMs = 20_000;
+    public const int DeepMs = 600_000, IdleMs = 20_000;
 
     public static void Run(Peer p) => Run(p, null, false);
 
@@ -1089,11 +1228,14 @@ public static class Race
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
-        LabelPeer = p; TestPeer = p;
+        LabelPeer = p; TestPeer = p; JoinWait.Done(p, "a new test starts");
+        Interlocked.Exchange(ref StartedAt, Proto.NowMs());
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
+        Eta((want.Contains("router") ? 35 : 0) + (want.Contains("direct") ? 45 : 0) + (want.Contains("hotspot") ? 45 : 0));
+        AskedHands.Clear();
         var routes = new JsonArray();
         var started = Proto.NowMs();
         bool own = !Budget.Active;
@@ -1106,11 +1248,6 @@ public static class Race
             if (p.Plat == "windows") { PcPc.RunTest(p, want, routes, msg => Progress(p, msg)); return; }
             if (p.Plat != "android") { Progress(p, "Hotspot and Wi-Fi Direct tests are between this PC and an Android phone."); return; }
             if (Node.ActiveBulk > 0) { Progress(p, "A transfer is running; test again when it ends."); return; }
-            if (p.ManualRoute != null && p.ActiveRoute != null)
-            {
-                Progress(p, $"A route is set by hand ({Label(p.ActiveRoute)}). Test it with \"Current link\", or set the route to Auto first.");
-                return;
-            }
             CleanSlate(p, want.Contains("direct"));
             if (p.ViaItsHotspot)
             {
@@ -1151,13 +1288,6 @@ public static class Race
                 BtRace(p, want, deep, routes);
                 return;
             }
-            if (p.ActiveRoute != null)
-            {
-                Progress(p, p.ManualRoute != null
-                    ? $"A route is set by hand ({Label(p.ActiveRoute)}). Test it with \"Current link\", or set the route to Auto first."
-                    : $"A transfer is on {Label(p.ActiveRoute)} right now; test again when it ends (or use \"Current link\").");
-                return;
-            }
             if (Node.ActiveBulk > 0) { Progress(p, "A transfer is running; test again when it ends."); return; }
             int total = want.Count, k = 0;
             ChannelLines(p);
@@ -1170,7 +1300,10 @@ public static class Race
                 {
                     double rtt = Speed.TcpRttMs(ip);
                     var (up, down, n) = Measure(p, "router", ip, deep);
-                    var rr = Measured("router", up, down, rtt, Wlan.Current()?.Profile ?? "", n);
+                    var via = "";
+                    if (up > 0 || down > 0) (up, down, via) = TryTdls(p, ip, up, down);
+                    var rr = Measured("router", up, down, rtt, string.Join(" · ", new[] { Wlan.Current()?.Profile ?? "", via, SlowCable() }.Where(x => x.Length > 0)), n);
+                    if (SlowCable() is { Length: > 0 } sc) Progress(p, sc);
                     routes.Add(rr);
                     SayResult(p, rr, want.Contains("direct") ? " · going on to Wi-Fi Direct" : want.Contains("hotspot") ? " · going on to the hotspot" : "");
                 }
@@ -1187,8 +1320,9 @@ public static class Race
             if (want.Contains("direct"))
             {
                 Progress(p, $"Route {++k}/{total}: Wi-Fi Direct…{(Lan.All().Any(a => a.Wired) ? "" : " (the PC goes offline for a moment)")}");
+                Eta(45 + (want.Contains("hotspot") ? 45 : 0));
                 var de = Leg("direct", deep, () => Direct(p, deep));
-                routes.Add(de);
+                de["host"] = p.Name; routes.Add(de);
                 if (!Proto.B(de, "ok") && Proto.S(de, "note") is not ("not in time" or "nothing happened for 20 s")) SayResult(p, de, want.Contains("hotspot") ? " · going on to the hotspot" : "");
                 Budget.Check();
                 Node.AwaitControl(p, 10_000);
@@ -1199,11 +1333,16 @@ public static class Race
                 // Let the phone settle back on the router after Wi-Fi Direct.
                 if (want.Contains("direct")) { Node.AwaitControl(p, 10_000); Budget.Sleep(1000); }
                 Budget.Check();
-                routes.Add(Leg("hotspot", deep, () => HotspotRoute(p, deep)));
+                Eta(45);
+                var he = Leg("hotspot", deep, () => HotspotRoute(p, deep));
+                he["host"] = Node.MyName;
+                // The other way round is the phone's Wi-Fi Direct group, which this PC joins as ordinary Wi-Fi: one link.
+                if (want.Contains("direct")) { Progress(p, $"Hotspot · {p.Name} hosts: the same link as Wi-Fi Direct, measured once"); he["same"] = p.Name; }
+                routes.Add(he);
                 Node.AwaitControl(p, 10_000);
             }
         }
-        catch (OutOfTimeException e) { Progress(p, e.Message switch { "stopped" => "Stopped.", "stalled" => "Nothing happened for 20 s: the test ended", _ => deep ? "The test reached its 6-minute safety limit" : "Time limit reached (90 s)" }); }
+        catch (OutOfTimeException e) { Progress(p, e.Message switch { "stopped" => "Stopped.", "stalled" => "Nothing happened for 20 s: the test ended", _ => deep ? "The test reached its 10-minute safety limit" : "Time limit reached (90 s)" }); }
         catch (Exception e) { Progress(p, "Test error: " + e.Message); }
         finally
         {
@@ -1228,7 +1367,7 @@ public static class Race
                 }
             }
             // "a" measured and sent "up" to "b" (the same text on both devices: one shared result).
-            var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", winner), ("streams", streams),
+            var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", winner), ("streams", streams),
                 ("secs", (Proto.NowMs() - started) / 1000), ("a", Node.MyName), ("b", p.Name));
             if (_btMode && routes.Count > 0)
             {
@@ -1250,8 +1389,10 @@ public static class Race
                 // as soon as it's back (it hung ~1 min on "No result in time" before).
                 var copy = (JsonObject)result.DeepClone();
                 var pp = p;
-                if (!Node.Send(p, (JsonObject)copy.DeepClone()))
-                    Node.Bg(() => { if (Node.AwaitControl(pp, 30_000)) Node.Send(pp, copy); else Node.SendAny(pp, copy); Dbg.Log("test", "result sent again after reconnecting"); }, "result-again");
+                // Behind the last lines, in the same queue: it can't get there before them, or get lost (v0.2.3).
+                copy["mid"] = Guid.NewGuid().ToString("N")[..8];
+                Queue(p, (JsonObject)copy.DeepClone());
+                Node.Bg(() => { Thread.Sleep(6000); if (Node.AwaitControl(pp, 30_000)) Node.Send(pp, copy); }, "result-again");
                 var keep = (JsonObject)result.DeepClone(); keep["at"] = Proto.NowMs();
                 Settings.Set("lastrace_" + p.Id, keep.ToJsonString());
                 var saved = (JsonObject)result.DeepClone();
@@ -1259,6 +1400,10 @@ public static class Race
                 Speed.Save(saved);
                 Finished?.Invoke(result);
                 Node.Send(p, RouteSwitch.TableMsg(p));
+                // Joined by hand: the phone stays on this PC's hotspot, Velox can't move it. With it closed it goes home by itself;
+                // on a hotspot of yours, say so.
+                if (AskedHands.ContainsKey(p.Id) && Hotspot.AnyOn() && !Hotspot.OursOn)
+                    p.Add(new InfoItem($"{p.Name} is still on {Node.MyName}'s hotspot, joined by hand. Put it back on your own Wi-Fi in its Wi-Fi settings."));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
                     routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : $"Route race: {Label(winner)} was fastest"));
                 // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
@@ -1270,7 +1415,8 @@ public static class Race
                     try { Hotspot.StopAsync().Wait(6000); } catch { }
                 }
             }
-            Node.SendAny(p, Proto.Obj(("t", "test_end")));
+            Queue(p, Proto.Obj(("t", "test_end"), ("mid", Guid.NewGuid().ToString("N")[..8])));
+            Mover.Forget(p); Interlocked.Exchange(ref EtaAt, 0);
             TestPeer = null;
             Interlocked.Exchange(ref _running, 0);
         }
@@ -1398,10 +1544,13 @@ public static class Race
         var closed = new List<string>();
         try
         {
-            if (p.ActiveRoute != null && p.ManualRoute == null) { closed.Add(Label(p.ActiveRoute) + " link"); RouteSwitch.Deactivate(p); }
+            if (p.ActiveRoute != null) { closed.Add(Label(p.ActiveRoute) + " link"); RouteSwitch.Deactivate(p); }
             if (Hotspot.OursOn) { Hotspot.StopAsync().Wait(6000); closed.Add("PC hotspot"); }
             else if (direct && Hotspot.AnyOn())
+            {
                 Progress(p, "Your Windows Mobile Hotspot is on: it shares this PC's one Wi-Fi radio and slows Wi-Fi Direct. Turn it off for full speed.");
+                _hint = $"{Node.MyName}'s own hotspot was on during this test: it shares the Wi-Fi radio and slows Wi-Fi Direct";
+            }
             if (p.Control != null)
             {
                 var t = Node.Expect("clean:" + p.Id);
@@ -1436,7 +1585,7 @@ public static class Race
         bool ok = up > 0 || down > 0;
         if (ok && n > 0) Settings.SetInt($"bs2_{p.Id}_{r}", n);
         var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
-        var result = Proto.Obj(("t", "race_result"), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
+        var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
             ("secs", (Proto.NowMs() - started) / 1000));
         if (ok) result["verdict"] = $"Current link ({Label(r)}): {Fmt.N(Math.Min(up, down) / 8)} MB/s";
         Node.Send(p, (JsonObject)result.DeepClone());
@@ -1480,9 +1629,9 @@ public static class Race
             Proto.Learn(gip, "direct");
             // Windows can take 20 s or more to get an address on the group (seen in the logs): wait up to 30 s.
             var t0 = Proto.NowMs();
-            bool gotIp = false;
-            for (int w = 0; w < 30_000 && !Budget.Stopped && !gotIp; w += 5000) { Budget.Progress(); gotIp = Wlan.WaitForIp(Proto.Net(gip), Math.Min(5000, Budget.Cap(5000))); }
-            if (!gotIp) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : "no address on the direct link"); }
+            string? gotIp;
+            using (var beat = new Timer(_ => Budget.Progress(), null, 1000, 1000)) gotIp = Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000), () => Wlan.Join(ssid, pass));
+            if (gotIp == null) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : "nobody handed this PC an address on it"); }
             Dbg.Log("direct", $"address after {(Proto.NowMs() - t0) / 1000.0:0.0} s; adapters: {Wlan.Addresses()}");
             Budget.Sleep(800);
             double rtt = Speed.TcpRttMs(gip);
@@ -1499,6 +1648,97 @@ public static class Race
             // v0.2.1: the group's own address fails when this PC never joined: tell the phone over the normal connection too.
             Node.SendAny(p, Proto.Obj(("t", "p2p_end")));
         }
+    }
+
+    /// <summary>The phone's user joined by hand in this test (it stays on the hotspot afterwards: said at the end).</summary>
+    static readonly ConcurrentDictionary<string, byte> AskedHands = new();
+
+    static string _hint = "";
+    static string SlowCable()
+    {
+        var c = Lan.All().Where(a => a.Wired).OrderByDescending(a => a.Mbps).FirstOrDefault();
+        return c != null && Wlan.Current() == null && c.Mbps is > 0 and <= 100 ? "Slow cable: 100 Mbit/s" : "";
+    }
+
+    // ---------------- a direct link over the router's network (TDLS), asked for by the phone ----------------
+    /// <summary>Once per start, for the log: what Windows says this Wi-Fi card can do with a second connection at the same time.</summary>
+    public static void LogSecondWifi() => Node.Bg(() =>
+    {
+        try
+        {
+            Thread.Sleep(20_000);
+            using var q = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("netsh", "wlan show wirelesscapabilities") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
+            var t = q?.StandardOutput.ReadToEnd() ?? "";
+            var l = t.Split('\n').Select(x => x.Trim()).Where(x => x.Contains("STA", StringComparison.Ordinal) || x.Contains("Dual", StringComparison.OrdinalIgnoreCase) || x.Contains("P2P", StringComparison.Ordinal) || x.Contains("TDLS", StringComparison.OrdinalIgnoreCase)).Take(12).ToList();
+            Dbg.Log("wifi", $"{CardAndDriver()}{(l.Count > 0 ? ": " + string.Join(" · ", l) : "")}");
+        }
+        catch (Exception e) { Dbg.Log("wifi", "card: " + e.Message); }
+    }, "wifi-caps");
+
+    /// <summary>This PC's Wi-Fi card and its driver version: what was found out about TDLS belongs to them.</summary>
+    static string CardAndDriver()
+    {
+        try
+        {
+            var ni = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && !n.Description.Contains("Virtual"));
+            if (ni == null) return "";
+            using var cls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}");
+            foreach (var k in cls?.GetSubKeyNames() ?? Array.Empty<string>())
+                try { using var s = cls!.OpenSubKey(k); if (s?.GetValue("DriverDesc") as string is { } d && ni.Description.StartsWith(d)) return $"{d}, driver {s.GetValue("DriverVersion")}"; } catch { }
+            return ni.Description;
+        }
+        catch { return ""; }
+    }
+
+    static string? MyRouterIp(string phone) => Lan.All().FirstOrDefault(a => a.Net == Proto.Net(phone))?.Ip;
+
+    /// <summary>
+    /// The phone asks its Wi-Fi for a direct link to this PC on the router's network; whether this PC's driver answers
+    /// isn't written down anywhere, so the test finds out. Kept for files only when it's clearly faster.
+    /// </summary>
+    static (double up, double down, string via) TryTdls(Peer p, string ip, double up, double down)
+    {
+        var card = CardAndDriver();
+        if (Lan.HasCable() || card.Length == 0 || p.Plat != "android" || MyRouterIp(ip) is not { } mine) return (up, down, "");
+        Progress(p, "Router: asking the phone for a direct link to this PC (TDLS)…");
+        var t = Node.Expect("tdls:" + p.Id);
+        Node.Send(p, Proto.Obj(("t", "tdls"), ("on", true), ("ip", mine), ("say", true)));
+        var a = Node.Await("tdls:" + p.Id, t, 3000);
+        if (a == null || !Proto.B(a, "ok")) { Progress(p, $"Router: {(a == null ? $"{p.Name} didn't answer" : $"{p.Name}'s Wi-Fi doesn't support it")}"); return (up, down, ""); }
+        Budget.Sleep(3000);
+        var (u2, d2, _) = Measure(p, "router", ip, false);
+        double before = FastMetric.Score(up, down), after = FastMetric.Score(u2, d2);
+        bool works = after > before * 1.25;
+        Dbg.Log("tdls", $"{card}: {Fmt.MB(before)} through the router, {Fmt.MB(after)} after asking for a direct link: {(works ? "it works" : "no direct link")}");
+        Settings.Set("tdls_" + p.Id, (works ? "yes|" : "no|") + card);
+        if (works) { Progress(p, $"Router: a direct link works with this PC ({Fmt.MB(after)} against {Fmt.MB(before)}): used for files from now on"); return (u2, d2, "direct (TDLS)"); }
+        Node.Send(p, Proto.Obj(("t", "tdls"), ("on", false), ("ip", mine)));
+        Progress(p, "Router: no direct link with this PC: through the router, as before");
+        return (up, down, "");
+    }
+
+    /// <summary>The chat with a phone is open and the test showed a direct link works with this PC: on, so it's up by the time a file is picked.</summary>
+    public static void TdlsOpen(Peer p) => Task.Run(() =>
+    {
+        if (p.Plat == "android" && p.Route == "router" && Settings.Get("tdls_" + p.Id) == "yes|" + CardAndDriver() && p.Ip is { } ip && MyRouterIp(ip) is { } mine)
+            Node.Send(p, Proto.Obj(("t", "tdls"), ("on", true), ("ip", mine)));
+    });
+
+    /// <summary>A file over the router with a phone: the direct link on, when the test showed it works; off again if it makes things worse.</summary>
+    public static void TdlsFor(Peer p, TransferItem ev)
+    {
+        if (p.Plat != "android" || ev.Route != "router" || Settings.Get("tdls_" + p.Id) != "yes|" + CardAndDriver() || p.Ip is not { } ip || MyRouterIp(ip) is not { } mine) return;
+        Node.Send(p, Proto.Obj(("t", "tdls"), ("on", true), ("ip", mine)));
+        double usual = RouteSwitch.Summary(p).FirstOrDefault(x => x.route == "router").mbps;
+        Node.Bg(() =>
+        {
+            for (int i = 0; i < 12 && !ev.Finished; i++) Thread.Sleep(1000);
+            double v = Pace.Avg(ev, 5000);
+            if (ev.Finished || ev.Paused || ev.Route != "router" || v <= 0 || v >= usual / 2) return;
+            Dbg.Log("tdls", $"{Fmt.MB(v)} with the direct link, {Fmt.MB(usual)} usual: switched off");
+            Node.Send(p, Proto.Obj(("t", "tdls"), ("on", false), ("ip", mine)));
+            Settings.Set("tdls_" + p.Id, "no|" + CardAndDriver());
+        }, "tdls-guard");
     }
 
     /// <summary>Stops and starts the hotspot again (the phone couldn't see it on the air).</summary>
@@ -1558,8 +1798,7 @@ public static class Race
         if (err != null) { Hotspot.StopAsync().GetAwaiter().GetResult(); return Entry("hotspot", false, note: err); }
         try
         {
-            Budget.Sleep(800);
-            if (!Node.AwaitControl(p, 10_000)) return Entry("hotspot", false, note: "phone not connected");
+            if (!Node.AwaitControl(p, 20_000)) return Entry("hotspot", false, note: "not tried: the devices weren't connected yet", state: "skipped");
             JsonObject? r = null;
             for (int attempt = 0; attempt < 2; attempt++)
             {
@@ -1573,7 +1812,7 @@ public static class Race
                 while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped)
                 {
                     // The phone's join pop-up is open: no limit at all (only Skip or Stop end it).
-                    if (JoinWait.PeerId == p.Id) until = Proto.NowMs() + 150_000;
+                    if (JoinWait.PeerId == p.Id) { until = Proto.NowMs() + 150_000; AskedHands[p.Id] = 0; }
                     if (p.Control != null || Proto.NowMs() - t1 < 60_000 || JoinWait.PeerId == p.Id) Budget.Progress();
                     t.Task.Wait(1000);
                 }
@@ -1590,7 +1829,9 @@ public static class Race
                 break;
             }
             if (r == null || !Proto.B(r, "ok")) return Entry("hotspot", false, note: r == null ? "failed" : Proto.S(r, "reason", "failed"));
-            Progress(p, $"Hotspot: up {Fmt.MB(Proto.D(r, "up"))} / down {Fmt.MB(Proto.D(r, "down"))}");
+            // The phone measured this one, so its "up" is the phone → this PC: turned round here, like every other route (v0.2.3).
+            double hup = Proto.D(r, "down"), hdown = Proto.D(r, "up");
+            Progress(p, $"Hotspot: up {Fmt.MB(hup)} / down {Fmt.MB(hdown)}");
             var notes = new List<string>();
             if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
             // This PC keeps the router and serves the hotspot on one radio: different channels make it hop.
@@ -1603,7 +1844,7 @@ public static class Race
                 notes.Add(ph); Progress(p, "Hotspot: " + ph + "; long transfers can be slower than this test");
             }
             if (Proto.B(r, "keptWifi")) notes.Add("phone kept its Wi-Fi internet");
-            return Entry("hotspot", true, Proto.D(r, "up"), Proto.D(r, "down"), Proto.D(r, "rtt", -1), string.Join(" · ", notes), Proto.I(r, "streams"));
+            return Entry("hotspot", true, hup, hdown, Proto.D(r, "rtt", -1), string.Join(" · ", notes), Proto.I(r, "streams"));
         }
         finally { Hotspot.StopAsync().GetAwaiter().GetResult(); }
     }
@@ -1767,180 +2008,48 @@ public static class RouteSwitch
         }
     }
 
-    record Cand(string Route, double Score, bool Trial);
-
-    /// <summary>The router's speed now: saved if under an hour old, otherwise a 2 s check.</summary>
-    static double RouterNow(Peer p, bool sending)
-    {
-        var r = Load(RouterKey(p));
-        if (r.Count > 0 && Proto.NowMs() - Proto.L(r, "at") < RouterFreshMs)
-        {
-            var (du, dd) = Dirs(p, "router");
-            var d = sending ? du : dd;
-            return d > 0 ? d : Proto.D(r, "score");
-        }
-        var ip = p.Ip;
-        if (ip == null || Proto.RouteOf(ip) != "router") return 0;
-        double v = sending ? Speed.Upload(ip, 2, 4) : Speed.Download(ip, 2, 4);
-        if (v > 0) SaveRouter(p, v);
-        return v;
-    }
-
-    static List<Cand> Candidates(Peer p, bool? sending = null)
-    {
-        var all = Load("rs_" + p.Id);
-        var list = new List<Cand>();
-        foreach (var route in new[] { "hotspot", "direct" })
-        {
-            if (all[route] is not JsonObject o || !Proto.B(o, "everOk")) continue;
-            if (route == "direct" && !Wlan.HasWifi()) continue;
-            // Auto never turns your Wi-Fi back on: with it switched off, only the router is left.
-            if (Hotspot.RadioOff()) continue;
-            // The hotspot has to earn its place: only if its last attempt with this device worked (a test or a
-            // switch). One failed switch benches it until a test succeeds again (some phones can't find it).
-            if (route == "hotspot" && !Proto.B(o, "ok")) { Dbg.Log("route", $"hotspot benched for {p.Name} (its last attempt failed)"); continue; }
-            bool fresh = Proto.NowMs() - Proto.L(o, "at") < DirectFreshMs;
-            bool good = Proto.B(o, "ok") && Proto.D(o, "score") >= SlowMbps && fresh;
-            double score = good ? Proto.D(o, "score") : Math.Max(Proto.D(o, "lastOk"), Proto.D(o, "score"));
-            // By direction (v0.1.22+ records): this PC sending uses PC → phone, receiving uses phone → PC, each the
-            // average of the last 3 results, so one unlucky run can't flip the choice.
-            if (good)
-            {
-                // "Fastest" as set in Speed tests: Highest speed = this transfer's direction; Most stable = the
-                // slower direction; Average = the mean. Each from the average of the last 3 results.
-                var (du, dd) = Dirs(p, route);
-                if (du > 0 && dd > 0)
-                    score = FastMetric.Mode == "max" ? (sending == false ? dd : du) : FastMetric.Score(du, dd);
-            }
-            if (score <= 0) continue;
-            list.Add(new Cand(route, score, !good));
-        }
-        return list;
-    }
-
-    /// <summary>Which routes to try, in order (empty = stay on the router).</summary>
-    static List<Cand> Decide(Peer p, long bytes, bool sending, out string why)
-    {
-        why = "";
-        var cands = Candidates(p, sending);
-        if (cands.Count == 0)
-        {
-            // No record for this pair yet: big jobs try Wi-Fi Direct (the transfer itself becomes the measurement).
-            var rec = Load("rs_" + p.Id)["direct"] as JsonObject;
-            bool failedLately = rec != null && !Proto.B(rec, "ok") && Proto.NowMs() - Proto.L(rec, "at") < 86_400_000L;
-            if (bytes >= (200L << 20) && Wlan.HasWifi() && !Hotspot.RadioOff() && !failedLately)
-            { why = "no record for this phone yet: trying Wi-Fi Direct"; return new() { new Cand("direct", 0, true) }; }
-            why = "no hotspot or Wi-Fi Direct result yet for this phone";
-            return new();
-        }
-        double router = RouterNow(p, sending);
-        double Secs(double mbps) => mbps <= 0 ? double.MaxValue : bytes * 8.0 / (mbps * 1_000_000);
-        double routerSecs = Secs(router);
-        var timed = cands.Select(c => (c, t: Secs(c.Score) + SwitchCost[c.Route])).OrderBy(x => x.t).ToList();
-        var best = timed[0];
-        // The fastest measured route wins (no "prefer the hotspot" rule any more). Close results (within 10%) go
-        // to Wi-Fi Direct: on the router's channel, and Windows joins it at once.
-        if (best.c.Route == "hotspot")
-        {
-            var dir = timed.FirstOrDefault(x => x.c.Route == "direct");
-            if (dir.c != null && best.c.Score <= dir.c.Score * 1.10) best = dir;
-        }
-        if (best.t + 5 >= routerSecs)
-        {
-            why = $"not worth switching for {Fmt.Size(bytes)} (router ~{Fmt.N(router / 8)} MB/s)";
-            return new();
-        }
-        var order = new List<Cand> { best.c };
-        // Fall back to the other route only if it also saves time.
-        foreach (var x in timed) if (x.c != best.c && x.t + 5 < routerSecs) order.Add(x.c);
-        why = $"router ~{Fmt.N(router / 8)} MB/s now";
-        return order;
-    }
-
-    /// <summary>Before this PC sends a job (after duplicates are known). True if a faster route is now active.</summary>
-    public static bool Prepare(Peer p, long bytes, bool sending)
-    {
-        // Another PC: the PC ↔ PC hotspot route (v0.2.0); phones keep everything below.
-        if (p.Plat == "windows") return sending && PcPc.Prepare(p, bytes);
-        if (p.ManualRoute != null && p.Plat == "android")
-        {
-            // The golden rule: the route you picked is set up before every transfer, through any connection.
-            bool build = true;
-            for (int asks = 0; ; asks++)
-            {
-                if (build && RouteAsk.BuildLive(p, sending)) return p.ActiveRoute != null;
-                // Skipped while this PC's Wi-Fi was off: the route became Router (chosen).
-                if (p.ManualRoute == "router") return false;
-                if (asks >= 8) throw new OperationCanceledException("the route you picked couldn't be set up");
-                var choice = RouteAsk.AskHere(p, p.ManualRoute ?? "router", bytes);
-                switch (RouteAsk.Apply(p, choice, sending))
-                {
-                    case "up": return true;
-                    case "router": return false;
-                    case "retry": build = true; break;
-                    default: build = false; break;      // that choice failed too: ask again
-                }
-            }
-        }
-        if (p.ManualRoute != null) { Busy(p); return p.ActiveRoute != null; }
-        if (!Enabled || p.Plat != "android" || bytes < (64L << 20)) return false;
-        if (p.ActiveRoute != null) { Busy(p); return true; }
-        // On the phone's own hotspot already: a direct link that keeps the PC online. Nothing to switch to.
-        if (p.ViaItsHotspot) { Dbg.Log("route", $"on {p.Name}'s own hotspot: staying"); return false; }
-        // No test before a transfer any more (v0.1.22): it could leave the job stuck at "Queued". The transfer itself
-        // is the measurement; a slow one offers a speed test in its card.
-        List<Cand> order;
-        lock (Lock)
-        {
-            if (p.ActiveRoute != null) return true;
-            order = Decide(p, bytes, sending, out var why);
-            if (order.Count == 0) { if (bytes >= (500L << 20) && why.Length > 0) Node.Say("Staying on the router: " + why); return false; }
-        }
-        // Each route with a countdown card; Skip goes to the next one (then the router).
-        foreach (var c in order)
-        {
-            bool up = RouteAsk.Live(p, c.Route, () => { lock (Lock) { if (p.ActiveRoute != null) return p.ActiveRoute == c.Route; return Activate(p, c, sending); } },
-                auto: true, onPhone: !sending);
-            if (up) return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Sets up the route picked by hand, through any connection there is (router, hotspot, Wi-Fi Direct; Bluetooth
-    /// only when there's none). True if it's up ("router": true if the router reaches the phone).
-    /// </summary>
+    /// <summary>Sets up the route picked by hand, through any connection there is (Bluetooth only when there's none).</summary>
     public static bool BuildManual(Peer p, bool sending)
     {
         var r = p.ManualRoute;
         if (r == null) return false;
-        if (r == "router")
-        {
-            if (p.ActiveRoute != null) lock (Lock) Deactivate(p);
-            return HasRouter(p);
-        }
-        if (r == "direct" && !Wlan.HasWifi()) return false;
-        if (p.ActiveRoute == r) { Busy(p); return true; }
-        lock (Lock)
-        {
-            if (p.ActiveRoute == r) return true;
-            if (p.ActiveRoute != null) Deactivate(p, rejoinHome: false, quiet: true);
-            // Right after a drop the connection over the cable/router is often a few seconds from coming back: the
-            // faster, steadier road. Give it up to 3 s before setting things up over Bluetooth.
-            if (p.Control == null && (HasRouter(p) || Lan.All().Any(a => a.Wired)))
-            {
-                Step = "waiting for the connection to the phone";
-                Node.AwaitControl(p, Budget.Cap(3000));
-            }
-            if (p.Control != null)
-            {
-                double score = Summary(p).FirstOrDefault(x => x.route == r).mbps;
-                return Activate(p, new Cand(r, score, false), sending);
-            }
-            if (p.BtNearby) return r == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
-            return false;
-        }
+        if (r == "router") { if (p.ActiveRoute != null) Deactivate(p); return HasRouter(p); }
+        return SetUp(p, r, sending, false, _ => { });
     }
+
+    /// <summary>
+    /// Sets [route] up now, next to whatever is running (v0.2.3). [quiet]: only if nobody has to tap anything. [run]: gets
+    /// the handle to stop it with (Skip on the card). The reason of a no is in LastFail.
+    /// </summary>
+    public static bool SetUp(Peer p, string route, bool sending, bool quiet, Action<object?> run)
+    {
+        LastFail = "";
+        if (p.Plat != "windows") RouteAsk.StopSetup(p);           // this wins over a setup still running (a reconnect, say)
+        if (p.ActiveRoute == route && Sender.Reachable(p)) { Busy(p); return true; }
+        Budget.Start(p.Plat == "windows" ? 120_000 : 60_000); run(Budget.Handle);
+        try
+        {
+            if (p.Plat == "windows") return route == "hotspot" && PcPc.Up(p);
+            if (route == "direct" && !Wlan.HasWifi()) { LastFail = "this PC has no Wi-Fi card"; return false; }
+            lock (Lock)
+            {
+                if (p.ActiveRoute == route) return true;
+                if (p.ActiveRoute != null) Deactivate(p, rejoinHome: false, quiet: true);
+                // Right after a drop the connection over the cable or router is often a few seconds from coming back.
+                if (p.Control == null && (HasRouter(p) || Lan.HasCable())) { Step = "waiting for the connection to the phone"; Node.AwaitControl(p, Budget.Cap(3000)); }
+                if (p.Control != null)
+                {
+                    _quiet = quiet;
+                    try { return Activate(p, route); } finally { _quiet = false; }
+                }
+                if (p.BtNearby) return route == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
+                LastFail = $"{p.Name} isn't connected";
+                return false;
+            }
+        }
+        finally { Budget.Finish(); }
+    }
+    static volatile bool _quiet;
 
     public static bool HasRouterNow(Peer p) => HasRouter(p);
 
@@ -1949,7 +2058,7 @@ public static class RouteSwitch
     {
         foreach (var p in Node.AllPeers())
             if (p.ManualRoute is "direct" or "hotspot" && p.ActiveRoute == null && p.Control != null && WaitingForWifi.TryRemove(p.Id, out _))
-                Node.Bg(() => { if (!RouteAsk.BuildLive(p, true)) Say(p, $"{Race.Label(p.ManualRoute ?? "direct")} didn't come up; the next transfer asks you."); }, "radio-on");
+                Node.Bg(() => { if (!RouteAsk.BuildLive(p, true)) Say(p, $"{Race.Label(p.ManualRoute ?? "direct")} didn't come up; the next file tries it again."); }, "radio-on");
     }
     /// <summary>Devices whose chosen route waits for this PC's Wi-Fi to come back on (you skipped, no cable).</summary>
     public static readonly ConcurrentDictionary<string, byte> WaitingForWifi = new();
@@ -1957,79 +2066,46 @@ public static class RouteSwitch
     /// <summary>The phone is showing the Wi-Fi pop-up for a switch to this PC right now.</summary>
     public static bool PhoneAsking(Peer p) => UserWait.TryGetValue(p.Id, out var w) && Proto.NowMs() - w.since < 180_000;
 
-    /// <summary>Moves to [route] now (a running transfer's switch the user agreed to). True if it's up.</summary>
-    public static bool SwitchNow(Peer p, string route, bool sending)
+    static readonly ConcurrentDictionary<string, object?> PhoneRun = new();
+
+    /// <summary>
+    /// The phone sends a file and wants a link with this PC ([force]), next to the transfer that's already on its way over
+    /// the router. This PC leads every link between the two. An older Velox asks before it sends: it gets what's open.
+    /// </summary>
+    public static void OnWant(Peer p, long bytes, string force, bool bg, bool quiet)
     {
-        RouteAsk.StopSetup(p);           // your choice wins over a setup still running (a reconnect, say)
-        if (p.ActiveRoute == route) return true;
-        lock (Lock)
-        {
-            if (p.ActiveRoute != null) Deactivate(p);
-            double score = Summary(p).FirstOrDefault(x => x.route == route).mbps;
-            return Activate(p, new Cand(route, score, false), sending);
-        }
+        void None(string why) => Node.SendAny(p, Proto.Obj(("t", "route_none"), ("reason", why)));
+        if (Race.Running) { None("a speed test is running"); return; }
+        var want = force is "direct" or "hotspot" ? force : p.ManualRoute is "direct" or "hotspot" ? p.ManualRoute : null;
+        if (!bg && want == null) { if (p.ActiveRoute != null) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute))); } else None(""); return; }
+        if (p.ActiveRoute == want && Sender.Reachable(p)) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", want), ("ip", want == "direct" ? Wlan.LocalIpIn(Proto.Net(p.RouteIp ?? "0.0.0.0")) ?? "" : ""))); return; }
+        // Set up, the phone hears "route_active" from the setup itself.
+        bool ok = SetUp(p, want!, sending: false, quiet, h => PhoneRun[p.Id] = h);
+        PhoneRun.TryRemove(p.Id, out _);
+        if (!ok) None(LastFail.Length > 0 ? LastFail : "it didn't come up");
     }
 
-    /// <summary>The phone is about to send a job and asks whether to switch ([force]: the user agreed to this route).</summary>
-    public static void OnWant(Peer p, long bytes, string force = "")
-    {
-        JsonObject Reply() => p.ActiveRoute != null ? Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute)) : Proto.Obj(("t", "route_none"));
-        if (force.Length > 0)
-        {
-            // The phone's answer to a route_ask (or a mid-transfer switch it agreed to).
-            string r;
-            try { r = RouteAsk.Apply(p, force, sending: false); }
-            catch (OperationCanceledException) { Node.Send(p, Proto.Obj(("t", "route_abort"))); return; }
-            if (r == "retry") { OnWant(p, bytes); return; }                     // the picked route again
-            if (r == "failed" && p.ManualRoute != null) { AskPhone(p, p.ManualRoute, bytes); return; }
-            Node.Send(p, Reply());
-            return;
-        }
-        if (p.ManualRoute != null)
-        {
-            if (BuildPhoneLive(p)) { Node.Send(p, Reply()); return; }
-            AskPhone(p, p.ManualRoute ?? "router", bytes);
-            return;
-        }
-        if (p.ActiveRoute != null) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute))); return; }
-        bool ok = Prepare(p, bytes, sending: false);
-        if (!ok) Node.Send(p, Proto.Obj(("t", "route_none")));
-    }
-
-    /// <summary>"Choose another route" tapped on the phone while its picked route is being set up.</summary>
+    /// <summary>"Skip" tapped on the phone while a link is being set up for its file.</summary>
     static readonly ConcurrentDictionary<string, bool> PhoneSkip = new();
-    public static void OnSkip(Peer p) => PhoneSkip[p.Id] = true;
-
-    /// <summary>The phone's send: the picked route is set up while the phone shows the countdown card.</summary>
-    static bool BuildPhoneLive(Peer p)
-    {
-        var route = p.ManualRoute;
-        if (route == null || route == "router" || p.ActiveRoute == route) return BuildManual(p, sending: false);
-        return RouteAsk.Live(p, route, () => BuildManual(p, sending: false), auto: false, onPhone: true);
-    }
-
-    /// <summary>"Skip" tapped on the phone's countdown card.</summary>
+    public static void OnSkip(Peer p) { PhoneSkip[p.Id] = true; if (PhoneRun.TryGetValue(p.Id, out var h)) { LastFail = "skipped by you"; Budget.StopRun(h); } }
     public static bool TakeSkip(Peer p) => PhoneSkip.TryRemove(p.Id, out _);
-
-    /// <summary>The phone is sending and its picked route can't be set up: it shows the question and answers.</summary>
-    static void AskPhone(Peer p, string failed, long bytes)
-    {
-        var (text, opts) = RouteAsk.Build(p, failed, bytes);
-        Dbg.Log("route", $"manual {failed} couldn't be set up for {p.Name}'s send; asking on the phone");
-        Node.Send(p, RouteAsk.ToJson(failed, text, opts));
-    }
 
     public static void Busy(Peer p) { Interlocked.Exchange(ref _lastBusy, Proto.NowMs()); Touch(p); }
 
-    // ---------------- keeping the fast link open (v0.1.22) ----------------
-    // If nobody lost internet because of the link, it stays open while Velox runs. If someone did (a Wi-Fi-only PC on
-    // Wi-Fi Direct, or a phone with no data on the PC hotspot), it closes 5 minutes after the last transfer or chat
-    // message, with a heads-up card for the last minute ("Keep open" holds it until the next transfer or message).
-    const long IdleCloseMs = 5 * 60_000, WarnMs = 60_000;
+    // ---------------- closing a fast link (v0.2.3: one rule for every link) ----------------
+    // 5 minutes after the last file or chat message. The route you picked stays picked; the next file makes the link
+    // again. While a file is being picked, here or on the other device, the 5 minutes stand still (10 at most).
+    const long IdleCloseMs = 5 * 60_000, PickMaxMs = 10 * 60_000;
     static readonly ConcurrentDictionary<string, long> LastUse = new();
-    static readonly ConcurrentDictionary<string, byte> KeptOpen = new();
-    static readonly ConcurrentDictionary<string, (bool ok, long at)> PhoneInet = new();
-    static readonly ConcurrentDictionary<string, long> InetAsked = new();
+    static readonly ConcurrentDictionary<string, long> Picking = new();
+
+    /// <summary>The file picker opened or closed, here ([tell] the other device) or there.</summary>
+    public static void Pick(Peer p, bool on, bool tell)
+    {
+        if (on) Picking[p.Id] = Proto.NowMs(); else Picking.TryRemove(p.Id, out _);
+        Touch(p);
+        if (tell) Node.Bg(() => Node.Send(p, Proto.Obj(("t", "picking"), ("on", on))), "picking");
+    }
 
     /// <summary>
     /// May a slow transfer offer "Run a speed test"? Only in Auto, with a phone, no test running, and no fresh test
@@ -2044,15 +2120,7 @@ public static class RouteSwitch
     }
 
     /// <summary>A transfer or a chat message with [p]: the 5 minutes start again.</summary>
-    public static void Touch(Peer p) { LastUse[p.Id] = Proto.NowMs(); KeptOpen.TryRemove(p.Id, out _); }
-
-    /// <summary>The phone's answer to inet_q: can it reach the internet with this link up?</summary>
-    public static void OnPhoneInet(Peer p, bool ok)
-    {
-        var had = PhoneInet.TryGetValue(p.Id, out var o) ? o.ok : (bool?)null;
-        PhoneInet[p.Id] = (ok, Proto.NowMs());
-        if (had != ok) Dbg.Log("link", $"{p.Name} {(ok ? "has" : "has no")} internet with the link up");
-    }
+    public static void Touch(Peer p) => LastUse[p.Id] = Proto.NowMs();
 
     /// <summary>This PC reaches the internet (a cable, or its Wi-Fi when it's still on the router).</summary>
     public static bool PcOnline()
@@ -2065,67 +2133,17 @@ public static class RouteSwitch
         catch { return true; }
     }
 
-    /// <summary>Who lost internet because of the link with [p] ("this PC" or the phone's name), or null: nobody.</summary>
-    static string? WhoLost(Peer p)
-    {
-        if (p.ActiveRoute == "direct" && !PcOnline()) return "this PC";
-        // Ask the phone every 20 s (an older Velox never answers: counted as online, the link stays).
-        if (Proto.NowMs() - InetAsked.GetValueOrDefault(p.Id) > 20_000)
-        {
-            InetAsked[p.Id] = Proto.NowMs();
-            Node.Send(p, Proto.Obj(("t", "inet_q")));
-        }
-        if (PhoneInet.TryGetValue(p.Id, out var o) && Proto.NowMs() - o.at < 60_000 && !o.ok) return p.Name;
-        return null;
-    }
-
-    /// <summary>The idle rule for an open fast link. True: it closed (or is closing).</summary>
-    static bool CloseWhenIdle(Peer p)
+    /// <summary>Called about once a second while nothing is sent. True: the link was closed.</summary>
+    public static bool CloseWhenIdle(Peer p)
     {
         LastUse.TryAdd(p.Id, Proto.NowMs());
-        if (KeptOpen.ContainsKey(p.Id)) return false;
-        var who = WhoLost(p);
-        if (who == null) return false;
-        if (Proto.NowMs() - LastUse[p.Id] < IdleCloseMs - WarnMs) return false;
-        var route = p.ActiveRoute ?? "direct";
-        var label = Race.Label(route);
-        string Text(long left, bool phone) =>
-            $"{label} closes in {(left + 999) / 1000} s to give {(who == "this PC" ? (phone ? Node.MyName : "this PC") : (phone ? "this phone" : who))} its internet back";
-        var item = new SetupItem { Text = Text(WarnMs, false), Left = "", Button = "Keep open" };
-        p.Add(item);
-        TakeSkip(p);
-        Node.Send(p, Proto.Obj(("t", "route_setup"), ("route", route), ("ms", WarnMs), ("auto", true), ("title", Text(WarnMs, true)), ("button", "Keep open")));
-        var mark = LastUse[p.Id];
-        var start = Proto.NowMs();
-        long sent = 0;
-        try
-        {
-            while (true)
-            {
-                long left = Math.Max(0, WarnMs - (Proto.NowMs() - start));
-                item.Text = Text(left, false); item.Percent = 100.0 * (WarnMs - left) / WarnMs;
-                if (Proto.NowMs() - sent >= 1000)
-                {
-                    sent = Proto.NowMs();
-                    Node.Send(p, Proto.Obj(("t", "route_step"), ("text", Text(left, true)), ("left", left), ("ms", WarnMs), ("popup", false)));
-                }
-                if (item.Skipped || TakeSkip(p))
-                {
-                    KeptOpen[p.Id] = 1;
-                    Say(p, $"{label} kept open until the next transfer or message");
-                    return false;
-                }
-                if (LastUse[p.Id] != mark || p.ActiveRoute != route) return false;
-                if (WhoLost(p) == null) return false;   // internet came back
-                if (left <= 0) break;
-                Thread.Sleep(250);
-            }
-        }
-        finally { p.Remove(item); Node.Send(p, Proto.Obj(("t", "route_setup_end"))); }
-        Say(p, $"{label} closed after 5 min with nothing sent, to give {(who == "this PC" ? "this PC" : who)} its internet back. The next transfer sets it up again.");
+        if (Picking.TryGetValue(p.Id, out var at)) { if (Proto.NowMs() - at < PickMaxMs) { Touch(p); return false; } Picking.TryRemove(p.Id, out _); }
+        if (Proto.NowMs() - LastUse[p.Id] < IdleCloseMs) return false;
+        bool offline = p.ActiveRoute == "direct" && !PcOnline();
+        Say(p, $"{Race.Label(p.ActiveRoute ?? "direct")} closed: nothing sent for 5 min");
         Deactivate(p, rejoinHome: true, quiet: true);
         // Once ever: the road that gives speed and keeps this PC online, for those who want it.
-        if (who == "this PC" && !Settings.GetBool("tip_phone_ap", false))
+        if (offline && !Settings.GetBool("tip_phone_ap", false))
         {
             Settings.SetBool("tip_phone_ap", true);
             Say(p, $"Tip: turn on {p.Name}'s own hotspot (on 5 GHz, sharing its Wi-Fi) and connect this PC to it once. You get about Wi-Fi Direct's speed, and this PC keeps its internet.");
@@ -2153,38 +2171,16 @@ public static class RouteSwitch
         catch { }
     }
 
-    static bool Activate(Peer p, Cand c, bool sending)
+    static bool Activate(Peer p, string route)
     {
         Busy(p);
         bool up;
-        // Before a transfer: at most 25 s to set it up (picked by hand: 60 s); otherwise send over the router.
-        bool own = !Budget.Active;
-        if (own) Budget.Start(p.ManualRoute != null ? 60_000 : 25_000);
-        try { up = c.Route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p); }
-        catch (Exception e) { Say(p, $"Switch to {Race.Label(c.Route)} failed ({e.Message})"); up = false; }
-        finally { if (own) Budget.Finish(); }
-        if (!up)
-        {
-            // Only a real failure benches a route; a "no" to the Wi-Fi pop-up doesn't.
-            if (!_softFail) SaveRace(p, Proto.Obj(("route", c.Route), ("ok", false)));
-            _softFail = false;
-            return false;
-        }
-        if (c.Trial)
-        {
-            // Not trusted (slow, failed or old): measure for 2 s before using it.
-            var ip = p.Ip;
-            double v = ip == null ? 0 : sending ? Speed.Upload(ip, 2, 4) : Speed.Download(ip, 2, 4);
-            SaveRace(p, Proto.Obj(("route", c.Route), ("ok", v > 0), ("up", v), ("down", v)));
-            double router = Load(RouterKey(p)) is { Count: > 0 } r ? Proto.D(r, "score") : 0;
-            if (v < SlowMbps || v < router * 1.3)
-            {
-                Say(p, $"{Race.Label(c.Route)} is only {Fmt.N(v / 8)} MB/s here; going back to the router");
-                Deactivate(p);
-                return false;
-            }
-        }
-        return true;
+        try { up = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p); }
+        catch (Exception e) { LastFail = e.Message; Dbg.Log("route", $"{Race.Label(route)}: {e}"); up = false; }
+        // Only a real failure counts against a route; a "no" to the join message, or a link that needs a tap, doesn't.
+        if (!up && !_softFail && !_quiet && !Outcome.ByUser(LastFail)) SaveRace(p, Proto.Obj(("route", route), ("ok", false)));
+        _softFail = false;
+        return up;
     }
 
     /// <summary>The phone is showing the Wi-Fi pop-up for this switch: wait for the user (no countdown).</summary>
@@ -2233,7 +2229,6 @@ public static class RouteSwitch
         var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
         if (hr.Error != null) { LastFail = hr.Error; Say(p, hr.Error); Hotspot.StopAsync().GetAwaiter().GetResult(); return false; }
         Step = "the phone is joining the hotspot";
-        Thread.Sleep(2000);
         // This PC leads the switch: the phone only follows. Each try has an id; a try this PC gives up on is
         // cancelled on the phone, and the PC waits for its last word before doing anything else (no two plans at once).
         ssid = hr.Ssid; pass = hr.Pass;
@@ -2242,13 +2237,13 @@ public static class RouteSwitch
             if (attempt > 0)
             {
                 if (Budget.Left() < 15_000) { Dbg.Log("route", "not enough time for a second try"); break; }
-                Say(p, "The phone didn't join; trying once more…");
+                Dbg.Log("route", "the phone didn't join; trying once more");
             }
-            if (!Node.AwaitControl(p, 15_000)) break;
+            if (!Node.AwaitControl(p, 15_000)) { LastFail = $"{p.Name} isn't connected"; break; }
             var sid = Guid.NewGuid().ToString("N")[..8];
             var t = Node.Expect("routeconn:" + p.Id);
             if (!Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "hotspot"), ("ssid", ssid), ("pass", pass), ("ip", "192.168.137.1"),
-                    ("sid", sid), ("manual", p.ManualRoute != null), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
+                    ("sid", sid), ("manual", p.ManualRoute != null), ("quiet", _quiet), ("ms", Math.Max(5000, Budget.Cap(60_000) - 3000)))))
             { Node.Pending.TryRemove("routeconn:" + p.Id, out _); continue; }
             var r = AwaitJoin(p, t, sid);
             var ip = r == null ? "" : Proto.S(r, "ip");
@@ -2256,7 +2251,8 @@ public static class RouteSwitch
             {
                 p.RouteIp = ip; p.ActiveRoute = "hotspot"; p.LinkHow = "pc_hotspot"; _btHold = false;
                 Node.Send(p, Proto.Obj(("t", "route_active"), ("route", "hotspot")));
-                Say(p, "Now on Hotspot");
+                JoinWait.Done(p, "it's on the hotspot");
+                Say(p, $"Now on {Node.MyName}'s hotspot");
                 Node.Publish();
                 Watch(p);
                 return true;
@@ -2268,18 +2264,21 @@ public static class RouteSwitch
                 Node.Send(p, Proto.Obj(("t", "route_cancel"), ("sid", sid)));
                 t2.Task.Wait(4000);
                 Node.Pending.TryRemove("routeconn:" + p.Id, out _);
-                Say(p, "The phone didn't join in time");
+                LastFail = Budget.Stopped ? "skipped by you" : $"{p.Name} didn't join in time"; Say(p, LastFail);
                 break;
             }
             if (Proto.B(r, "declined"))
             {
                 // The user closed the Wi-Fi pop-up (or the phone's screen is off): go on at once, no second try,
                 // and it doesn't count against the hotspot.
-                Say(p, $"Not using the hotspot ({Proto.S(r, "reason")}); going on without it");
+                LastFail = Proto.S(r, "reason", "skipped by you");
+                Say(p, $"Not using the hotspot ({LastFail}); going on without it");
                 _softFail = true;
                 break;
             }
-            Say(p, $"The phone could not join ({Proto.S(r, "reason")})");
+            LastFail = Proto.S(r, "reason", $"{p.Name} couldn't join");
+            Dbg.Log("route", $"{p.Name} couldn't join: {LastFail}");
+            if (_quiet) break;
             if (Proto.B(r, "notseen") && attempt == 0 && Budget.Left() > 20_000)
             {
                 Say(p, "The phone can't see the hotspot; restarting it…");
@@ -2306,27 +2305,27 @@ public static class RouteSwitch
         Say(p, Lan.All().Any(a => a.Wired) ? "Switching to Wi-Fi Direct (this PC keeps its internet over the cable)…" : "Switching to Wi-Fi Direct (the PC is offline from the internet while it's on)…");
         var t = Node.Expect("p2p:" + p.Id);
         Step = "the phone is creating the group";
-        if (!Node.Send(p, Proto.Obj(("t", "p2p_create")))) return false;
+        if (!Node.Send(p, Proto.Obj(("t", "p2p_create")))) { LastFail = $"{p.Name} isn't connected"; return false; }
         var r = Node.Await("p2p:" + p.Id, t, 45_000);
-        if (r == null || Proto.S(r, "t") == "p2p_failed") { Say(p, "The Wi-Fi Direct group did not start" + (r != null ? $" ({Proto.S(r, "reason")})" : "")); return false; }
+        if (r == null || Proto.S(r, "t") == "p2p_failed") { LastFail = r == null ? (Budget.Stopped ? "skipped by you" : $"{p.Name} made no group in time") : $"{p.Name}: {Proto.S(r, "reason", "no group")}"; Say(p, "The Wi-Fi Direct group did not start" + (r != null ? $" ({Proto.S(r, "reason")})" : "")); return false; }
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
         _restore = Wlan.Home(); _ssid = ssid;
         Proto.Learn(gip, "direct");
         Step = "joining the group";
-        if (!Wlan.Join(ssid, pass) || !Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000)))
+        string? myDirect = Wlan.Join(ssid, pass) ? Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(30_000), () => Wlan.Join(ssid, pass)) : null;
+        if (myDirect == null)
         {
             LastFail = Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC couldn't join the phone's group";
             Wlan.Leave(ssid, _restore);
             Hotspot.RestoreRadio();
             Node.AwaitControl(p, 20_000);
             Node.Send(p, Proto.Obj(("t", "route_down")));
-            Say(p, "This PC could not join Wi-Fi Direct; back on the router.");
+            Say(p, $"{Node.MyName} couldn't join Wi-Fi Direct ({LastFail}); back on the router.");
             return false;
         }
         Step = "checking the link";
         Thread.Sleep(1000);
-        var myDirect = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(gip))?.Ip ?? Wlan.LocalIpIn(Proto.Net(gip));
         p.RouteIp = gip; p.ActiveRoute = "direct"; p.LinkHow = "them"; p.LinkFreq = Proto.I(r, "freq"); _btHold = false;
         Node.Dial(p, gip);
         var end = Proto.NowMs() + 10_000;
@@ -2336,7 +2335,7 @@ public static class RouteSwitch
         Dbg.Log("direct", $"on the group as {myDirect}; phone at {gip}");
         Say(p, "Now on Wi-Fi Direct");
         // A PC on Wi-Fi only has no internet while it's on the group: say so once (the idle rule closes it).
-        Node.Bg(() => { Thread.Sleep(4000); if (p.ActiveRoute == "direct" && !PcOnline()) Say(p, "Using Wi-Fi Direct: this PC is offline while it's open. It closes 5 min after the last transfer or message."); }, "inet-note");
+        Node.Bg(() => { Thread.Sleep(4000); if (p.ActiveRoute == "direct" && !PcOnline()) Say(p, $"{Node.MyName} is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message."); }, "inet-note");
         Node.Publish();
         Watch(p);
         return true;
@@ -2361,8 +2360,7 @@ public static class RouteSwitch
             Thread.Sleep(500);
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle) { Busy(p); continue; }
-            // Like Feem and SHAREit: an open fast link stays open while Velox runs (the next file needs no setup).
-            // "Back to router" or closing Velox ends it. Checked every 10 s, and at once when the connection over
+            // Closed 5 minutes after the last file or message. Checked every 10 s, and at once when the connection over
             // it breaks or this PC's Wi-Fi is switched off.
             if (Race.Running) continue;
             // This PC is closing the link itself right now (Back to router, say): its end is no failure (v0.2.2).
@@ -2384,7 +2382,7 @@ public static class RouteSwitch
             var was = p.ActiveRoute ?? "direct";
             if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
             {
-                Say(p, $"{Race.Label(was)} dropped: {bad}. The next transfer asks you how to send.");
+                Say(p, $"{Race.Label(was)} dropped: {bad}. The next file tries it again.");
                 Deactivate(p, rejoinHome: false);
                 return;
             }
@@ -2394,7 +2392,7 @@ public static class RouteSwitch
                 // card from the first second. If it can't come back, the next transfer asks you.
                 Deactivate(p, rejoinHome: false, quiet: true);
                 if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting") && p.ManualRoute == was)
-                    Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next transfer tries again and asks you if it can't.");
+                    Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next file tries it again and goes over the router if it can't.");
                 return;
             }
             Say(p, $"The {Race.Label(was)} link stopped answering; back on the router");
@@ -2421,11 +2419,21 @@ public static class RouteSwitch
             Node.Publish();
             return;
         }
+        Dbg.Log("route", $"picked {route} for {p.Name}");
         if (route == "router")
         {
-            if (!HasRouter(p) && p.ActiveRoute == null) { Say(p, "Router: not on the same Wi-Fi network"); return; }
-            p.ManualRoute = "router";
-            if (p.ActiveRoute != null) Deactivate(p);
+            // Never refused (v0.2.3): the pick is kept, this PC's hotspot or the group closes, and the phone falls back
+            // on its own Wi-Fi.
+            p.ManualRoute = "router"; Node.Publish();
+            if (p.ActiveRoute != null) ToRouter(p, () => Deactivate(p, true, quiet: true));
+            else if (p.Route == "hotspot" || Hotspot.OursOn)
+                ToRouter(p, () =>
+                {
+                    // Joined by hand: a clear order, so it closes your own hotspot too, unless someone else is on it.
+                    if (Hotspot.OursOn || Hotspot.Clients() <= 1) Hotspot.StopAsync(any: true).Wait(15_000);
+                    else Node.Send(p, Proto.Obj(("t", "note"), ("text", $"Go back to your own Wi-Fi: another device is still on {Node.MyName}'s hotspot, so it stays on")));
+                    if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot") p.Control.Close();
+                });
             Say(p, "Route: Router (chosen)");
             Node.Publish();
             return;
@@ -2437,21 +2445,49 @@ public static class RouteSwitch
             _lastRefusal = Proto.NowMs();
             return;
         }
-        if (p.ActiveRoute == route) { p.ManualRoute = route; Say(p, $"Route: {Race.Label(route)} (chosen)"); Node.Publish(); return; }
-        p.ManualRoute = route;
-        bool ok;
-        lock (Lock)
+        p.ManualRoute = route; Node.Publish();
+        bool ok = p.ActiveRoute == route && Sender.Reachable(p);
+        if (!ok)
         {
-            if (p.ActiveRoute != null) Deactivate(p);
-            // Any working connection can set it up (router, the hotspot, Wi-Fi Direct); Bluetooth only with none.
-            if (HasRouter(p) || p.Control != null) ok = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p);
-            else if (p.BtNearby) ok = route == "hotspot" ? Beacon.LinkHotspot(p) : Beacon.ConnectToPhone(p);
-            else { Say(p, "Not reachable: no connection and not seen over Bluetooth"); ok = false; }
+            // A file on its way goes on: over the router while the link is made next to it, or stopped for a moment.
+            void Make() => ok = SetUp(p, route, true, false, _ => { });
+            if (p.ActiveRoute != null || Mover.CostsInternet(p, route)) Mover.Around(p, Race.Label(route), Make);
+            else { Make(); if (ok) Mover.Follow(p); }
         }
-        // Your pick stays (the golden rule): the next transfer tries it again and asks you if it still can't.
-        if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now. It stays chosen: the next transfer tries again, and asks you if it still can't.");
+        if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now{(LastFail.Length > 0 ? $" ({LastFail})" : "")}. It stays chosen: the next file tries it again and goes over the router if it can't.");
         else Say(p, $"Route: {Race.Label(route)} (chosen)");
         Node.Publish();
+    }
+
+    /// <summary>Only the pick (from "Send to"): the link itself is made when the file starts.</summary>
+    public static void PickOnly(Peer p, string route)
+    {
+        var want = route == "auto" ? null : route;
+        if (p.ManualRoute == want) return;
+        p.ManualRoute = want; Node.Publish();
+        Say(p, want == null ? "Route: Auto" : $"Route: {Race.Label(want)} (chosen)");
+    }
+
+    /// <summary>
+    /// Leaves the link for the router: files on their way stop for a moment and go on there, the status under the name
+    /// says so from the click on, and if the other device isn't back in 20 s, the chat says where it should go.
+    /// </summary>
+    public static void ToRouter(Peer p, Action close)
+    {
+        p.Switching = "Moving to the router…"; Node.Publish();
+        long t0 = Proto.NowMs();
+        try { Mover.Around(p, "the router", close); }
+        finally
+        {
+            Node.Bg(() =>
+            {
+                bool back = false;
+                while (!back && Proto.NowMs() - t0 < 20_000) { back = p.Control != null && p.Route == "router"; if (!back) { Node.AwaitControl(p, 1000); Thread.Sleep(300); } }
+                p.Switching = ""; Node.Publish();
+                Dbg.Log("route", back ? $"back on the router with {p.Name} after {(Proto.NowMs() - t0) / 1000.0:0.0} s" : $"{p.Name} isn't on the router 20 s after the pick");
+                if (!back) Say(p, $"{p.Name} isn't back yet. It needs to be on {(Wlan.Home() is { Length: > 0 } h ? h : "the same network as " + Node.MyName)}: check its Wi-Fi");
+            }, "to-router");
+        }
     }
 
     /// <summary>The saved figures for the speed panel: (route, Mbit/s or 0 if failed, ok, when).</summary>
@@ -2516,7 +2552,7 @@ public static class RouteSwitch
             p.Closing = true;
             Dbg.Log("route", $"closing the {Race.Label(r)} link with {p.Name}{(rejoinHome ? "" : " (a new one follows)")}");
             Node.SendAny(p, Proto.Obj(("t", "route_down")));
-            if (rejoinHome) Thread.Sleep(1500);
+            if (rejoinHome) Thread.Sleep(500);
             p.ActiveRoute = null; p.Closing = false; Interlocked.Exchange(ref p.HoldUntil, 0); p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
             if (r == "hotspot") Hotspot.StopAsync().GetAwaiter().GetResult();
             else if (r == "direct" && _ssid != null) { Wlan.Leave(_ssid, rejoinHome && !Hotspot.RadioOff() ? _restore : null, rejoinHome && !Hotspot.RadioOff()); if (rejoinHome) Hotspot.RestoreRadio(); }
@@ -2527,7 +2563,7 @@ public static class RouteSwitch
             if (!quiet) Say(p, _btHold ? "Direct link closed (idle)" : "Back on the router");
             _btHold = false;
             Node.Publish();
-            Node.Bg(() => { Thread.Sleep(2500); Node.AwaitControl(p, 20_000); }, "reconnect");
+            Node.Bg(() => { Thread.Sleep(800); Node.AwaitControl(p, 20_000); }, "reconnect");
         }
     }
 }
@@ -2597,12 +2633,36 @@ public static class JoinWait
     public static volatile string? PeerId, Ssid;
     public static event Action? Changed;
 
-    public static void On(Peer p, string ssid, bool on)
+    static long _at; static bool _hb;
+    static readonly ConcurrentDictionary<string, byte> Ended = new();
+
+    /// <summary>[wid]: which wait this is, so a late message can't touch another one.</summary>
+    public static void On(Peer p, string ssid, bool on, bool hb = false, string wid = "")
     {
-        if (!on) { if (PeerId == p.Id) { PeerId = null; Ssid = null; Changed?.Invoke(); } return; }
+        if (!on) { if (wid.Length > 0) Ended[wid] = 0; if (PeerId == p.Id && (wid.Length == 0 || Ssid == ssid)) Done(p, "joined, or cancelled there"); return; }
+        if (wid.Length > 0 && Ended.ContainsKey(wid)) return;
+        Interlocked.Exchange(ref _at, Proto.NowMs()); _hb = hb;
+        if (PeerId == p.Id && Ssid == ssid) return;
         PeerId = p.Id; Ssid = ssid; Changed?.Invoke();
         Node.Say($"Waiting for {p.Name} to join {ssid}… (no countdown)");
-        Task.Run(() => { while (PeerId == p.Id) { Budget.Hold(); Thread.Sleep(700); } });
+        // Without a sign of life the line goes by itself: 10 s while connected, 45 s while the phone changes networks.
+        Task.Run(() =>
+        {
+            while (PeerId == p.Id)
+            {
+                Budget.Hold(); Thread.Sleep(700);
+                long quiet = Proto.NowMs() - Interlocked.Read(ref _at);
+                if (_hb && quiet > (p.Control != null ? 10_000 : 45_000)) Done(p, $"no sign of life for {quiet / 1000} s");
+            }
+        });
+    }
+
+    /// <summary>The wait for [p] is over, whatever told this PC so: the link is up, a result came, a new test or transfer starts.</summary>
+    public static void Done(Peer p, string why)
+    {
+        if (PeerId != p.Id) return;
+        PeerId = null; Ssid = null; Changed?.Invoke();
+        Dbg.Log("join", $"no longer waiting for {p.Name} to join ({why})");
     }
 
     /// <summary>Skip from this PC: ends the wait on both.</summary>

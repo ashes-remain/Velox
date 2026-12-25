@@ -370,3 +370,30 @@ One phone hosts (`p2p_create` → `p2p_ready` over the router link, or GATT `2` 
 - **Same router:** the other phone's router address (from discovery, seen in the last 90 s) is on this phone's router network and answers on 47701. The router test measures that address directly; a skip is logged as `Router: skipped (<why>)`.
 - **Clean start:** a test closes every link with other phones on both sides (picked routes too), moves the control connection back to the router (dialling the router address), and pauses 1.5 s after closing anything. An All routes test does this before each route.
 - **Chat:** consecutive status notes fold into one line (both apps); the newest shows, live while under 15 s old at the end of the chat.
+
+## 39. New fields, one join pop-up, moving a transfer (v0.2.2)
+All fields are optional: an older Velox ignores them.
+- `offer.title`: the batch's name as the sender shows it (the folder, or "first file + 2 more").
+- `pause.moving` ("Wi-Fi Direct"): the pause is Velox moving the transfer to that route, not the user's. The next `pause {on:false}` or resume clears it.
+- `route_hold {ms}` (phone → PC): the phone is moving its whole Wi-Fi onto the PC's hotspot ("Leave your router"), so the PC keeps the hotspot open for up to `ms` (4 min) while the phone is between networks. It ends when the phone connects over the hotspot.
+- `route_state.mat`: when the route was picked by hand (ms). After being apart, the newer pick counts on both devices.
+- Discovery `q: 1`: every device answers at once, also one that is keeping quiet to save battery. Sent every 5 s while the home screen is showing, and when a device's network changes.
+- Result entries carry `state`: `ok`, `no_data`, `not_set_up`, `impossible`, `skipped`, `stopped`. Only `ok`, `no_data` and `not_set_up` count for Auto.
+- `p2p_ready.asked`: the channel (MHz) Android accepted for the group, 0 if it refused the question. A group that landed elsewhere after a refusal says nothing about whether the phone can host on the router's channel.
+- **Joining:** about 10 s quietly in memory; then the pop-up, with no countdown, until the phone is on the network or someone presses Skip/Cancel on either device. A failure is reported only then.
+- **"Leave your router for this transfer?"**: asked when the phone is on the router and the PC's hotspot at once, on different channels, with 1 GB or more left, under 40 MB/s. After the transfer the phone goes back to the router.
+- **Windows, one Velox at a time:** the running one writes its version to `running.txt`. Opening the same version shows its window; a newer one asks it to close and takes over.
+
+## 40. The file comes first, moving next to the router, shared questions (v0.2.3)
+All fields are optional: an older Velox ignores them, but both devices need 0.2.3 for the new behaviour.
+- **Join waits:** `join_wait {ssid, on, hb, wid}`. `on:true` is repeated every 3 s while the joining device waits (`hb`), `on:false` is repeated a few times. No heartbeat for 10 s (45 s with an older Velox) clears the line. It also goes when a link, a test step, a result, a test end or a file from that device arrives.
+- **Wi-Fi Direct:** `p2p_join` and `p2p_ready` carry `freq` (the group's exact channel, MHz) so the joining phone searches only there; the QR code has it as `df`. No group after 14 s → the phone joins the group as ordinary Wi-Fi (`p2p_joined.wifi`). `quiet` on `p2p_join` / `lohs_join` / `route_join`: never show anything to the user for this join.
+- **Moving a file:** a file starts over the router. `route_want {bytes, force, bg, quiet}` asks the PC to set a link up next to it; it answers `route_active` or `route_none {reason}`. The sender then ends its streams (`xfer_stop {again: true}`) and offers the same job again on the new link; only missing pieces are sent. `xfer_note {xfer, text}`: the line on the card.
+- **When a picked route fails:** two tries, then the fastest other route nobody goes offline for, then the router. No question stops the file.
+- **Questions in both chats:** `swq_show {sid, xfer, route, text, short, sound, opts: [[key, label]]}`, `swq_answer {sid, key}`, `swq_done {sid}`. The first answer counts; keys are `yes`, `one`, `auto`, `no`.
+- **Idle links** close 5 minutes after the last file or message, whoever has internet. `picking {on}` holds that clock while a file picker is open (10 min at most). This replaces section 35's idle rule.
+- **Direct link over the router (TDLS):** `tdls {on, ip, say}` asks the phone for a direct link to `ip`; `tdls_a {ok}` is its answer when `say` is set. Between two Android devices it's on from the moment the chat opens.
+- **Tests:** `test_line` / `race_progress` carry `run`, `no` (a line that comes twice counts once), `left` (seconds) and `late` (kept while the connection was down: never starts a test on screen). `race_share`, `race_result` and `test_end` carry `mid` and are sent twice, counted once. The speed sink takes `run`: one clock for all its streams. Result routes may carry `host`, `ways: [{host, ok, up, down, why, state}]`, `same` (the same link was measured under another route); `state: not_tried` is not a failure. `hint`: one line for the card.
+- **PC and PC:** `pchs_host {test}` / `pchs_hosted` let either PC host, `pchs_left` confirms that the joined PC has left. A PC's `linkinfo` has `cable` (Mbit/s, 0 without one).
+- **Hotspot ownership is by name:** "Velox-…" was opened by Velox and is closed by Velox (after a crash: at the next start). Any other name is the user's own and stays.
+- **Windows right-click menu:** `HKCU\Software\Classes\*\shell\Velox.Send` (and `Directory`), written at every start with the running exe, taken out at Quit if it still points to it. `Velox.exe --send <path>` drops the path in `%LocalAppData%\Velox\send` and signals the running Velox.

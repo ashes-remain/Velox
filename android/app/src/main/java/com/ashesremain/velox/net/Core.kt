@@ -38,36 +38,38 @@ class ResumeEvent(val xfer: String, val title: String, override val time: Long =
 /**
  * A speed test's results, kept in the chat on both devices: a short summary, and the whole log behind a tap.
  */
-class ResultEvent(val title: String, val lines: List<String>, val log: List<String>, override val time: Long = now()) : Event() {
+class ResultEvent(val title: String, val lines: List<String>, val log: List<String>, override val time: Long = now(), val data: JSONObject? = null) : Event() {
     companion object {
         /**
-         * Builds the card from a race result and the log as it was shown. v0.2.0: named directions ("Red Magic → S9"),
-         * the same text on both devices (one shared result), each route's best host named.
+         * Builds the card from a race result and the log as it was shown. v0.2.3: a section per route with a bar each way.
+         * [there]: the other device measured, so its "up" is the other device → this one. "out" in the data is always
+         * this device → the other, on every card, whoever measured.
          */
-        fun from(j: JSONObject, log: List<String>, p: Peer? = null): ResultEvent {
+        fun from(j: JSONObject, log: List<String>, p: Peer? = null, there: Boolean = false): ResultEvent {
             val w = j.optString("winner")
             val out = mutableListOf<String>()
             val rs = j.optJSONArray("routes")
             val one = (rs?.length() ?: 0) == 1
-            // "up" is from the measuring device (a) to the other (b); a PC measures and reports "up" as PC → phone.
-            val pc = p?.plat == "windows"
-            val a = j.optString("a").ifEmpty { if (pc) p?.name ?: "PC" else Core.myName }
-            val b = j.optString("b").ifEmpty { if (pc) Core.myName else p?.name ?: "other" }
+            val me = Core.myName; val other = p?.name ?: "the other device"
+            fun turned(o: JSONObject) { val u = o.optDouble("up", 0.0); val d = o.optDouble("down", 0.0); o.put("out", if (there) d else u); o.put("in", if (there) u else d); o.remove("up"); o.remove("down") }
+            val routes = JSONArray()
             if (rs != null) for (i in 0 until rs.length()) {
-                val o = rs.getJSONObject(i)
-                val r = o.optString("route")
+                val o = JSONObject(rs.getJSONObject(i).toString()); turned(o)
+                o.optJSONArray("ways")?.let { a -> for (k in 0 until a.length()) turned(a.getJSONObject(k)) }
+                routes.put(o)
                 val host = o.optString("host").takeIf { it.isNotEmpty() }?.let { " · $it hosts" } ?: ""
-                val name = Proto.routeLabel(r) + host + if (r == w && !one) " ⭐" else ""
+                val name = Proto.routeLabel(o.optString("route")) + host + if (o.optString("route") == w && !one) " ⭐" else ""
                 out += if (o.optBoolean("ok"))
-                    "$name: $a → $b ${SpeedState.mb(o.optDouble("up"))} · $b → $a ${SpeedState.mb(o.optDouble("down"))}" +
+                    "$name: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" +
                         (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
                         (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
                 else "$name: ${Outcome.words(o)}"
             }
             j.optString("verdict").takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
+            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400))
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -108,6 +110,17 @@ class TransferEvent(
     @Volatile var how = ""
     /** The files' names (the first 200), so the card can say what was sent. */
     @Volatile var names: List<String> = emptyList()
+    /** The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does. */
+    @Volatile var moveNote = ""
+    @Volatile var moveAct = ""
+    /** The link being set up for this transfer (to skip it), and that you skipped it. */
+    @Volatile var setupRun: Any? = null
+    @Volatile var skipSetup = false
+    /** One sample a second: time, bytes there (see [Pace]). */
+    val pace = ArrayDeque<LongArray>()
+    /** How long the streams waited for the network and for the storage (all streams together, in ns). */
+    val netNs = AtomicLong(0)
+    val diskNs = AtomicLong(0)
     val via: String get() = how.ifEmpty { Proto.routeLabel(route) }
 
     private val samples = ArrayDeque<LongArray>()
@@ -195,12 +208,16 @@ class Peer(val id: String) {
     @Volatile var sentManual: String? = null
     /** When that pick was made: after being apart, the newer pick counts on both devices (v0.2.2). */
     @Volatile var manualAt = 0L
+    /** "Moving to the router…" under the name, from the tap until it's there. */
+    @Volatile var switching = ""
     /** Messages and transfers from this device you haven't seen (a batch counts once). */
     @Volatile var unread = 0
     /** The PC said its link closes 5 min after the last transfer (it's offline while the link is open). */
     @Volatile var closesIdle = false
     /** The Velox version the other device runs (from its hello). */
     @Volatile var version = ""
+    /** A PC on a network cable: Wi-Fi Direct doesn't cost it its internet. */
+    @Volatile var cable = false
     /** Its hosting report card (v0.2.0): what it can host, from its own checks. Null: an older Velox or a PC. */
     @Volatile var card: JSONObject? = null
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
@@ -348,7 +365,9 @@ object Core {
         }
         myId = prefs.getString("id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("id", it).apply() }
         if (myHw.isNotEmpty() && idHw != myHw) prefs.edit().putString("id_hw", myHw).apply()
-        myName = prefs.getString("name", null) ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+        // A name you typed always wins; else the device's own name from Android ("Galaxy Tab S9 Ultra"), else the model.
+        myName = prefs.getString("name", null) ?: ownName()
+        if (prefs.getBoolean("setup_done", false) && !prefs.contains("had_older")) prefs.edit().putBoolean("had_older", true).apply()
         Proto.autoBuffers = prefs.getBoolean("lab_auto_buf", false)
         try {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -393,12 +412,21 @@ object Core {
                 Thread.sleep(5000)
                 try {
                     if (!Alerts.foreground) continue
-                    for (p in peerMap.values) if (p.control != null && activeBulk.get() == 0) thread(isDaemon = true) { if (ping(p) == null) Dbg.log("net", "${p.name} didn't answer a quick check") }
+                    for (p in peerMap.values) if (p.control != null && activeBulk.get() == 0 && !changing()) thread(isDaemon = true) { check(p) }
                     publishOnly()
                 } catch (_: Throwable) {}
             }
         }
         Beacon.start(ctx)
+    }
+
+    /** A link is being made or changed: an unanswered check means nothing then. */
+    private fun changing() = Routes.waitingForUser() || Budget.anyActive() || SpeedState.testingWith() != null
+    /** The quick check: asked twice; a link replaced meanwhile doesn't count (v0.2.3). */
+    private fun check(p: Peer) {
+        val c = p.control ?: return
+        repeat(2) { if (ping(p) != null || p.control !== c || changing()) return }
+        Dbg.log("net", "${p.name} didn't answer two quick checks")
     }
 
     fun setName(n: String) {
@@ -452,6 +480,11 @@ object Core {
         // Our echo must not bounce back: record it as already known.
         p.sentState = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
         publishOnly()
+    }
+
+    private fun ownName(): String {
+        val n = try { android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.trim() } catch (_: Exception) { null }
+        return n?.takeIf { it.length in 2..40 } ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
     }
 
     fun publish() { publishOnly(); try { shareStates() } catch (_: Exception) {} }
@@ -629,6 +662,7 @@ object Core {
                 publish()
             }
         }
+        j.optJSONArray("addrs")?.let { a -> p.cable = (0 until a.length()).any { a.optJSONObject(it)?.optBoolean("wired") == true } }
         val r = Proto.routeOf(ip)
         p.addrs[r] = ip
         p.seen[r] = now()
@@ -664,12 +698,25 @@ object Core {
     /** Sends [j] to [p] in the background; if it can't go now and [keep] is set, it's sent when [p] is back. */
     /** A test log line for the other device: in order, kept while it can't be delivered. */
     fun mirrorLine(p: Peer, text: String) {
-        mirrorOut.execute {
-            if (!p.pendingLines.isEmpty() || !send(p, Proto.obj("t" to "test_line", "text" to text))) {
-                p.pendingLines.add(text); while (p.pendingLines.size > 200) p.pendingLines.poll()
-            }
-        }
+        val j = Proto.obj("t" to "test_line", "text" to text, "no" to lineNo.incrementAndGet(), "run" to lineRun)
+        if (SpeedState.etaAt > 0) j.put("left", ((SpeedState.etaAt - now()) / 1000).coerceAtLeast(1))
+        mirrorOut.execute { queued(p, j) }
     }
+    private val lineNo = AtomicInteger(0)
+    private val lineRun = UUID.randomUUID().toString().take(8)
+
+    /** Something that must come after the lines before it, and must arrive (a test's result, its end): sent twice, counted once. */
+    fun mirrorMsg(p: Peer, j: JSONObject) {
+        j.put("mid", UUID.randomUUID().toString().take(8))
+        mirrorOut.execute { queued(p, j) }
+        thread(isDaemon = true) { Thread.sleep(6000); mirrorOut.execute { if (p.pendingLines.isEmpty()) send(p, j) } }
+    }
+    private fun queued(p: Peer, j: JSONObject) {
+        if (p.pendingLines.isEmpty() && send(p, j)) return
+        p.pendingLines.add(j.put("late", true).toString()); while (p.pendingLines.size > 300) p.pendingLines.poll()
+    }
+    private val gotMids = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    private fun firstTime(j: JSONObject): Boolean { val m = j.optString("mid"); if (m.isEmpty()) return true; if (gotMids.size > 300) gotMids.clear(); return gotMids.add(m) }
 
     fun mirror(p: Peer, j: JSONObject, keep: String? = null) {
         mirrorOut.execute {
@@ -768,7 +815,7 @@ object Core {
                     try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
                     Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
                     // Catch up: the test log first (in order), then notes, then the current route state.
-                    while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, Proto.obj("t" to "test_line", "text" to l))) break; p.pendingLines.poll() }
+                    while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, try { JSONObject(l) } catch (_: Exception) { Proto.obj("t" to "test_line", "text" to l) })) break; p.pendingLines.poll() }
                     while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
                     p.sentState = ""; publish()
                 }
@@ -787,14 +834,19 @@ object Core {
             "ask_show" -> SharedAsk.onShow(p, j)
             "ask_answer" -> SharedAsk.onAnswer(p, j)
             "ask_done" -> SharedAsk.onDone(p, j)
-            "tdls" -> thread(isDaemon = true) { Tdls.onAsk(j) }
+            "tdls" -> thread(isDaemon = true) { Tdls.onAsk(p, j) }
             // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
-            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"))
-            "test_end" -> SpeedState.remoteEnded(p)
+            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"))
+            "test_end" -> if (firstTime(j)) SpeedState.remoteEnded(p)
             "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip() }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
-            "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name)
+            "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name, j.optBoolean("again"))
+            "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }
+            "swq_show" -> MidSwitch.onShow(p, j)
+            "swq_answer" -> thread(isDaemon = true) { MidSwitch.onAnswer(p, j) }
+            "picking" -> KeepAlive.pick(p, j.optBoolean("on"), tell = false)
+            "swq_done" -> MidSwitch.onDone(p, j)
             "ping" -> cc.send(Proto.obj("t" to "pong", "n" to j.optInt("n"), "ts" to j.optLong("ts")))
             "pong" -> pings[j.optInt("n")]?.complete((System.nanoTime() - j.optLong("ts")) / 1000)
             "pref_sync" -> if (j.optString("key") == "fast_metric") FastMetric.set(j.optString("value"), from = p)
@@ -826,7 +878,7 @@ object Core {
                 if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "p2p_failed", "reason" to "busy with another setup"))
                 else Routes.hostP2p(p)
             }
-            "race_share" -> PhoneSwitch.onRaceShare(p, j)
+            "race_share" -> if (firstTime(j)) PhoneSwitch.onRaceShare(p, j)
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
@@ -836,9 +888,7 @@ object Core {
             "resume_info" -> Resume.onInfo(p, j)
             "resume_answer" -> Resume.onAnswer(p, j)
             "p2p_end" -> thread(isDaemon = true) {
-                if (Routes.joinedP2p) PhoneSwitch.deactivate(p, say = false) else Routes.removeP2p()
-                if (Proto.routeOf(p.routeIp) == "direct") p.routeIp = null
-                if (p.activeRoute == "direct") p.activeRoute = null
+                PhoneSwitch.onGroupEnd(p)
             }
             // Phone hotspot between two phones
             "lohs_create" -> thread(isDaemon = true) {
@@ -850,10 +900,10 @@ object Core {
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)
             "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
-            "race_progress" -> SpeedState.remoteLine(p, j.optString("text"), prefix = false)
+            "race_progress" -> if (SpeedState.fresh(p, j.optString("run"), j.optInt("no"))) SpeedState.remoteLine(p, j.optString("text"), prefix = false, late = j.optBoolean("late"), left = j.optInt("left"))
             // Stops any measuring on this side at once (also the hotspot leg a PC asked for).
             "test_stop" -> { Budget.stop(); SpeedState.stop(p) }
-            "test_line" -> SpeedState.remoteLine(p, j.optString("text"))
+            "test_line" -> if (SpeedState.fresh(p, j.optString("run"), j.optInt("no"))) SpeedState.remoteLine(p, j.optString("text"), late = j.optBoolean("late"), left = j.optInt("left"))
             "note" -> {
                 if (j.optString("text").contains("It closes 5 min after")) p.closesIdle = true
                 p.add(InfoEvent("${p.name}: ${j.optString("text")}", remote = true))
@@ -948,8 +998,8 @@ object Core {
     @Volatile var apkAskedAt = 0L
     fun requestApk(p: Peer, c: Context) {
         apkAskedAt = now()
-        if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: it arrives as a file here, open it to update"))
-        else android.os.Handler(android.os.Looper.getMainLooper()).post { Logs.downloadApk(c) }
+        if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: its installer opens when it's here"))
+        else Logs.updateNow(c)
     }
 
     /** This device runs the newer Velox: tell [p] to update (another phone also gets this phone's installer). */

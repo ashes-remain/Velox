@@ -10,7 +10,8 @@ namespace Velox;
 
 /// <summary>
 /// Everything that tells you something happened while you weren't looking: the taskbar button (flash, orange,
-/// red, progress bar, count), badges in the device list and silent Windows notifications. Never a sound.
+/// red, progress bar, count), badges in the device list and Windows notifications: silent when they only tell something,
+/// with sound when they need an answer from you (v0.2.3).
 ///
 /// Order of importance on the taskbar: red (something stopped) beats the green progress bar (something running)
 /// beats orange (something arrived you haven't seen).
@@ -67,9 +68,9 @@ public partial class MainWindow
                             else if (!x.Ok && !x.Cancelled && x.StartMs > 0) Stopped(p, x);
                         }
                         break;
-                    case RouteAskItem q when box.Value == 0:
+                    case ResumeItem q when box.Value == 0:
                         box.Value = 2;
-                        Arrived(p, "the route you picked couldn't be set up; choose how to send");
+                        if (!Looking(p)) { if (!IsActive) FlashOnce(); Toast(p, q.Text, false, sound: true); }
                         break;
                     default:
                         if (box.Value == 0) box.Value = 2;
@@ -130,10 +131,11 @@ public partial class MainWindow
             tb.ProgressState = live.All(x => x.Paused) ? TaskbarItemProgressState.Paused : TaskbarItemProgressState.Normal;
             tb.ProgressValue = total > 0 ? Math.Clamp((double)done / total, 0.01, 1) : 0.01;
         }
+        else if (Velox.Core.Logs.UpdatePercent >= 0) { tb.ProgressState = TaskbarItemProgressState.Normal; tb.ProgressValue = Math.Clamp(Velox.Core.Logs.UpdatePercent / 100.0, 0.01, 1); }
         else if (_testing)
         {
             tb.ProgressState = TaskbarItemProgressState.Normal;
-            tb.ProgressValue = Math.Clamp((Proto.NowMs() - _testStarted) / (double)Race.LimitMs, 0.01, 1);
+            tb.ProgressValue = Math.Clamp(Race.Part, 0.01, 1);
         }
         else tb.ProgressState = TaskbarItemProgressState.None;
 
@@ -281,13 +283,37 @@ public partial class MainWindow
         catch (Exception e) { Dbg.Log("alerts", "notification: " + e.Message); }
     }
 
-    void Toast(Peer p, string text, bool red)
+    /// <summary>A faster route for a running file: its own notification with the answers on it, unless that chat is open.</summary>
+    void AskToast(Peer p, SwitchItem s, string text, bool sound)
+    {
+        if (!_toasts || Looking(p)) return;
+        try
+        {
+            static string X(string v) => System.Security.SecurityElement.Escape(v) ?? "";
+            var acts = string.Concat(s.Options.Select(o => $"<action content=\"{X(o.Label)}\" arguments=\"key={X(o.Key)}\" activationType=\"foreground\"/>"));
+            var doc = new Windows.Data.Xml.Dom.XmlDocument();
+            doc.LoadXml($"<toast scenario=\"reminder\" launch=\"open\"><visual><binding template=\"ToastGeneric\"><text>{X(text)}</text><text>{X($"With {p.Name}. The file goes on meanwhile.")}</text></binding></visual>" +
+                (sound ? "<audio src=\"ms-winsoundevent:Notification.Default\"/>" : "<audio silent=\"true\"/>") + $"<actions>{acts}</actions></toast>");
+            var n = new Windows.UI.Notifications.ToastNotification(doc) { Tag = "q" + s.Id, Priority = Windows.UI.Notifications.ToastNotificationPriority.High };
+            n.Activated += (_, a) =>
+            {
+                var arg = (a as Windows.UI.Notifications.ToastActivatedEventArgs)?.Arguments ?? "";
+                if (arg.StartsWith("key=")) Task.Run(() => MidSwitch.Answer(p, s, arg[4..]));
+                else Dispatcher.BeginInvoke(() => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => x.Id == p.Id) ?? PeerList.SelectedItem; });
+            };
+            Windows.UI.Notifications.ToastNotificationManager.CreateToastNotifier(AppId).Show(n);
+        }
+        catch (Exception e) { Dbg.Log("alerts", "question: " + e.Message); }
+    }
+    void DropToast(string tag) { try { if (_toasts) Windows.UI.Notifications.ToastNotificationManager.History.Remove(tag, "", AppId); } catch { } }
+
+    void Toast(Peer p, string text, bool red, bool sound = false)
     {
         if (!_toasts || IsActive) return;
         try
         {
             static string X(string s) => System.Security.SecurityElement.Escape(s) ?? "";
-            var xml = $"<toast launch=\"{X(p.Id)}\"><visual><binding template=\"ToastGeneric\"><text>{X((red ? "⚠ " : "") + p.DisplayName)}</text><text>{X(text)}</text></binding></visual><audio silent=\"true\"/></toast>";
+            var xml = $"<toast launch=\"{X(p.Id)}\"><visual><binding template=\"ToastGeneric\"><text>{X((red ? "⚠ " : "") + p.DisplayName)}</text><text>{X(text)}</text></binding></visual>{(sound ? "<audio src=\"ms-winsoundevent:Notification.Default\"/>" : "<audio silent=\"true\"/>")}</toast>";
             var doc = new Windows.Data.Xml.Dom.XmlDocument();
             doc.LoadXml(xml);
             var n = new Windows.UI.Notifications.ToastNotification(doc) { Tag = p.Id.Length > 60 ? p.Id[..60] : p.Id };

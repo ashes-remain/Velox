@@ -1,2 +1,9 @@
 
 windows/Velox/velox.apk
+
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+windows/Velox/bin/
+windows/Velox/obj/

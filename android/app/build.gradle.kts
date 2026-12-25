@@ -10,7 +10,7 @@ val hasKey = !ksPath.isNullOrBlank() && file(ksPath!!).exists() && !ksPass.isNul
 
 android {
     namespace = "com.ashesremain.velox"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ashesremain.velox"

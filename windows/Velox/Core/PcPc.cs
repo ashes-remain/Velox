@@ -12,52 +12,85 @@ public static class PcPc
 {
     const string HostIp = "192.168.137.1";
 
+    /// <summary>One result entry of the test.</summary>
     static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0) =>
         Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams));
 
-    // ---------------- the test (this PC measures and hosts) ----------------
+    // ---------------- the test ----------------
     public static void RunTest(Peer p, HashSet<string> want, JsonArray routes, Action<string> say)
     {
-        int total = want.Count(r => r != "direct"), k = 0;
-        if (want.Contains("direct"))
-        {
-            say("Wi-Fi Direct: didn't work (not between two PCs yet: the PC hotspot is the fast route)");
-            routes.Add(Entry("direct", false, note: "not between two PCs yet"));
-        }
+        // Wi-Fi Direct doesn't exist between two PCs yet, so it's no route here: no row, no failure (v0.2.3).
+        if (want.Remove("direct") && want.Count == 0) { say("Wi-Fi Direct doesn't exist between two PCs yet. Test Hotspot instead."); return; }
+        int total = want.Count, k = 0;
+        LinkLines(p, say);
         if (want.Contains("router"))
         {
             say($"Route {++k}/{total}: Router…");
+            Race.Eta(want.Contains("hotspot") ? 130 : 30);
             var ip = p.Control?.C.RemoteIp;
             if (ip != null && Proto.RouteOf(ip) == "router")
             {
                 double rtt = Speed.TcpRttMs(ip);
                 var (up, down, n) = Race.Measure(p, "router", ip, true);
-                if (up > 0 || down > 0) say($"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
+                bool ok = up > 0 || down > 0;
+                if (ok) say($"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
                 else say(Race.ThrownOut.Length > 0 ? $"Router: {Race.ThrownOut}" : "Router: didn't work (no data got through)");
-                routes.Add(Entry("router", up > 0 || down > 0, up, down, rtt, up > 0 || down > 0 ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n));
+                routes.Add(Entry("router", ok, up, down, rtt, ok ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n));
             }
-            else { say("Router: didn't work (not connected through a router)"); routes.Add(Entry("router", false, note: "not connected through a router")); }
+            else { say("Router: skipped (not connected through a router)"); routes.Add(Entry("router", false, note: "not connected through a router")); }
         }
         if (want.Contains("hotspot"))
         {
+            // A test tries both hosts (v0.2.3); the better one is the result.
             say($"Route {++k}/{total}: PC hotspot…");
-            JsonObject e;
-            try { e = Budget.Step(180_000, () => HotspotLeg(p, say)); }
-            catch (OutOfTimeException x) when (!Budget.Stopped) { e = Entry("hotspot", false, note: x.Message == "stalled" ? "nothing happened for 20 s" : "not in time"); }
-            if (!Proto.B(e, "ok")) say($"Hotspot: didn't work ({Proto.S(e, "note", "no reason given")})");
-            routes.Add(e);
+            var ways = new JsonArray(); JsonObject? best = null; double bestScore = -1; string lastWhy = "";
+            for (int i = 0; i < 2 && !Budget.Stopped; i++)
+            {
+                bool us = i == 0; var host = us ? Node.MyName : p.Name;
+                Race.Eta((2 - i) * 50);
+                say($"Hotspot · {host} hosts: setting up…");
+                if (i > 0) { Node.AwaitControl(p, 20_000); Budget.Sleep(1500); }
+                JsonObject e;
+                try { e = Budget.Step(180_000, () => us ? HotspotLeg(p, say) : OtherHosts(p)); }
+                catch (OutOfTimeException x) when (!Budget.Stopped) { e = Entry("hotspot", false, note: x.Message == "stalled" ? "nothing happened for 20 s" : "not in time"); }
+                bool ok = Proto.B(e, "ok"); var why = Proto.S(e, "note", "no reason given");
+                ways.Add(Proto.Obj(("host", host), ("ok", ok), ("up", Proto.D(e, "up")), ("down", Proto.D(e, "down")), ("why", ok ? "" : why)));
+                if (!ok) { lastWhy = why; say($"Hotspot · {host} hosts: didn't work ({why})"); continue; }
+                say($"Hotspot · {host} hosts: {Node.MyName} → {p.Name} {Fmt.MB(Proto.D(e, "up"))} · {p.Name} → {Node.MyName} {Fmt.MB(Proto.D(e, "down"))}{(why.Length > 0 ? " · " + why : "")}");
+                e["host"] = host;
+                double sc = FastMetric.Score(Proto.D(e, "up"), Proto.D(e, "down"));
+                if (sc > bestScore) { bestScore = sc; best = e; }
+            }
+            if (best != null) say($"Hotspot ({Proto.S(best, "host")} hosts): up {Fmt.MB(Proto.D(best, "up"))} / down {Fmt.MB(Proto.D(best, "down"))}");
+            else { best = Entry("hotspot", false, note: lastWhy.Length > 0 ? lastWhy : "stopped"); say($"Hotspot: didn't work ({Proto.S(best, "note")})"); }
+            best["ways"] = ways; routes.Add(best);
         }
+    }
+
+    /// <summary>How both PCs are connected: a slow cable explains a slow router at a glance.</summary>
+    static void LinkLines(Peer p, Action<string> say)
+    {
+        static string Text(JsonObject? w, bool cable, long mbps) => (cable ? $"cable {mbps} Mbit/s (at most {Fmt.N(mbps / 8.0)} MB/s)" : "no cable") +
+            (w != null && Proto.I(w, "channel") > 0 ? $" · Wi-Fi channel {Proto.I(w, "channel")}, {Fmt.Link(Proto.I(w, "linkMbps"))}, {Proto.S(w, "standard")}" : " · not on Wi-Fi");
+        var c = Lan.All().Where(a => a.Wired).OrderByDescending(a => a.Mbps).FirstOrDefault();
+        say($"{Node.MyName}: {Text(Wlan.LinkInfo(), c != null, c?.Mbps ?? 0)}");
+        var t = Node.Expect("linkinfo:" + p.Id);
+        Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
+        var li = Node.Await("linkinfo:" + p.Id, t, 3000);
+        if (li != null) { long m = Proto.L(li, "cable"); p.CableMbps = m; say($"{p.Name}: {Text(li["wifi"] as JsonObject, m > 0, m)}"); }
+        foreach (var (who, m) in new[] { (Node.MyName, c?.Mbps ?? 0), (p.Name, p.CableMbps) })
+            if (m is > 0 and <= 100) say($"Slow cable on {who}: 100 Mbit/s, so the router can't give more than about 12 MB/s");
     }
 
     static JsonObject HotspotLeg(Peer p, Action<string> say)
     {
-        if (!Wlan.HasWifi()) return Entry("hotspot", false, note: "this PC has no Wi-Fi adapter");
+        if (!Wlan.HasWifi()) return Entry("hotspot", false, note: $"{Node.MyName} has no Wi-Fi adapter");
         var (ssid, pass) = Hotspot.Credentials();
-        Budget.OnStop(() => Hotspot.StopAsync().Wait(5000));
+        Budget.OnStop(() => Hotspot.StopAsync().Wait(8000));
         try
         {
             var task = Hotspot.StartAsync(ssid, pass, say);
-            if (!Budget.WaitTask(task, 25_000)) return Entry("hotspot", false, note: Budget.Stopped ? "stopped" : "the hotspot didn't start in time");
+            if (!Budget.WaitTask(task, 30_000)) return Entry("hotspot", false, note: Budget.Stopped ? "stopped" : "the hotspot didn't start in time");
             var hr = task.GetAwaiter().GetResult();
             if (hr.Error != null) return Entry("hotspot", false, note: hr.Error);
             var t = Node.Expect("pchs:" + p.Id);
@@ -66,169 +99,252 @@ public static class PcPc
             say($"{p.Name} is joining {hr.Ssid}…");
             // The other PC reports its steps as it goes; while it's still connected or talking, keep waiting (2 min at most).
             long until = Proto.NowMs() + 120_000;
-            while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped) { Budget.Progress(); t.Task.Wait(1000); }
+            while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped) { Budget.Progress(); t.Task.Wait(500); }
             Node.Pending.TryRemove("pchs:" + p.Id, out _);
             var r = t.Task.IsCompletedSuccessfully ? t.Task.Result : null;
             if (r == null) return Entry("hotspot", false, note: Budget.Stopped ? "stopped" : $"{p.Name} didn't report back");
             if (!Proto.B(r, "ok")) return Entry("hotspot", false, note: Proto.S(r, "reason", "failed"));
             // Its upload came to this PC; its download went from this PC: "up" here is this PC → the other one.
             double up = Proto.D(r, "down"), down = Proto.D(r, "up");
-            say($"Hotspot: up {Fmt.MB(up)} / down {Fmt.MB(down)}");
-            var notes = new List<string>();
-            if (Race.Band(Proto.I(r, "freq")) is { Length: > 0 } b) notes.Add(b);
-            notes.Add($"{p.Name} joined this PC's hotspot");
-            return Entry("hotspot", true, up, down, Proto.D(r, "rtt", -1), string.Join(" · ", notes), 8);
+            return Entry("hotspot", true, up, down, Proto.D(r, "rtt", -1), Race.Band(Proto.I(r, "freq")), 8);
         }
         finally { Hotspot.StopAsync().GetAwaiter().GetResult(); }
     }
 
-    // ---------------- before a send (Auto or picked by hand) ----------------
-    /// <summary>A big send to another PC: the PC hotspot when it's picked, or when a test showed it clearly faster.</summary>
-    public static bool Prepare(Peer p, long bytes)
+    /// <summary>The other PC hosts and this one joins and measures.</summary>
+    static JsonObject OtherHosts(Peer p)
     {
-        if (p.ActiveRoute == "hotspot" && p.RouteIp != null) { RouteSwitch.Touch(p); return true; }
-        if (p.ManualRoute == "router" || p.Control == null) return false;
-        if (p.ManualRoute != "hotspot")
-        {
-            if (!RouteSwitch.Enabled || bytes < (500L << 20)) return false;
-            var sum = RouteSwitch.Summary(p);
-            var hs = sum.FirstOrDefault(x => x.route == "hotspot"); var rt = sum.FirstOrDefault(x => x.route == "router");
-            if (hs.route == null || !hs.ok || Proto.NowMs() - hs.at > 7L * 86400_000) return false;
-            double router = rt.route != null ? rt.mbps : 0, lim = RouterLimit.Limit();
-            if (lim > 0) router = router > 0 ? Math.Min(router, lim) : lim;
-            if (router > 0 && hs.mbps < router * 1.3) { Dbg.Log("pcpc", $"hotspot {Fmt.N(hs.mbps / 8)} MB/s isn't clearly faster than the router ({Fmt.N(router / 8)}): staying"); return false; }
-        }
-        Node.Say($"Switching to the PC hotspot with {p.Name} for a faster transfer…");
-        return Up(p);
+        var t = Node.Expect("pchh:" + p.Id);
+        if (!Node.Send(p, Proto.Obj(("t", "pchs_host"), ("test", true)))) { Node.Pending.TryRemove("pchh:" + p.Id, out _); return Entry("hotspot", false, note: $"{p.Name} isn't connected yet"); }
+        long until = Proto.NowMs() + 150_000;
+        while (!t.Task.IsCompleted && Proto.NowMs() < until && !Budget.Stopped) { Budget.Progress(); t.Task.Wait(500); }
+        Node.Pending.TryRemove("pchh:" + p.Id, out _);
+        var r = t.Task.IsCompletedSuccessfully ? t.Task.Result : null;
+        if (r == null) return Entry("hotspot", false, note: Budget.Stopped ? "stopped" : p.Version is "0.2.2" ? $"{p.Name} needs Velox {Proto.Version} to host" : $"{p.Name} didn't report back");
+        // From the host's point of view "up" is host → joiner: this PC is the joiner.
+        return Proto.B(r, "ok") ? Entry("hotspot", true, Proto.D(r, "down"), Proto.D(r, "up"), Proto.D(r, "rtt", -1), Proto.S(r, "note"), 8) : Entry("hotspot", false, note: Proto.S(r, "note", "failed"));
     }
 
-    static int _hosting;
+    /// <summary>The other PC asks this one to host: for its test, or for a file (its own hotspot didn't work).</summary>
+    public static void OnHost(Peer p, JsonObject j)
+    {
+        if (!Proto.B(j, "test")) { bool up = Up(p); if (!up) Node.SendAny(p, Proto.Obj(("t", "pchs_hosted"), ("ok", false), ("note", RouteSwitch.LastFail))); return; }
+        JsonObject e;
+        Budget.Start(170_000);
+        try { e = HotspotLeg(p, Node.Say); }
+        catch (Exception x) { e = Entry("hotspot", false, note: x.Message); }
+        finally { Budget.Finish(); }
+        e["t"] = "pchs_hosted";
+        for (int i = 0; i < 5; i++) { Node.AwaitControl(p, 15_000); if (Node.SendAny(p, (JsonObject)e.DeepClone())) break; Thread.Sleep(1500); }
+    }
 
-    /// <summary>Hosts the hotspot and asks the other PC to join and stay. True once its address on it answers.</summary>
+    // ---------------- the link for files ----------------
+    /// <summary>Hosts the hotspot and asks the other PC to join and stay. True once it answers there. The reason of a no: RouteSwitch.LastFail.</summary>
     public static bool Up(Peer p)
     {
-        if (!Wlan.HasWifi()) { Node.Say("The PC hotspot needs a Wi-Fi adapter on this PC"); return false; }
+        if (p.ActiveRoute == "hotspot" && p.RouteIp != null && Sender.Reachable(p)) { RouteSwitch.Touch(p); return true; }
+        bool Fail(string why) { RouteSwitch.LastFail = why; Dbg.Log("pcpc", "no hotspot link: " + why); Down(p, say: false); return false; }
+        if (!Wlan.HasWifi()) return Fail($"{Node.MyName} has no Wi-Fi adapter");
         var (ssid, pass) = Hotspot.Credentials();
         try
         {
+            RouteSwitch.Step = "starting the PC hotspot";
             var task = Hotspot.StartAsync(ssid, pass, Node.Say);
-            if (!task.Wait(25_000)) { Node.Say("The hotspot didn't start in time; sending over the router"); return false; }
+            if (!Budget.WaitTask(task, 30_000)) return Fail("the hotspot didn't start in time");
             var hr = task.Result;
-            if (hr.Error != null) { Node.Say("PC hotspot: " + hr.Error + "; sending over the router"); return false; }
-            Interlocked.Exchange(ref _hosting, 1);
+            if (hr.Error != null) return Fail(hr.Error);
             var t = Node.Expect("pchs:" + p.Id);
+            RouteSwitch.Step = $"{p.Name} is joining";
             if (!Node.Send(p, Proto.Obj(("t", "pchs_join"), ("ssid", hr.Ssid), ("pass", hr.Pass), ("ip", HostIp), ("test", false))))
-            { Node.Pending.TryRemove("pchs:" + p.Id, out _); Down(p, tell: false); return false; }
-            var r = Node.Await("pchs:" + p.Id, t, 75_000);
-            var ip = r != null && Proto.B(r, "ok") ? Proto.S(r, "ip") : "";
-            if (ip.Length == 0) { Node.Say($"{p.Name} couldn't join the hotspot ({(r == null ? "no answer" : Proto.S(r, "reason", "failed"))}); sending over the router"); Down(p); return false; }
+            { Node.Pending.TryRemove("pchs:" + p.Id, out _); return Fail($"{p.Name} isn't connected"); }
+            // Its answer, or simply its connection arriving over the hotspot, whichever comes first (v0.2.3: an empty
+            // address in the answer never means "couldn't join").
+            string ip = ""; JsonObject? r = null;
+            for (long until = Proto.NowMs() + 75_000; Proto.NowMs() < until && !Budget.Stopped;)
+            {
+                if (r == null && t.Task.Wait(200)) r = t.Task.Result;
+                if (r != null && !Proto.B(r, "ok")) return Fail($"{p.Name}: {Proto.S(r, "reason", "it couldn't join")}");
+                if (p.Control?.C.RemoteIp is { } cip && cip.StartsWith("192.168.137.")) ip = cip;
+                else if (r != null && Proto.S(r, "ip") is { Length: > 0 } given) ip = given;
+                if (ip.Length > 0) break;
+                if (r != null) Thread.Sleep(200);
+            }
+            Node.Pending.TryRemove("pchs:" + p.Id, out _);
+            if (ip.Length == 0) return Fail(Budget.Stopped ? "skipped by you" : $"{p.Name} didn't join in time");
             Proto.Learn(ip, "hotspot");
             p.RouteIp = ip; p.ActiveRoute = "hotspot"; p.LinkHow = "pc_host";
-            p.Add(new InfoItem($"Now on this PC's hotspot ({p.Name} joined)"));
+            for (int i = 0; i < 10 && !Sender.Reachable(p); i++) Thread.Sleep(300);
+            Say2(p, $"Now on {Node.MyName}'s hotspot ({p.Name} joined)");
             Node.Publish();
             Watch(p);
             return true;
         }
-        catch (Exception e) { Dbg.Log("pcpc", "up: " + e.Message); Down(p); return false; }
+        catch (Exception e) { return Fail(e.Message); }
     }
 
-    /// <summary>Closed a minute after the last transfer (picked by hand: kept until the route changes).</summary>
+    static void Say2(Peer p, string s) { p.Add(new InfoItem(s)); Dbg.Log("pcpc", s); }
+
+    /// <summary>Closed 5 minutes after the last file or message, like every link (the pick stays; the next file opens it again).</summary>
     static void Watch(Peer p) => Node.Bg(() =>
     {
-        long idleSince = Proto.NowMs();
         while (p.ActiveRoute == "hotspot" && p.LinkHow == "pc_host")
         {
-            Thread.Sleep(2000);
-            if (Node.ActiveBulk > 0 || p.ManualRoute == "hotspot" || Race.Running) { idleSince = Proto.NowMs(); continue; }
-            if (Proto.NowMs() - idleSince > 60_000) { Down(p); break; }
+            Thread.Sleep(1000);
+            if (Node.ActiveBulk > 0 || p.Queue.Count > 0 || Race.Running) { RouteSwitch.Touch(p); continue; }
+            if (RouteSwitch.CloseWhenIdle(p)) break;
         }
     }, "pcpc-watch");
 
-    /// <summary>Back to the router: the other PC leaves the hotspot, and this PC stops it.</summary>
-    public static void Down(Peer p, bool tell = true)
+    /// <summary>
+    /// Back to the router, from either PC. The joined PC leaves by itself and says so; the host closes its hotspot as
+    /// soon as it hears that, or after 3 s without an answer.
+    /// </summary>
+    public static void Down(Peer p, bool say = true)
     {
-        if (tell) Node.SendAny(p, Proto.Obj(("t", "pchs_leave")));
         bool was = p.ActiveRoute == "hotspot";
-        if (p.LinkHow == "pc_host" || p.ActiveRoute == "hotspot") { p.RouteIp = null; p.ActiveRoute = null; p.LinkHow = ""; }
-        if (Interlocked.Exchange(ref _hosting, 0) == 1) try { Hotspot.StopAsync().Wait(5000); } catch { }
-        if (was) p.Add(new InfoItem("PC hotspot closed; back on the router"));
+        if (p.LinkHow == "pc_joined" || _joined?.p == p) { Leave(p, "closed here"); return; }
+        var t = Node.Expect("pcleft:" + p.Id);
+        // Again and again until it's confirmed: one lost message left a PC behind on the hotspot (v0.2.3).
+        for (long until = Proto.NowMs() + (was ? 3000 : 1200); Proto.NowMs() < until && !t.Task.IsCompleted;) { Node.SendAny(p, Proto.Obj(("t", "pchs_leave"))); t.Task.Wait(900); }
+        Node.Pending.TryRemove("pcleft:" + p.Id, out _);
+        p.RouteIp = null; p.ActiveRoute = null; p.LinkHow = ""; Interlocked.Exchange(ref p.LostAt, 0);
+        try { Hotspot.StopAsync().Wait(12_000); } catch { }
+        if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) != "router") p.Control.Close();
+        if (was && say) Say2(p, $"{Node.MyName}'s hotspot closed; back on the router");
         Node.Publish();
+        Node.Bg(() => Node.AwaitControl(p, 20_000), "reconnect");
     }
 
     public static void SetManual(Peer p, string route)
     {
         route = route.ToLowerInvariant();
+        Dbg.Log("route", $"picked {route} for {p.Name}");
         if (route == "direct") { p.Add(new InfoItem("Wi-Fi Direct between two PCs isn't there yet: pick Hotspot for the fast route")); return; }
         p.ManualRoute = route == "auto" ? null : route;
-        p.Add(new InfoItem("Route: " + (route == "auto" ? "Auto" : Proto.RouteLabel(route) + " (chosen)")));
-        if (route != "hotspot" && p.ActiveRoute == "hotspot") Down(p);
-        if (route == "hotspot" && p.ActiveRoute != "hotspot") Up(p);
+        Node.Publish();      // the other PC's menu shows the pick at once
+        if (route == "router")
+        {
+            if (p.ActiveRoute != null || p.Route == "hotspot") RouteSwitch.ToRouter(p, () => Down(p));
+            p.Add(new InfoItem("Route: Router (chosen)"));
+        }
+        else if (route == "hotspot" && p.ActiveRoute != "hotspot")
+        {
+            bool ok = false;
+            Mover.Around(p, "Hotspot", () => ok = RouteSwitch.SetUp(p, "hotspot", true, false, _ => { }));
+            p.Add(new InfoItem(ok ? "Route: Hotspot (chosen)" : $"Couldn't set up the hotspot right now ({RouteSwitch.LastFail}). It stays chosen: the next file tries it again and goes over the router if it can't."));
+        }
+        else p.Add(new InfoItem("Route: " + (route == "auto" ? "Auto" : Proto.RouteLabel(route) + " (chosen)")));
         Node.Publish();
     }
 
     // ---------------- the joining PC ----------------
     static (Peer p, string ssid, string? restore)? _joined;
+    static readonly object JoinLock = new();
 
     /// <summary>The other PC opened its hotspot: join it, then measure (a test) or stay (a send).</summary>
-    public static void OnJoin(Peer p, JsonObject j)
+    public static void OnJoin(Peer p, JsonObject j) { lock (JoinLock) JoinNow(p, j); }
+
+    static void JoinNow(Peer p, JsonObject j)
     {
         string ssid = Proto.S(j, "ssid"), pass = Proto.S(j, "pass"), ip = Proto.S(j, "ip", HostIp);
         bool test = Proto.B(j, "test");
         void Say(string s) { Node.Say(s); Node.Send(p, Proto.Obj(("t", "test_line"), ("text", s))); }
         JsonObject Fail(string why) => Proto.Obj(("t", "pchs_result"), ("ok", false), ("reason", why));
-        var restore = Wlan.Home();
+        void Tell(JsonObject o) { if (!Node.SendAny(p, (JsonObject)o.DeepClone())) { Node.AwaitControl(p, 20_000); Node.SendAny(p, o); } }
+        var restore = _joined?.ssid == ssid ? _joined.Value.restore : Wlan.Home();
         JsonObject result;
         bool left = false;
+        void Home() { if (left) return; left = true; _joined = null; try { Wlan.Leave(ssid, restore); } catch { } }
         try
         {
-            if (!Wlan.HasWifi()) { Node.Send(p, Fail("this PC has no Wi-Fi adapter")); return; }
-            if (Node.ActiveBulk > 0 && test) { Node.Send(p, Fail("a transfer is running on " + Node.MyName)); return; }
-            Say($"Joining {p.Name}'s hotspot {ssid}… (this PC leaves its Wi-Fi network for a moment)");
-            if (!Wlan.Join(ssid, pass)) { Node.SendAny(p, Fail("Windows couldn't join " + ssid)); return; }
+            if (!Wlan.HasWifi()) { Tell(Fail($"{Node.MyName} has no Wi-Fi adapter")); return; }
+            if (Node.ActiveBulk > 0 && test) { Tell(Fail("a transfer is running on " + Node.MyName)); return; }
+            Say($"Joining {p.Name}'s hotspot {ssid}…{(Lan.HasCable() ? "" : $" ({Node.MyName} leaves its Wi-Fi network meanwhile)")}");
+            if (!Wlan.Join(ssid, pass)) { Tell(Fail(Wlan.LastError.Length > 0 ? Wlan.LastError : "Windows couldn't join " + ssid)); return; }
             var t0 = Proto.NowMs();
-            if (!Wlan.WaitForIp("192.168.137.", 30_000)) { Wlan.Leave(ssid, restore); left = true; Node.AwaitControl(p, 20_000); Node.SendAny(p, Fail("no address on the hotspot")); return; }
-            var mine = Lan.All().Select(a => a.Ip).FirstOrDefault(x => x.StartsWith("192.168.137.")) ?? "";
+            var mine = Wlan.WaitForIp("192.168.137.", 30_000, () => Wlan.Join(ssid, pass));
+            if (mine == null) { Home(); Tell(Fail(Wlan.LastError.Length > 0 ? Wlan.LastError : $"{Node.MyName} got no address on the hotspot")); return; }
             Dbg.Log("pcpc", $"on {ssid} after {(Proto.NowMs() - t0) / 1000.0:0.0} s as {mine}");
             if (!test)
             {
                 _joined = (p, ssid, restore);
-                result = Proto.Obj(("t", "pchs_result"), ("ok", true), ("ip", mine));
-                if (!Node.OneShot(ip, result)) { Node.AwaitControl(p, 15_000); Node.SendAny(p, result); }
-                // The control link moves onto the hotspot too (this PC just left the router).
+                Proto.Learn(ip, "hotspot");
+                p.RouteIp = ip; p.ActiveRoute = "hotspot"; p.LinkHow = "pc_joined";
+                RouteSwitch.Touch(p);
+                // The control link moves onto the hotspot too; the answer goes over whichever way is there first.
                 Node.Dial(p, ip);
+                result = Proto.Obj(("t", "pchs_result"), ("ok", true), ("ip", mine));
+                if (!Node.OneShot(ip, result)) Tell(result);
+                Say2(p, $"Now on {p.Name}'s hotspot ({Node.MyName} joined)");
+                Node.Publish();
+                WatchJoined(p, ip);
                 return;
             }
-            Thread.Sleep(800);
+            Thread.Sleep(500);
             Say("Joined. Measuring the PC hotspot…");
             double rtt = Speed.TcpRttMs(ip);
-            Speed.Upload(ip, 1, 8);                                   // warm-up, not counted
-            double up = Speed.Upload(ip, 4, 8), down = Speed.Download(ip, 4, 8);
-            double up2 = Speed.Upload(ip, 3, 8), down2 = Speed.Download(ip, 3, 8);
-            up = (up + up2) / 2; down = (down + down2) / 2;
-            Say($"PC hotspot: {Node.MyName} → {p.Name} {Fmt.MB(up)} · {p.Name} → {Node.MyName} {Fmt.MB(down)}");
-            result = Proto.Obj(("t", "pchs_result"), ("ok", up > 0 || down > 0), ("up", up), ("down", down), ("rtt", rtt), ("freq", Wlan.Current()?.Channel is int ch && ch > 0 ? (ch <= 14 ? 2407 + 5 * ch : 5000 + 5 * ch) : 0));
+            Speed.Upload(ip, 2, 8); Speed.Download(ip, 2, 8);          // warm-up, not counted
+            double up = 0, down = 0;
+            for (int i = 0; i < 2; i++) { up += Speed.Upload(ip, 3, 8) / 2; down += Speed.Download(ip, 3, 8) / 2; }
+            int ch = Wlan.Current()?.Channel ?? 0;
+            result = Proto.Obj(("t", "pchs_result"), ("ok", up > 0 || down > 0), ("reason", up > 0 || down > 0 ? "" : "no data got through"), ("up", up), ("down", down), ("rtt", rtt), ("freq", ch > 0 ? (ch <= 14 ? 2407 + 5 * ch : 5000 + 5 * ch) : 0));
             // The result goes before leaving the hotspot, and again once back on the router (the host keeps the first).
             bool sent = Node.OneShot(ip, result);
             Dbg.Log("pcpc", "result sent over the hotspot: " + (sent ? "yes" : "no"));
-            Wlan.Leave(ssid, restore); left = true;
+            Home();
             if (Node.AwaitControl(p, 30_000)) Node.Send(p, result);
         }
         catch (Exception e)
         {
             Dbg.Log("pcpc", "join: " + e.Message);
-            if (!left) try { Wlan.Leave(ssid, restore); } catch { }
-            Node.AwaitControl(p, 20_000);
-            Node.SendAny(p, Fail(e.Message));
+            Home();
+            Tell(Fail(e.Message));
         }
     }
 
-    /// <summary>The hosting PC is done: leave its hotspot and go back to this PC's own Wi-Fi.</summary>
-    public static void OnLeave(Peer p)
+    /// <summary>This PC goes home by itself when the host is gone from its hotspot, or hasn't been heard for a minute.</summary>
+    static void WatchJoined(Peer p, string ip) => Node.Bg(() =>
+    {
+        long heard = Proto.NowMs(); int gone = 0;
+        while (_joined?.p == p)
+        {
+            Thread.Sleep(1500);
+            if (p.Control != null || Node.ActiveBulk > 0) { heard = Proto.NowMs(); gone = 0; continue; }
+            if (Wlan.LocalIpIn("192.168.137.") == null) gone++; else gone = 0;
+            if (gone >= 4 || Proto.NowMs() - heard > 60_000) { Leave(p, gone >= 4 ? "the hotspot is gone" : $"nothing from {p.Name} for a minute"); return; }
+            if (Proto.NowMs() - heard > 4000 && !p.Dialing) Node.Dial(p, ip);
+        }
+    }, "pcpc-joined");
+
+    /// <summary>Off the other PC's hotspot and back onto this PC's own Wi-Fi, telling the host first.</summary>
+    static void Leave(Peer p, string why)
     {
         var j = _joined; _joined = null;
-        if (j == null) return;
-        try { Wlan.Leave(j.Value.ssid, j.Value.restore); } catch { }
-        Node.Say($"Left {p.Name}'s hotspot; back on this PC's Wi-Fi");
+        Node.SendAny(p, Proto.Obj(("t", "pchs_left")));
+        p.RouteIp = null; p.ActiveRoute = null; p.LinkHow = ""; Interlocked.Exchange(ref p.LostAt, 0);
+        long t0 = Proto.NowMs();
+        if (j != null) try { Wlan.Leave(j.Value.ssid, j.Value.restore); } catch { }
+        if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) != "router") p.Control.Close();
+        Say2(p, $"{Node.MyName} left {p.Name}'s hotspot; back on the router");
+        Dbg.Log("pcpc", $"left after {(Proto.NowMs() - t0) / 1000.0:0.0} s ({why})");
+        Node.Publish();
+        Node.Bg(() => { Node.AwaitControl(p, 20_000); Node.SendAny(p, Proto.Obj(("t", "pchs_left"))); }, "left");
+    }
+
+    /// <summary>The hosting PC is done: leave its hotspot (said once, however often it asks).</summary>
+    public static void OnLeave(Peer p)
+    {
+        if (_joined?.p == p) Leave(p, $"{p.Name} closed it");
+        else Node.SendAny(p, Proto.Obj(("t", "pchs_left")));
+    }
+
+    /// <summary>The joined PC left: the host closes its hotspot at once.</summary>
+    public static void OnLeft(Peer p)
+    {
+        if (Node.Pending.TryGetValue("pcleft:" + p.Id, out var t)) { t.TrySetResult(new JsonObject()); return; }
+        if (p.LinkHow != "pc_host") return;
+        p.RouteIp = null; p.ActiveRoute = null; p.LinkHow = "";
+        try { Hotspot.StopAsync().Wait(12_000); } catch { }
         Node.Publish();
     }
 }

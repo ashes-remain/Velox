@@ -14,6 +14,8 @@ now = int(time.time() * 1000); os.makedirs("seed", exist_ok=True)
 for n, plat in (("OnePlus CPH2749", "android"), ("Dell all in one", "windows"), ("Huawei P30 Pro", "android")):
     i = "11111111-2222-3333-4444-" + n[:4].encode().hex().ljust(12, "0")
     json.dump({"id": i, "name": n, "plat": plat, "events": [{"k": "text", "mine": False, "text": "hello", "time": now - 86400000}]}, open(f"seed/{i}.json", "w"))
+from seeds import seeds
+json.dump({"id": "99999999-2222-3333-4444-000000000000", "name": "LOSTREALMX", "plat": "windows", "events": seeds(now)}, open("seed/99999999-2222-3333-4444-000000000000.json", "w"))
 open("seed/velox.xml", "w").write('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><boolean name="setup_done" value="true" /><string name="name">Eyad RM11</string></map>')
 su(f"mkdir -p {d}/files/history {d}/shared_prefs"); sh("push", "seed/velox.xml", f"{d}/shared_prefs/velox.xml")
 for f in os.listdir("seed"):
@@ -38,6 +40,31 @@ try:
     su("input keyevent 4"); time.sleep(2); shot("7_home_after"); tap("Show offline"); time.sleep(2); shot("8_offline_open")
 except Exception:
     import traceback; traceback.print_exc(); shot("error")
+try:
+    su("input keyevent 4"); time.sleep(1); tap("Keep running"); time.sleep(1); su(f"am start -n {P}/.MainActivity"); time.sleep(2)
+    w, h = map(int, re.search(r"(\d+)x(\d+)", su("wm size")).groups())
+    def up(): su(f"input swipe {w//2} {h*2//3} {w//2} {h//4} 300"); time.sleep(1)
+    for _ in range(3):
+        if find("LOSTREALMX"): break
+        up()
+    tap("LOSTREALMX"); time.sleep(3); shot("20_results"); tap("Compare with"); time.sleep(2); shot("21_compare"); su("input keyevent 4"); time.sleep(1)
+    sh("forward", "--remove", "tcp:47701"); print("redir:", sh("emu", "redir", "add", "udp:47700:47700"))
+    from receiver import PC
+    pc = PC(mbps=12, cut_at=70_000_000); time.sleep(14); shot("30_pc_online")
+    def share(size, name):
+        su(f"dd if=/dev/urandom of=/sdcard/Download/{name} bs=1m count={size}"); su("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(4)
+        q = su(f"content query --uri content://media/external/file --projection _id:_display_name | grep {name}"); i = re.search(r"_id=(\d+)", q)
+        su(f"am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/file/{i[1]} --grant-read-uri-permission -n {P}/.MainActivity"); time.sleep(4)
+    print("== picked Hotspot, the PC can't; the connection is cut in the middle")
+    share(240, "movie1.bin"); shot("22_sendto"); tap("Zeta PC"); time.sleep(2); tap("Hotspot"); time.sleep(1); shot("23_route"); tap("Send over"); time.sleep(12); shot("24_sending"); time.sleep(20); shot("25_later")
+    for _ in range(12):
+        if any(x["ok"] for x in pc.x.values()): break
+        time.sleep(5)
+    time.sleep(3); shot("26_done"); print("arrived:", [(x["ok"], x["bytes"], x["offers"]) for x in pc.x.values()])
+    print("== Auto, 260 MB"); pc.mbps = 30
+    share(260, "movie2.bin"); tap("Zeta PC"); time.sleep(1); tap("Auto"); time.sleep(1); tap("Send"); time.sleep(8); shot("27_auto"); time.sleep(15); shot("28_auto_done"); print("arrived:", [(x["ok"], x["bytes"], x["offers"]) for x in pc.x.values()])
+except Exception:
+    import traceback; traceback.print_exc(); shot("error2")
 # Quit (what the Quit button sends), then an old notification button: Velox must stay away.
 def old_button(): su(f"am startservice -n {P}/.VeloxService -a pause_all"); time.sleep(5); print("  after an old notification button:", running() or "no", "| service:", "yes" if "VeloxService" in su(f"dumpsys activity services {P}") else "no")
 print("running:", running()); print(su(f"am startservice -n {P}/.VeloxService -a stop")); time.sleep(6)

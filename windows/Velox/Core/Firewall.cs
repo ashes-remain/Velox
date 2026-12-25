@@ -25,10 +25,11 @@ public static class Firewall
     {
         try
         {
-            if (!HasRule() && Settings.Get("fw_asked") != "1")
+            if (!HasRule() && Settings.Get("fw_asked") != Proto.Version)
             {
-                // The very first start: Velox's own rule, before anything listens. "No" is fine too: the line with [Fix] stays.
-                Settings.Set("fw_asked", "1");
+                // Velox's own rule, before anything listens. "No" is fine too: the line with [Fix] stays. Asked once per
+                // version (v0.2.3): "once ever" was remembered from an old version that added no rule, so Windows asked instead.
+                Settings.Set("fw_asked", Proto.Version);
                 Dbg.Log("firewall", "no rule yet: asking Windows once for Velox's rule");
                 Apply(new List<(string, string)>());
             }

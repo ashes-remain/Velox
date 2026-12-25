@@ -8,6 +8,8 @@ now = int(time.time() * 1000)
 for n, plat in (("OnePlus CPH2749", "android"), ("Dell all in one", "windows")):
     json.dump({"id": "11111111-2222-3333-4444-" + n[:4].encode().hex().ljust(12, "0"), "name": n, "plat": plat, "events": [{"k": "text", "mine": False, "text": "hello", "time": now - 86400000}]},
               open(os.path.join(data, "history", n[:4] + ".json"), "w"))
+from seeds import seeds
+json.dump({"id": "99999999-2222-3333-4444-000000000000", "name": "LOSTREALMX", "plat": "windows", "events": seeds(now)}, open(os.path.join(data, "history", "seed.json"), "w"))
 json.dump({"name": "Test PC", "fw_asked": "1"}, open(os.path.join(data, "settings.json"), "w"))
 def hwnd(): return u.FindWindowW(None, "Velox")
 def shot(name):
@@ -42,13 +44,39 @@ try:
     time.sleep(2.5); shot("9_settings"); s = ua.WindowControl(Name="Velox settings"); s.GetWindowPattern().Close(); time.sleep(1)
 except Exception as e:
     import traceback; traceback.print_exc(); shot("error")
+try:
+    tap("LOSTREALMX") ; time.sleep(2); shot("20_results")
+    for c, _ in ua.WalkControl(win):
+        if c.ControlTypeName == "TextControl" and (c.Name or "").endswith("Compare with the last test") and c.BoundingRectangle.width() > 0: c.Click(simulateMove=False); time.sleep(1); shot("21b_compare"); break
+    for c, _ in ua.WalkControl(win):
+        if False and "Compare with the last test" in (c.Name or ""): c.Click(simulateMove=False); break
+    time.sleep(1.5); shot("21_compare")
+    bs = [c for c, _ in ua.WalkControl(win) if c.ControlTypeName == "ButtonControl" and c.Name == "\ue712"]; print("dots:", len(bs)); bs[-1].Click(simulateMove=False); time.sleep(1.5); shot("22_testmenu"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(1)
+    u.SetCursorPos(500, 400); [u.mouse_event(0x0800, 0, 0, 240, 0) or time.sleep(.2) for _ in range(6)]; time.sleep(1); shot("23a_up")
+    es = [c for c, _ in ua.WalkControl(win) if c.ControlTypeName == "EditControl"]; print("edits:", [e.Name for e in es][:6])
+    for e in es:
+        r = e.BoundingRectangle
+        if "winget" in (e.GetValuePattern().Value or ""):
+            u.SetCursorPos(r.left + 14, r.top + 9); time.sleep(.3); u.mouse_event(8, 0, 0, 0, 0); u.mouse_event(16, 0, 0, 0, 0); time.sleep(1.5); shot("23_word"); u.keybd_event(0x1B, 0, 0, 0); time.sleep(1); break
+except Exception: import traceback; traceback.print_exc(); shot("error2")
+def reg(): return subprocess.run(["reg", "query", r"HKCU\Software\Classes\*\shell\Velox.Send", "/s"], capture_output=True, text=True).stdout
+print("right-click entry:", reg())
+try:
+    for n in ("one.bin", "two.bin"): open(n, "wb").write(os.urandom(3_000_000))
+    t0 = time.time(); a = subprocess.Popen([exe, "--send", os.path.abspath("one.bin")]); b = subprocess.Popen([exe, "--send", os.path.abspath("two.bin")]); a.wait(60); b.wait(60); print("handed over in", round(time.time() - t0, 1), "s, processes", alive()); time.sleep(4); shot("24_sendto")
+    sw = ua.WindowControl(searchDepth=1, Name="Send with Velox"); sw.TextControl(Name="LOSTREALMX").Click(simulateMove=False); time.sleep(1); sw.TextControl(Name="Hotspot").Click(simulateMove=False); time.sleep(1); shot("25_sendroute")
+    for c, _ in ua.WalkControl(sw):
+        if c.ControlTypeName == "ButtonControl" and (c.Name or "").startswith("Send"): print("button:", c.Name); c.Click(simulateMove=False); break
+    time.sleep(3); shot("26_sent")
+except Exception: import traceback; traceback.print_exc(); shot("error3")
 # X hides to the tray; opening it again brings the same one back.
 u.PostMessageW(h, 0x0010, 0, 0); time.sleep(3)
 print("after X: visible", u.IsWindowVisible(h), "processes", alive()); shot("10_tray")
 subprocess.run([exe]); time.sleep(3); print("opened again: visible", u.IsWindowVisible(h), "processes", alive())
 # A newer Velox asks the running one to close and takes over.
-open(os.path.join(data, "running.txt"), "w").write("0.2.1"); q = subprocess.Popen([exe, "--tray"]); time.sleep(20)
+open(os.path.join(data, "running.txt"), "w").write("0.2.2"); q = subprocess.Popen([exe, "--tray"]); time.sleep(20)
 print("take-over: old ended", p.poll() is not None, "new runs", q.poll() is None, "window visible", bool(hwnd()) and u.IsWindowVisible(hwnd()))
+print("right-click entry after the take-over:", reg())
 subprocess.run(["taskkill", "/F", "/IM", "Velox.exe"], capture_output=True)
 for f in ("crash.log",):
     fp = os.path.join(data, f); print("==", f, open(fp, encoding="utf-8").read()[:6000] if os.path.exists(fp) else "none")

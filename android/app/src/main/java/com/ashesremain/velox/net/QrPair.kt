@@ -60,24 +60,7 @@ object QrPair {
             if (!ds.isNullOrEmpty() && !dp.isNullOrEmpty()) {
                 try {
                     p.add(InfoEvent("Joining $ds (both phones keep their Wi-Fi)…"))
-                    val gip = try { Routes.joinP2p(ds, dp) } catch (e: Exception) {
-                        // Feem's way: join the group as ordinary Wi-Fi instead.
-                        p.add(InfoEvent("Wi-Fi Direct connect failed (${e.message}); joining $ds as Wi-Fi…"))
-                        null
-                    }
-                    if (gip != null) {
-                        PhoneSwitch.adopt(p, gip)
-                        p.lostAt = 0
-                        if (p.control == null) Core.dial(p, gip)
-                        else Routes.ipNear(gip)?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
-                    } else {
-                        val jn = Routes.joinWifi(ds, dp, pc = false)
-                        val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
-                        PhoneHotspot.adopt(p, jn, host)
-                        p.lostAt = 0
-                        if (p.control == null) Core.dial(p, host)
-                        else Core.send(p, Proto.obj("t" to "lohs_joined", "ip" to (jn.myIp ?: "")))
-                    }
+                    PhoneSwitch.joinFromQr(p, ds, dp, u.getQueryParameter("df")?.toIntOrNull() ?: 0)
                     p.add(InfoEvent(if (Core.awaitControl(p, 10_000)) "Connected directly" else "Joined, but the phone didn't answer"))
                 } catch (e: Exception) { p.add(InfoEvent("Could not connect directly: ${e.message}")) }
                 Core.publish(); return@thread
@@ -102,7 +85,7 @@ object QrPair {
         if (android.os.Build.VERSION.SDK_INT < 29) { myCode.value = base; myStatus.value = "Works on the same Wi-Fi (Wi-Fi Direct pairing needs Android 10+)"; return }
         kotlin.concurrent.thread(isDaemon = true) { Routes.hostP2p { j: JSONObject ->
             if (j.optString("t") == "p2p_ready") {
-                myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=" + j.optString("ip", "192.168.49.1")
+                myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=" + j.optString("ip", "192.168.49.1") + "&df=" + j.optInt("freq")
                 myStatus.value = "Scan with Velox on the other phone (Home ▸ Scan)"
             } else {
                 myCode.value = base

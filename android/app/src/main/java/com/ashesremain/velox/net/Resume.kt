@@ -137,7 +137,7 @@ object Resume {
             val x = j.optString("xfer")
             if (Sender.isBusy(x) || !offered.add(x)) continue
             val ev = ResumeEvent(x, j.optString("title")).apply { text = "Continue sending ${j.optString("title")} to ${p.name}?" }
-            p.add(ev)
+            p.add(ev); Alerts.resumeAsk(p, ev.text)
             Core.send(p, Proto.obj("t" to "resume_offer", "xfer" to x, "title" to j.optString("title"), "total" to j.optLong("total")))
         }
     }

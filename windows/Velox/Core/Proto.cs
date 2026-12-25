@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.2.2";
+    public const string Version = "0.2.3";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
@@ -75,14 +75,33 @@ public static class Proto
         Tune(s);
         // On a network this PC reaches by both cable and Wi-Fi, go out through the faster one.
         if (Lan.BestLocalFor(ip) is { } local) try { s.Bind(new IPEndPoint(IPAddress.Parse(local), 0)); } catch { }
-        var ar = s.BeginConnect(IPAddress.Parse(ip), Port, null, null);
-        if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) { s.Close(); throw new IOException($"Timed out connecting to {ip}"); }
-        s.EndConnect(ar);
+        if (!TryConnect(s, ip, timeoutMs, out var err)) throw new IOException(err);
         var c = new Conn(s);
         c.Out.Write(Magic);
         c.Out.WriteByte(kind);
         if (p != null) WriteFrame(c.Out, p); else c.Out.Flush();
         return c;
+    }
+
+    /// <summary>
+    /// Connects within [ms]. A given-up attempt is collected right away and logged with its address (v0.2.3): before,
+    /// Windows reported it minutes later as "The I/O operation has been aborted", in the middle of something else.
+    /// </summary>
+    public static bool TryConnect(Socket s, string ip, int ms, out string error)
+    {
+        error = "";
+        using var cts = new CancellationTokenSource(ms);
+        try { s.ConnectAsync(new IPEndPoint(IPAddress.Parse(ip), Port), cts.Token).AsTask().GetAwaiter().GetResult(); return true; }
+        catch (OperationCanceledException) { error = $"Timed out connecting to {ip}"; GaveUp(ip, $"no answer in {ms / 1000.0:0.#} s"); }
+        catch (Exception e) { error = $"{ip}: {e.Message}"; }
+        try { s.Close(); } catch { }
+        return false;
+    }
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> SaidGaveUp = new();
+    static void GaveUp(string ip, string why)
+    {
+        if (NowMs() - SaidGaveUp.GetValueOrDefault(ip) < 30_000) return;
+        SaidGaveUp[ip] = NowMs(); Dbg.Log("net", $"gave up on {ip}: {why}");
     }
 
     // ---- JSON helpers (tolerant of numbers written by either platform) ----
@@ -180,6 +199,8 @@ public static class Lan
     public sealed record Addr(string Ip, string Net, long Mbps, bool Wired, string Name);
 
     static (long at, List<Addr> list) _cache = (0, new());
+    /// <summary>The network just changed: the next look reads the addresses afresh (v0.2.3).</summary>
+    public static void Clear() => _cache = (0, _cache.list);
 
     public static List<Addr> All()
     {

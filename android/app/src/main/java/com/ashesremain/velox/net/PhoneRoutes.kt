@@ -23,6 +23,10 @@ import kotlin.concurrent.thread
  * from "the way that worked last time". Setups run inside the time budget (tests wait while progress shows).
  */
 object PhoneSwitch {
+    /** About how long a test's parts take, for "about N min left" (s). */
+    private const val ROUTER_S = 45
+    private const val WAY_S = 45
+    @Volatile private var restWays = 0
     private const val SLOW = 160.0                 // Mbit/s = 20 MB/s
     private const val ROUTER_FRESH = 3_600_000L
     private const val FAST_FRESH = 7L * 86_400_000L
@@ -51,8 +55,9 @@ object PhoneSwitch {
         return out
     }
 
-    fun saveRouter(p: Peer, mbps: Double) =
-        prefs().edit().putString(routerKey(p), JSONObject().put("score", mbps).put("at", now())
+    /** [out]: this phone → the other, [back]: the other way (0: not known). */
+    fun saveRouter(p: Peer, mbps: Double, out: Double = 0.0, back: Double = 0.0) =
+        prefs().edit().putString(routerKey(p), JSONObject().put("score", mbps).put("at", now()).put("out", out).put("in", back)
             .put("hist", hist(load(routerKey(p)), true, mbps)).toString()).apply()
 
     fun saveRoute(p: Peer, route: String, ok: Boolean, mbps: Double) {
@@ -86,6 +91,7 @@ object PhoneSwitch {
             val directInUse = Core.peers.value.any { it.activeRoute == "direct" && it.routeIp != null }
             if (Routes.hosting && !directInUse) { Routes.removeP2p(); closed += "Wi-Fi Direct group" }
             if (Routes.joinedP2p && !directInUse) { Routes.leaveP2p(); closed += "joined Wi-Fi Direct group" }
+            if (groupWifi != null && !directInUse) { leaveGroupWifi(); closed += "joined group (as Wi-Fi)" }
         } catch (e: Exception) { Dbg.log("test", "clean: ${e.message}") }
         if (closed.isNotEmpty()) {
             SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
@@ -145,10 +151,10 @@ object PhoneSwitch {
     fun table(p: Peer): JSONArray {
         val out = JSONArray()
         val r = load(routerKey(p))
-        if (r.has("score")) out.put(JSONObject().put("route", "router").put("mbps", r.optDouble("score")).put("ok", true).put("at", r.optLong("at")).put("hist", earlier(r)))
+        if (r.has("score")) out.put(JSONObject().put("route", "router").put("mbps", r.optDouble("score")).put("ok", true).put("at", r.optLong("at")).put("hist", earlier(r)).put("out", r.optDouble("out", 0.0)).put("in", r.optDouble("in", 0.0)))
         val all = load("rs_${p.id}")
         for (k in listOf("direct", "hotspot")) all.optJSONObject(k)?.let {
-            out.put(JSONObject().put("route", k).put("mbps", it.optDouble("score")).put("ok", it.optBoolean("ok")).put("at", it.optLong("at")).put("hist", earlier(it)))
+            out.put(JSONObject().put("route", k).put("mbps", it.optDouble("score")).put("ok", it.optBoolean("ok")).put("at", it.optLong("at")).put("hist", earlier(it)).put("out", Hosts.dir(p, k, true)).put("in", Hosts.dir(p, k, false)))
         }
         return out
     }
@@ -174,6 +180,9 @@ object PhoneSwitch {
     /** A method that just failed isn't repeated straight away (v0.2.0): e.g. no group-as-hotspot from a group that failed. */
     private val justFailed = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private fun failedNow(key: String) = now() - (justFailed[key] ?: 0L) < 3 * 60_000L
+
+    /** A test the user started tries everything, whatever failed before (v0.2.3). */
+    private fun handTest() = SpeedState.running.value
 
     /** Two "joined but no address" failures in a row: the hint that fixed it on 22 Dec. */
     private fun noAddress(p: Peer, e: Exception) {
@@ -282,7 +291,7 @@ object PhoneSwitch {
             } catch (e: Exception) {
                 why = e.message ?: e.toString(); Dbg.log("route", "direct, ${Hosts.name(p, plan)} hosting, failed: $why")
                 // Skipped or stopped by you: not a failure of the route (v0.2.2).
-                if (!Outcome.byUser(why) && !Budget.stopped) { justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
+                if (!Outcome.byUser(why) && !Budget.stopped) { if (why.contains("couldn't host")) justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
                 false
             }
             for ((i, plan) in plans.withIndex()) {
@@ -327,26 +336,60 @@ object PhoneSwitch {
         Core.publish(); watch(p)
     }
 
-    /** They host, we join with Wi-Fi Direct connect. */
+    /** The group we joined as ordinary Wi-Fi (the second way), while it carries a Wi-Fi Direct route. */
+    @Volatile private var groupWifi: Pair<Peer, Routes.Joined>? = null
+    private fun leaveGroupWifi() { val g = groupWifi; groupWifi = null; g?.second?.leave?.invoke() }
+
+    /** Android dropped a network Velox joined. */
+    fun groupLost(n: android.net.Network) {
+        val (p, jn) = groupWifi ?: return
+        if (jn.network != n) return
+        groupWifi = null
+        if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.lostAt = 0; p.add(InfoEvent("The Wi-Fi Direct link ended")); Core.publish() }
+    }
+
+    /**
+     * v0.2.3, into [p]'s group: Android's Wi-Fi Direct connect first; if this phone never gets in (the Red Magic with
+     * the S9's group, every time), the same group as ordinary Wi-Fi, which worked in under a second. A phone whose
+     * connect failed twice starts with Wi-Fi, except in a test started by hand (that tries everything).
+     */
+    private fun enterGroup(p: Peer, ssid: String, pass: String, freq: Int): Triple<String, String?, Routes.Joined?> {
+        fun asWifi(jn: Routes.Joined): Triple<String, String?, Routes.Joined?> {
+            val host = jn.gateway ?: run { jn.leave(); throw IllegalStateException("joined, but found no host address") }
+            groupWifi = p to jn
+            return Triple(host, jn.myIp, jn)
+        }
+        Routes.onGroupAsWifi(ssid)?.let { Dbg.log("p2p", "already on $ssid as ordinary Wi-Fi: using that link (no second join)"); return asWifi(it) }
+        if (Build.VERSION.SDK_INT >= 29 && (!Routes.connectBroken() || handTest())) try {
+            val gip = Routes.joinP2p(ssid, pass, freq)
+            return Triple(gip, Routes.ipNear(gip), null)
+        } catch (e: Exception) {
+            if (Budget.stopped || Outcome.byUser(e.message ?: "")) throw e
+            if (SpeedState.running.value) SpeedState.line("Wi-Fi Direct connect didn't work (${e.message}): joining the group as Wi-Fi…")
+            else p.add(InfoEvent("Wi-Fi Direct connect didn't work (${e.message}); joining the group as Wi-Fi…"))
+        } else Dbg.log("p2p", "this phone's Wi-Fi Direct connect fails: joining $ssid as Wi-Fi right away")
+        Budget.atLeast(20_000)
+        Routes.joinPeer = p.id
+        return asWifi(try { Routes.joinWifi(ssid, pass, pc = false) } finally { Routes.joinPeer = null })
+    }
+
+    /** They host, we join with Wi-Fi Direct connect (or as Wi-Fi). */
     private fun directThem(p: Peer): Boolean {
         p.add(InfoEvent("Asking ${p.name} to host Wi-Fi Direct…"))
         val creds = ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create"), 15_000)
         if (creds?.optString("t") != "p2p_ready") throw IllegalStateException("${p.name} couldn't host (${creds?.optString("reason") ?: "no answer"})")
-        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
-            val host = jn.gateway
-            if (host != null && useLink(p, host, "direct", jn.factory)) {
-                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
-                p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
-                return true
-            }
-        }
         p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
-        val gip = try { Routes.joinP2p(creds.getString("ssid"), creds.getString("pass")) }
-        catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_end")); throw e }
-        if (!useLink(p, gip, "direct", null)) { Routes.leaveP2p(); Core.send(p, Proto.obj("t" to "p2p_end")); throw IllegalStateException("joined, but ${p.name} doesn't answer on it") }
+        val (gip, my, jn) = try { enterGroup(p, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq")) }
+        catch (e: Exception) { Core.sendAny(p, Proto.obj("t" to "p2p_end")); throw e }
+        if (!useLink(p, gip, "direct", jn?.factory)) {
+            leaveGroupWifi(); Routes.leaveP2p(); Core.sendAny(p, Proto.obj("t" to "p2p_end"))
+            throw IllegalStateException("joined, but ${p.name} doesn't answer on it")
+        }
+        // Joining as Wi-Fi may have cost this phone its router: the control link comes back over the group.
+        if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8_000) }
         // Tell the host our address in its group, so it sends to us that way too.
-        Routes.ipNear(gip)?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
-        p.linkHow = "them"; p.linkFreq = creds.optInt("freq")
+        (my ?: Routes.ipNear(gip))?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+        p.linkHow = if (jn != null) "them_group" else "them"; p.linkFreq = creds.optInt("freq")
         val band = bandText(creds.optInt("freq"))
         if (band.isNotEmpty()) p.add(InfoEvent("Wi-Fi Direct group on $band"))
         return true
@@ -364,15 +407,16 @@ object PhoneSwitch {
         // The other phone gets our remaining time minus a margin, so it always answers (joined or not) before we
         // give up; we keep the group open until it does.
         // v0.2.1: the joiner waits up to ~34 s (connect + at least 20 s for an address): the group stays open longer.
-        Budget.atLeast(40_000)
-        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "ms" to (Budget.left() - 2_500).coerceAtLeast(34_000)), 45_000)
+        // v0.2.3: 14 s to see that Wi-Fi Direct doesn't get in, then the same group as Wi-Fi.
+        Budget.atLeast(62_000)
+        val ans = ask(p, "p2pjoin:" + p.id, Proto.obj("t" to "p2p_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"), "freq" to mine.optInt("freq"), "quiet" to (Routes.quietJoin.get() == true), "ms" to (Budget.left() - 2_500).coerceAtLeast(50_000)), 60_000)
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "direct", null)) {
             Routes.removeP2p()
             throw IllegalStateException("${p.name} couldn't join this phone's group (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         noRouterHold = false
-        p.linkHow = "us"; p.linkFreq = mine.optInt("freq")
+        p.linkHow = if (ans?.optBoolean("wifi") == true) "us_group" else "us"; p.linkFreq = mine.optInt("freq")
         return true
     }
 
@@ -383,36 +427,17 @@ object PhoneSwitch {
         val creds = Beacon.askPhoneGroup(p)
         if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
         val real = if (creds.optString("id").isNotEmpty()) Core.peerFor(creds.optString("id")) else p
-        Routes.onGroupAsWifi(creds.optString("ssid"))?.let { jn ->
-            val host = jn.gateway
-            if (host != null) {
-                Dbg.log("p2p", "already on ${creds.optString("ssid")} as ordinary Wi-Fi: using that link (no second join)")
-                PhoneHotspot.adopt(real, jn, host)
-                real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
-                real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
-                if (real.control != null) return true
-            }
-        }
-        val ip: String
-        try {
-            if (Routes.connectBroken()) throw IllegalStateException("this phone's Wi-Fi Direct connect gives errors")
-            ip = Routes.joinP2p(creds.getString("ssid"), creds.getString("pass"))
-            real.routeFactory = null
-        } catch (e: Exception) {
-            p.add(InfoEvent("Wi-Fi Direct connect failed (${e.message}); joining the group as Wi-Fi…"))
-            val jn = Routes.joinWifi(creds.getString("ssid"), creds.getString("pass"), pc = false, allowManualAsked = !allRace)
-            val host = jn.gateway ?: throw IllegalStateException("joined, but found no host address")
-            PhoneHotspot.adopt(real, jn, host)
-            real.linkHow = "them_group"     // it's their Wi-Fi Direct group, joined as Wi-Fi: named that way
-            real.bt = p.bt; if (real !== p) Beacon.redirect.value = p.id to real.id
-            real.lostAt = 0; Core.dial(real, host); Core.awaitControl(real, 10_000)
-            return real.control != null
-        }
+        val (ip, _, jn) = enterGroup(real, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq"))
+        real.routeFactory = jn?.factory
+        real.linkHow = if (jn != null) "them_group" else "them"; real.linkFreq = creds.optInt("freq")
         real.routeIp = ip; real.activeRoute = "direct"; real.bt = p.bt
         if (real !== p) Beacon.redirect.value = p.id to real.id
         real.lostAt = 0
         Core.dial(real, ip)
-        Core.awaitControl(real, 10_000)
+        if (!Core.awaitControl(real, 10_000)) {
+            leaveGroupWifi(); Routes.leaveP2p(); real.routeIp = null; real.routeFactory = null; real.activeRoute = null
+            throw IllegalStateException("joined, but ${p.name} doesn't answer on it")
+        }
         p.add(InfoEvent("Now on Wi-Fi Direct"))
         Core.publish(); watch(real)
         return true
@@ -421,15 +446,38 @@ object PhoneSwitch {
     /** The other phone asks us to join its group with Wi-Fi Direct connect. Replies with our address in it. */
     fun onJoinRequest(p: Peer, j: JSONObject) {
         if (refuse(p)) { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to "", "swap" to true, "reason" to "busy")); return }
-        limited(j.optLong("ms", 25_000).coerceIn(5_000, 60_000)) {
+        limited(j.optLong("ms", 25_000).coerceIn(5_000, 90_000)) {
+            Routes.quietJoin.set(j.optBoolean("quiet"))
             try {
-                val gip = Routes.joinP2p(j.getString("ssid"), j.getString("pass"))
+                val (gip, my, jn) = enterGroup(p, j.getString("ssid"), j.getString("pass"), j.optInt("freq"))
                 Proto.learn(gip, "direct")
-                p.routeIp = gip; p.routeFactory = null; p.activeRoute = "direct"
-                Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to (Routes.ipNear(gip) ?: ""), "swap" to true))
+                p.routeIp = gip; p.routeFactory = jn?.factory; p.activeRoute = "direct"
+                p.linkHow = if (jn != null) "them_group" else "them"
+                if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8_000) }
+                Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to (my ?: Routes.ipNear(gip) ?: ""), "swap" to true, "wifi" to (jn != null)))
             } catch (e: Exception) { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to "", "swap" to true, "reason" to (e.message ?: "join failed"))) }
+            finally { Routes.quietJoin.set(false) }
         }
     }
+
+    /** The other phone closed its group (or left ours): out of it on this side too, however we were in it. */
+    fun onGroupEnd(p: Peer) {
+        if (Routes.joinedP2p || groupWifi?.first === p) deactivateQuietly(p) else Routes.removeP2p()
+        if (Proto.routeOf(p.routeIp) == "direct") { p.routeIp = null; p.routeFactory = null }
+        if (p.activeRoute == "direct") p.activeRoute = null
+        Core.publish()
+    }
+    private fun deactivateQuietly(p: Peer) { leaveGroupWifi(); if (Routes.joinedP2p) Routes.leaveP2p(); if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.linkFreq = 0; p.lostAt = 0 } }
+
+    /** A QR code's group: joined with Wi-Fi Direct, else as Wi-Fi, and held like any other link. */
+    fun joinFromQr(p: Peer, ssid: String, pass: String, freq: Int) {
+        val (gip, my, jn) = limitedJoin { enterGroup(p, ssid, pass, freq) }
+        adopt(p, gip); p.routeFactory = jn?.factory; p.linkHow = if (jn != null) "them_group" else "them"; p.linkFreq = freq
+        p.lostAt = 0
+        if (p.control == null) Core.dial(p, gip)
+        else (my ?: Routes.ipNear(gip))?.let { Core.send(p, Proto.obj("t" to "p2p_joined", "ip" to it)) }
+    }
+    private fun <T> limitedJoin(block: () -> T): T = limited(60_000) { block() }
 
     /** A link made from a QR code (we already joined): use it and hold it like any other. */
     fun adopt(p: Peer, gip: String) {
@@ -451,20 +499,22 @@ object PhoneSwitch {
             if (p.activeRoute != null) deactivate(p, say = false)
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // Any working connection can set it up (v0.2.0); the router is only needed when there's no other.
-            if (p.control == null) Core.awaitControl(p, 6_000)
-            if (p.control == null) throw IllegalStateException("no connection to ${p.name} to set the hotspot up (use Scan ▸ QR)")
+            // After a leg that changed networks the phones need a while to find each other again: 20 s (v0.2.3; was 6).
+            if (p.control == null) Core.awaitControl(p, 20_000)
+            if (p.control == null) throw IllegalStateException(if (handTest()) "the devices weren't connected yet" else "no connection to ${p.name} to set the hotspot up (use Scan ▸ QR)")
             noRouterHold = !sameRouter(p)
             val hosts = if (onlyHost != null) listOf(onlyHost) else Hosts.order(p, "hotspot")
             val plans = hosts.flatMap { h -> listOf("${h}_group", "${h}_lohs") }.filter { pl ->
-                val skip = pl.endsWith("_group") && failedNow("direct:" + pl.substringBefore('_'))
-                if (skip) Dbg.log("route", "hotspot: not trying ${Hosts.name(p, pl.substringBefore('_'))}'s group as a hotspot (it just failed for Wi-Fi Direct)")
+                // Only when that phone couldn't make its group: a join that failed says nothing about the group (v0.2.3).
+                val skip = !handTest() && pl.endsWith("_group") && failedNow("direct:" + pl.substringBefore('_'))
+                if (skip) Dbg.log("route", "hotspot: not trying ${Hosts.name(p, pl.substringBefore('_'))}'s group as a hotspot (it couldn't make one a moment ago)")
                 !skip
             }
             if (plans.isEmpty()) throw IllegalStateException("every way was just tried")
             var why = ""
             for ((i, plan) in plans.withIndex()) {
                 if (Budget.over()) { if (why.isEmpty()) why = "not in time"; break }
-                if (failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
+                if (!handTest() && failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
                 val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 24_000)
                 val ok = try { Budget.step(share) { hotspotPlan(p, plan) } }
                     catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); if (!Outcome.byUser(why)) justFailed["hotspot:$plan"] = now(); false }
@@ -509,7 +559,7 @@ object PhoneSwitch {
         if (mine?.optString("t") != "lohs_ready") throw IllegalStateException("this phone couldn't open $what (${mine?.optString("reason") ?: "no answer"})")
         Budget.onStop { PhoneHotspot.end(p, tell = true) }
         val ans = ask(p, "lohsjoin:" + p.id, Proto.obj("t" to "lohs_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"),
-            "ip" to mine.optString("ip"), "manual" to true, "ms" to Budget.left()), maxOf(40_000L, Budget.left() + 5_000))
+            "ip" to mine.optString("ip"), "manual" to true, "quiet" to (Routes.quietJoin.get() == true), "ms" to Budget.left()), maxOf(40_000L, Budget.left() + 5_000))
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "hotspot", null)) {
             PhoneHotspot.stopHosting()
@@ -535,6 +585,7 @@ object PhoneSwitch {
                     Core.publish(); return
                 }
                 val sent = Core.sendAny(p, Proto.obj("t" to "p2p_end"))
+                if (groupWifi != null) leaveGroupWifi()
                 if (Routes.joinedP2p) Routes.leaveP2p() else if (Routes.hosting) Routes.removeP2p()
                 if (!sent && p.btNearby) thread(isDaemon = true) { Beacon.endPhoneGroup(p) }
                 p.routeIp = null; p.routeFactory = null; p.activeRoute = null
@@ -570,7 +621,7 @@ object PhoneSwitch {
         try { deactivate(p, say = false) } catch (_: Exception) {}
         try { PhoneHotspot.end(p, tell = true) } catch (_: Exception) {}
         try { Core.send(p, Proto.obj("t" to "p2p_end")) } catch (_: Exception) {}
-        try { Routes.leaveP2p(); if (Routes.hosting) Routes.removeP2p() } catch (_: Exception) {}
+        try { leaveGroupWifi(); Routes.leaveP2p(); if (Routes.hosting) Routes.removeP2p() } catch (_: Exception) {}
         p.routeIp = null; p.routeFactory = null; p.activeRoute = null
         Core.publish()
     }
@@ -584,8 +635,7 @@ object PhoneSwitch {
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
                     if (Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); KeepAlive.touch(p); misses = 0; continue }
-                    // Nobody lost internet: it stays open while Velox runs. This phone lost it: closed 5 min after the
-                    // last transfer or message (the heads-up card shows for the last minute).
+                    // Closed 5 min after the last file or message (v0.2.3: one rule for every link).
                     if (KeepAlive.check(p) { deactivate(p, say = false) }) break
                     if (p.manualRoute != null) { misses = 0; continue }
                     // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
@@ -601,172 +651,21 @@ object PhoneSwitch {
         }
     }
 
-    // ---------------- automatic switch before a send ----------------
-    private fun routerNow(p: Peer): Double {
-        val r = load(routerKey(p))
-        if (r.has("score") && now() - r.optLong("at") < ROUTER_FRESH) return r.optDouble("score")
-        if (!viaRouter(p)) return 0.0
-        val ip = p.ip ?: return 0.0
-        val v = Speed.upload(ip, 2, 4)
-        if (v > 0) saveRouter(p, v)
-        return v
-    }
-
-    /** Before this phone sends a job to another phone (after duplicates are known). True if on a fast route now. */
-    fun prepare(p: Peer, bytes: Long): Boolean {
-        if (p.plat != "android") return false
-        if (p.manualRoute != null) {
-            // The golden rule: the route you picked is set up before every transfer, through any connection.
-            var build = true
-            repeat(8) {
-                if (build && buildLive(p)) return p.activeRoute != null
-                val failed = p.manualRoute ?: return p.activeRoute != null
-                val (text, opts) = RouteAsk.buildForPhone(p, failed, bytes, viaRouter(p))
-                // On both phones; whoever answers first settles it (v0.2.0).
-                when (applyChoice(p, SharedAsk.ask(p, text, opts))) {
-                    "up" -> return true
-                    "router" -> return false
-                    "retry" -> build = true
-                    else -> build = false        // that choice failed too: ask again
-                }
-            }
-            throw RouteCancelled()
-        }
-        if (p.activeRoute != null) { busy(); return true }
-        // No test before a transfer any more (v0.1.22): one left the job stuck at "Queued" on both phones. The
-        // transfer itself is the measurement; a slow one offers a speed test in its card.
-        if (!Core.ctx.prefs().getBoolean("auto_route", true) || bytes < (64L shl 20) || !viaRouter(p)) return false
-        // A test showed TDLS is faster over this router: switch it on for this send (falls back silently).
-        p.control?.remoteIp?.let { Tdls.before(p, it, ownRouterIps().firstOrNull { m -> Proto.net(m) == Proto.net(it) }) }
-        val rs = load("rs_${p.id}")
-        data class Cand(val route: String, val score: Double, val trusted: Boolean)
-        val cands = mutableListOf<Cand>()
-        for (r in listOf("direct", "hotspot")) {
-            if (r == "direct" && Build.VERSION.SDK_INT < 29) continue
-            val d = rs.optJSONObject(r) ?: continue
-            if (!d.optBoolean("everOk")) continue
-            // The hotspot has to earn its place: only if its last attempt with this phone worked.
-            if (r == "hotspot" && !d.optBoolean("ok")) { Dbg.log("route", "hotspot benched for ${p.name} (its last attempt failed)"); continue }
-            val good = d.optBoolean("ok") && d.optDouble("score") >= SLOW && now() - d.optLong("at") < FAST_FRESH
-            val score = if (good) d.optDouble("score") else maxOf(d.optDouble("lastOk", 0.0), d.optDouble("score", 0.0))
-            if (score > 0) cands += Cand(r, score, good)
-        }
-        if (cands.isEmpty()) {
-            // First meeting (v0.2.0): 1 GB or more asks both phones once: the full test, or let Velox decide.
-            if (bytes >= (1L shl 30) && !prefs().getBoolean("fm_${p.id}", false) && Build.VERSION.SDK_INT >= 29) {
-                prefs().edit().putBoolean("fm_${p.id}", true).apply()
-                val c = SharedAsk.ask(p, "First big send to ${p.name} (${Platform.size(bytes)}): run the full speed test first, or let Velox decide?", listOf(
-                    AskOption("test", "Run the full test", "can take a few minutes; then the fastest route", true, true),
-                    AskOption("skip", "Skip, let Velox decide", "from what both phones can host", true, false)))
-                if (c == "cancel") throw RouteCancelled()
-                if (c == "test") {
-                    runTestAndWait(p)
-                    val best = summary(p).filter { it.value.second && it.value.first > 0 && now() - it.value.third < 10 * 60_000 }.maxByOrNull { it.value.first }?.key
-                    if (best == null || best == "router") return p.activeRoute != null
-                    p.add(InfoEvent("The test picked ${label(best)}: switching…"))
-                    return live(p, best, auto = true) { if (best == "direct") activate(p) else activateHotspot(p) }
-                }
-            }
-            // No record for this pair yet: big jobs try Wi-Fi Direct once (a quick check after setup keeps it honest).
-            val d = rs.optJSONObject("direct")
-            val failedLately = d != null && !d.optBoolean("ok") && now() - d.optLong("at") < 3_600_000L
-            if (bytes < (200L shl 20) || Build.VERSION.SDK_INT < 29 || failedLately) return false
-            p.add(InfoEvent("No record with ${p.name} yet: trying Wi-Fi Direct…"))
-            val up = live(p, "direct", auto = true) { activate(p) }
-            if (!up) { p.add(InfoEvent("Sending over the router instead")); return false }
-            val v = p.ip?.let { Speed.upload(it, 2, 4, p.factory()) } ?: 0.0
-            saveRoute(p, "direct", v > 0, v)
-            busy(); return true
-        }
-        val top = cands.maxOf { it.score }
-        // The fastest wins; close results (within 10%) go to Wi-Fi Direct (both phones keep their Wi-Fi).
-        val pick = cands.firstOrNull { it.route == "direct" && it.score * 1.10 >= top } ?: cands.maxByOrNull { it.score }!!
-        // A router known to cap every device here (the router limit): its speed counts no higher than that.
-        val lim = RouterLimit.limit()
-        val router = routerNow(p).let { if (lim > 0) minOf(it, lim) else it }
-        if (lim > 0) Dbg.log("route", RouterLimit.line())
-        val routerSecs = if (router <= 0) Double.MAX_VALUE else bytes * 8.0 / (router * 1e6)
-        val fastSecs = bytes * 8.0 / (pick.score * 1e6) + (COST[pick.route] ?: 12.0)
-        if (fastSecs + 5 >= routerSecs) return false
-        p.add(InfoEvent("Switching to ${label(pick.route)} for a faster transfer…"))
-        // At most 25 s to set it up; otherwise the file goes over the router right away.
-        // The hotspot gets a minute: the other phone may need its Wi-Fi pop-up (Android's scans can be stale).
-        val up = live(p, pick.route, auto = true) { if (pick.route == "direct") activate(p) else activateHotspot(p) }
-        if (!up) { p.add(InfoEvent("Sending over the router instead")); return false }
-        if (!pick.trusted) {
-            val v = p.ip?.let { Speed.upload(it, 2, 4, p.factory()) } ?: 0.0
-            saveRoute(p, pick.route, v > 0, v)
-            if (v < SLOW || v < router * 1.3) {
-                p.add(InfoEvent("${label(pick.route)} is only ${SpeedState.fmt(v / 8)} MB/s here; going back to the router"))
-                deactivate(p, say = false)
-                return false
-            }
-        }
-        return true
-    }
-
     private fun label(r: String) = if (r == "hotspot") "the hotspot" else Proto.routeLabel(r)
 
-    /** Sets up the route picked by hand. True if it's up ("router": true if the router reaches the other phone). */
-    fun buildManual(p: Peer): Boolean {
-        val r = p.manualRoute ?: return false
-        if (r == "router") { if (p.activeRoute != null) deactivate(p, say = false); return viaRouter(p) }
-        if (r == "direct" && Build.VERSION.SDK_INT < 29) { lastFail = "Wi-Fi Direct needs Android 10 or newer"; return false }
-        if (p.activeRoute == r) { busy(); return true }
-        // Android doesn't let apps turn Wi-Fi on: say so at once (and open the Wi-Fi panel for one tap).
-        val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-        if (!wm.isWifiEnabled) {
-            lastFail = "this phone's Wi-Fi is off (turn it on in the Wi-Fi panel)"
-            try { Core.ctx.startActivity(Routes.wifiPanelIntent().addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-            return false
-        }
-        if (p.activeRoute != null) deactivate(p, say = false)
-        val ok = limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
-        if (!ok && lastFail.isEmpty()) lastFail = if (r == "direct") "the Wi-Fi Direct link didn't come up" else "the hotspot link didn't come up"
-        return ok
-    }
-
-    /** Why the last setup of a picked route failed, in plain words ("" if unknown). */
+    /** Why the last setup of a route failed, in plain words ("" if unknown). */
     @Volatile var lastFail = ""
 
-    /** Sets up the picked route with the countdown card. False if it failed or was skipped: the question comes next. */
-    private fun buildLive(p: Peer): Boolean {
-        val r = p.manualRoute ?: return false
-        if (r == "router" || p.activeRoute == r) return buildManual(p)
-        lastFail = ""
-        return live(p, r, auto = false) { buildManual(p) }
-    }
-
     /**
-     * Runs a setup with a countdown card (what it's doing, a bar that fills up to the time limit, Skip). At 0 or on
-     * Skip it stops: a chosen route then asks you; Auto goes on (to the router).
+     * Sets [route] up next to a running transfer (v0.2.3). [quiet]: only if nobody has to tap anything, here or there.
+     * [run]: gets the handle to stop it with (Skip on the card).
      */
-    private fun live(p: Peer, r: String, auto: Boolean, work: () -> Boolean): Boolean {
-        val limit = RouteAsk.limitMs(r)
-        val card = SetupEvent(r, limit, if (auto) "Switching to ${Proto.routeLabel(r)}" else "Setting up ${Proto.routeLabel(r)}")
-        p.add(card)
-        var run: Any? = null
-        val f = java.util.concurrent.CompletableFuture<Boolean>()
-        kotlin.concurrent.thread(isDaemon = true) {
-            Budget.start(limit + 2_000); run = Budget.handle()
-            try { f.complete(work()) } catch (e: Exception) { lastFail = e.message ?: ""; f.complete(false) } finally { Budget.finish() }
-        }
-        var start = now()
-        try {
-            while (true) {
-                try { return f.get(250, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: java.util.concurrent.TimeoutException) {}
-                // Someone is being asked to join a network: this clock stands still (v0.2.2).
-                if (Routes.waitingForUser()) { start += 250; card.popup = true } else card.popup = false
-                card.leftMs = (limit - (now() - start)).coerceAtLeast(0)
-                if (card.skipped || card.leftMs <= 0) {
-                    Dbg.log("route", if (card.skipped) "Skip: ${Proto.routeLabel(r)} setup stopped" else "${Proto.routeLabel(r)} isn't up after ${limit / 1000} s: skipping")
-                    Budget.stopRun(run)
-                    try { f.get(15, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
-                    if (p.activeRoute != null && p.activeRoute != r) deactivate(p, say = false)
-                    return p.activeRoute == r
-                }
-            }
-        } finally { Core.remove(p, card) }
+    fun setUp(p: Peer, route: String, quiet: Boolean, run: (Any?) -> Unit): Boolean {
+        if (p.activeRoute == route && Core.reachable(p)) return true
+        Budget.start(60_000); run(Budget.handle())
+        Routes.quietJoin.set(quiet)
+        try { return if (route == "direct") activate(p) else activateHotspot(p) }
+        finally { Routes.quietJoin.set(false); Budget.finish() }
     }
 
     /** Runs the full quick test here (as the Test button does) and waits for it to end. */
@@ -797,36 +696,6 @@ object PhoneSwitch {
         Thread.sleep(500)
         while (SpeedState.running.value && now() < until) Thread.sleep(500)
     }
-
-    /** Does what was chosen in the question: "up", "router", "retry" or "failed". Throws RouteCancelled for Cancel. */
-    private fun applyChoice(p: Peer, choice: String): String = when (choice) {
-        "cancel" -> throw RouteCancelled()
-        "retry" -> "retry"
-        "router" -> { if (p.activeRoute != null) deactivate(p, say = false); pick(p, "router"); p.add(InfoEvent("Route: Router (chosen)")); "router" }
-        "test" -> {
-            p.add(InfoEvent("Running a speed test, then using the fastest route…"))
-            runTestAndWait(p)
-            val best = summary(p).filter { it.value.second && it.value.first > 0 && now() - it.value.third < 5 * 60_000 }.maxByOrNull { it.value.first }?.key
-            if (best == null || best == "router") {
-                if (p.activeRoute != null) deactivate(p, say = false)
-                pick(p, "router")
-                p.add(InfoEvent("The router won: Route: Router (chosen)")); "router"
-            } else switchTo(p, best)
-        }
-        else -> switchTo(p, choice)
-    }
-
-    private fun switchTo(p: Peer, r: String): String {
-        if (p.activeRoute == r) return "up"
-        if (p.activeRoute != null) deactivate(p, say = false)
-        val ok = limited(60_000) { if (r == "direct") activate(p) else activateHotspot(p) }
-        if (ok) pick(p, r)
-        p.add(InfoEvent(if (ok) "Route: ${Proto.routeLabel(r)} (chosen)" else "${Proto.routeLabel(r)} couldn't be set up either"))
-        return if (ok) "up" else "failed"
-    }
-
-    /** What you chose becomes your pick (both devices' menus show it): the menu never shows a route not in use. */
-    private fun pick(p: Peer, r: String) { if (p.manualRoute != null) { p.manualRoute = r; Core.publish() } }
 
     // ---------------- the route picked by hand ----------------
     /**
@@ -865,8 +734,26 @@ object PhoneSwitch {
         setManual(p, before ?: "auto")
     }
 
+    /** Only the pick (from "Send to"): the link itself is made when the file starts. */
+    fun pickOnly(p: Peer, route: String) {
+        val want = route.takeIf { it != "auto" }
+        if (p.manualRoute == want) return
+        p.manualRoute = want; Core.publish()
+        p.add(InfoEvent(if (want == null) "Route: Auto" else "Route: ${Proto.routeLabel(want)} (chosen)"))
+    }
+
     fun setManual(p: Peer, route: String) {
         if (testBusy(p)) return
+        if (route == "router" && (p.activeRoute != null || p.route != "router")) {
+            p.switching = "Moving to the router…"; Core.publish()
+            kotlin.concurrent.thread(isDaemon = true) {
+                val t0 = now(); Thread.sleep(800)
+                while (now() - t0 < 20_000 && !(p.control != null && p.route == "router")) Thread.sleep(300)
+                val back = p.control != null && p.route == "router"
+                Dbg.log("route", if (back) "back on the router with ${p.name} after ${(now() - t0) / 1000} s" else "not on the router with ${p.name} 20 s after the pick")
+                p.switching = ""; Core.publish()
+            }
+        }
         if (p.plat == "windows") {
             // The PC decides and sets it up; we only ask (over the link, or Bluetooth when there is none).
             p.manualRoute = route.takeIf { it != "auto" }
@@ -878,21 +765,27 @@ object PhoneSwitch {
             } else p.add(InfoEvent("${p.name} is not reachable right now"))
             Core.publish(); return
         }
+        Dbg.log("route", "you picked $route for ${p.name}")
         when (route) {
-            "auto" -> { p.manualRoute = null; p.add(InfoEvent("Route: Auto")); if (viaRouter(p)) deactivate(p) }
+            "auto" -> { p.manualRoute = null; p.add(InfoEvent("Route: Auto")) }
             "router" -> {
-                if (!viaRouter(p) && p.activeRoute == null) { p.add(InfoEvent("Router: not on the same Wi-Fi network")); return }
-                p.manualRoute = "router"; deactivate(p, say = false); p.add(InfoEvent("Route: Router (chosen)"))
+                // Never refused (v0.2.3): the pick is kept, whatever fast link there is closes, and both fall back on their own Wi-Fi.
+                p.manualRoute = "router"; Core.publish()
+                if (p.activeRoute != null) Mover.around(p, "the router") { deactivate(p, say = false) }
+                p.add(InfoEvent(if (viaRouter(p) || Core.awaitControl(p, 5_000)) "Route: Router (chosen)" else "Route: Router (chosen). It's used as soon as both phones are on the same Wi-Fi"))
             }
             "direct", "hotspot" -> {
                 if (route == "direct" && Build.VERSION.SDK_INT < 29) { p.add(InfoEvent("Wi-Fi Direct between phones needs Android 10 or newer")); return }
                 p.manualRoute = route
                 Core.publish()   // the other phone's menu shows the pick right away
-                // Picked by hand: up to 60 s, and joining by hand is allowed.
-                val ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }
-                // Your pick stays (the golden rule): the next transfer tries it again and asks you if it still can't.
+                var ok = p.activeRoute == route && Core.reachable(p)
+                if (!ok) {
+                    // A file on its way goes on: over the router while the link is made next to it, or stopped for a moment.
+                    if (p.activeRoute != null) Mover.around(p, Proto.routeLabel(route)) { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) } }
+                    else { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }; if (ok) Mover.follow(p) }
+                }
                 if (ok) p.add(InfoEvent("Route: ${Proto.routeLabel(route)} (chosen)"))
-                else p.add(InfoEvent("Couldn't set up ${Proto.routeLabel(route)} right now. It stays chosen: the next transfer tries again, and asks you if it still can't."))
+                else p.add(InfoEvent("Couldn't set up ${Proto.routeLabel(route)} right now. It stays chosen: the next file tries it again and goes over the router if it can't."))
             }
             else -> p.add(InfoEvent("Unknown route $route"))
         }
@@ -939,10 +832,13 @@ object PhoneSwitch {
             else -> Hosts.order(p, route)
         }
         var best: JSONObject? = null; var bestScore = -1.0; var lastWhy = ""; var state = "not_set_up"
+        val ways = JSONArray()
+        fun way(h: String, ok: Boolean, u: Double, d: Double, why: String, st: String) { ways.put(JSONObject().put("host", Hosts.name(p, h)).put("ok", ok).put("up", u).put("down", d).put("why", why).put("state", st)) }
         for ((i, h) in hosts.withIndex()) {
             if (Budget.stopped) break
             val hn = Hosts.name(p, h)
             if (i > 0) { cleanBoth(p); settle() }
+            SpeedState.eta((hosts.size - i) * WAY_S + restWays * WAY_S)
             SpeedState.line("$label · $hn hosts: setting up…")
             lastFail = ""; lastWhy = ""
             val up = was || try {
@@ -954,7 +850,9 @@ object PhoneSwitch {
             val then = if (i < hosts.size - 1) " · now with ${Hosts.name(p, hosts[i + 1])} hosting" else ""
             if (!up) {
                 if (lastWhy.isEmpty()) lastWhy = lastFail.ifEmpty { "couldn't set it up" }
-                state = Outcome.of(false, lastWhy)
+                state = if (lastWhy.contains("weren't connected yet")) "not_tried" else Outcome.of(false, lastWhy)
+                way(h, false, 0.0, 0.0, lastWhy, state)
+                if (state == "not_tried") { SpeedState.line("$label · $hn hosts: not tried ($lastWhy)$then"); continue }
                 if (state == "skipped") { SpeedState.line("$label · $hn hosts: skipped ($lastWhy)"); break }
                 SpeedState.line("$label · $hn hosts: didn't work ($lastWhy)$then")
                 continue
@@ -963,63 +861,69 @@ object PhoneSwitch {
             val ip = p.ip ?: continue
             val f = p.factory()
             val rtt = Speed.tcpRttMs(ip, f)
-            val (u, d, n) = try { Speed.measure(ip, route, true, "$label · $hn hosts", f, p.id) }
+            // The same link once: the same host's group, joined as ordinary Wi-Fi both times, on the same channel.
+            val same = asWifi[h]?.takeIf { route == "hotspot" && p.linkHow.endsWith("_group") && it.first == p.linkFreq && p.linkFreq > 0 }
+            if (same != null) SpeedState.line("$label · $hn hosts: the same link as Wi-Fi Direct joined as Wi-Fi, measured once")
+            val (u, d, n) = if (same != null) Triple(same.second.first, same.second.second, same.third) else try { Speed.measure(ip, route, true, "$label · $hn hosts", f, p.id) }
                 catch (e: OutOfTime) { if (Budget.stopped) throw e; Triple(0.0, 0.0, 8) }
             val kind = when {
                 route == "hotspot" && p.linkHow.endsWith("lohs") -> "Android's local hotspot"
                 route == "hotspot" -> "Wi-Fi Direct group as a hotspot"
                 else -> ""
             }
-            val routerFreq = Platform.linkInfo().optInt("freq")
-            val ch = listOf(kind, bandText(p.linkFreq), channelVerdict(routerFreq, p.linkFreq)).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (route == "direct" && p.linkHow.endsWith("_group") && (u > 0 || d > 0)) asWifi[h] = Triple(p.linkFreq, u to d, n)
+            val slow24 = if (route == "hotspot" && p.linkFreq in 1..4899) "2.4 GHz, slow" else ""
+            val ch = listOf(kind, if (route == "direct" && p.linkHow.endsWith("_group")) "joined as Wi-Fi" else "", slow24.ifEmpty { bandText(p.linkFreq) }, hopText(p)).filter { it.isNotEmpty() }.joinToString(" · ")
             val ok = u > 0 || d > 0
             if (ok) {
-                Hosts.measured(p, route, h, u, d, p.linkFreq)
+                Hosts.measured(p, route, h, u, d, p.linkFreq); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
                 val sc = FastMetric.score(u, d)
                 if (sc > bestScore) { bestScore = sc; best = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq) }
-            } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible" }
-            else { lastWhy = "no data got through"; state = "no_data"; SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
+            } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible"; way(h, false, 0.0, 0.0, lastWhy, state) }
+            else { lastWhy = "no data got through"; state = "no_data"; way(h, false, 0.0, 0.0, lastWhy, state); SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
             if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)
         }
         val b = best
         if (b != null) {
             // The one line the panel reads (best host only).
             SpeedState.line("$label (${b.optString("host")} hosts): up ${SpeedState.fmt(b.optDouble("up") / 8)} MB/s / down ${SpeedState.fmt(b.optDouble("down") / 8)} MB/s")
-            routes.put(b)
+            routes.put(b.put("ways", ways))
             saveRoute(p, route, true, minOf(b.optDouble("up"), b.optDouble("down")))
         } else {
             val why = lastWhy.ifEmpty { "couldn't set it up" }
             SpeedState.line(when (state) {
                 "skipped" -> "$label: skipped ($why)"
                 "impossible" -> "$label: $why"
+                "not_tried" -> "$label: skipped (not tried: $why)"
                 else -> "$label: didn't work ($why)"
             } + next)
-            routes.put(entry(route, false, note = why, state = state))
+            routes.put(entry(route, false, note = why, state = state).put("ways", ways))
             // Auto learns only from a route that was really tried and really failed.
             if (Outcome.counts(state)) saveRoute(p, route, false, 0.0) else Dbg.log("route", "$label with ${p.name}: $state, so nothing is learned from it")
         }
     }
 
-    /** TDLS between the two phones on this router: measured after the plain router; kept only if it's faster. */
-    private fun tryTdls(p: Peer, ip: String, u: Double, d: Double): Triple<Double, Double, Boolean> {
-        if (!Tdls.supported()) { SpeedState.line("Router: this phone doesn't support TDLS direct links"); return Triple(u, d, false) }
-        val mine = ownRouterIps().firstOrNull { Proto.net(it) == Proto.net(ip) } ?: return Triple(u, d, false)
-        SpeedState.line("Router: trying a TDLS direct link (straight between the two phones, on the router's channel)…")
-        Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine))
-        Tdls.set(ip, true)
-        Budget.sleep(3000)
-        val (u2, d2, _) = Speed.measure(ip, "router", true, "Router (TDLS)", peerId = p.id)
-        val before = FastMetric.score(u, d); val after = FastMetric.score(u2, d2)
-        if (after > before * 1.15) {
-            SpeedState.line("Router: TDLS is faster (${SpeedState.mb(after)} vs ${SpeedState.mb(before)}): kept for sends over the router")
-            Tdls.keep(p, true)
-            return Triple(u2, d2, true)
-        }
-        SpeedState.line("Router: TDLS gave ${SpeedState.mb(after)}, no faster than ${SpeedState.mb(before)}: left off")
-        Tdls.set(ip, false); Core.send(p, Proto.obj("t" to "tdls", "on" to false, "ip" to mine))
-        Tdls.keep(p, false)
-        return Triple(u, d, false)
+    /**
+     * Is a router result really going through the router? Through it every byte is on the air twice, so about a third of
+     * the link's rate is all it can reach; well above that, the two phones are talking to each other directly (TDLS).
+     */
+    private fun viaText(mbps: Double, mine: JSONObject, theirs: JSONObject?): String {
+        val l = listOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).filter { it > 0 }.minOrNull() ?: return ""
+        return if (mbps > l * 0.45) "direct" else "through the router"
+    }
+
+    /** This test's Wi-Fi Direct legs that ran as ordinary Wi-Fi: host → channel and result (the hotspot leg is the same link). */
+    private val asWifi = HashMap<String, Triple<Int, Pair<Double, Double>, Int>>()
+    @Volatile private var theirRf = 0
+
+    /** Who has to jump between two channels while this link is open, in words ("" when nobody). */
+    private fun hopText(p: Peer): String {
+        val l = p.linkFreq; if (l <= 0) return ""
+        val mine = Routes.routerFreq()
+        val who = listOf(Core.myName to mine, p.name to theirRf).filter { it.second > 0 && chan(it.second) != chan(l) }
+        if (who.isEmpty()) return if (mine > 0 || theirRf > 0) "same channel as the router (${chan(l)}): no hopping" else ""
+        return who.joinToString(" and ") { it.first } + " hop${if (who.size == 1) "s" else ""} between the router (channel ${chan(who[0].second)}) and this link (${chan(l)})"
     }
 
     /**
@@ -1029,6 +933,12 @@ object PhoneSwitch {
      */
     fun runTest(p: Peer, route: String) {
         if (route == "current") { runCurrent(p); return }
+        // The self-check makes groups of its own: it ends first (v0.2.3).
+        if (Prep.running.value) {
+            SpeedState.line("Waiting for this phone's self-check to finish…")
+            while (Prep.running.value && !Budget.stopped) { Budget.hold(); Thread.sleep(500) }
+        }
+        asWifi.clear(); theirRf = 0; Routes.remoteDone(p, "a new test starts")
         // Every test starts from zero on both phones, with the connection back on the router.
         cleanBoth(p)
         allRace = false
@@ -1036,12 +946,14 @@ object PhoneSwitch {
         val routes = JSONArray()
         val noRouter = !sameRouter(p)
         val list = listOf("router", "direct", "hotspot").filter { route == "all" || route == it }
+        fun ways(l: List<String>) = l.sumOf { if (it == "router") 0 else if (noRouter) 1 else 2 as Int }
+        SpeedState.eta((if ("router" in list) ROUTER_S else 0) + ways(list) * WAY_S)
         try {
             SpeedState.line("This can take a few minutes")
             // Both phones' Wi-Fi links: the usual reason the router route is slow.
             val mine = Platform.linkInfo()
             val theirs = if (p.control != null) Speed.peerLink(p) else null
-            Speed.peerStrong = Speed.strongLink(theirs)
+            Speed.peerStrong = Speed.strongLink(theirs); theirRf = theirs?.optInt("freq") ?: 0
             SpeedState.line("This phone: ${linkText(mine)}")
             SpeedState.line("${p.name}: ${linkText(theirs)}")
             p.card?.let { SpeedState.line("${p.name}: " + Prep.describe(p.name, it)) }
@@ -1053,6 +965,7 @@ object PhoneSwitch {
                 val name = Proto.routeLabel(r)
                 val next = if (i < list.size - 1) " · going on to ${label(list[i + 1])}" else ""
                 SpeedState.line("Route ${i + 1}/${list.size}: $name")
+                restWays = ways(list.drop(i + 1))
                 if (r == "router") {
                     try {
                         Budget.step(90_000) {
@@ -1060,17 +973,17 @@ object PhoneSwitch {
                             // Measured on the router address itself, never over another link.
                             val ip = routerIpOf(p)
                             if (!noRouter && ip != null) {
+                                // What transfers use (v0.2.3): with the direct link (TDLS) asked for, measured once.
+                                if (p.plat == "android") { Tdls.on(p, "speed test", force = true); Budget.sleep(3000) }
                                 val rtt = Speed.tcpRttMs(ip)
-                                var (u, d, n) = Speed.measure(ip, "router", true, "Router", peerId = p.id)
+                                val (u, d, n) = Speed.measure(ip, "router", true, "Router", peerId = p.id)
                                 var note = Beacon.wifiSsid()
-                                if ((u > 0 || d > 0) && p.plat == "android") {
-                                    val t = tryTdls(p, ip, u, d)
-                                    if (t.third) { u = t.first; d = t.second; note = listOf(note, "TDLS direct link").filter { it.isNotEmpty() }.joinToString(" · ") }
-                                }
+                                val via = if (p.plat == "android") viaText(minOf(u, d), mine, theirs) else ""
+                                if (via.isNotEmpty()) note = listOf(note, if (via == "direct") "direct between the phones" else via).filter { it.isNotEmpty() }.joinToString(" · ")
                                 if (u > 0 || d > 0) {
-                                    SpeedState.line("Router: ${dirs(p, u, d)}")
+                                    SpeedState.line("Router: ${dirs(p, u, d)}${if (via.isNotEmpty()) " · $via" else ""}")
                                     SpeedState.line("Router: up ${SpeedState.fmt(u / 8)} MB/s / down ${SpeedState.fmt(d / 8)} MB/s")
-                                    saveRouter(p, minOf(u, d))
+                                    saveRouter(p, minOf(u, d), u, d)
                                     RouterLimit.note(p, FastMetric.score(u, d), minOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).takeIf { it > 0 } ?: 0)
                                     routes.put(entry("router", true, u, d, rtt, note, n))
                                 } else if (Speed.thrownOut.isNotEmpty()) { SpeedState.line("Router: ${Speed.thrownOut}$next"); routes.put(entry("router", false, note = Speed.thrownOut, state = "impossible")) }
@@ -1126,7 +1039,7 @@ object PhoneSwitch {
                 "links" to JSONObject().put("mine", mine).put("theirs", theirs ?: JSONObject()))
             SpeedState.line("Done in ${SpeedState.dur(now() - started)}")
             // One shared result: this phone measured, built it once, and sends it; both phones show the same numbers.
-            Core.send(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "hosts" to Hosts.all(p),
+            Core.mirrorMsg(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "hosts" to Hosts.all(p),
                 "winner" to winner, "verdict" to verdict, "secs" to (now() - started) / 1000, "a" to Core.myName, "b" to p.name))
             SpeedState.onRaceResult(p, res)
         } finally { allRace = false }
@@ -1157,13 +1070,13 @@ object PhoneSwitch {
     fun onRaceShare(p: Peer, j: JSONObject) {
         SpeedState.remoteEnded(p)
         val routes = j.optJSONArray("routes") ?: return
-        p.add(ResultEvent.from(j, SpeedState.lines.value, p))
-        LiveTest.end()
+        p.add(ResultEvent.from(j, SpeedState.lines.value, p, there = true))
+        Mover.forget(p); LiveTest.end()
         for (i in 0 until routes.length()) {
             val o = routes.getJSONObject(i)
             val r = o.optString("route"); val ok = o.optBoolean("ok"); val sc = minOf(o.optDouble("up"), o.optDouble("down"))
             val st = o.optString("state").ifEmpty { Outcome.of(ok, o.optString("note")) }
-            if (r == "router") { if (ok) saveRouter(p, sc) } else if (ok || Outcome.counts(st)) saveRoute(p, r, ok, if (ok) sc else 0.0)
+            if (r == "router") { if (ok) saveRouter(p, sc, o.optDouble("down"), o.optDouble("up")) } else if (ok || Outcome.counts(st)) saveRoute(p, r, ok, if (ok) sc else 0.0)
         }
         j.optJSONObject("streams")?.let { st -> val e = prefs().edit(); for (k in st.keys()) e.putInt("bs2_${p.id}_$k", st.optInt(k)); e.apply() }
         Hosts.adoptFrom(p, j.optJSONObject("hosts"))
@@ -1212,6 +1125,7 @@ object PhoneHotspot {
         hostLohs(out)
     }
 
+    @Volatile private var lohs24 = false
     private fun hostLohs(out: (JSONObject) -> Unit) {
         fun failed(why: String) { Dbg.log("lohs", "failed: $why"); out(Proto.obj("t" to "lohs_failed", "reason" to why)) }
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -1223,7 +1137,7 @@ object PhoneHotspot {
         val h = Handler(Looper.getMainLooper())
         h.post {
             try {
-                wm.startLocalOnlyHotspot(object : WifiManager.LocalOnlyHotspotCallback() {
+                val cb = object : WifiManager.LocalOnlyHotspotCallback() {
                     override fun onStarted(r: WifiManager.LocalOnlyHotspotReservation) { if (!f.complete(r)) r.close() }
                     override fun onStopped() { onLohsStopped() }
                     override fun onFailed(reason: Int) {
@@ -1232,10 +1146,21 @@ object PhoneHotspot {
                             else -> "Android refused (code $reason)"
                         }))
                     }
-                }, h)
+                }
+                // Android 16 lets an app ask for 5 GHz here; before, Android chose (nearly always slow 2.4 GHz).
+                var asked = false
+                if (Build.VERSION.SDK_INT >= 36 && wm.is5GHzBandSupported && !lohs24) try {
+                    val ch = android.util.SparseIntArray(); ch.put(android.net.wifi.SoftApConfiguration.BAND_5GHZ, 0)
+                    wm.startLocalOnlyHotspotWithConfiguration(android.net.wifi.SoftApConfiguration.Builder().setChannels(ch).build(), { it.run() }, cb)
+                    asked = true; Dbg.log("lohs", "asked for 5 GHz")
+                } catch (e: Throwable) { Dbg.log("lohs", "5 GHz can't be asked here: ${e.message}") }
+                if (!asked) wm.startLocalOnlyHotspot(cb, h)
             } catch (e: Exception) { f.completeExceptionally(e) }
         }
-        val got: WifiManager.LocalOnlyHotspotReservation? = try { Budget.await(f, 12_000) } catch (e: Exception) { failed(e.message ?: "could not start"); return }
+        val got: WifiManager.LocalOnlyHotspotReservation? = try { Budget.await(f, 12_000) } catch (e: Exception) {
+            // The phone won't do 5 GHz: once more, its own way.
+            if (Build.VERSION.SDK_INT >= 36 && !lohs24) { lohs24 = true; Dbg.log("lohs", "not on 5 GHz (${e.message}): once more, Android's choice"); hostLohs(out); return }
+            failed(e.message ?: "could not start"); return }
         val r = got ?: run { failed("Android didn't start it in time"); return }
         reservation = r; hosting = true
         var ssid = ""; var pass = ""
@@ -1344,7 +1269,8 @@ object PhoneHotspot {
         try {
             joined?.leave(); joined = null
             Routes.joinPeer = p.id
-            val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true)) } finally { Routes.joinPeer = null }
+            Routes.quietJoin.set(j.optBoolean("quiet"))
+            val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true)) } finally { Routes.joinPeer = null; Routes.quietJoin.set(false) }
             val host = jn.gateway ?: j.optString("ip").ifEmpty { null } ?: throw IllegalStateException("joined, but found no host address")
             adopt(p, jn, host)
             if (!Core.reachable(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }

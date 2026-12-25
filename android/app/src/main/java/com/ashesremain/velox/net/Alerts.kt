@@ -16,19 +16,23 @@ import java.util.WeakHashMap
 /**
  * What tells you something happened while you weren't looking: badges and bold names in the device list,
  * a silent notification per device (with the count, red-tinted when a transfer stopped), and one live progress
- * notification with Pause / Resume while anything is sending or receiving. Never a sound or vibration.
+ * notification with Pause / Resume while anything is sending or receiving. Those are silent. Only what needs an answer
+ * from you makes a sound (v0.2.3); the phone's silent mode and Do Not Disturb decide as always.
  */
 object Alerts {
     private const val CH_NEW = "velox_new"
     private const val CH_PROGRESS = "velox_progress"
     private const val ID_PROGRESS = 8
     private const val ID_ASK = 9
-    private const val CH_ASK = "velox_ask"
+    /** v0.2.3: everything that needs something from you: on top, with sound. (A new one: Android never lets an app make an existing kind louder.) */
+    private const val CH_ASK = "velox_questions"
     private const val RED = 0xFFE5322B.toInt()
     private const val YELLOW = 0xFFFFD21A.toInt()
 
     /** The app is on screen. */
     @Volatile var foreground = false
+    /** Velox can still be seen, also behind one of Android's own questions (false: the user left it). */
+    @Volatile var visible = false
     /** The device whose chat is open (null: the list or another screen). */
     @Volatile var openChat: String? = null
 
@@ -50,10 +54,40 @@ object Alerts {
         m.createNotificationChannel(NotificationChannel(CH_PROGRESS, "Transfers in progress", NotificationManager.IMPORTANCE_LOW).apply {
             setSound(null, null); enableVibration(false); setShowBadge(false)
         })
-        // Pops up on screen (still silent): Velox needs a tap to connect.
-        m.createNotificationChannel(NotificationChannel(CH_ASK, "Needs a tap to connect", NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(null, null); enableVibration(false); setShowBadge(false)
+        try { m.deleteNotificationChannel("velox_ask") } catch (_: Exception) {}
+        m.createNotificationChannel(NotificationChannel(CH_ASK, "Questions", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true); setShowBadge(false)
+            description = "Velox needs an answer: a faster route, a hotspot to join, a transfer to continue. With sound."
         })
+    }
+
+    private const val ID_QUESTION = 17
+    /** A faster route for a running transfer: its own notification with the answers on it, unless that chat is open. */
+    fun question(p: Peer, s: SwitchEvent, text: String, sound: Boolean) {
+        if (looking(p)) return
+        try {
+            val b = NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle(text).setContentText("With ${p.name}. The file goes on meanwhile.")
+                .setStyle(NotificationCompat.BigTextStyle().bigText("With ${p.name}. The file goes on meanwhile."))
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(true).setColor(YELLOW).setSilent(!sound).setContentIntent(openIntent(p))
+            s.options.take(3).forEachIndexed { i, (k, l) ->
+                b.addAction(0, l, PendingIntent.getService(ctx, 40 + i, Intent(ctx, VeloxService::class.java).setAction("swq").putExtra("sid", s.id).putExtra("key", k),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            }
+            nm().notify(p.id, ID_QUESTION, b.build())
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+    fun doneQuestion(p: Peer) { try { nm().cancel(p.id, ID_QUESTION) } catch (_: Exception) {} }
+
+    /** "Continue sending …?" after an interruption: needs an answer too. */
+    fun resumeAsk(p: Peer, text: String) {
+        if (looking(p)) return
+        try {
+            nm().notify(p.id, 18, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle(text).setContentText("Tap to answer").setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true).setColor(YELLOW).setContentIntent(openIntent(p)).build())
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
     }
 
     private fun looking(p: Peer) = foreground && openChat == p.id
@@ -257,7 +291,7 @@ object Alerts {
                 .setContentTitle(title).setContentText(text)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setAutoCancel(true).setColor(YELLOW)   // not "silent": that would stop it popping up; the channel has no sound
+                .setAutoCancel(true).setColor(YELLOW)
                 .setContentIntent(openIntent(null))
                 .setTimeoutAfter(25_000)
                 .build()
@@ -279,11 +313,12 @@ object Alerts {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val n = NotificationCompat.Builder(ctx, CH_ASK)
                 .setSmallIcon(R.drawable.ic_stat_velox)
-                .setContentTitle("⚡ Join $ssid to continue")
-                .setContentText(if (com.ashesremain.velox.net.SpeedState.running.value) "The test waits for you (no countdown)" else "For the faster link (no countdown)")
+                .setContentTitle("Connect to $ssid")
+                .setContentText(if (com.ashesremain.velox.net.SpeedState.running.value) "The speed test waits for you. Tap for the password" else "For the faster link. Tap for the password")
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setSilent(true).setOngoing(true).setColor(YELLOW)
+                // With Velox on screen the message itself is there: then without sound.
+                .setSilent(foreground).setOnlyAlertOnce(true).setOngoing(true).setColor(YELLOW)
                 .setContentIntent(open)
                 .addAction(0, if (com.ashesremain.velox.net.SpeedState.running.value) "Skip hotspot" else "Cancel", skip)
                 .build()
@@ -298,7 +333,7 @@ object Alerts {
             val open = PendingIntent.getActivity(ctx, 15, Routes.wifiPanelIntent(), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm().notify(ID_WIFI_OFF, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
                 .setContentTitle("⚡ Turn on Wi-Fi" + if (forWhat.isNotEmpty()) " for $forWhat" else "")
-                .setContentText("Tap to open the Wi-Fi panel").setSilent(true).setAutoCancel(true).setColor(YELLOW)
+                .setContentText("Tap to open Wi-Fi settings").setAutoCancel(true).setColor(YELLOW)
                 .setPriority(NotificationCompat.PRIORITY_HIGH).setContentIntent(open).build())
         } catch (_: Exception) {}
     }

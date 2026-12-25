@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
+        com.ashesremain.velox.net.Logs.onResumed(this)
         com.ashesremain.velox.net.Quiet.touch()
         Core.announceNow("Velox is on screen")
         // "Preparing this phone": at setup and once after every Velox or Android update (permissions granted first).
@@ -73,16 +74,17 @@ class MainActivity : ComponentActivity() {
     }
     override fun onStart() {
         super.onStart()
+        Alerts.visible = true
         if (Core.closing) { Core.closing = false; com.ashesremain.velox.net.Dbg.log("service", "opened again: not closing any more") }
         com.ashesremain.velox.net.Routes.saveNetworkHook = { i ->
             try { runOnUiThread { try { saveNet.launch(i) } catch (_: Exception) {} }; true } catch (_: Exception) { false }
         }
     }
-    override fun onStop() { com.ashesremain.velox.net.Routes.saveNetworkHook = null; super.onStop() }
+    override fun onStop() { Alerts.visible = false; com.ashesremain.velox.net.Routes.saveNetworkHook = null; super.onStop() }
 
     /** A notification was tapped: open that device's chat. */
     private fun openFrom(i: Intent?) { i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); openFrom(intent) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); com.ashesremain.velox.net.ShareIn.take(this, intent); openFrom(intent) }
 
     fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
@@ -105,6 +107,7 @@ class MainActivity : ComponentActivity() {
         try { ContextCompat.startForegroundService(this, Intent(this, VeloxService::class.java)) } catch (_: Exception) {}
         if (setupDone()) requestRuntime()
         setContent { VeloxUi(this) }
+        if (savedInstanceState == null) com.ashesremain.velox.net.ShareIn.take(this, intent)
         openFrom(intent)
     }
 
