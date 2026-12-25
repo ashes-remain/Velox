@@ -299,7 +299,7 @@ A device with 0.2.3 has no key: it's asked about and remembered by its ID until 
   - Bigger: a join by hand that fails twice isn't asked for again; the other phone hosts.
 - **MUST: "Skip" ends the whole route.** It should go on to the other host: the OnePlus joined the Red Magic's group in 0.6 s, but the hotspot test never got there. The log also says "skipped by you" when it was skipped on the other phone.
 - **MUST, proven: the line "Waiting for Eyad RM11 to join…" came and went 5 times (01:22:02-01:22:31).** The "it's over" message of a wait is repeated 6 times (after 0, 1.5, 4.5, 9.5, 17.5, 27.5 s), and the next wait had the same network name, so `Routes.onRemoteJoin` ended the new one: `|| remoteJoin.value?.second == ssid`. With a wait number (`wid`), only the number counts.
-- **Wi-Fi Direct's connect: "never in the group after 14 s", then 0.3 s.** The same with the realme (section 15): 14 s for nothing, then 1.2 s. Both failures: straight after the router test, with a Wi-Fi list 110-166 s old. Both quick ones: right after a fresh list. To try: a scan first (about 6 s), then connect; if not in the group after 6 s, once more. Not proven.
+- **Wi-Fi Direct's connect: "never in the group after 14 s", then 0.3 s.** The same with the realme (section 15): 14 s for nothing, then 1.2 s. Both failures: straight after the router test, with a Wi-Fi list 110-166 s old. Both quick ones: right after a fresh list. (25 Dec 05:17: the P30 Pro joined the A15's group at the first try in 3.5 s, straight after a router test too. So it looks like the Red Magic, not the order of the test.) To try: a scan first (about 6 s), then connect; if not in the group after 6 s, once more. Not proven.
 - The comparison of hosts isn't fair: the OnePlus hosted first and lost speed every round (both ways averaged: 120, 101, 83, 63), the Red Magic then held 66-69. Take turns between rounds; log heat and link speed per round.
 - "A Wi-Fi network came up" must say which one: name, address, channel.
 
@@ -494,3 +494,19 @@ Counted over every log he sent:
   - **A real file's speed counts more than a test's:** from 1 GB on it replaces the test's number for that direction and host.
   - Two rounds further apart than 25 %: the result says "about", and the lower one counts for Auto.
 - **4 streams:** in 33 tests with several counts, 4 were tried in 3 and won once by a hair (46.9 against 44.9 with 16). 6 were never tried. Nothing to gain; 4 stays for 2.4 GHz only.
+
+## 22. Huawei P30 Pro ↔ Samsung Galaxy A15, the two weakest phones, first time together, test 1 (user, 25 Dec 05:17-05:19, the P30 Pro's log only)
+| Route | P30 Pro → A15 | A15 → P30 Pro |
+|---|---|---|
+| Router | 10.1 | 11.7 |
+| Wi-Fi Direct, A15 hosts | 36.5 | 36.2 |
+| Wi-Fi Direct, P30 Pro hosts | 35.7 | 37.0 |
+| Hotspot, A15 hosts | 39.6 | 35.9 |
+| Hotspot, P30 Pro hosts | not tried | not tried |
+
+- **Passed:** All routes in 2 min 3 s. Wi-Fi Direct both ways at the first try (3.5 s), the hotspot joined by Velox's own request in 7.3 s, no hopping, every round steady within 2 MB/s.
+- **The A15 is the limit (about 36), not the P30 Pro (67 with the Dell).** The realme, also a small Wi-Fi 5 device, gave the same 33-36. It fits section 20: the lower of the two bests, and about 60 % of a 54 MB/s link.
+- "Fastest route: Hotspot" again by noise: 39.6 against 36.5 is under 15 %. With the new rule: about the same, Wi-Fi Direct is taken.
+- **MUST: the P30 Pro didn't get back on the router after the hotspot.** 05:18:56 its Wi-Fi went away, and up to the end of the log at 05:19:17 no network came up. So "P30 Pro hosts" was "not tried (the devices weren't connected yet)", after 20 s of waiting, and the A15's log is missing. After the Dell's hotspot it had needed 1.5 s. Home first (section 20) has to be checked, not hoped for: not back after 5 s → let go of every request of Velox's own once more; after 10 s → one line with a button to Android's Wi-Fi list. To find out: did it come back by itself later?
+- The router result says "direct" (TDLS), but the P30 Pro has no TDLS ("this phone doesn't support it", 03:11:57), and 10 MB/s doesn't look like it either. "direct" only when both sides can do it.
+- The A15's own check says "keeps Wi-Fi while hosting", and it did stay reachable while it hosted. So "drops its Wi-Fi while hosting" (0.1.x) isn't true for it any more, at least with a Wi-Fi Direct group.
