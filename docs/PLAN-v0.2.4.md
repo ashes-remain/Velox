@@ -377,6 +377,13 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 
 **Open:** the offer remembers the answer: [Always] [Only this file] [Keep its internet]? (asked 03:21 and 03:26)
 
+**Without a history (user, 03:34: "What if there isn't a history? ... how much faster? That depends."). Proposed, not agreed yet:**
+- **A device brings its own best with it.** Every device keeps the best speed it ever reached per route and direction, with anyone, and says it in its card. The guess for a new pair is the lower of the two bests. Seen on 23-25 Dec over Wi-Fi Direct: the Dell reached 66.3 MB/s with the Red Magic, 66.3 with the OnePlus and 66.9 with the P30 Pro. Three phones, one number: the Dell's own ceiling.
+- No best yet (a fresh install): about 60 % of the fastest link the weaker device's Wi-Fi can do. Measured share in the logs: P30 Pro / Dell 60 %, realme 65 %, Red Magic / S9 80 %. Not the link to the router: that's often far lower (P30 Pro: 32 MB/s to the router, 108 direct).
+- Under 50 MB/s on the router: Wi-Fi Direct is tried either way. Free → by itself, the file is the measurement, back if it's slower. Costs the internet → an offer that says "probably", never a promised number.
+- 50 MB/s or more: only if the guess saves the 2 (or 5) minutes. No guess at all → stay.
+- Every file writes the real speed down, so a pair has no history only once.
+
 **Going home first, in detail:**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
 - "The way it was found": devices that had no router in common don't wait for one. Then the new link is agreed on over Bluetooth, or over the old link before it closes.
