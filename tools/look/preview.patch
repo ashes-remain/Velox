@@ -1,6 +1,6 @@
 Only in /tmp/robo/app/src/main/java/com/ashesremain/velox/ui: Fire.kt
-diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Glass.kt
---- /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt	2026-12-23 09:54:29.787194074 +0300
+diff -ru android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Glass.kt
+--- android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt	2026-12-23 09:54:29.787194074 +0300
 +++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Glass.kt	2026-12-25 17:03:55.725576993 +0300
 @@ -11,6 +11,7 @@
  import androidx.compose.runtime.Composable
@@ -97,9 +97,9 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/G
          }
          .border(1.dp, if (mine) EmberMine else if (dim) Ember.copy(alpha = 0.22f) else Ember, shape)
  }
-diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt
---- /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 08:30:45.737480549 +0300
-+++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 17:03:55.725066810 +0300
+diff -ru android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt
+--- android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 08:30:45.737480549 +0300
++++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 17:10:13.153315781 +0300
 @@ -17,6 +17,10 @@
  import androidx.compose.ui.window.Dialog
  import androidx.compose.material.icons.filled.CameraAlt
@@ -226,7 +226,17 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
                          Box(Modifier.size(30.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
                              Icon(Icons.Filled.MoreVert, "More", tint = if (e.mine) Color(0xFFFFD6D3) else TextLo, modifier = Modifier.size(17.dp))
                              VMenu(menu, { menu = false }) {
-@@ -1254,10 +1260,13 @@
+@@ -1244,7 +1250,8 @@
+                     Icon(Icons.Filled.Close, "Remove", tint = TextLo, modifier = Modifier.size(18.dp))
+                 }
+             }
+-            Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ${if (moving) "Moving" else e.status}", color = TextLo, fontSize = 12.sp)
++            Row { Text("${e.files} file${if (e.files == 1) "" else "s"} · ${Platform.size(e.total)} · ", color = TextLo, fontSize = 12.sp)
++                Text(if (moving) "Moving" else e.status, color = if (e.finished && !e.ok) Red else TextLo, fontWeight = if (e.finished && !e.ok) FontWeight.SemiBold else FontWeight.Normal, fontSize = 12.sp) }
+             if (e.files > 1 && e.names.isNotEmpty()) {
+                 Text(if (showNames) "Hide the files" else "Show the files", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showNames = !showNames }.padding(vertical = 2.dp))
+@@ -1254,10 +1261,13 @@
                  }
              }
              Spacer(Modifier.height(8.dp))
@@ -236,15 +246,15 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
 -            )
 +            // The bar wears the colour of the road each part of the file took.
 +            val parts = Wall.parts[e.xfer] ?: listOf(e.route.ifEmpty { "router" } to 1f)
-+            val barCol = if (e.finished && !e.ok) Red else routeTextCol(parts.last().first)
++            val failed = e.finished && !e.ok; val barCol = routeTextCol((parts.firstOrNull { it.second >= pct } ?: parts.last()).first)
 +            Canvas(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
-+                drawRect(Line); var x0 = 0f
-+                for ((r, f) in parts) { val x1 = minOf(f, pct) * size.width; if (x1 > x0) drawRect(if (e.finished && !e.ok) Red else routeTextCol(r), topLeft = Offset(x0, 0f), size = androidx.compose.ui.geometry.Size(x1 - x0, size.height)); x0 = f * size.width }
++                drawRect(if (failed) Red else Line); var x0 = 0f
++                for ((r, f) in parts) { val x1 = minOf(f, pct) * size.width; if (x1 > x0) drawRect(routeTextCol(r), topLeft = Offset(x0, 0f), size = androidx.compose.ui.geometry.Size(x1 - x0, size.height)); x0 = f * size.width }
 +            }
              Spacer(Modifier.height(6.dp))
              Text(
                  if (e.finished && e.ok && e.startMs > 0 && e.activeMs() < 1000) "100% · instant" else buildString {
-@@ -1267,7 +1276,7 @@
+@@ -1267,7 +1277,7 @@
                      else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                      if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
                  },
@@ -253,7 +263,7 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
              )
              if (!e.finished && !e.paused && e.startMs > 0 && speed > 0) {
                  val left = (e.total - shown).coerceAtLeast(0)
-@@ -1275,7 +1284,10 @@
+@@ -1275,7 +1285,10 @@
                  Text("${Platform.size(left)} left · ~${SpeedState.dur((eta * 1000).toLong())}", color = TextLo, fontSize = 12.sp)
              }
              if (e.detail.isNotEmpty() && !moving) Text(e.detail, color = TextLo, fontSize = 12.sp)
@@ -265,7 +275,7 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
              // One line about the link it moves to (v0.2.3), with one button while it still means something.
              if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                  Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-@@ -1353,9 +1365,9 @@
+@@ -1353,9 +1366,9 @@
                  for (r in listOf("all", "current", "router", "hotspot", "direct")) {
                      val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                      val sel = route == r
@@ -278,7 +288,7 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
                              .then(if (off || here || there) Modifier else Modifier.clickable { route = r }).padding(horizontal = 13.dp, vertical = 8.dp))
                  }
              }
-@@ -1369,7 +1381,7 @@
+@@ -1369,7 +1382,7 @@
              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                  if (here) BigButton("Stop", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stop(p) }.start() }
                  else if (there) BigButton("Stop the test on ${p.name}", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stopRemote(p) }.start() }
@@ -287,7 +297,7 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
                  Box {
                      RoundButton(Icons.Filled.MoreVert, "More") { more = true }
                      VMenu(more, { more = false }) { LogItems(p) { more = false } }
-@@ -1450,7 +1462,10 @@
+@@ -1450,7 +1463,10 @@
                  when {
                      running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                      row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
@@ -299,7 +309,7 @@ diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/U
                  }
              }
              if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
-@@ -2049,12 +2064,12 @@
+@@ -2049,12 +2065,12 @@
  
  
  // ---------------------------------------------------------------- speed panel (v0.1.24)
