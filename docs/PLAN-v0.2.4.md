@@ -352,7 +352,7 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
   - Why: the Dell has no cable, so Wi-Fi Direct costs it its internet, and for that Velox asks (agreed for v0.2.3). The rule worked; the question came far too late.
   - **Proven, my mistake: 23 s instead of about 6.** `Mover.auto` knows after about 6 s that it's a question. `MidSwitch.watch` sees "busy" at 8 s and then sleeps another 15 s.
   - Fix at least: with a record, ask at the very start, while the file already runs over the router.
-  - Proposed, to be decided by the user: ask once per PC and remember it. "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds." [Always] [Only this file] [Keep the router]. "Always" is then Auto's rule for that PC; changed in ⋮.
+  - Proposed, to be decided by the user: ask once per PC and remember it. "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds." [Always] [Only this file] [Stay on the router] (decided in section 20). "Always" is then Auto's rule for that PC; changed in ⋮.
 - The channel lines: "this phone: router channel 161 · Hotspot unknown" while the phone is on the hotspot: 161 is the hotspot's.
 
 ## 20. The rules of Auto, revised (user, 25 Dec 03:21-03:26)
@@ -387,7 +387,9 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Somebody would lose it: an offer, from **5 minutes** saved (about 30 GB and 99 GB in the same two cases).
 - Always counted with what's left of the file and the speed measured now, not with the whole size.
 
-**The offer remembers the answer:** [Always] [Only this file] [Keep its internet], per PC, changeable in ⋮. Claude's choice after the user didn't answer it (told him 03:52); a word from him changes it.
+**The offer's buttons (user, 03:54): [Always] [Only this file] [Stay on the router].** "Keep its internet" was confusing: it's a plain no, and the button says what happens.
+- "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds."
+- Always: remembered for this PC, changeable in ⋮. Only this file: asked again next time. Stay on the router: for this file, really the router (not the hotspot), asked again next time. A lasting no is what picking Router by hand already does.
 
 **Under 30 MB/s on the router: no guessing (user, 03:43: "the Wi-Fi direct can never get any slower than that, unless that device or the connection itself is broken somehow").**
 - Router under 30 → Wi-Fi Direct, with or without a history: by itself if nobody loses the internet, else an offer. 30 to 50 → the rules with history or guess. 50 and more → the time saved.
