@@ -2,7 +2,7 @@
 
 The single source for v0.2.4. Started 24 Dec 2026 while testing v0.2.3-beta. **Status:** notes only, nothing is built until the owner says "build". Rhythm agreed 24 Dec, 07:16: one build a day, two at most, tested through the day in between.
 
-**Order (user, 25 Dec 02:52): the faults found with the OnePlus and the realme come first (sections 14 and 15, the MUST points).**
+**Order (user, 25 Dec 02:52): the faults found with the OnePlus and the realme come first (sections 14 and 15, the MUST points).** Before all of them: the two faults of the first real file P30 Pro → A15 (end of section 22, A and B). They can hit any pair.
 
 ## 1. First things on 0.2.3 (user, 24 Dec 07:19)
 Passed: updating the phone (downloaded once, still there after allowing installs), the offer to delete old downloads, the note about saved hotspots, and **the Wi-Fi button opens the phone's usual Wi-Fi page** (the join message uses the same function).
@@ -472,10 +472,12 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Later, not now: a host (a phone's group, a PC's hotspot) could keep B and take C in as well. To look at with "send to several devices at once".
 - Test case: Dell without a cable on Wi-Fi Direct with the P30 Pro, file done, then at once a file to the Red Magic; and the same while the first file still runs.
 
-**Going home first, in detail:**
+**Going home first, in detail (his rule again, 25 Dec 05:39: "even if they're not going to try the router"; the log of section 22 proves it):**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
 - "The way it was found": devices that had no router in common don't wait for one. Then the new link is agreed on over Bluetooth, or over the old link before it closes.
 - Phones on Wi-Fi Direct never left the router: only the old link closes.
+- **"Home" is checked, not assumed:** each device answers the other on its router address. Only then the next link. The old link's end is no proof (05:36:03: closed, and half a second later "not reachable").
+- **While a phone is on its way home, nothing else pulls at it:** no new link by a waiting file, a message or the other device, until it's home or the 10 s are over.
 - A router that doesn't connect the two (24 Dec): 10 s at most, then Bluetooth.
 - One setup at a time (section 15). This holds for tests, picks by hand and Auto alike.
 
@@ -526,3 +528,36 @@ Counted over every log he sent:
 - **"Beacon on 0 min" on the P30 Pro (03:11-05:11): solved, Bluetooth was switched off (user, 05:29), found by chance before the test.** Not a fault of Velox, and it explains the Dell's "VOG-L29 isn't connected" (03:15:30): with Wi-Fi Direct closed there was no way left to reach the phone. Going home first (section 19) makes that harmless.
   - The log should say it: "Bluetooth is off" / "on again" with the time, and the top lines of every log: Bluetooth, Location, Wi-Fi. A failed start of the signal is logged with its reason too.
 - He sent "everything" because "latest test" stops where the test stops. Right: what came after was the important part. "New since last time" (section 8) covers it.
+
+### The first real file, P30 Pro → A15, on Auto: it never arrived (user, 25 Dec 05:39, both logs 05:32-05:37)
+| Time | What happened |
+|---|---|
+| 05:32:55 | starts over the router, 5.8 MB/s |
+| 05:33:02 | Auto sets up the hotspot "next to it"; the P30 Pro can't do that as Wi-Fi: it leaves the router |
+| 05:33:09 | the router link breaks at 72 MB; "stopped, goes on" can't be delivered, there is no network at that moment |
+| 05:33:10 | the hotspot is up (8.1 s) and answers. Nothing is ever sent over it |
+| 05:34:35 | the card: "Hotspot didn't carry the file · sending over the router". The P30 Pro has no router |
+| 05:35:50 | he picks Wi-Fi Direct on the A15: 12 s of waiting for a pause that can't come |
+| 05:36:03 | the A15 closes the hotspot, the only link they have. **0.5 s later: "Wi-Fi Direct failed: not reachable (no shared Wi-Fi ...)"** |
+| 05:36:27 | the P30 Pro makes a Wi-Fi Direct link over Bluetooth by itself. It works; still no file |
+| 05:36:55 | he picks Router. 15 s later the waiting file makes Wi-Fi Direct again, against the pick: "Route: Router (chosen)" and "Now on Wi-Fi Direct" within a second |
+| 05:37:41 | end of the log: the A15 still waits. The P30 Pro without its router since 05:33:09 |
+
+- **A. MUST, first of all: the receiver ignores a file that's offered again (certain, in the code, phone and PC).** The A15 never heard that the link broke, so for it the transfer was still running. `Receiver.onOffer`: `incoming[xfer]?.let { return }` (PC: `Transfer.cs`, `Active.ContainsKey`) throws the new offer away without an answer. The P30 Pro offers again every 30 s; the A15 asks "do you still have it?", hears yes and waits on. Both wait for each other for ever, on any link. The hotspot was fine (39.6 MB/s fifteen minutes before) and empty.
+  - The same file offered again = the old attempt is over: `hold()` it, keep its pieces, accept the new one. Old streams that still write are closed first.
+  - "Still have it?" is answered with what it's doing: sending / waiting for your answer. "Waiting" → the receiver ends the old attempt itself.
+  - Two offers without any answer although the link answers → log line, and the link is made new once.
+  - Test it without phones: cut the link so that the stop message is lost, offer again (cloud run-through and PC to PC).
+- **B. MUST: the P30 Pro can't come home because Velox still holds on to the closed hotspot (in the code; the effect fits all four cases).** When the host closes, Android reports the network lost and `PhoneHotspot.lost()` / `PhoneSwitch.groupLost()` set `joined = null` without `leave()`. The request to Android stays open, nobody can release it any more, and Android 10 keeps looking for that hotspot instead of the router.
+  | Left how | Back on the router |
+  |---|---|
+  | Dell's hotspot, 03:12:58 and 03:17:47 (released: the PC case does call `leave()`) | 1.6 s and 1.5 s |
+  | A15's hotspot, 05:18:56 and 05:36:03 (not released) | never by itself (73 s until he did it; 98 s to the end of the log) |
+  - Always release on loss. And in the right order: the phone that joined leaves first, then the host closes (2 s at most).
+  - This is very likely the whole of the "73 s without Wi-Fi" above; the fresh scans at 0/5/10 s stay as the net underneath.
+- **C. His instinct, checked: right.** 05:36:03 is the proof: the link was closed before the two had any other way to each other. And from then on Velox itself pulled the P30 Pro away twice (05:36:27, 05:37:10) before it could get home. Home first is already the rule in section 20; now with "checked" and "nothing else pulls at it". Alone it wouldn't have saved this file: A would have blocked it on the router too.
+- **D. "Next to it" is only true if it is.** `costsInternet` says "nobody" for every phone pair. A phone that joins a hotspot as Wi-Fi and can't keep two networks loses its router: that's a cost, known from its first time (saved per phone). Wi-Fi Direct's own connect kept the P30 Pro on the router (05:17:37). With section 20's rule (two phones, 39.6 against 36.5 = equal → Wi-Fi Direct) this file would never have left the router.
+- **E. The router pick holds for a waiting file too.** `autoConnect` doesn't look at `manualRoute`. Router picked → home first (10 s); not home → the file still goes over what there is, and the card says so: "Router isn't there yet, going over Wi-Fi Direct".
+- **F. The card says what's true:** "sending over the router" only when the router answers.
+- `Mover.around` waits 12 s for a pause of a file that isn't moving: nothing arrived for 10 s → don't wait.
+- The bet (moves by itself within 15 s): it did move in 15 s, and carried nothing. Lost.
