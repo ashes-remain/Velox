@@ -2,6 +2,8 @@
 
 **Status:** notes only, nothing is built until the owner says "build".
 
+**THE LOOK IS CLOSED (user, 25 Dec 17:15): "we're not going to modify anything when it comes to the looks anymore".** Sections 4, 8, 9, 10, 12, 13, 15, 16 and 17 are decided and are built exactly as written and drawn (`tools/look` on `test/look`). Only a fault found while building or testing opens one again. What remains is testing 0.2.4: `docs/TESTS-v0.2.4.md`.
+
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
 - **The list of devices opening isn't leaving.** The link stays as it is until a device is chosen.
