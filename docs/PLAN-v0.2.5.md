@@ -104,3 +104,12 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - One prepared picture for all: `vx_fire.jpg` (80 KB, already blurred, black on every side; V's middle at x 802, tip at y 881, arrows 515-1074 of 1594 × 1288). It's on the branch `test/look` with the PC's preview code (`Wall.Fire`). `GhostArt` goes on both.
 - Seen on the tablet's sharper scale: a thin dark line at the bottom of some glass cards (the blurred copy ends one pixel too early, `Modifier.glass`). Fix with it.
 - **Resolution (user, 15:37: "feel free to increase the resolution … 4K to 8K … just keep the design intact").** Not needed for the background: it's blurred, and measured on the S9 Ultra's and a 4K monitor's size the small prepared picture and the full one look the same. 8K would take 133 MB of memory instead of 8. No AI enlarging: it would redraw the design. Save it at the best quality and with a little noise, so the dark glow shows no steps. The file that arrived here is 1189 × 2576; his original, if it's larger, is worth keeping for sharp places (banner, store pictures).
+
+## 10. Cleaner glass (user, 25 Dec 15:40: "why does it look frosted? … the effect is not very smooth")
+- **Why:** since v0.2.1 the phone lays a fine grain over every glass card (`Wall.grain`, 35 %), on purpose, like frosted glass. On a sharp screen it looks like dirt, and it turns black glass slightly grey. The backdrop is also only 1/8 of the screen's size and enlarged roughly. The PC has no grain.
+- **Fix:** no grain. The backdrop at 1/4 size, blurred more softly, enlarged smoothly. The dark line at the bottom of some cards goes with it (section 9).
+- **Waiting for his pick** (picture sent, real screens): **B clean**, only soft colour behind the text (my advice) · **C clear**, the shapes of the fire show through a little.
+- Home rows, bubbles, file cards and the speed panel all use the same glass, so all change together.
+
+## 11. The ⋮ of longer messages is missing (seen while drawing section 10)
+A message that wraps to a second line shows no ⋮: the text takes the whole width and pushes it out (`SelectionContainer(Modifier.weight …)` in the message's row, Ui.kt). Short ones have it. Seen in the drawing with the real screen code; check on a phone. Fix: the weight on a box around the text, so 30 dp always stay for the ⋮.
