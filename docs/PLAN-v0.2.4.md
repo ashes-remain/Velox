@@ -308,7 +308,7 @@ On H155-383's network, channel 36. The realme has Wi-Fi 5 with a 36.5 MB/s link 
   3. **No way back.** The phone had left the router for the group and stayed there. After two failed tries on a link: leave it, back to the router, go on there. The golden rule has to hold here.
 - **MUST, proven: picking a route while Velox sets one up runs both at once.** 01:42:57 Velox started Wi-Fi Direct next to the file, 01:42:58 Hotspot was picked: two groups, the file fell from 13.6 to 4 and then 0 MB/s for about 15 s, the connect got no address, and at 01:43:38 a third setup (local hotspot) began while the file already ran at 28 MB/s. A pick ends Velox's own setup first (one setup per phone at a time).
 - **MUST, proven: "Eyad RM11 hosts" in test 21 was the realme again** (owner 192.168.49.1, us .129). After the first round the phones had no connection, and `activate(only = "us")` went to `activateOverBt`, which always lets the other one host. So 32.8 / 35.5 belongs to the realme. Wait for the router first, or pass the wanted host over Bluetooth, and name the host by the address.
-- "Fastest route: Hotspot", by 38.4 against 36.2 MB/s in one direction; on average they're equal (34.7 / 34.7). Under 10 % apart, Wi-Fi Direct wins: it needs no join by hand.
+- "Fastest route: Hotspot", by 38.4 against 36.2 MB/s in one direction; on average they're equal (34.7 / 34.7). Under 15 % apart, Wi-Fi Direct wins: it needs no join by hand.
 - The realme's half is missing ("isn't connected").
 
 ## 16. Small things in the chat (user, 25 Dec, from another chat)
@@ -376,12 +376,13 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 - **A test Velox starts by itself before a file stays cancelled** (as in 0.2.3; asked by the user 04:27, Claude's advice): it holds the file up, against the golden rule, and the first file measures the same thing for free.
 
 **Which route, Wi-Fi Direct or hotspot? (user, 04:30)**
-| Who | Without a history | With a history, equal (within 10 %) | With a history, one faster |
+| Who | Without a history | With a history, equal (within 15 %) | With a history, one faster |
 |---|---|---|---|
 | two phones | Wi-Fi Direct (both keep the internet, no tap) | Wi-Fi Direct | the faster one |
 | phone and PC on a cable | Wi-Fi Direct (both keep it) | Wi-Fi Direct | the faster one |
 | phone and PC without a cable | Wi-Fi Direct, as an offer | **the PC's hotspot: nobody loses the internet**, no question | the faster one; Wi-Fi Direct as an offer |
 | two PCs | hotspot (the only one) | hotspot | hotspot |
+- **"Equal" is a range (user, 04:33): less than 15 % apart**, in the direction the file goes. 66 against 57 is equal, 66 against 51 isn't. One number for everything: this table, the second round of a test, the winner on the result card. Why 15: the same route measured twice differs by 9 % in the middle (section 21).
 - Why Wi-Fi Direct first with a PC without a cable: its one radio has to serve the router and its own hotspot at once. Dell: 65-67 against 29-51 MB/s. The SuperX goes either way (24 Dec: 97 / 106 hotspot against 75 / 57, three hours later 73 / 92 against 117 / 87), and that's what a test is for.
 
 **Two devices that never met (user, 04:30: "torn apart" between losing 2-3 minutes on a test and knowing more).** Agreed 04:30: test offered from 15 GB. Proposed for the rest: the file goes first by the four steps, and **when it's done, one quiet line on its card, once per pair: "Find the fastest route between these two? (about 1 minute) [Test]"**. The file never waits, and the knowledge still comes. What a test adds to the first file: the other route.
@@ -406,7 +407,7 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 4. **Every change of route goes home first:** both devices back on the router, if that's where they were, everything as it was found; then the new link. See below.
 
 **How, in detail:**
-- "Next route": the fastest one on record in the file's direction; without a record Wi-Fi Direct. Near tie (under 10 %): the one without a tap and without losing internet.
+- "Next route": the fastest one on record in the file's direction; without a record Wi-Fi Direct. Near tie (under 15 %): the one without a tap and without losing internet.
 - Not when the file would be done sooner anyway: it moves only if the whole file arrives at least 5 s earlier, setup included (P30 Pro → Dell, 13.5 against 66.9 MB/s: from about 170 MB). Replaces 200 MB, 30 s and 1.25×.
 - The offer (somebody would lose the internet) isn't made for a file that's done within 30 seconds on the router (user, 03:45): 405 MB at 13.5 MB/s, 600 MB at 20. By itself, the 5 seconds saved decide.
 - Speed still rising at 5 s: up to 2 s more.
