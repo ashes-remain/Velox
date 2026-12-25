@@ -143,11 +143,25 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 
 ## 15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
 Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
-- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays violet, hotspot stays orange.**
-- Drawn with both yellows and sent: Velox's own (my advice) and Muse's gold (#E8C476), which turns grey-beige on the small dark badge. **Waiting for his last word on the shade.**
+- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays light violet** (#C9B5FF for text and bars, #B79CFF for signs; he left violet or light blue to me, and blue is Bluetooth's). **Hotspot = a really bright orange, #FF8A1F** (was #F26B1D): as far from the error red as from the yellow (measured).
+- Drawn with both yellows and sent: Velox's own (my advice) and Muse's gold (#E8C476), which turns grey-beige on the small dark badge. **PICKED (17:02): Velox's own yellow.**
 - Muse's blue for Wi-Fi Direct isn't used: blue is Bluetooth's.
 - Yellow also means "tap here" and "FASTEST". So that they don't mix: the router's badge is never a solid yellow area, and in test results only the router's sign is yellow, its name and speed stay white unless it won.
 - **Speed test buttons:** the picked route and "Test" are glass like the others, no longer solid yellow, with a yellow edge and yellow words, so it's still clear what's picked and what starts it (my addition). "Stop" stays solid red. The PC's Test button the same.
+
+## 16. The bar shows the route (user, 25 Dec 17:02)
+"No more progress bars in yellow unless they are sent by the router. … The progress bar will tell me exactly which route was used."
+- **The bar, the line with the speed and the route's name on a file's card wear the route's colour**, on phone and PC, in the chat and wherever a transfer's bar shows (the row on the home screen, the PC's list, the route bars in "Send to", the notification's colour). "via …" stays as words, so it never hangs on the colour alone.
+- **A file that changed roads shows it (my addition, drawn):** the first part of the bar yellow, the rest violet, "via Router, then Wi-Fi Direct". Needs a new small list on the transfer: where each route began (saved with the chat, sent along so both devices show the same). Older cards have one route, so one colour.
+- Stopped or failed: red, as today. Waiting, nothing moved yet: no colour. Paused: the route's colour, dimmed. The update's bar isn't a route: it stays yellow.
+- The same three colours in every log, on both devices.
+
+## 17. FASTEST burns (user, 25 Dec 17:02: "some sort of fire glowing out of the word")
+- Drawn with real app code and filmed: heat rises from the letters, cools and flickers; the word itself stays still, light yellow with a thin dark edge, so it stays readable. The film is the approved kind of look, once he says so.
+- A small field of numbers (156 × 60), no shader: works on Android 8 and up, and the same way on Windows. About 1.3 ms a step on the build machine, 30 steps a second.
+- **It burns only while it's on the screen, and only on the newest result.** Older results in the chat keep a still flame. With battery saver, or animations switched off in Android or Windows: a still flame too. Check the battery on the P30 Pro.
+- "About the same" (no winner): no fire.
+- The code: `tools/look/Fire.kt` and `tools/look/preview.patch` (all of today's drawings) on the branch `test/look`.
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
