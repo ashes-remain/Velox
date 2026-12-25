@@ -32,6 +32,7 @@ object Pace {
                     Dbg.log("pace", "${SpeedState.mb((b - lastBytes).coerceAtLeast(0) * 8.0 / dt / 1000.0)} over ${Proto.routeLabel(ev.route)} · " +
                         "Wi-Fi link ${l.optInt("linkMbps") / 8} MB/s ${PhoneSwitch.bandText(l.optInt("freq"))} · phone ${heat()} · waiting for the network ${(net * 100 / all).toInt()} %, for the storage ${(disk * 100 / all).toInt()} %")
                     lastBytes = b; lastAt = t; net0 += net; disk0 += disk
+                    Core.send(p, Proto.obj("t" to "xfer_disk", "xfer" to ev.xfer, "share" to ev.diskShare()))
                 }
             } catch (e: Throwable) { Dbg.log("pace", e.toString()) } finally { on.remove(ev.xfer) }
         }
@@ -148,6 +149,7 @@ object Mover {
         var why = ""
         for (n in 1..2) {
             if (!live(ev)) return
+            if (p.manualRoute != null && p.manualRoute != pick) { note(p, ev, ""); return }    // a newer pick counts (v0.2.4)
             note(p, ev, "Setting up $label${if (n == 2) " (second try)" else ""}…" + if (beside) " The file is already on its way over the router." else "", "skip")
             if (setup(p, pick, quiet = false, ev)) { arrived(p, job, pick, byItself = false); return }
             why = PhoneSwitch.lastFail.ifEmpty { "it didn't come up" }
@@ -156,6 +158,7 @@ object Mover {
             if (n == 1) { Dbg.log("mover", "$label: once more, from scratch"); Thread.sleep(4000) }
         }
         ev.skipSetup = false
+        if (why == "stopped" && p.manualRoute != pick) { note(p, ev, ""); return }
         val reason = why.removeSuffix(".")
         if (live(ev) && left >= BIG && !Outcome.byUser(why)) {
             // Step 2: the fastest other way Velox knows, if it costs nobody the internet and needs no one's tap.
@@ -215,6 +218,7 @@ object Mover {
         fun mb(x: Double) = SpeedState.fmt(x / 8)
         val line = prefix + if (before > 0) "Moved to $label · ${mb(before)} → ${mb(v)} MB/s" else "On $label · ${mb(v)} MB/s"
         if (!byItself || before <= 0) { note(p, ev, line, if (again.isNotEmpty()) "again:$again" else "back"); return }
+        if (v < before && ev.diskSlow()) { note(p, ev, "On $label · the storage is the slow part here", "back"); return }
         if (v < before) { back(p, ev, route, "Back on the router: $label was slower here (${mb(v)} against ${mb(before)} MB/s)"); return }
         note(p, ev, line, if (again.isNotEmpty()) "again:$again" else "back")
         // Good at first, bad later (someone walks away): under the router's speed for 15 s in a row → back, once.
@@ -223,6 +227,7 @@ object Mover {
             Thread.sleep(1000)
             if (ev.paused) { low = 0; continue }
             if (p.manualRoute != null) return
+            if (ev.diskSlow()) { low = 0; continue }
             low = if (Pace.avg(ev, 5_000) < before) low + 1 else 0
             if (low >= 15) { back(p, ev, route, "Back on the router: $label got slower than the router was (${mb(Pace.avg(ev, 5_000))} against ${mb(before)} MB/s)"); return }
         }

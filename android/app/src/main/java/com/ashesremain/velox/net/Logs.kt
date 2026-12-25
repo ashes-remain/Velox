@@ -215,9 +215,30 @@ object Logs {
         try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
 
+    /** An .apk opened from a chat. Null: Android's installer is on its way. */
+    fun openApk(ctx: Context, path: String): String? {
+        val pr = Core.ctx.prefs()
+        if (!allowed(ctx)) {
+            pr.edit().putString("apk_wait", path).putLong("apk_wait_at", now()).apply()
+            askInstallPermission(ctx)
+            return "Allow Velox to install apps, then come back: it goes on by itself"
+        }
+        pr.edit().remove("apk_wait").apply()
+        return try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(Platform.uriFor(path), "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: Exception) { Dbg.log("open", "installer: ${e.message}"); "Android's installer didn't open; use Show in folder" }
+    }
+
     /** Back in Velox: allowed meanwhile and the file is here → the installer opens by itself, no second tap. */
     fun onResumed(ctx: Context) {
         val ok = allowed(ctx); if (ok) blocked.value = false
+        val pr = Core.ctx.prefs()
+        pr.getString("apk_wait", null)?.let { path ->
+            pr.edit().remove("apk_wait").apply()          // once: not allowed, or too late → nothing opens
+            if (ok && now() - pr.getLong("apk_wait_at", 0) < 5 * 60_000L) { openWhenBack = false; openApk(ctx, path); return }
+        }
         val f = ready
         if (openWhenBack && ok && f != null && f.exists()) { openWhenBack = false; install(ctx, f) }
     }

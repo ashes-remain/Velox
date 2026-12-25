@@ -115,10 +115,20 @@ object Routes {
         return try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
     }
 
-    fun hostP2p(p: Peer) = hostP2p { Core.send(p, it) }
+    fun hostP2p(p: Peer, wpa2: Boolean = false) = hostP2p(wpa2) { Core.send(p, it) }
+
+    /** Android 16+: this phone can say which security its group has. "" means Android decides (WPA2 and WPA3 together on new phones). */
+    private fun canChooseSecurity(): Boolean = Build.VERSION.SDK_INT >= 36 && try { ensure().first.isPccModeSupported } catch (_: Throwable) { false }
+    private fun WifiP2pConfig.Builder.sec(wpa2: Boolean): WifiP2pConfig.Builder {
+        if (wpa2 && canChooseSecurity()) try { setPccModeConnectionType(WifiP2pConfig.PCC_MODE_CONNECTION_TYPE_LEGACY_ONLY) } catch (e: Throwable) { Dbg.log("p2p", "WPA2 only: ${e.message}") }
+        return this
+    }
+
+    /** A hotspot or group nobody of [p]'s uses any more, before the router is used (nothing to do most of the time). */
+    fun dropLinkless(p: Peer) { if (p.activeRoute == null && joinedP2p && Core.peers.value.none { it.activeRoute == "direct" }) leaveP2p() }
 
     /** Creates (or reuses) this phone's Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
-    fun hostP2p(out: (JSONObject) -> Unit) {
+    fun hostP2p(wpa2: Boolean = false, out: (JSONObject) -> Unit) {
         val fail = { why: String -> Dbg.log("p2p", "host failed: $why"); out(Proto.obj("t" to "p2p_failed", "reason" to why)) }
         try {
             if (joinedP2p) leaveP2p()
@@ -139,7 +149,9 @@ object Routes {
             val rf0 = Platform.linkInfo().optInt("freq")
             mine?.let { cur ->
                 val g = groupInfo(m, c)
-                if (hosting && g != null && g.isGroupOwner) {
+                // Asked for WPA2 only and it's open with both: it's made new, unless someone is on it.
+                val fits = !wpa2 || cur.optString("sec") != "mix" || (g?.clientList?.isNotEmpty() == true && Core.peers.value.any { it.activeRoute == "direct" && it.routeIp != null })
+                if (hosting && g != null && g.isGroupOwner && fits) {
                     val gf = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
                     if (gf > 0 && rf0 > 0 && gf != rf0) Dbg.log("p2p", "group is on $gf MHz, router on $rf0 MHz: reused anyway (rebuilt only if it's slow)")
                     Dbg.log("p2p", "reusing group ${cur.optString("ssid")} ($gf MHz)"); out(JSONObject(cur.toString())); return
@@ -172,15 +184,15 @@ object Routes {
                 if (attempt == -1) {
                     val (n, pw) = myCreds()
                     Dbg.log("p2p", "group on the router's channel ($rf MHz)")
-                    m.createGroup(c, WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw).setGroupOperatingFrequency(rf).build(), l)
+                    m.createGroup(c, WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw).setGroupOperatingFrequency(rf).sec(wpa2).build(), l)
                 } else if (attempt == 0 && Build.VERSION.SDK_INT >= 29) {
                     val (n, pw) = myCreds()
                     val b = WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw)
                     if (wm.is5GHzBandSupported) b.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
-                    m.createGroup(c, b.build(), l)
+                    m.createGroup(c, b.sec(wpa2).build(), l)
                 } else m.createGroup(c, l)
                 val r = Budget.await(f, 8000) ?: 99
-                if (r == -1) { hosting = true; report(out, m, c, if (attempt == -1) rf else 0, if (onRouter) rf else 0); return }
+                if (r == -1) { hosting = true; report(out, m, c, if (attempt == -1) rf else 0, if (onRouter) rf else 0, wpa2); return }
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
                 // The router's channel failed because Wi-Fi Direct was still busy: once more on it, after a pause.
@@ -204,7 +216,7 @@ object Routes {
 
     const val BUSY = "Wi-Fi Direct is still busy with the old group"
 
-    private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel, asked: Int = 0, routerCh: Int = 0) {
+    private fun report(out: (JSONObject) -> Unit, m: WifiP2pManager, c: WifiP2pManager.Channel, asked: Int = 0, routerCh: Int = 0, wpa2: Boolean = false) {
         val until = now() + Budget.cap(10_000)
         while (now() < until && !Budget.stopped) {
             val g = groupInfo(m, c)
@@ -220,8 +232,9 @@ object Routes {
                 // Only a group that was asked for the router's channel, and accepted, says whether this phone can host
                 // there (v0.2.2: after an "internal error" the group lands elsewhere, and that isn't a "can't").
                 if (routerCh > 0 && (asked > 0 || freq == routerCh)) Prep.sawGroup(routerCh, freq)
+                if (Build.VERSION.SDK_INT >= 36) Dbg.log("p2p", "group security: ${if (wpa2) "WPA2 only asked for" else "Android's choice"} · Android says ${try { g.securityType } catch (_: Throwable) { "?" }}")
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
-                val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked)
+                val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked, "sec" to if (canChooseSecurity() && !wpa2) "mix" else "wpa2")
                 mine = j
                 out(JSONObject(j.toString()))
                 watchIdle(m, c)
@@ -845,7 +858,7 @@ object Routes {
 
     @Suppress("DEPRECATION")
     private fun joinNow(ssid: String, pass: String, pc: Boolean, before: Set<String>, auto: Boolean): Joined {
-        joinStopped = false; dialogUp = false; joinNote.value = ""; cameBack = false
+        joinStopped = false; skippedThere = ""; dialogUp = false; joinNote.value = ""; cameBack = false
         val patient = patientHook
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val other = joinPeer ?: SpeedState.testingWith() ?: SpeedState.helping?.id
@@ -885,7 +898,7 @@ object Routes {
                 // (After the short pause, Android's own answer wins: closing that request would drop the link it made.)
                 val byHand = alreadyOn(ssid, pc) ?: if (popup) wifiNets().firstOrNull { Proto.net(it.ip) !in before && (!pc || it.ip.startsWith("192.168.137.")) }?.let { bound(it, "joined by hand") } else null
                 if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s by the phone's Wi-Fi settings"); return byHand }; continue }
-                if (joinStopped || (popup && manualJoin.value == null)) throw UserSkipped(if (SpeedState.running.value || SpeedState.helping != null) "skipped by you" else "cancelled by you")
+                if (joinStopped || (popup && manualJoin.value == null)) throw UserSkipped(if (skippedThere.isNotEmpty()) "skipped by $skippedThere" else if (SpeedState.running.value || SpeedState.helping != null) "skipped by you" else "cancelled by you")
 
                 val t = now(); val dt = t - last; last = t
                 // Android's own question is over Velox (Velox still shows behind it): the quiet seconds stand still, 15 s at most.
@@ -978,14 +991,14 @@ object Routes {
     /** The other device is waiting for its user to join this device's network: (peer id, network). */
     val remoteJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 
-    @Volatile private var rjAt = 0L; @Volatile private var rjHb = false
+    @Volatile private var rjAt = 0L; @Volatile private var rjHb = false; @Volatile private var rjWid = ""
     private val rjEnded = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** [wid]: which wait this is, so a late "it's over" (or a late sign of life) can't touch another one. */
     fun onRemoteJoin(p: Peer, ssid: String, on: Boolean, hb: Boolean = false, wid: String = "") {
-        if (!on) { if (wid.isNotEmpty()) rjEnded += wid; if (remoteJoin.value?.first == p.id && (wid.isEmpty() || remoteJoin.value?.second == ssid)) remoteDone(p, "joined, or cancelled there"); return }
+        if (!on) { if (wid.isNotEmpty()) rjEnded += wid; if (remoteJoin.value?.first == p.id && (wid.isEmpty() || wid == rjWid)) remoteDone(p, "joined, or cancelled there"); return }
         if (wid.isNotEmpty() && wid in rjEnded) return
-        rjAt = now(); rjHb = hb
+        rjAt = now(); rjHb = hb; rjWid = wid
         if (remoteJoin.value == p.id to ssid) return
         remoteJoin.value = p.id to ssid
         SpeedState.line("Waiting for ${p.name} to join $ssid… (no countdown)")
@@ -1007,8 +1020,12 @@ object Routes {
         Dbg.log("join", "no longer waiting for ${p.name} to join ($why)")
     }
 
+    /** A newer pick: the join that's waiting ends. */
+    fun stopJoin() { joinStopped = true; manualJoin.value = null }
+
+    @Volatile private var skippedThere = ""
     /** The other device pressed Skip. */
-    fun remoteSkip() { joinStopped = true; manualJoin.value = null; remoteJoin.value = null }
+    fun remoteSkip(who: String = "") { skippedThere = who; joinStopped = true; manualJoin.value = null; remoteJoin.value = null }
 
     /** Skip from this device: ends the wait on both. */
     fun skipJoin() {

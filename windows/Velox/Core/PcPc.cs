@@ -59,7 +59,7 @@ public static class PcPc
                 say($"Hotspot · {host} hosts: {Node.MyName} → {p.Name} {Fmt.MB(Proto.D(e, "up"))} · {p.Name} → {Node.MyName} {Fmt.MB(Proto.D(e, "down"))}{(why.Length > 0 ? " · " + why : "")}");
                 e["host"] = host;
                 double sc = FastMetric.Score(Proto.D(e, "up"), Proto.D(e, "down"));
-                if (sc > bestScore) { bestScore = sc; best = e; }
+                if (sc > bestScore) { bestScore = sc; best = e; Settings.Set(BestKey(p), us ? "us" : "them"); }
             }
             if (best != null) say($"Hotspot ({Proto.S(best, "host")} hosts): up {Fmt.MB(Proto.D(best, "up"))} / down {Fmt.MB(Proto.D(best, "down"))}");
             else { best = Entry("hotspot", false, note: lastWhy.Length > 0 ? lastWhy : "stopped"); say($"Hotspot: didn't work ({Proto.S(best, "note")})"); }
@@ -130,15 +130,60 @@ public static class PcPc
     {
         if (!Proto.B(j, "test")) { bool up = Up(p); if (!up) Node.SendAny(p, Proto.Obj(("t", "pchs_hosted"), ("ok", false), ("note", RouteSwitch.LastFail))); return; }
         JsonObject e;
+        Race.HelpingUntil = Proto.NowMs() + 170_000;       // this PC is in that test too: old failures don't count (v0.2.4)
         Budget.Start(170_000);
         try { e = HotspotLeg(p, Node.Say); }
         catch (Exception x) { e = Entry("hotspot", false, note: x.Message); }
-        finally { Budget.Finish(); }
+        finally { Budget.Finish(); Race.HelpingUntil = 0; }
         e["t"] = "pchs_hosted";
         for (int i = 0; i < 5; i++) { Node.AwaitControl(p, 15_000); if (Node.SendAny(p, (JsonObject)e.DeepClone())) break; Thread.Sleep(1500); }
     }
 
     // ---------------- the link for files ----------------
+    static string BestKey(Peer p) => "pchost_" + p.Id;
+    /// <summary>
+    /// The better host first (v0.2.4): the one the last test found, else the PC with the newer Wi-Fi, else this one. Its
+    /// hotspot doesn't come up → the other PC hosts. Before, the PC that set the link up always hosted, however slow it was.
+    /// </summary>
+    public static bool UpBest(Peer p)
+    {
+        if (p.ActiveRoute == "hotspot" && p.RouteIp != null && Sender.Reachable(p)) { RouteSwitch.Touch(p); return true; }
+        var best = Settings.Get(BestKey(p));
+        if (best.Length == 0)
+        {
+            var t = Node.Expect("linkinfo:" + p.Id);
+            Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
+            static int Gen(JsonObject? w) { var s = w == null ? "" : Proto.S(w, "standard"); return s.Contains('7') ? 7 : s.Contains('6') ? 6 : s.Contains('5') ? 5 : s.Contains('4') ? 4 : 0; }
+            var li = Node.Await("linkinfo:" + p.Id, t, 3000);
+            best = Gen(li?["wifi"] as JsonObject) > Gen(Wlan.LinkInfo()) ? "them" : "us";
+        }
+        bool newer = !Logs.NewerThan("0.2.3", p.Version);      // an older Velox can't be asked to host for a file
+        if (best == "them" && !newer) best = "us";
+        Dbg.Log("pcpc", $"{(best == "them" ? p.Name : Node.MyName)} hosts first (the better one{(Settings.Get(BestKey(p)).Length > 0 ? " in the last test" : ", by its Wi-Fi")})");
+        if (best == "them") return AskHost(p) || (!Budget.Stopped && Up(p));
+        if (Up(p)) return true;
+        return newer && !Budget.Stopped && !Outcome.ByUser(RouteSwitch.LastFail) && AskHost(p);
+    }
+
+    /// <summary>The other PC hosts and this one joins, to stay (OnJoin does the joining).</summary>
+    static bool AskHost(Peer p)
+    {
+        var t = Node.Expect("pchh:" + p.Id);
+        RouteSwitch.Step = $"{p.Name} is starting its hotspot";
+        try
+        {
+            if (!Node.Send(p, Proto.Obj(("t", "pchs_host"), ("test", false)))) { RouteSwitch.LastFail = $"{p.Name} isn't connected"; return false; }
+            for (long until = Proto.NowMs() + 80_000; Proto.NowMs() < until && !Budget.Stopped;)
+            {
+                if (p.ActiveRoute == "hotspot" && p.LinkHow == "pc_joined" && Sender.Reachable(p)) return true;
+                if (t.Task.Wait(300)) { RouteSwitch.LastFail = Proto.S(t.Task.Result, "note", $"{p.Name} couldn't host"); return false; }
+            }
+            RouteSwitch.LastFail = Budget.Stopped ? "skipped by you" : $"{p.Name}'s hotspot didn't come up in time";
+            return false;
+        }
+        finally { Node.Pending.TryRemove("pchh:" + p.Id, out _); }
+    }
+
     /// <summary>Hosts the hotspot and asks the other PC to join and stay. True once it answers there. The reason of a no: RouteSwitch.LastFail.</summary>
     public static bool Up(Peer p)
     {

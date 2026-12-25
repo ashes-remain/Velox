@@ -121,6 +121,11 @@ class TransferEvent(
     /** How long the streams waited for the network and for the storage (all streams together, in ns). */
     val netNs = AtomicLong(0)
     val diskNs = AtomicLong(0)
+    /** The other device's streams waited this much of the time for its storage, in % (it says so every 10 s). */
+    @Volatile var otherDisk = 0
+    fun diskShare(): Int { val a = netNs.get() + diskNs.get(); return if (a <= 0) 0 else (diskNs.get() * 100 / a).toInt() }
+    /** A storage (a memory card, say) held this file back, not the route (v0.2.4). */
+    fun diskSlow() = diskShare() >= 25 || otherDisk >= 25
     val via: String get() = how.ifEmpty { Proto.routeLabel(route) }
 
     private val samples = ArrayDeque<LongArray>()
@@ -185,6 +190,8 @@ class Peer(val id: String) {
     @Volatile var lastSeen = 0L
     /** When the two last were connected over a router (v0.2.4): that's home for this pair. */
     @Volatile var sharedAt = 0L
+    /** The open link was made because there was no router between the two: it goes when there is one again (v0.2.4). */
+    @Volatile var noRouter = false
     @Volatile var control: ControlConn? = null
     @Volatile var offerOutstanding = false
     @Volatile var dialing = false
@@ -851,11 +858,12 @@ object Core {
             // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
             "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"))
             "test_end" -> if (firstTime(j)) SpeedState.remoteEnded(p)
-            "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip() }
+            "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip(p.name) }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer), "state" to Sender.state(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name, j.optBoolean("again"))
             "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }
+            "xfer_disk" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.otherDisk = j.optInt("share") }
             "swq_show" -> MidSwitch.onShow(p, j)
             "swq_answer" -> thread(isDaemon = true) { MidSwitch.onAnswer(p, j) }
             "picking" -> KeepAlive.pick(p, j.optBoolean("on"), tell = false)
@@ -889,7 +897,8 @@ object Core {
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> thread(isDaemon = true) {
                 if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "p2p_failed", "reason" to "busy with another setup"))
-                else Routes.hostP2p(p)
+                // A PC always joins as ordinary Wi-Fi: plain WPA2 for it (v0.2.4).
+                else Routes.hostP2p(p, wpa2 = j.optBoolean("wpa2") || p.plat == "windows")
             }
             "race_share" -> if (firstTime(j)) PhoneSwitch.onRaceShare(p, j)
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
@@ -965,7 +974,12 @@ object Core {
         KeepAlive.touch(p)
         if (!send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
             e.pending = true
-            if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) { if (Radios.needWifi()) Sender.autoConnect(p) }
+            // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
+            // Bluetooth, which needs no link at all. A link of its own is only the last resort.
+            if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) {
+                Home.await(); Home.both(p, "a message is waiting")
+                if (p.control == null && !awaitControl(p, 4_000) && !Beacon.sendMessages(p) && Radios.needWifi()) Sender.autoConnect(p)
+            }
         }
         p.add(e)
     }

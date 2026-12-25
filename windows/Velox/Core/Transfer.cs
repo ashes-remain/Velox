@@ -107,6 +107,10 @@ public static class Files
         return $"{Last(paths[0])} + {n - 1} more";
     }
 
+    /// <summary>Whose storage held a big file back, in words, or null (v0.2.4).</summary>
+    public static string? SlowStorage(Peer p, TransferItem ev) => ev.Total < (200L << 20) || !ev.DiskSlow ? null
+        : $"{(ev.OtherDisk > ev.DiskShare ? p.Name : Node.MyName)}'s storage was the slow part";
+
     /// <summary>One log line per finished transfer: what, how much, how long, how fast, over which link.</summary>
     public static void Summary(TransferItem ev, string who) => Dbg.Log("xfer",
         $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)}{(ev.Mbps > 0 ? " · " + Fmt.MB(ev.Mbps) : "")} · {Proto.RouteLabel(ev.Route)}" +
@@ -520,7 +524,8 @@ public static class Sender
                     job.Breaks++; job.BreakAt = ev.Shown;
                     Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
                     Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
-                    if (p.Route != "router" && !Reachable(p))
+                    // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
+                    if (p.Route != "router" && (job.Breaks >= 2 || !Reachable(p)))
                     {
                         if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
                         Mover.Note(p, ev, $"The {Proto.RouteLabel(ev.Route)} link broke · going on over what's left");
@@ -556,6 +561,7 @@ public static class Sender
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
                 if (Proto.L(r, "setup") >= 3000) parts.Add($"{Fmt.N(Proto.L(r, "setup") / 1000.0)} s to set up the link first");
                 if (Proto.I(r, "renamed") > 0) parts.Add($"{Proto.I(r, "renamed")} renamed");
+                if (Files.SlowStorage(p, ev) is { } slow) parts.Add(slow);
                 // Notes from a pause or an interruption are history once it's delivered.
                 if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
                 ev.Detail = string.Join(" · ", parts);
@@ -1016,6 +1022,7 @@ public static class Receiver
         if (inc.SetupMs >= 3000) parts.Add($"{Fmt.N(inc.SetupMs / 1000.0)} s to set up the link first");
         if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
         if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
+        if (Files.SlowStorage(inc.Peer, ev) is { } slow) parts.Add(slow);
         ev.Detail = string.Join(" · ", parts);
         Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", ok), ("files", inc.Files.Count),
             ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("active", ev.ActiveMs), ("setup", inc.SetupMs), ("datesOk", inc.DatesOk),

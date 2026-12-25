@@ -72,7 +72,7 @@ object Platform {
     fun usingFallbackFolder(): Boolean = receiveRoot() != downloadsVelox
 
     // ---------- opening received files ----------
-    private fun uriFor(path: String): Uri =
+    fun uriFor(path: String): Uri =
         if (path.startsWith("content://")) Uri.parse(path)
         else androidx.core.content.FileProvider.getUriForFile(Core.ctx, Core.ctx.packageName + ".files", File(path))
 
@@ -92,14 +92,9 @@ object Platform {
     fun open(ctx: Context, path: String): String? {
         if (!exists(path)) return "This file was moved or deleted"
         val type = mime(path)
-        // An app installer only opens for apps allowed to "install unknown apps".
-        if (type == "application/vnd.android.package-archive" && Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-            try {
-                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) {}
-            return "Allow Velox to install apps, then tap Open again"
-        }
+        // An app installer (v0.2.4: every .apk the same way): not allowed yet → Android's page, and back in Velox it goes
+        // on by itself. The file is remembered on disk: some phones restart the app when this permission changes.
+        if (type == "application/vnd.android.package-archive") return Logs.openApk(ctx, path)
         return try {
             val uri = uriFor(path)
             val i = android.content.Intent(android.content.Intent.ACTION_VIEW)

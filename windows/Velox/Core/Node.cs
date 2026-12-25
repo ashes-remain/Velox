@@ -282,7 +282,7 @@ public static class Node
     // ---------------- server ----------------
     static void ServerLoop()
     {
-        bool said = false;
+        bool said = false; long t0 = Proto.NowMs();
         Firewall.WaitReady();     // Velox's own rule first, so Windows has nothing to ask (v0.2.2)
         while (true)
         {
@@ -303,9 +303,9 @@ public static class Node
             catch (Exception e)
             {
                 PortBusy = true;
-                if (!said) Say($"Can't listen on port {Proto.Port}: {e.Message}");
-                said = true;
-                Thread.Sleep(3000);
+                // The older Velox is still closing while the new one takes over: quick tries, and no warning in the first 5 s.
+                if (!said && Proto.NowMs() - t0 > 5_000) { Say($"Can't listen on port {Proto.Port}: {e.Message}"); said = true; }
+                Thread.Sleep(Proto.NowMs() - t0 < 10_000 ? 250 : 3000);
             }
         }
     }
@@ -714,6 +714,7 @@ public static class Node
             case "pchs_hosted": Complete("pchh:" + p.Id); break;
             case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))), ("state", Sender.State(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
+            case "xfer_disk": Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == Proto.S(j, "xfer")) is { } de) de.OtherDisk = Proto.I(j, "share"); }); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;
             case "xfer_note":
             {
@@ -856,7 +857,13 @@ public static class Node
         if (!Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
         {
             e.Pending = true;
-            if (p.Control == null && p.BtNearby) Bg(() => Sender.AutoConnect(p), "autoconnect");
+            // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
+            // Bluetooth, which needs no link at all. A link of its own is only the last resort.
+            if (p.Control == null && p.BtNearby) Bg(() =>
+            {
+                RouteSwitch.Home(p, "a message is waiting");
+                if (p.Control == null && !AwaitControl(p, 4_000) && !Beacon.SendMessages(p)) Sender.AutoConnect(p);
+            }, "message-out");
         }
         p.Add(e);
     }

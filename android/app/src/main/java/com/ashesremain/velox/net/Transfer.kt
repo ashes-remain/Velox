@@ -52,6 +52,10 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
 private fun howText(p: Peer, route: String) = if (!p.linkHow.endsWith("_group")) "" else if (route == "hotspot") "Wi-Fi Direct · joined as Wi-Fi" else if (route == "direct") "joined as Wi-Fi" else ""
 
+/** Whose storage held a big file back, in words, or null (v0.2.4). */
+fun slowStorage(p: Peer, ev: TransferEvent): String? = if (ev.total < (200L shl 20) || !ev.diskSlow()) null
+    else "${if (ev.otherDisk > ev.diskShare()) p.name else Core.myName}'s storage was the slow part"
+
 /** Largest single file read or write (see Sender.stream). */
 private const val SLICE = 256 shl 10
 
@@ -435,7 +439,8 @@ object Sender {
                     job.breaks++; job.breakAt = ev.shown()
                     Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
-                    if (p.route != "router" && !Core.reachable(p, 2_500)) {
+                    // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
+                    if (p.route != "router" && (job.breaks >= 2 || !Core.reachable(p, 2_500))) {
                         if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
                         else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
                         Mover.note(p, ev, "The ${Proto.routeLabel(ev.route)} link broke · going on over what's left")
@@ -472,6 +477,7 @@ object Sender {
                 if (r.optLong("setup") >= 3000) parts += "${SpeedState.fmt(r.optLong("setup") / 1000.0)} s to set up the link first"
                 if (r.optInt("renamed") > 0) parts += "${r.optInt("renamed")} renamed"
                 if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
+                slowStorage(p, ev)?.let { parts += it }
                 ev.detail = parts.joinToString(" · ")
             }
         } finally {
@@ -942,6 +948,7 @@ object Receiver {
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")
         if (inc.setupMs >= 3000) parts += "${SpeedState.fmt(inc.setupMs / 1000.0)} s to set up the link first"
         if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
+        slowStorage(inc.peer, ev)?.let { parts += it }
         ev.detail = parts.joinToString(" · ")
         Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to ok, "files" to inc.files.size,
             "bytes" to ev.done.get(), "ms" to (ev.endMs - ev.startMs), "active" to ev.activeMs(), "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,

@@ -33,6 +33,7 @@ public static class Pace
                     Dbg.Log("pace", $"{Fmt.MB(Math.Max(0, b - lastB) * 8.0 / dt / 1000.0)} over {Proto.RouteLabel(ev.Route)} · {(w is { } ww ? $"Wi-Fi link {ww.RxMbps / 8} MB/s, channel {ww.Channel}" : "no Wi-Fi connection of its own")} · " +
                         $"waiting for the network {(int)(net * 100 / all)} %, for the disk {(int)(disk * 100 / all)} %");
                     lastB = b; lastAt = t; net0 += net; disk0 += disk;
+                    Node.Send(p, Proto.Obj(("t", "xfer_disk"), ("xfer", ev.Xfer), ("share", ev.DiskShare)));
                 }
             }
             catch (Exception e) { Dbg.Log("pace", e.Message); }
@@ -150,6 +151,7 @@ public static class Mover
         for (int n = 1; n <= 2; n++)
         {
             if (!Live(ev)) return;
+            if (p.ManualRoute != null && p.ManualRoute != pick) { Note(p, ev, ""); return; }     // a newer pick counts (v0.2.4)
             Note(p, ev, $"Setting up {label}{(n == 2 ? " (second try)" : "")}…{(beside ? " The file is already on its way over the router." : "")}", "skip");
             if (Setup(p, pick, false, ev)) { Arrived(p, job, pick, false); return; }
             why = Why();
@@ -213,6 +215,7 @@ public static class Mover
         var line = prefix + (before > 0 ? $"Moved to {label} · {Mb(before)} → {Mb(v)} MB/s" : $"On {label} · {Mb(v)} MB/s");
         var act = again.Length > 0 ? "again:" + again : "back";
         if (!byItself || before <= 0) { Note(p, ev, line, act); return; }
+        if (v < before && ev.DiskSlow) { Note(p, ev, $"On {label} · the storage is the slow part here", "back"); return; }
         if (v < before) { Back(p, ev, route, $"Back on the router: {label} was slower here ({Mb(v)} against {Mb(before)} MB/s)"); return; }
         Note(p, ev, line, act);
         // Good at first, bad later (someone walks away): under the router's speed for 15 s in a row → back, once.
@@ -222,6 +225,7 @@ public static class Mover
             Thread.Sleep(1000);
             if (ev.Paused) { low = 0; continue; }
             if (p.ManualRoute != null) return;
+            if (ev.DiskSlow) { low = 0; continue; }
             low = Pace.Avg(ev, 5000) < before ? low + 1 : 0;
             if (low >= 15) { Back(p, ev, route, $"Back on the router: {label} got slower than the router was ({Mb(Pace.Avg(ev, 5000))} against {Mb(before)} MB/s)"); return; }
         }

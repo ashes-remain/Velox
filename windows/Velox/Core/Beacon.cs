@@ -114,12 +114,17 @@ public static class Beacon
     static long _pubAt;
     static int _shownRoutes = -1, _nextRoutes = -1; static long _nextSince;
     static bool _pausedService;
+    static long _roomAt;
+    static int _fights;
+    /// <summary>Velox's service has the slot for these 10 s: the signal is left alone.</summary>
+    static volatile bool _serviceTurn;
 
     /// <summary>A test, a join, a link change or a transfer: every network hop would otherwise rebuild the beacon.</summary>
     static bool Hopping() => Race.Running || JoinWait.PeerId != null || Volatile.Read(ref Node.ActiveBulk) > 0 || Node.AllPeers().Any(p => p.ActiveRoute != null || p.Switching.Length > 0);
 
     static async Task Advertise()
     {
+        if (_serviceTurn) return;
         // The packet says whether this PC is on a router. A change is only passed on once it has lasted 30 s with nothing
         // going on (v0.2.3): each hop off the router and back used to stop the beacon and make a new one, twice per test.
         int now = MyRoutes();
@@ -148,8 +153,11 @@ public static class Beacon
                 // Our own small service may hold the slot: it makes room once, and the log says whether that was it.
                 if (_gatt != null && !_pausedService)
                 {
-                    _pausedService = true;
+                    _pausedService = true; _pubAt = Proto.NowMs(); _roomAt = _pubAt;
                     try { _gatt.StopAdvertising(); Dbg.Log("beacon", "still waiting after 15 s: Velox's own Bluetooth service makes room"); } catch { }
+                    // Windows starts the signal the moment there's room (v0.2.4: it was thrown away and made again right here,
+                    // every 20 s for ever). The next round looks at it.
+                    return;
                 }
                 Dbg.Log("beacon", $"still {st} after a minute: starting it again");
             }
@@ -166,12 +174,12 @@ public static class Beacon
         _pub = new BluetoothLEAdvertisementPublisher(adv);
         _pub.StatusChanged += (_, a) =>
         {
-            Dbg.Log("beacon", $"Windows says: {a.Status}{(a.Error != BluetoothError.Success ? $" ({a.Error})" : "")}");
+            if (_fights == 0 || a.Error != BluetoothError.Success) Dbg.Log("beacon", $"Windows says: {a.Status}{(a.Error != BluetoothError.Success ? $" ({a.Error})" : "")}");
             if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started)
             {
                 Status = "Bluetooth beacon: on";
-                if (_pausedService && _gatt is { } g) { Dbg.Log("beacon", "on again: it was Velox's own service that held the slot"); try { g.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true }); } catch { } }
-                _pausedService = false;
+                // This card has room for one of the two only: they take turns (see Turns), no fight over the slot (v0.2.4).
+                if (_pausedService && _gatt != null && _fights++ == 0) { Dbg.Log("beacon", "on again: this Bluetooth card has room for the signal or Velox's service, not both. They take turns."); Turns(); }
             }
             else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
         };
@@ -188,6 +196,30 @@ public static class Beacon
         };
         Dbg.Log("beacon", $"advertising: {_pub.Status}");
     }
+
+    /// <summary>
+    /// One slot for two (v0.2.4): the signal by default, Velox's service (a phone needs it to connect over Bluetooth) for
+    /// 10 s of every 30. A phone keeps trying for longer than that.
+    /// </summary>
+    static void Turns() => Node.Bg(() =>
+    {
+        while (true)
+        {
+            Thread.Sleep(20_000);
+            try
+            {
+                if (_gatt is not { } g || _pub is not { } pub || pub.Status != BluetoothLEAdvertisementPublisherStatus.Started) continue;
+                _serviceTurn = true;
+                pub.Stop(); Thread.Sleep(500);
+                g.StartAdvertising(new GattServiceProviderAdvertisingParameters { IsConnectable = true, IsDiscoverable = true, ServiceData = CryptographicBuffer.CreateFromByteArray(new byte[] { 0x56, 0x58 }.Concat(IdBytes()).ToArray()) });
+                Thread.Sleep(10_000);
+                g.StopAdvertising(); Thread.Sleep(300);
+                if (ReferenceEquals(pub, _pub)) { pub.Start(); _pubAt = Proto.NowMs(); }
+            }
+            catch (Exception e) { Dbg.Log("beacon", "turns: " + e.Message); _payloadKey = ""; }
+            finally { _serviceTurn = false; }
+        }
+    }, "bt-turns");
 
     static void OnReceived(BluetoothLEAdvertisementReceivedEventArgs a)
     {
@@ -350,6 +382,9 @@ public static class Beacon
         catch { l.Dispose(); throw; }
     }
 
+    /// <summary>Waiting messages over Bluetooth, locked (v0.2.4). False: it didn't work.</summary>
+    public static bool SendMessages(Peer p) => false;
+
     /// <summary>Connects with the phone the best way (hotspot first; Wi-Fi Direct if it's clearly faster or the hotspot fails).</summary>
     public static bool ConnectSmart(Peer p)
     {
@@ -406,7 +441,7 @@ public static class Beacon
         p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
         try
         {
-            using var link = OpenPhone(p, new[] { OpDirect });
+            using var link = OpenPhone(p, new byte[] { OpDirect, 1 });      // 1: plain WPA2, a PC joins as ordinary Wi-Fi
             var ch = link.Ch;
             JsonObject j = new();
             var end = Proto.NowMs() + 45_000;

@@ -31,18 +31,47 @@ public static class AutoStart
         catch (Exception e) { Dbg.Log("autostart", e.Message); return e.Message; }
     }
 
-    /// <summary>At every start while the switch is on: a newer Velox replaces the copy, and the Windows entry is put right.</summary>
+    /// <summary>
+    /// At every start: a newer Velox replaces the copy (v0.2.4: for everybody, so there's always a way to start it), the
+    /// two shortcuts are made once, and the Windows entry is put right while its switch is on.
+    /// </summary>
     public static void OnStart()
     {
-        if (!Enabled) return;
         try
         {
             if (!RunningFixed && !Logs.NewerThan(FileVersion(FixedExe), Proto.Version) && FileVersion(FixedExe) != Proto.Version) Copy();
+            Shortcuts();
+            if (!Enabled) return;
             using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
             var want = $"\"{FixedExe}\" --tray";
             if (File.Exists(FixedExe) && k.GetValue("Velox") as string != want) k.SetValue("Velox", want);
         }
         catch (Exception e) { Dbg.Log("autostart", "refresh: " + e.Message); }
+    }
+
+    /// <summary>
+    /// One shortcut on the desktop and one in the Start menu, both to the fixed copy, so they stay right after every update.
+    /// Made once: one the user deletes isn't made again.
+    /// </summary>
+    static void Shortcuts()
+    {
+        if (Settings.GetBool("shortcuts_made", false) || !File.Exists(FixedExe)) return;
+        int made = 0;
+        foreach (var dir in new[] { Environment.SpecialFolder.DesktopDirectory, Environment.SpecialFolder.Programs })
+            try
+            {
+                var path = Path.Combine(Environment.GetFolderPath(dir), "Velox.lnk");
+                var type = Type.GetTypeFromProgID("WScript.Shell") ?? throw new IOException("Windows Script Host is off");
+                dynamic shell = Activator.CreateInstance(type)!;
+                dynamic link = shell.CreateShortcut(path);
+                link.TargetPath = FixedExe; link.WorkingDirectory = Path.GetDirectoryName(FixedExe); link.Description = "Velox";
+                link.IconLocation = FixedExe + ",0"; link.Save();
+                made++;
+            }
+            catch (Exception e) { Dbg.Log("shortcut", $"{dir}: {e.Message}"); }
+        if (made == 0) return;
+        Settings.SetBool("shortcuts_made", true);
+        Dbg.Log("shortcut", $"made {made} (desktop and Start menu), to {FixedExe}");
     }
 
     static void Copy()

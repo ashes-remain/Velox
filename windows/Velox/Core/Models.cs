@@ -361,6 +361,11 @@ public sealed class TransferItem : EventItem
     /// <summary>One sample a second: time, bytes there (see Pace); and how long the streams waited for the network and the disk.</summary>
     public readonly LinkedList<(long t, long s)> Samples = new();
     public long NetTicks, DiskTicks;
+    /// <summary>The other device's streams waited this much of the time for its storage, in % (it says so every 10 s).</summary>
+    public volatile int OtherDisk;
+    public int DiskShare { get { long n = Interlocked.Read(ref NetTicks), d = Interlocked.Read(ref DiskTicks); return n + d <= 0 ? 0 : (int)(d * 100 / (n + d)); } }
+    /// <summary>A storage (a memory card, say) held this file back, not the route (v0.2.4).</summary>
+    public bool DiskSlow => DiskShare >= 25 || OtherDisk >= 25;
     public bool HasMoveNote => MoveNote.Length > 0;
     public string MoveLabel => Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Proto.RouteLabel(MoveAct[6..])} again" : "";
     public bool HasMoveAct => MoveLabel.Length > 0;

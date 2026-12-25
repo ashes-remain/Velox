@@ -604,7 +604,7 @@ public static class Hotspot
 
     static string FailKey() => "hs5fail_" + (Wlan.Current()?.Profile ?? "cable");
     /// <summary>5 GHz failed here lately (this PC, this router or cable): not tried again for a week, except in a test (a test tries everything).</summary>
-    static bool Failed5Lately() => !Race.Running && long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
+    static bool Failed5Lately() => !Race.Running && Proto.NowMs() > Race.HelpingUntil && long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
 
     /// <summary>
     /// The hotspot's name and password are Windows' own (Settings → Mobile hotspot), never renamed: they're unique to
@@ -1037,6 +1037,8 @@ public static class Race
     }
     public static event Action<Peer, JsonObject>? SharedResult;
     public static bool Running => Volatile.Read(ref _running) == 1;
+    /// <summary>The other device's test uses this PC until then (v0.2.4).</summary>
+    public static long HelpingUntil;
     static bool _btMode;
     public static event Action<JsonObject>? Finished;
 
@@ -2049,6 +2051,8 @@ public static class RouteSwitch
     {
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (bytes < (1L << 30) || ms <= 0) return;
+        var last = Ui.Get(() => p.Events.OfType<TransferItem>().LastOrDefault(e => e.Finished), null);
+        if (last != null && last.DiskSlow) { Dbg.Log("route", $"{Race.Label(route)} with {p.Name}: the storage was the slow part ({last.DiskShare} % / {last.OtherDisk} %), so nothing is learned about the route"); return; }
         double mbps = bytes * 8.0 / ms / 1000.0;
         if (route == "router" || route == "")
         {
@@ -2081,10 +2085,11 @@ public static class RouteSwitch
         LastFail = "";
         if (p.Plat != "windows") RouteAsk.StopSetup(p);           // this wins over a setup still running (a reconnect, say)
         if (p.ActiveRoute == route && Sender.Reachable(p)) { Busy(p); return true; }
-        Budget.Start(p.Plat == "windows" ? 120_000 : 60_000); run(Budget.Handle);
+        Budget.Start(p.Plat == "windows" ? 200_000 : 60_000); run(Budget.Handle);
+        var mineRun = Budget.Handle; _curRun = mineRun; _curPeer = p.Id;
         try
         {
-            if (p.Plat == "windows") return route == "hotspot" && PcPc.Up(p);
+            if (p.Plat == "windows") return route == "hotspot" && PcPc.UpBest(p);
             if (route == "direct" && !Wlan.HasWifi()) { LastFail = "this PC has no Wi-Fi card"; return false; }
             lock (Lock)
             {
@@ -2104,7 +2109,7 @@ public static class RouteSwitch
                 return false;
             }
         }
-        finally { Budget.Finish(); }
+        finally { Budget.Finish(); if (ReferenceEquals(_curRun, mineRun)) _curRun = null; }
     }
     static volatile bool _quiet;
 
@@ -2434,13 +2439,16 @@ public static class RouteSwitch
     /// <summary>Goes back to the router after about 15 s with nothing to send (5 min for Bluetooth links).</summary>
     static void Watch(Peer p) => Node.Bg(() =>
     {
-        int noControl = 0; long bytes = -1, movedAt = Proto.NowMs();
+        int noControl = 0, homeN = 0; long bytes = -1, movedAt = Proto.NowMs();
         while (p.ActiveRoute != null)
         {
             Thread.Sleep(500);
             var files = Mover.LiveWith(p);
             long sum = files.Sum(e => Interlocked.Read(ref e.Done));
             if (sum != bytes) { bytes = sum; movedAt = Proto.NowMs(); }
+            // Made over Bluetooth because there was no router (v0.2.4): both are on one again, so it isn't needed any more.
+            if (_btHold && files.Count == 0 && p.ManualRoute == null && Lan.HasCable() && HasRouter(p)) { if (++homeN >= 6) { Dbg.Log("home", "both are on the router again: the link made without it closes"); Deactivate(p); return; } }
+            else homeN = 0;
             if (files.Count > 0) Touch(p);          // a file on its way, or waiting to go on, holds the link
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
             if (!idle && Proto.NowMs() - movedAt < 30_000) { Busy(p); continue; }
@@ -2490,9 +2498,21 @@ public static class RouteSwitch
     /// if that fails, says why and stays where it was.
     /// </summary>
     static long _lastRefusal;
+    /// <summary>Counts the picks by hand: an older one that's still being set up never wins over a newer one (v0.2.4).</summary>
+    static int _pickNo;
+    static volatile object? _curRun; static volatile string _curPeer = "";
+    static void StopCurrent(string why)
+    {
+        var r = _curRun; if (r == null) return;
+        Dbg.Log("route", $"{why}: the setup that's still running stops");
+        Budget.StopRun(r); JoinWait.Skip();
+        for (long until = Proto.NowMs() + 12_000; ReferenceEquals(_curRun, r) && Proto.NowMs() < until;) Thread.Sleep(200);
+    }
 
     public static void SetManual(Peer p, string route)
     {
+        int no = Interlocked.Increment(ref _pickNo);
+        StopCurrent($"you picked {route} for {p.Name}");
         if (p.Plat == "windows") { PcPc.SetManual(p, route); return; }
         WaitingForWifi.TryRemove(p.Id, out _);
         route = route.ToLowerInvariant();
@@ -2539,6 +2559,13 @@ public static class RouteSwitch
             void Make() => ok = SetUp(p, route, true, false, _ => { });
             if (p.ActiveRoute != null || Mover.CostsInternet(p, route)) Mover.Around(p, Race.Label(route), Make);
             else { Make(); if (ok) Mover.Follow(p); }
+        }
+        // Picked something else meanwhile, here or on the other device: that one counts, and this link goes again.
+        if (Volatile.Read(ref _pickNo) != no || p.ManualRoute != route)
+        {
+            Dbg.Log("route", $"{Race.Label(route)} came {(ok ? "up" : "to nothing")}, but a newer pick counts ({p.ManualRoute ?? "auto"})");
+            if (ok && Volatile.Read(ref _pickNo) == no && p.ManualRoute != null) Mover.Around(p, "the router", () => Deactivate(p, true, quiet: true));
+            return;
         }
         if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now{(LastFail.Length > 0 ? $" ({LastFail})" : "")}. It stays chosen: the next file tries it again and goes over the router if it can't.");
         else Say(p, $"Route: {Race.Label(route)} (chosen)");
@@ -2720,15 +2747,15 @@ public static class JoinWait
     public static volatile string? PeerId, Ssid;
     public static event Action? Changed;
 
-    static long _at; static bool _hb;
+    static long _at; static bool _hb; static volatile string _wid = "";
     static readonly ConcurrentDictionary<string, byte> Ended = new();
 
     /// <summary>[wid]: which wait this is, so a late message can't touch another one.</summary>
     public static void On(Peer p, string ssid, bool on, bool hb = false, string wid = "")
     {
-        if (!on) { if (wid.Length > 0) Ended[wid] = 0; if (PeerId == p.Id && (wid.Length == 0 || Ssid == ssid)) Done(p, "joined, or cancelled there"); return; }
+        if (!on) { if (wid.Length > 0) Ended[wid] = 0; if (PeerId == p.Id && (wid.Length == 0 || wid == _wid)) Done(p, "joined, or cancelled there"); return; }
         if (wid.Length > 0 && Ended.ContainsKey(wid)) return;
-        Interlocked.Exchange(ref _at, Proto.NowMs()); _hb = hb;
+        Interlocked.Exchange(ref _at, Proto.NowMs()); _hb = hb; _wid = wid;
         if (PeerId == p.Id && Ssid == ssid) return;
         PeerId = p.Id; Ssid = ssid; Changed?.Invoke();
         Node.Say($"Waiting for {p.Name} to join {ssid}… (no countdown)");

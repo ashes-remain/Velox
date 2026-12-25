@@ -242,7 +242,7 @@ object Beacon {
             OP_DIRECT -> {
                 responses[key] = """{"wait":true}""".toByteArray()
                 thread(isDaemon = true) {
-                    Routes.hostP2p { j ->
+                    Routes.hostP2p(wpa2 = value.size > 1 && value[1] == 1.toByte()) { j ->
                         if (j.optString("t") == "p2p_ready") { j.put("id", Core.myId); j.put("name", Core.myName) }
                         responses[key] = j.toString().toByteArray()
                     }
@@ -430,6 +430,9 @@ object Beacon {
             throw IllegalStateException("${p.name} did not create a group in time")
         } finally { cl.close() }
     }
+
+    /** Waiting messages over Bluetooth, locked (v0.2.4). False: it didn't work. */
+    fun sendMessages(p: Peer): Boolean = false
 
     /** Tells the other phone (over Bluetooth) to close the group it made for us. */
     fun endPhoneGroup(p: Peer) {
