@@ -141,5 +141,13 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 - **Rule:** leaving during a test asks nothing; it goes on, with the line "The test goes on. The link closes when it's done." After it, with the chat still closed, the link closes and both go back to the router. The same on both devices. A file for another device waits until the test is over.
 - **The device's row on the home screen** says it already, on both devices: "Speed test · nearly done", and the row fills. Now "Running a speed test · …", without the route badge meanwhile (there's no room for both). It must hold while the routes change: today it disappears after 30 s without a line from the other device.
 
+## 15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
+Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
+- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays violet, hotspot stays orange.**
+- Drawn with both yellows and sent: Velox's own (my advice) and Muse's gold (#E8C476), which turns grey-beige on the small dark badge. **Waiting for his last word on the shade.**
+- Muse's blue for Wi-Fi Direct isn't used: blue is Bluetooth's.
+- Yellow also means "tap here" and "FASTEST". So that they don't mix: the router's badge is never a solid yellow area, and in test results only the router's sign is yellow, its name and speed stay white unless it won.
+- **Speed test buttons:** the picked route and "Test" are glass like the others, no longer solid yellow, with a yellow edge and yellow words, so it's still clear what's picked and what starts it (my addition). "Stop" stays solid red. The PC's Test button the same.
+
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
