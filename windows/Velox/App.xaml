@@ -52,7 +52,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ContextMenu">
-                        <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="160">
+                        <Border Background="#F2050101" BorderBrush="#A0FF8A5C" BorderThickness="1" CornerRadius="12" Padding="5" MinWidth="180">
                             <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
                         </Border>
                     </ControlTemplate>
@@ -84,7 +84,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToolTip">
-                        <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="8,5">
+                        <Border Background="#F2050101" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="8,5" MaxWidth="420">
                             <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" TextElement.FontSize="12"/>
                         </Border>
                     </ControlTemplate>

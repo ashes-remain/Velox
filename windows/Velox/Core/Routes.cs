@@ -2224,15 +2224,8 @@ public static class RouteSwitch
         LastUse.TryAdd(p.Id, Proto.NowMs());
         if (Picking.TryGetValue(p.Id, out var at)) { if (Proto.NowMs() - at < PickMaxMs) { Touch(p); return false; } Picking.TryRemove(p.Id, out _); }
         if (Proto.NowMs() - LastUse[p.Id] < IdleCloseMs) return false;
-        bool offline = p.ActiveRoute == "direct" && !PcOnline();
         Say(p, $"{Race.Label(p.ActiveRoute ?? "direct")} closed: nothing sent for 5 min");
         Deactivate(p, rejoinHome: true, quiet: true);
-        // Once ever: the road that gives speed and keeps this PC online, for those who want it.
-        if (offline && !Settings.GetBool("tip_phone_ap", false))
-        {
-            Settings.SetBool("tip_phone_ap", true);
-            Say(p, $"Tip: turn on {p.Name}'s own hotspot (on 5 GHz, sharing its Wi-Fi) and connect this PC to it once. You get about Wi-Fi Direct's speed, and this PC keeps its internet.");
-        }
         return true;
     }
     public static void Idle(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
@@ -2420,7 +2413,7 @@ public static class RouteSwitch
         Dbg.Log("direct", $"on the group as {myDirect}; phone at {gip}");
         Say(p, "Now on Wi-Fi Direct");
         // A PC on Wi-Fi only has no internet while it's on the group: say so once (the idle rule closes it).
-        Node.Bg(() => { Thread.Sleep(4000); if (p.ActiveRoute == "direct" && !PcOnline()) Say(p, $"{Node.MyName} is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message."); }, "inet-note");
+        Node.Bg(() => { Thread.Sleep(4000); if (p.ActiveRoute == "direct" && !PcOnline()) Say(p, $"{Node.MyName} is offline while Wi-Fi Direct is open. It closes when you leave this chat."); }, "inet-note");
         Node.Publish();
         Watch(p);
         return true;
@@ -2512,7 +2505,9 @@ public static class RouteSwitch
     public static void SetManual(Peer p, string route)
     {
         int no = Interlocked.Increment(ref _pickNo);
+        p.PickMine = true;
         StopCurrent($"you picked {route} for {p.Name}");
+        if (route is not ("router" or "auto")) Visit.Only(p);
         if (p.Plat == "windows") { PcPc.SetManual(p, route); return; }
         WaitingForWifi.TryRemove(p.Id, out _);
         route = route.ToLowerInvariant();
@@ -2568,7 +2563,7 @@ public static class RouteSwitch
             return;
         }
         if (!ok) Say(p, $"Couldn't set up {Race.Label(route)} right now{(LastFail.Length > 0 ? $" ({LastFail})" : "")}. It stays chosen: the next file tries it again and goes over the router if it can't.");
-        else Say(p, $"Route: {Race.Label(route)} (chosen)");
+        else { p.LinkMine = true; Say(p, $"Route: {Race.Label(route)} (chosen)"); }
         Node.Publish();
     }
 
@@ -2577,7 +2572,13 @@ public static class RouteSwitch
     {
         var want = route == "auto" ? null : route;
         if (p.ManualRoute == want) return;
-        p.ManualRoute = want; Node.Publish();
+        p.ManualRoute = want; p.PickMine = true; Node.Publish();
+        // From "Send to": for these files only (v0.2.4).
+        if (want != null) Node.Bg(() =>
+        {
+            Thread.Sleep(10_000); while (Mover.LiveWith(p).Count > 0) Thread.Sleep(1000);
+            if (p.ManualRoute == want && p.ActiveRoute == null) { p.ManualRoute = Visit.Kept(p); Node.Publish(); }
+        }, "pick-once");
         Say(p, want == null ? "Route: Auto" : $"Route: {Race.Label(want)} (chosen)");
     }
 

@@ -1,0 +1,96 @@
+package com.ashesremain.velox.net
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.concurrent.thread
+
+/**
+ * A visit to a chat (v0.2.4, the owner's rule): every visit starts on Auto, on the router; a fast link lives only as long
+ * as its chat. Leaving it (home, or another device's chat) closes the link at once and both go home. A file on its way
+ * goes on, and the link closes after it. Another app in front, or the screen off, isn't leaving.
+ *
+ * A route kept for one device ("Keep for Galaxy A15") is where each visit starts instead of Auto; the link itself is
+ * made when a file is picked, always from the router.
+ */
+object Visit {
+    /** The one line on the home screen while Velox cleans up: "Closing Wi-Fi Direct with …", then "Back on the router". */
+    val status = MutableStateFlow("")
+    /** "Send another file" was tapped: the open chat opens the file picker. */
+    val pickNow = MutableStateFlow(0L)
+
+    // ---------------- the kept route ----------------
+    private fun key(p: Peer) = "keep_${p.id}"
+    fun kept(p: Peer): String? = Core.ctx.prefs().getString(key(p), null)?.takeIf { it in listOf("router", "hotspot", "direct") }
+    /** The route in use is the kept one: Velox gives no advice then. */
+    fun isKept(p: Peer) = p.manualRoute != null && kept(p) == p.manualRoute
+
+    fun keep(p: Peer, route: String?, tell: Boolean = true) {
+        val e = Core.ctx.prefs().edit(); if (route == null) e.remove(key(p)) else e.putString(key(p), route); e.apply()
+        Dbg.log("route", if (route == null) "no kept route for ${p.name} any more" else "${Proto.routeLabel(route)} is kept for ${p.name}: every visit starts there")
+        if (tell) Core.send(p, Proto.obj("t" to "keep_route", "route" to (route ?: "")))
+        Core.publish()
+    }
+
+    /** A chat is opened: the visit starts on the kept route, or on Auto. */
+    fun entered(p: Peer) {
+        val k = kept(p)
+        if (p.activeRoute == null && p.manualRoute != k && Mover.liveWith(p).isEmpty()) { p.manualRoute = k; Core.publish() }
+    }
+
+    // ---------------- leaving ----------------
+    /** Leaving this chat closes a fast link this phone made, and no file is on its way: that's asked first. */
+    fun asks(p: Peer): Boolean = p.activeRoute != null && p.linkMine && p.linkHow != "external" && Mover.liveWith(p).isEmpty()
+
+    /** The question's words. */
+    fun question(p: Peer): String {
+        val r = Proto.routeLabel(p.activeRoute ?: "direct")
+        val hand = if (p.activeRoute == "hotspot" && Routes.joinedByHand()) " You joined this one by hand, so you'd have to do it again." else ""
+        return "This closes $r and takes you back to the router.$hand"
+    }
+
+    /** This chat was left. Returns a line to show when a file goes on without it. */
+    fun left(p: Peer): String? {
+        val files = Mover.liveWith(p)
+        if (files.isEmpty()) { thread(isDaemon = true, name = "velox-leaving") { close(p) }; return null }
+        if (p.activeRoute == null && p.manualRoute == kept(p)) return null
+        thread(isDaemon = true, name = "velox-leaving-later") {
+            while (Mover.liveWith(p).isNotEmpty()) Thread.sleep(1000)
+            Thread.sleep(1500)
+            if (Alerts.openChat != p.id && Mover.liveWith(p).isEmpty()) close(p)
+        }
+        return if (p.activeRoute != null) "The file goes on. The link closes when it's done." else null
+    }
+
+    private fun close(p: Peer) {
+        val r = p.activeRoute
+        val mine = p.linkMine && p.linkHow != "external"
+        if (p.pickMine || mine || r == null) { if (p.manualRoute != kept(p)) p.manualRoute = kept(p); p.pickMine = false }
+        if (r != null && mine) {
+            val what = "${Proto.routeLabel(r)} with ${p.name}"
+            Dbg.log("visit", "you left the chat with ${p.name}: closing ${Proto.routeLabel(r)}")
+            status.value = "Closing $what…"
+            try {
+                if (p.plat == "windows") { Core.sendAny(p, Proto.obj("t" to "route_close")); val u = now() + 6_000; while (p.activeRoute != null && now() < u) Thread.sleep(200) }
+                else PhoneSwitch.deactivate(p, say = false)
+                Home.await()
+                val back = if (Home.expected(p)) Home.both(p, "you left the chat") else Home.onRouter()
+                status.value = if (back) "Back on the router" else if (Home.onRouter()) "Closed. ${p.name} isn't on the router" else "Closed"
+            } catch (e: Throwable) { Dbg.log("visit", e.toString()); status.value = "" }
+            val s = status.value
+            thread(isDaemon = true) { Thread.sleep(3500); if (status.value == s) status.value = "" }
+        }
+        Core.publish()
+    }
+
+    /**
+     * Something is about to be sent to [p] while a fast link with another device is open: that one closes first (v0.2.4),
+     * unless a file is still running over it. Then [p]'s goes over the router meanwhile.
+     */
+    fun only(p: Peer) {
+        for (q in Core.peers.value) if (q !== p && q.activeRoute != null && q.linkHow != "external" && Mover.liveWith(q).isEmpty() && !SpeedState.running.value) {
+            Dbg.log("visit", "${p.name} is next: closing ${Proto.routeLabel(q.activeRoute ?: "")} with ${q.name} first")
+            close(q.also { it.linkMine = true })
+        }
+    }
+    /** Another device whose file is running over a fast link right now, or null. */
+    fun busyWith(p: Peer): Peer? = Core.peers.value.firstOrNull { it !== p && it.activeRoute != null && Mover.liveWith(it).isNotEmpty() }
+}

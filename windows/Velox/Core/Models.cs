@@ -535,7 +535,10 @@ public sealed class Peer : Notify
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Seen = new();
     /// <summary>Set while an automatic route switch is active.</summary>
     public volatile string? RouteIp;
-    public volatile string? ActiveRoute;
+    volatile string? _activeRoute;
+    public string? ActiveRoute { get => _activeRoute; set { _activeRoute = value; if (value == null) LinkMine = false; } }
+    /// <summary>This device made the link that's open (its chat holds it), and this device made the pick (v0.2.4, see Visit).</summary>
+    public volatile bool LinkMine, PickMine;
     /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
     public volatile string? ManualRoute;
     public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);

@@ -561,7 +561,7 @@ public static class Node
             Interlocked.Exchange(ref p.ManualAt, Math.Max(Proto.L(j, "mat"), Interlocked.Read(ref p.ManualAt)));
             var m = Proto.S(j, "manual");
             string? manual = m.Length > 0 ? m : null;
-            if (manual != p.ManualRoute) { p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
+            if (manual != p.ManualRoute) { p.PickMine = false; p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
             p.SentManual = manual;
         }
         if (Proto.I(j, "freq") > 0 && p.ActiveRoute == null) p.LinkFreq = Proto.I(j, "freq");
@@ -714,6 +714,7 @@ public static class Node
             case "pchs_hosted": Complete("pchh:" + p.Id); break;
             case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))), ("state", Sender.State(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
+            case "keep_route": Visit.Keep(p, Proto.S(j, "route") is { Length: > 0 } kr ? kr : null, tell: false); if (p.ActiveRoute == null) { p.ManualRoute = Visit.Kept(p); Publish(); } break;
             case "xfer_disk": Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == Proto.S(j, "xfer")) is { } de) de.OtherDisk = Proto.I(j, "share"); }); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;
             case "xfer_note":

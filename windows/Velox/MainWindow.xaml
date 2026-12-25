@@ -302,7 +302,7 @@
             <DockPanel Margin="14">
                 <StackPanel DockPanel.Dock="Top">
                     <StackPanel Orientation="Horizontal" Margin="2,0,0,12">
-                        <Image Source="wordmark.png" Height="44" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" ToolTip="Velox"/>
+                        <Image Source="wordmark.png" Height="44" RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" ToolTip="Home" Cursor="Hand" MouseLeftButtonUp="OnHome"/>
                         <TextBlock x:Name="VersionTag" Text="beta" FontSize="12" Foreground="{StaticResource Yellow}" Margin="8,6,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                     <Border core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
@@ -359,6 +359,7 @@
                     </Border>
                     <TextBlock Text="DEVICES" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource TextLo}" Margin="4,4,0,6"/>
                     <TextBlock x:Name="NoOnline" Text="No devices online right now" FontSize="12.5" Foreground="{StaticResource TextHi}" Margin="4,2,0,6" Visibility="Collapsed"/>
+                    <TextBlock x:Name="VisitText" FontSize="12.5" Foreground="{StaticResource Yellow}" Margin="4,2,0,6" TextWrapping="Wrap" Visibility="Collapsed"/>
                 </StackPanel>
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
                     <Button Style="{StaticResource Btn}" Content="Settings" Click="OnSettings" Margin="0,0,6,6"/>
@@ -499,14 +500,8 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                             <Button x:Name="ConnectBtn" Style="{StaticResource YellowBtn}" Content="Connect over Bluetooth" Click="OnBtConnect" Visibility="Collapsed"
                                     ToolTip="Connects with no shared router: hotspot first (the PC keeps its internet)."/>
-                            <TextBlock Text="Route" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <ComboBox x:Name="RouteModePick" Width="150" SelectedIndex="0" SelectionChanged="OnRouteMode"
-                                      ToolTip="Auto picks the fastest route from your tests. Pick one to force it until you change it (Auto again after a restart).">
-                                <ComboBoxItem Content="Auto" Tag="auto"/>
-                                <ComboBoxItem Content="Router" Tag="router"/>
-                                <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
-                                <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
-                            </ComboBox>
+                            <Button x:Name="RouteBtn" Style="{StaticResource Btn}" Foreground="{StaticResource Yellow}" Content="Auto ▾" Click="OnRouteMenu" Margin="8,0,0,0"
+                                    ToolTip="Auto finds the fastest way for each file. A route you pick holds until you leave this chat."/>
                             <Button x:Name="ClearChatBtn" Style="{StaticResource Btn}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                     FontWeight="Normal" FontSize="15" Foreground="{StaticResource Red}" Padding="11,6" Margin="8,0,0,0" Click="OnClearChat" ToolTip="Clear chat"/>
                         </StackPanel>

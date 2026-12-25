@@ -139,6 +139,7 @@ public static class Mover
         try { ok = RouteSwitch.SetUp(p, route, sending: true, quiet, h => { if (ev != null) ev.SetupRun = h; }); }
         catch (Exception e) { RouteSwitch.LastFail = e.Message; ok = false; }
         finally { if (ev != null) ev.SetupRun = null; }
+        if (ok) p.LinkMine = true;
         Dbg.Log("mover", $"{Proto.RouteLabel(route)} {(ok ? "ready" : $"not ready ({Why()})")} after {(Proto.NowMs() - t0) / 1000.0:0.0} s");
         return ok;
     }

@@ -276,6 +276,7 @@ public static class PcPc
         {
             bool ok = false;
             Mover.Around(p, "Hotspot", () => ok = RouteSwitch.SetUp(p, "hotspot", true, false, _ => { }));
+            if (ok) p.LinkMine = true;
             p.Add(new InfoItem(ok ? "Route: Hotspot (chosen)" : $"Couldn't set up the hotspot right now ({RouteSwitch.LastFail}). It stays chosen: the next file tries it again and goes over the router if it can't."));
         }
         else p.Add(new InfoItem("Route: " + (route == "auto" ? "Auto" : Proto.RouteLabel(route) + " (chosen)")));

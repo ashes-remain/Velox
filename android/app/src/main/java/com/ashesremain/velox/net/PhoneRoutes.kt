@@ -789,14 +789,21 @@ object PhoneSwitch {
     fun pickOnly(p: Peer, route: String) {
         val want = route.takeIf { it != "auto" }
         if (p.manualRoute == want) return
-        p.manualRoute = want; Core.publish()
+        p.manualRoute = want; p.pickMine = true; Core.publish()
+        // From "Send to": for these files only (v0.2.4).
+        if (want != null) thread(isDaemon = true, name = "velox-pick-once") {
+            Thread.sleep(10_000); while (Mover.liveWith(p).isNotEmpty()) Thread.sleep(1000)
+            if (p.manualRoute == want && p.activeRoute == null) { p.manualRoute = Visit.kept(p); Core.publish() }
+        }
         p.add(InfoEvent(if (want == null) "Route: Auto" else "Route: ${Proto.routeLabel(want)} (chosen)"))
     }
 
     fun setManual(p: Peer, route: String) {
         if (testBusy(p)) return
         val no = pickNo.incrementAndGet()
+        p.pickMine = true
         if (p.plat != "windows") stopSetup("you picked $route for ${p.name}")
+        if (route != "router" && route != "auto") Visit.only(p)
         if (route == "router" && (p.activeRoute != null || p.route != "router")) {
             p.switching = "Moving to the router…"; Core.publish()
             kotlin.concurrent.thread(isDaemon = true) {
@@ -844,6 +851,7 @@ object PhoneSwitch {
                     if (ok && pickNo.get() == no && p.manualRoute != null) Mover.around(p, "the router") { deactivate(p, say = false) }
                     return
                 }
+                if (ok) p.linkMine = true
                 if (ok) p.add(InfoEvent("Route: ${Proto.routeLabel(route)} (chosen)"))
                 else p.add(InfoEvent("Couldn't set up ${Proto.routeLabel(route)} right now. It stays chosen: the next file tries it again and goes over the router if it can't."))
             }

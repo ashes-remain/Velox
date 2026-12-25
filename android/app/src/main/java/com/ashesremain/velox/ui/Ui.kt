@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -123,11 +124,27 @@ sealed class Screen {
 
 @Composable
 fun VeloxUi(act: MainActivity) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
+    // Every surface black (v0.2.4): the menus took Android's own grey from here.
+    MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1, surfaceContainer = Surface1, surfaceContainerHigh = Surface1,
+        surfaceContainerHighest = Surface1, surfaceContainerLow = Surface1, surfaceContainerLowest = Bg, surfaceVariant = Surface1, onSurface = TextHi, onSurfaceVariant = TextLo, outline = Line, outlineVariant = Line)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        // Leaving a chat (v0.2.4): with a fast link of this phone's open it's asked first; else it just happens.
+        var leaving by remember { mutableStateOf<Pair<Peer, Screen>?>(null) }
+        fun chatOf(s: Screen) = (s as? Screen.Chat)?.peerId ?: (s as? Screen.Test)?.peerId
+        fun leaveTo(p: Peer, to: Screen) {
+            Alerts.openChat = null
+            Visit.left(p)?.let { Toast.makeText(act, it, Toast.LENGTH_LONG).show() }
+            screen = to
+        }
+        fun go(to: Screen) {
+            val from = chatOf(screen)
+            if (from == null || from == chatOf(to)) { screen = to; return }
+            val p = Core.peerFor(from)
+            if (Visit.asks(p)) leaving = p to to else leaveTo(p, to)
+        }
         var setup by remember { mutableStateOf(!act.setupDone()) }
         val qrOpen by QrPair.open.collectAsState()
-        LaunchedEffect(qrOpen) { qrOpen?.let { screen = Screen.Chat(it); QrPair.open.value = null } }
+        LaunchedEffect(qrOpen) { qrOpen?.let { go(Screen.Chat(it)); QrPair.open.value = null } }
         val redirect by Beacon.redirect.collectAsState()
         LaunchedEffect(redirect) {
             val r = redirect ?: return@LaunchedEffect
@@ -135,7 +152,12 @@ fun VeloxUi(act: MainActivity) {
             if (s is Screen.Chat && s.peerId == r.first) screen = Screen.Chat(r.second)
             Beacon.redirect.value = null
         }
-        BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
+        BackHandler(enabled = screen != Screen.Home && !setup) { go(Screen.Home) }
+        leaving?.let { (p, to) ->
+            VAsk("Leave ${p.name}?", Visit.question(p), "Send another file", "Disconnect",
+                onYes = { leaving = null; Visit.pickNow.value = now() },
+                onNo = { leaving = null; leaveTo(p, to) }, onDismiss = { leaving = null })
+        }
         // Back on the home screen asks before quitting (Stop in the notification is the other way out).
         var askQuit by remember { mutableStateOf(false) }
         BackHandler(enabled = screen == Screen.Home && !setup) { askQuit = true }
@@ -167,13 +189,13 @@ fun VeloxUi(act: MainActivity) {
                 if (setup) { Setup(act) { act.finishSetup(); setup = false; if (act.nearbyOk()) Prep.runIfDue() }; return@Box }
                 shared?.let { sh ->
                     BackHandler { ShareIn.now.value = null }
-                    SendTo(sh, onSent = { screen = Screen.Chat(it.id); ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
+                    SendTo(sh, onSent = { go(Screen.Chat(it.id)); ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
                     return@Box
                 }
                 when (val s = screen) {
                     Screen.Home -> Home(onOpen = { screen = Screen.Chat(it) }, onPrefs = { screen = Screen.Prefs })
-                    is Screen.Chat -> Chat(act, s.peerId, onBack = { screen = Screen.Home })
-                    is Screen.Test -> Chat(act, s.peerId, onBack = { screen = Screen.Home }, startTest = true)
+                    is Screen.Chat -> Chat(act, s.peerId, onBack = { go(Screen.Home) })
+                    is Screen.Test -> Chat(act, s.peerId, onBack = { go(Screen.Home) }, startTest = true)
                     Screen.Prefs -> Prefs(act, onBack = { screen = Screen.Home })
                 }
                 // The join pop-up shows wherever you are in Velox (v0.2.2), not only in the chat.
@@ -183,6 +205,27 @@ fun VeloxUi(act: MainActivity) {
             joining?.let { (ssid, pass) -> JoinMessage(ssid, pass, soft) }
         }
     }
+}
+
+/** A question in black glass (v0.2.4). The yellow button is the kind one; a tap beside it, or Back, changes nothing. */
+@Composable
+fun VAsk(title: String, text: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val sh = RoundedCornerShape(24.dp)
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(sh).background(Color(0xFF050101)).border(1.dp, EmberEdge.copy(alpha = 0.7f), sh).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = TextHi, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(text, color = Cream, fontSize = 14.5.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(4.dp))
+            BigButton(yes, Yellow, Modifier.fillMaxWidth().height(50.dp), dark = true, onClick = onYes)
+            BigButton(no, Surface2, Modifier.fillMaxWidth().height(48.dp), onClick = onNo)
+        }
+    }
+}
+
+/** A menu in black glass with an ember edge, like everything else (v0.2.4). */
+@Composable
+fun VMenu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose, containerColor = Color(0xF2050101), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, EmberEdge.copy(alpha = 0.55f)), tonalElevation = 0.dp, content = content)
 }
 
 // ---------------------------------------------------------------- icons
@@ -278,6 +321,19 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         )
         if (bts.isNotEmpty()) Text(bts, color = TextLo, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 34.dp, end = 18.dp))
         if (qrStatus.isNotEmpty() && !showMine) Text(qrStatus, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        val cleaning by Visit.status.collectAsState()
+        if (cleaning.isNotEmpty()) Row(Modifier.padding(horizontal = 18.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (cleaning.endsWith("…")) CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(13.dp)) else Icon(Icons.Filled.Check, null, tint = Green, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(8.dp)); Text(cleaning, color = Cream, fontSize = 13.sp)
+        }
+        val lostHome by com.ashesremain.velox.net.Home.stuck.collectAsState()
+        lostHome?.let { n ->
+            val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Not back on ${n.ifEmpty { "your Wi-Fi" }} yet", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+            }
+        }
         val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
@@ -742,6 +798,9 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             }
         }.start()
     }
+    LaunchedEffect(peerId) { Visit.entered(p) }
+    val pickNow by Visit.pickNow.collectAsState()
+    LaunchedEffect(pickNow) { if (now() - pickNow < 3000) { Visit.pickNow.value = 0L; KeepAlive.pick(p, true, tell = true); pickFiles.launch(arrayOf("*/*")) } }
     // Two phones on the same router: straight to each other (TDLS) from the moment the chat is open.
     LaunchedEffect(peerId, p.control != null) { if (p.control != null) kotlin.concurrent.thread(isDaemon = true) { try { Tdls.on(p, "the chat is open") } catch (_: Throwable) {} } }
     val listState = rememberLazyListState()
@@ -764,6 +823,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${Proto.routeLabel(p.route)} · Auto"
+                        else if (Visit.isKept(p)) (if (m == p.route) "${Proto.routeLabel(m)} · kept" else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} kept")
                         else if (m == p.route) "${Proto.routeLabel(p.route)} · chosen"
                         else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} chosen"
                     } else if (p.online) "Connecting…"
@@ -811,8 +871,8 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message"
-                else "On ${Proto.routeLabel(p.route)}: closes 5 min after the last file or message", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text((if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. " else "On ${Proto.routeLabel(p.route)}. ") +
+                (if (p.linkMine) "It closes when you leave this chat" else "It closes when ${p.name} leaves this chat"), color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                     // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
@@ -971,7 +1031,7 @@ fun ItemMenu(copy: () -> String, onDelete: () -> Unit, tint: Color = TextLo) {
         Box(Modifier.size(28.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.MoreVert, "More", tint = tint, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text("Copy", color = TextHi) }, onClick = { open = false; copyText(ctx, copy()) })
             DropdownMenuItem(text = { Text("Delete", color = Red) }, onClick = { open = false; onDelete() })
         }
@@ -1022,7 +1082,7 @@ fun EventView(e: Event, tick: Long, p: Peer) {
                     }
                 }
                 // Beside the bubble's bottom, never on top of its words.
-                Box(Modifier.align(if (e.mine) Alignment.BottomStart else Alignment.BottomEnd)) { DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                Box(Modifier.align(if (e.mine) Alignment.BottomStart else Alignment.BottomEnd)) { VMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = {
                         menu = false
                         val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -1302,7 +1362,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 else BigButton(if (other) "A test with another device is running" else "Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !other) { SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                    VMenu(more, { more = false }) {
                         DropdownMenuItem(text = { Text("60 s endurance") }, enabled = !running, onClick = { more = false; SpeedState.runEndurance(p) })
                         DropdownMenuItem(text = { Text("Copy debug log") }, onClick = {
                             more = false
@@ -1740,10 +1800,10 @@ fun RoutePicker(p: Peer) {
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode), color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             val pc = p.plat == "windows"
             for (r in listOf("auto", "router", "hotspot", "direct")) {
                 val why = when {
@@ -1754,11 +1814,11 @@ fun RoutePicker(p: Peer) {
                     enabled = why.isEmpty(),
                     text = {
                         Column {
-                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto (recommended)" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
+                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
                             Text(
                                 why.ifEmpty {
                                     when (r) {
-                                        "auto" -> "Picks the fastest route from your tests"
+                                        "auto" -> "Finds the fastest way for each file"
                                         "router" -> "Always the shared Wi-Fi"
                                         "hotspot" -> if (pc) "The PC hotspot; the PC keeps its internet" else "A private Velox hotspot on one phone; the other may drop its Wi-Fi while on it"
                                         else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
@@ -1767,19 +1827,19 @@ fun RoutePicker(p: Peer) {
                             )
                         }
                     },
-                    onClick = { open = false; if (r != mode) Thread { PhoneSwitch.setManual(p, r) }.start() }
+                    onClick = { open = false; if (r != mode) Thread { if (r == "auto" && Visit.kept(p) != null) Visit.keep(p, null); PhoneSwitch.setManual(p, r) }.start() }
                 )
             }
-            HorizontalDivider(color = Line)
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("Approve hotspot (once)", fontWeight = FontWeight.SemiBold)
-                        Text("Tap Connect on Android's pop-up one time; after that it joins by itself", fontSize = 11.sp, color = TextLo)
-                    }
-                },
-                onClick = { open = false; Thread { PhoneSwitch.approveHotspot(p) }.start() }
-            )
+            // Only after a pick by hand (v0.2.4): every visit starts on it, instead of on Auto.
+            if (mode != "auto") {
+                HorizontalDivider(color = Line)
+                val on = Visit.isKept(p)
+                DropdownMenuItem(
+                    text = { Text("Keep for ${p.name}", fontWeight = FontWeight.SemiBold) },
+                    trailingIcon = { Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF17140A), checkedTrackColor = Yellow, uncheckedThumbColor = TextLo, uncheckedTrackColor = Surface2, uncheckedBorderColor = Line)) },
+                    onClick = { val r = if (on) null else mode; Thread { Visit.keep(p, r) }.start() }
+                )
+            }
         }
     }
 }

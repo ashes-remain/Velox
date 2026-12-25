@@ -227,7 +227,8 @@ object Sender {
         Home.await()
         if (Home.expected(p) && Home.both(p, "before a new link over Bluetooth")) return
         if (p.control != null || !p.btNearby) return
-        if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p)
+        try { if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p) } catch (e: Exception) { Dbg.log("route", "connecting by itself: ${e.message}") }
+        if (p.activeRoute != null) p.linkMine = true
     }
 
     private fun enqueueWith(p: Peer, title: String, items: List<Src>, xfer: String, chunk: Int) {
@@ -239,6 +240,7 @@ object Sender {
         if (chunk > 0) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer }.forEach { Core.remove(p, it) }
         p.add(ev)
         val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
+        Visit.only(p)       // a fast link with another device goes first, unless a file still runs over it
         Quiet.touch()
         jobs[ev.xfer] = p to job
         p.queue.add(job)
@@ -301,11 +303,11 @@ object Sender {
                     if (!Radios.wifiOn()) { ev.status = "Wi-Fi is off: turn it on to connect (no network needed)"; Radios.needWifi(30_000) }
                     if (!p.btNearby && !Radios.btOn()) { ev.status = "Bluetooth is off: allow it to find ${p.name}"; Radios.needBt(20_000) }
                 }
-                if (!tried && p.btNearby) {
+                if (!tried && p.btNearby && Visit.busyWith(p) == null) {
                     tried = true
                     ev.status = "Connecting over Bluetooth…"
                     thread(isDaemon = true) { autoConnect(p) }
-                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
+                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = Visit.busyWith(p)?.takeIf { !Home.onRouter() }?.let { "Waiting: ${it.name} still has a file on its way" } ?: if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
             }
             if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()

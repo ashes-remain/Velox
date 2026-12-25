@@ -201,6 +201,10 @@ class Peer(val id: String) {
     @Volatile var bt: Beacon.Seen? = null
     /** Route forced by an auto-switch (hotspot or direct), with its target address and socket factory. */
     @Volatile var activeRoute: String? = null
+        set(v) { field = v; if (v == null) linkMine = false }
+    /** This device made the link that's open (its chat holds it), and this device made the pick (v0.2.4, see [Visit]). */
+    @Volatile var linkMine = false
+    @Volatile var pickMine = false
     @Volatile var routeIp: String? = null
     @Volatile var routeFactory: SocketFactory? = null
     /** Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart. */
@@ -486,7 +490,7 @@ object Core {
         if (j.optBoolean("mset") || j.optLong("mat") > p.manualAt + 2_000) {
             p.manualAt = maxOf(j.optLong("mat"), p.manualAt)
             val manual = j.optString("manual").ifEmpty { null }
-            if (manual != p.manualRoute) { p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
+            if (manual != p.manualRoute) { p.pickMine = false; p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
             p.sentManual = manual
         }
         if (j.optInt("freq") > 0 && p.activeRoute == null) p.linkFreq = j.optInt("freq")
@@ -864,6 +868,7 @@ object Core {
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name, j.optBoolean("again"))
             "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }
             "xfer_disk" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.otherDisk = j.optInt("share") }
+            "keep_route" -> { Visit.keep(p, j.optString("route").ifEmpty { null }, tell = false); if (p.activeRoute == null) { p.manualRoute = Visit.kept(p); publish() } }
             "swq_show" -> MidSwitch.onShow(p, j)
             "swq_answer" -> thread(isDaemon = true) { MidSwitch.onAnswer(p, j) }
             "picking" -> KeepAlive.pick(p, j.optBoolean("on"), tell = false)

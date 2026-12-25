@@ -374,7 +374,7 @@ object Routes {
             p.routeIp = null; p.activeRoute = null; p.routeFactory = null
             p.control?.let { if (Proto.routeOf(it.remoteIp) == "direct") it.close() }
             // Picked by hand: set it up again, but at most once a minute and never in the middle of a test.
-            val redo = manual && p.plat == "android" && !SpeedState.running.value && now() - lastRedo > 60_000
+            val redo = manual && Alerts.openChat == p.id && p.plat == "android" && !SpeedState.running.value && now() - lastRedo > 60_000
             p.add(InfoEvent(if (redo) "Wi-Fi Direct ended; setting it up again…" else "Wi-Fi Direct ended"))
             if (redo) { lastRedo = now(); kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(3000); PhoneSwitch.setManual(p, "direct") } }
         }
@@ -720,6 +720,7 @@ object Routes {
     /** Someone is being asked to join a network, here or on the other device: nothing else may run out of time. */
     // ---- a hotspot the user joined by hand for Velox: Android doesn't let an app leave it (v0.2.3) ----
     private val askedByHand = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    fun joinedByHand() = Beacon.wifiSsid().let { it.isNotEmpty() && it in askedByHand }
     @Volatile private var idleSince = 0L
     /** (the hotspot the phone is still on, the Wi-Fi it was on before), once nothing uses that hotspot any more for 20 s. */
     fun stillOn(): Pair<String, String>? {

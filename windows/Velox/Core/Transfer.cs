@@ -289,7 +289,10 @@ public static class Sender
     public static void AutoConnect(Peer p)
     {
         if (p.Control != null || !p.BtNearby || p.Plat != "android") return;
+        // Home first (v0.2.4): nobody on the way back to the router is pulled onto another link.
+        if (RouteSwitch.Home(p, "before a new link over Bluetooth")) return;
         Beacon.ConnectSmart(p);
+        if (p.ActiveRoute != null) p.LinkMine = true;
     }
 
     public static void Enqueue(Peer p, string title, List<Src> items) => EnqueueWith(p, title, items, Guid.NewGuid().ToString(), 0);
@@ -300,6 +303,7 @@ public static class Sender
         var files = items.Where(i => !i.Dir).ToList();
         var ev = new TransferItem(xfer, true, title, files.Sum(f => f.Size), files.Count);
         ev.PeerId = p.Id;
+        Visit.Only(p);       // a fast link with another device goes first, unless a file still runs over it
         if (chunk > 0)
         {
             ev.Status = "Continuing…";
@@ -367,7 +371,9 @@ public static class Sender
             {
                 if (ev.Finished) return;
                 if (ev.WantRetry) { ev.WantRetry = false; tried = false; }
-                if (!tried && p.BtNearby)
+                var other = Visit.BusyWith(p);
+                if (other != null && !Lan.All().Any(a => Proto.RouteOf(a.Ip) == "router")) { ev.Status = $"Waiting: {other.Name} still has a file on its way"; continue; }
+                if (!tried && p.BtNearby && other == null)
                 {
                     tried = true;
                     ev.Status = "Connecting over Bluetooth…";

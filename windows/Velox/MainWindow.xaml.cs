@@ -67,7 +67,7 @@ public partial class MainWindow : Window
             ShowFold();
             if (_peer == null) return;
             PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
-            if (RouteModePick.IsEnabled) ShowRouteMode();
+            ShowRouteMode();
             ShowBars();
         });
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
@@ -98,20 +98,8 @@ public partial class MainWindow : Window
             PortBanner.Visibility = Node.PortBusy ? Visibility.Visible : Visibility.Collapsed;
             if (n % 10 == 0)
             {
-                if (_peer != null) { RefreshBars(); if (RouteModePick.IsEnabled) ShowRouteMode(); }
-                // Routes that need the Wi-Fi card are greyed out (with the reason) while it can't be used.
+                if (_peer != null) { RefreshBars(); ShowRouteMode(); }
                 Task.Run(() => Hotspot.CardProblem());
-                var card = Hotspot.CardCached;
-                foreach (ComboBoxItem it in RouteModePick.Items)
-                {
-                    var tag = (string)it.Tag;
-                    if (tag is not ("direct" or "hotspot")) continue;
-                    var label = tag == "direct" ? "Wi-Fi Direct" : "Hotspot";
-                    it.IsEnabled = card == null || RouteModePick.SelectedItem == it;
-                    it.Content = card == null ? label : $"{label} (no Wi-Fi)";
-                    it.ToolTip = card;
-                    ToolTipService.SetShowOnDisabled(it, true);
-                }
                 foreach (var p in Node.Peers) p.RaiseAll();
                 ReadyText.Text = $"Ready to receive as {Node.MyName}";
                 var li = Wlan.LinkInfo();
@@ -307,26 +295,57 @@ public partial class MainWindow : Window
     }
 
     // ---------------- route picked by hand ----------------
-    bool _settingMode;
+    volatile bool _picking;
 
     void ShowRouteMode()
     {
-        _settingMode = true;
-        var m = _peer?.ManualRoute ?? "auto";
-        foreach (ComboBoxItem it in RouteModePick.Items) if ((string)it.Tag == m) RouteModePick.SelectedItem = it;
-        _settingMode = false;
+        if (_peer is not { } p) return;
+        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : Race.Label(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
+        RouteBtn.IsEnabled = !_picking;
+        VisitText.Text = Visit.Status; VisitText.Visibility = Visit.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    void OnRouteMode(object sender, SelectionChangedEventArgs e)
+    /// <summary>The four routes, and below them (only after a pick by hand) the switch that keeps it for this device (v0.2.4).</summary>
+    void OnRouteMenu(object sender, RoutedEventArgs e)
     {
-        if (_settingMode || _peer == null || RouteModePick.SelectedItem is not ComboBoxItem it) return;
-        var p = _peer; var route = (string)it.Tag;
+        if (_peer is not { } p) return;
+        var cm = new ContextMenu { PlacementTarget = RouteBtn, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var cur = p.ManualRoute ?? "auto"; var card = Hotspot.CardCached; bool pc = p.Plat == "windows";
+        void Add(string route, string label, string sub, string? off)
+        {
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = (route == cur ? "✓ " : "") + label, FontWeight = FontWeights.SemiBold });
+            sp.Children.Add(new TextBlock { Text = off ?? sub, FontSize = 11, Foreground = (Brush)Application.Current.Resources["TextLo"] });
+            var mi = new MenuItem { Header = sp, IsEnabled = off == null };
+            mi.Click += (_, _) => PickRoute(p, route);
+            cm.Items.Add(mi);
+        }
+        Add("auto", "Auto", "Finds the fastest way for each file", null);
+        Add("router", "Router", "Always the shared Wi-Fi", null);
+        Add("hotspot", "Hotspot", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
+        if (!pc) Add("direct", "Wi-Fi Direct", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
+        if (cur != "auto")
+        {
+            cm.Items.Add(new Separator());
+            bool on = Visit.IsKept(p);
+            var row = new DockPanel { MinWidth = 210 };
+            var state = new TextBlock { Text = on ? "On" : "Off", FontWeight = FontWeights.Bold, Foreground = (Brush)Application.Current.Resources[on ? "Yellow" : "TextLo"], Margin = new Thickness(16, 0, 0, 0) };
+            DockPanel.SetDock(state, Dock.Right); row.Children.Add(state);
+            row.Children.Add(new TextBlock { Text = $"Keep for {p.Name}", FontWeight = FontWeights.SemiBold });
+            var keep = new MenuItem { Header = row, ToolTip = "Every visit to this chat starts on this route" };
+            keep.Click += (_, _) => { Task.Run(() => Visit.Keep(p, on ? null : cur)); };
+            cm.Items.Add(keep);
+        }
+        cm.IsOpen = true;
+    }
+
+    void PickRoute(Peer p, string route)
+    {
         if ((p.ManualRoute ?? "auto") == route) return;
-        if (Race.Running || _testing) { AddSpeedLine("A speed test is running: change the route when it ends."); ShowRouteMode(); return; }
-        if (route == "direct" && !Lan.All().Any(a => a.Wired) && MessageBox.Show(this, "Wi-Fi Direct takes this PC off its Wi-Fi (no internet) while it's open. Continue?",
-                "Velox", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK) { ShowRouteMode(); return; }
-        RouteModePick.IsEnabled = false;
-        Task.Run(() => { try { RouteSwitch.SetManual(p, route); } finally { Ui.Run(() => { RouteModePick.IsEnabled = true; ShowRouteMode(); }); } });
+        if (Race.Running || _testing) { AddSpeedLine("A speed test is running: change the route when it ends."); return; }
+        if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, "Wi-Fi Direct", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use Wi-Fi Direct", "Cancel") != true) return;
+        _picking = true; ShowRouteMode();
+        Task.Run(() => { try { if (route == "auto" && Visit.Kept(p) != null) Visit.Keep(p, null); RouteSwitch.SetManual(p, route); } finally { _picking = false; Ui.Run(ShowRouteMode); } });
     }
 
     // ---------------- QR pairing ----------------
@@ -335,8 +354,29 @@ public partial class MainWindow : Window
     // ---------------- peers & chat ----------------
     void OnPeerSelected(object sender, SelectionChangedEventArgs e)
     {
-        _peer = PeerList.SelectedItem as Peer;
-        if (_peer == null) { ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; return; }
+        var next = PeerList.SelectedItem as Peer;
+        // Leaving a chat (v0.2.4): with a fast link of this PC's open it's asked first; else it just happens.
+        if (_peer is { } from && !ReferenceEquals(from, next) && !_leaving)
+        {
+            if (Visit.Asks(from))
+            {
+                _leaving = true; PeerList.SelectedItem = from; _leaving = false;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = VAsk.Show(this, $"Leave {from.Name}?", Visit.Question(from), "Send another file", "Disconnect");
+                    if (a == true) { OnPickFiles(this, new RoutedEventArgs()); return; }
+                    if (a != false) return;
+                    Visit.Left(from);
+                    _leaving = true; PeerList.SelectedItem = next; _leaving = false;
+                });
+                return;
+            }
+            if (Visit.Left(from) is { } line) ToastText("Velox", line);
+        }
+        else if (_leaving && ReferenceEquals(_peer, next)) return;
+        _peer = next;
+        if (_peer != null) Visit.Entered(_peer);
+        if (_peer == null) { Visit.OpenId = ""; ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; return; }
         ChatPanel.Visibility = Visibility.Visible; EmptyText.Visibility = Visibility.Collapsed;
         PeerName.Text = _peer.Name;
         PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
@@ -350,6 +390,10 @@ public partial class MainWindow : Window
         _peer.Events.CollectionChanged -= OnEventsChanged;
         _peer.Events.CollectionChanged += OnEventsChanged;
     }
+
+    bool _leaving;
+    /// <summary>A click on the logo: home, no chat open.</summary>
+    void OnHome(object sender, MouseButtonEventArgs e) => PeerList.SelectedItem = null;
 
     void OnEventsChanged(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Dispatcher.BeginInvoke(ScrollToEnd, DispatcherPriority.Background);
 
@@ -1053,8 +1097,7 @@ public partial class MainWindow : Window
         if (p.ActiveRoute != null && p.Route != "router" && !p.Events.OfType<TransferItem>().Any(x => x.IsMoving))
         {
             bool wired = Lan.All().Any(a => a.Wired);
-            LinkBarText.Text = p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message"
-                : $"On {Race.Label(p.ActiveRoute)}: closes 5 min after the last file or message";
+            LinkBarText.Text = (p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. " : $"On {Race.Label(p.ActiveRoute ?? "direct")}. ") + (p.LinkMine ? "It closes when you leave this chat" : $"It closes when {p.Name} leaves this chat");
             LinkBar.Visibility = Visibility.Visible;
         }
         else LinkBar.Visibility = Visibility.Collapsed;

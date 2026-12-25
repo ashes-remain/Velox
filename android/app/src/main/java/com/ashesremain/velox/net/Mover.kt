@@ -133,6 +133,7 @@ object Mover {
             if (p.plat == "windows") RouteSwitch.force(p, route, quiet)
             else PhoneSwitch.setUp(p, route, quiet) { ev?.setupRun = it }
         } catch (e: Throwable) { PhoneSwitch.lastFail = e.message ?: e.toString(); false } finally { ev?.setupRun = null }
+        if (ok) p.linkMine = true
         Dbg.log("mover", "${Proto.routeLabel(route)} ${if (ok) "ready" else "not ready (${PhoneSwitch.lastFail.ifEmpty { "no reason given" }})"} after ${SpeedState.fmt((now() - t0) / 1000.0)} s")
         return ok
     }
