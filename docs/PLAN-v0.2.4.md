@@ -601,3 +601,6 @@ Counted over every log he sent:
 - A picked route stays picked; only the link goes, and the next file makes it again (1.5 to 8 s seen tonight).
 - Closing follows 22 B: the one who joined leaves first, then the host closes. "Home" is checked.
 - The same on the PC: home or another chat closes it; minimised or in the tray doesn't.
+- **OPEN, a question when going home (user, 05:59: "Are you sure you want to disconnect and get back to the router?").** His reasons: leaving should feel like something, and Velox gets a moment to clean up.
+  - Claude's doubt: leaving loses nothing (a file on its way is safe, the next one makes the link again in seconds), so a question every time gets tapped away unread. Against his own rule "asking users isn't free".
+  - Suggested instead: no question, but show the cleaning up on the home screen: "Closing Wi-Fi Direct with Galaxy A15…" → "Back on the router". Ask only where it costs the user work: a link he joined by hand in the Wi-Fi settings (Red Magic on a PC's hotspot, about 20 s): "You joined this by hand. Disconnect?" [Disconnect] [Stay connected].
