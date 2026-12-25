@@ -89,7 +89,7 @@ private fun Routes4(d: Peer, route: String, pick: (String) -> Unit) {
                     Box(Modifier.size(18.dp).border(2.dp, if (on) Yellow else TextLo, CircleShape), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(9.dp).background(Yellow, CircleShape)) }
                     Spacer(Modifier.width(10.dp))
                     Text(if (r == "auto") "Auto" else Proto.routeLabel(r), color = TextHi, fontSize = 14.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.width(92.dp), maxLines = 1)
-                    if (r == "auto") Text(if (best == null) "starts on the router, moves if something's faster" else "takes the fastest: ${Proto.routeLabel(best)} last time", color = TextLo, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                    if (r == "auto") Text(if (best == null) "the fastest way for each file" else "takes the fastest: ${Proto.routeLabel(best)} last time", color = TextLo, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
                     else {
                         Box(Modifier.weight(1f).height(8.dp)) { if (v > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.02f, 1f)).clip(RoundedCornerShape(4.dp)).background(routeCol(r))) }
                         Spacer(Modifier.width(10.dp))

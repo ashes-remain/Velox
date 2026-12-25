@@ -397,3 +397,23 @@ All fields are optional: an older Velox ignores them, but both devices need 0.2.
 - **PC and PC:** `pchs_host {test}` / `pchs_hosted` let either PC host, `pchs_left` confirms that the joined PC has left. A PC's `linkinfo` has `cable` (Mbit/s, 0 without one).
 - **Hotspot ownership is by name:** "Velox-…" was opened by Velox and is closed by Velox (after a crash: at the next start). Any other name is the user's own and stays.
 - **Windows right-click menu:** `HKCU\Software\Classes\*\shell\Velox.Send` (and `Directory`), written at every start with the running exe, taken out at Quit if it still points to it. `Velox.exe --send <path>` drops the path in `%LocalAppData%\Velox\send` and signals the running Velox.
+
+## 41. Keys, the question, locked passwords (v0.2.4)
+- **Keys:** every device makes one P-256 key pair and keeps it (on Android in the app's private storage and never in a backup, on Windows locked with DPAPI). Public keys travel as 64 raw bytes (x, y), signatures as DER ECDSA over SHA-256, all in Base64.
+- **Meeting:** `hello` carries `pub` and `cm`, a promise: SHA-256("velox-commit" + device key + throwaway key + 16 random bytes). Each side answers the other's hello with `auth {e, n, s}`: the throwaway key, the random bytes and a signature over "velox-auth" + its own three values + the other side's promise. A side that doesn't match its promise or signature is closed.
+- **The code:** both sides sort the two halves by device key; the first four bytes of SHA-256("velox-meet" + first + second), modulo 1,000,000, are the six digits on both screens. The shared key is HKDF-SHA256(ECDH, salt = that hash, info "velox-key").
+- **The gate:** a device that isn't accepted may only send `ka`, `ping`, `pong`, `name`, `knock`, `gate`, `qr`. `knock {what}` asks to be let in; the answer is `gate {s: asked | open | no}`. `gate open` carries `about`: what only accepted devices are told (`hw`, `auto`, `fm`, `fmAt`, `card`). Sending something to a device accepts it on the sender's side. After 30 days without a connection the question comes again. "Not now" holds for 10 minutes.
+- **QR:** the code has `k` (a token) and `f` (the first 8 bytes of SHA-256 of the key). Scanning sends `qr {k}`: accepted on both sides.
+- **Passwords:** `p2p_ready`, `p2p_join`, `lohs_join`, `lohs_ready`, `hotspot_join`, `pchs_join`, `route_join` and the like carry `lock` instead of `pass`: 12 bytes nonce + AES-256-GCM + 16 bytes tag, with the shared key and the additional data "pass".
+- **An older Velox** sends no `pub`: it's asked about when it first wants something, and remembered by its ID. Over Bluetooth it's told to update and gets no password.
+- **Bluetooth:** the beacon's version byte is 2. Writes are `[0x10][more: 0/1][piece]`; the pieces together are `1` + promise, `2` + device key + throwaway key + random + signature, or `3` + locked JSON (additional data "ask"). A read gives `0x91` + the same four parts, `0x92` + locked JSON ("answer"), or plain JSON with `id` and `name`. Requests: `hi`, `join`, `direct`, `end`, `smart`, `msg` (a message in pieces, no link needed), `call {ip}` ("I hear you but can't reach you: call me").
+
+## 42. Auto, offers and visits (v0.2.4)
+- **`auto`** in `about`: this device's own best speeds per route, direction and role, used for a pair without a history. Both sides work out the same number; the sending device decides.
+- **An offer on the file's card:** `offer_show {xfer, oid, text, opts}`, `offer_ans {xfer, oid, key}` (`always`, `one`, `stay`), `offer_done {xfer, oid}`. No answer needed: the file goes on. `always {on}` keeps the pair's "Always" the same on both.
+- **The same file offered again** ends the attempt before it: the receiver closes the old streams, keeps the pieces and accepts.
+- **Leaving the chat** on the device that made the link closes it; the one that joined leaves first, then the host closes. The pick goes back to Auto on both. `keep_route {route}` keeps one route for the pair ("" = none).
+- **`clear_prefs`:** picks, "Always", the kept route and the speeds of this pair are forgotten on both.
+- **`log_req {kind, save}`**, kind `new` (since the last copy), `all`, `hour`, `half` (12 hours), answered by `log_resp {v: 2, text}`. Lines about other devices are left out of `new` and `all`; how many is said.
+- **A heard device that can't be reached** (the router passes broadcasts only): after three failed calls it's asked over Bluetooth to call instead (`call`).
+- Sizes and speeds both count 1 MB as 1,000,000 bytes.

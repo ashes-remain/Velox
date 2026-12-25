@@ -96,7 +96,7 @@ public sealed class SendToWindow : Window
             Grid.SetColumn(name, 1); g.Children.Add(name);
             if (r == "auto")
             {
-                var t = new TextBlock { Text = best == null ? "starts on the router, moves if something's faster" : $"takes the fastest: {Proto.RouteLabel(best)} last time", FontSize = 12, Foreground = Res("TextLo"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                var t = new TextBlock { Text = best == null ? "the fastest way for each file" : $"takes the fastest: {Proto.RouteLabel(best)} last time", FontSize = 12, Foreground = Res("TextLo"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 Grid.SetColumn(t, 2); Grid.SetColumnSpan(t, 2); g.Children.Add(t);
             }
             else

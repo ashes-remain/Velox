@@ -38,7 +38,8 @@ Pick files, tap send. Velox measures the routes between your two devices, sets u
 
 - **The moment you open Velox, it finds every device around it that's running Velox**, on the same Wi-Fi or not: a different network, no network at all, mobile data, anything.
 - Each device announces itself over Bluetooth, so a device that can't be reached over Wi-Fi still appears as **nearby**, and Velox connects to it from there.
-- No pairing, no codes, no typing IP addresses. Keep Bluetooth on, open Velox, and the other device is there.
+- No Bluetooth pairing, no typing IP addresses. Keep Bluetooth on, open Velox, and the other device is there. A new device asks once, then never again.
+- **Router stuck? Velox still delivers.** It finds the other device over Bluetooth and sends the file directly.
 
 Whatever state your device is in, as long as Bluetooth is on and Velox is running, **Velox will find you.**
 
@@ -57,7 +58,7 @@ Most transfer apps use one connection and hope for the best. Velox treats the co
 
 <p align="center"><img src="docs/img/routes.png" alt="Velox races the router, Wi-Fi Direct and the PC hotspot and picks the fastest; a Bluetooth beacon lets the devices find each other first." width="100%"></p>
 
-A built-in **speed test** races every route in under 90 seconds and remembers the results for each pair of devices. For big transfers, **Auto** switches to the fastest route by itself, keeps the link open while it's fast, and returns to the router when you're done.
+A built-in **speed test** races every route in about a minute and remembers the results for each pair of devices. For big transfers, **Auto** switches to the fastest route by itself, keeps the link open while you're in the chat, and returns to the router when you leave it. It asks first if a device would lose its internet.
 
 **In our tests, Velox has reached up to 109 MB/s.**
 Speeds depend on your devices and network, and Velox always shows you exactly what you're getting.

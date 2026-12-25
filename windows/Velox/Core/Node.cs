@@ -716,7 +716,7 @@ public static class Node
         bool newByLower = cc.Outgoing == lowerIsMe;
         bool oldByLower = old != null && old.Outgoing == lowerIsMe;
         bool newSwitched = Proto.RouteOf(cc.C.RemoteIp) != "router";
-        if (old != null && !ReferenceEquals(old, cc) && !old.IsClosed && oldByLower && !newByLower && !newSwitched
+        if (old != null && !ReferenceEquals(old, cc) && !old.IsClosed && oldByLower && !newByLower && !newSwitched && (old.Trusted || !cc.Trusted)
             && Proto.RouteOf(old.C.RemoteIp) == Proto.RouteOf(cc.C.RemoteIp))
         { cc.Close(); return false; }
         p0.Control = cc;
@@ -989,14 +989,16 @@ public static class Node
         var e = new TextItem(true, text);
         RouteSwitch.Touch(p);
         Trust.Start(p);
-        if (!Trust.IsOpen(p) || !Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
+        bool sent = Trust.IsOpen(p) && Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text)));
+        e.Pending = !sent;
+        p.Add(e);          // in the chat first: what waits below looks for it there
+        if (!sent)
         {
-            e.Pending = true;
             // It hasn't accepted this PC yet: it's asked, and the message goes when it has.
             if (p.Control != null) Bg(() =>
             {
                 var said = "";
-                if (!Trust.AwaitOpen(p, "a message", () => e.Pending && Ui.Get(() => p.Events.Contains(e), false), say: s => { if (s != said) { said = s; p.Add(new InfoItem(s)); } }) && e.Pending) p.Add(new InfoItem($"{p.Name} said not now. The message waits here"));
+                if (!Trust.AwaitOpen(p, "a message", () => e.Pending && Ui.Get(() => p.Events.Contains(e), false), say: s => { if (s != said) { said = s; p.Add(new InfoItem(s)); } }) && e.Pending && Ui.Get(() => p.Events.Contains(e), false)) p.Add(new InfoItem($"{p.Name} said not now. The message waits here"));
                 else if (e.Pending) FlushTexts(p);
             }, "message-gate");
             // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
@@ -1007,7 +1009,6 @@ public static class Node
                 if (p.Control == null && !AwaitControl(p, 4_000) && !Beacon.SendMessages(p)) Sender.AutoConnect(p);
             }, "message-out");
         }
-        p.Add(e);
     }
 
     /// <summary>Deletes a message on this PC only (v0.2.0: only "Clear chat" affects both devices).</summary>
