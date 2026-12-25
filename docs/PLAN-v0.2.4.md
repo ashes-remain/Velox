@@ -153,7 +153,9 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
 - A 0.2.3 device doesn't know "with" and sends everything: said in the text.
 - **The top of the chat gets two buttons and ⋮ (user, 25 Dec 04:42-04:43): Auto · speed meter · ⋮.** The bin moves into ⋮, and the logs button he first asked for as well. Phone and PC.
-  - ⋮ from top to bottom: "Logs" with a small notepad (a sheet with lines, like Windows' Notepad) and its four choices directly below, not in a second menu (two taps, as with a button of its own) · "Ask before Dell AIO goes offline", a switch, with that PC's name (user, 04:46, about "Always use Wi-Fi Direct here": "Is it for that device or for what? I don't understand"). [Always] in the offer turns it off, here it's turned on again; shown only once [Always] was tapped (section 20) · "Forget this device" (section 10) · last, in red, the bin: "Clear chat", which asks as today.
+  - ⋮ from top to bottom: "Logs" with a small notepad (a sheet with lines, like Windows' Notepad) and its four choices directly below, not in a second menu (two taps, as with a button of its own) · "Clear preferences", below it small "Your choices and speeds with Dell AIO" · "Forget this device" (section 10) · last, in red, the bin: "Clear chat", which asks as today.
+  - **"Clear preferences" (user, 04:48: "it removes every choice that has been made between these two devices"), instead of a switch for "Always":** the picked route back to Auto, the "Always" answer, the speeds from tests and files, and marks like "failed lately", on both devices. It asks once. It keeps the chat, the acceptance of the device and the log files.
+  - Three steps, each clear by its name: Clear chat = messages and cards only (today it also forgets the speeds; that moves here) · Clear preferences = choices and speeds · Forget this device = all of that, and it has to ask to connect again.
   - The speed test's panel keeps its log menu.
   - Black glass with an ember edge, like every menu (section 16).
   - Before the public release only the Logs part goes, into Settings (LATER.md).
@@ -428,7 +430,7 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 
 **The offer's buttons (user, 03:54): [Always] [Only this file] [Stay on the router].** "Keep its internet" was confusing: it's a plain no, and the button says what happens.
 - "Wi-Fi Direct is about 5× faster. Dell AIO has no internet for about 30 seconds."
-- Always: remembered for this PC, changeable in ⋮. Only this file: asked again next time. Stay on the router: for this file, really the router (not the hotspot), asked again next time. A lasting no is what picking Router by hand already does.
+- Always: remembered for this PC until "Clear preferences" in ⋮ (section 8). Only this file: asked again next time. Stay on the router: for this file, really the router (not the hotspot), asked again next time. A lasting no is what picking Router by hand already does.
 
 **Under 30 MB/s on the router: no guessing (user, 03:43: "the Wi-Fi direct can never get any slower than that, unless that device or the connection itself is broken somehow").**
 - Router under 30 → Wi-Fi Direct, with or without a history: by itself if nobody loses the internet, else an offer. 30 to 50 → the rules with history or guess. 50 and more → the time saved.
