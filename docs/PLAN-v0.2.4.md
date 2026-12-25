@@ -591,12 +591,13 @@ Counted over every log he sent:
 - **What it takes away:** the Red Magic's hotspot that kept the P30 Pro off the router for 5 min 23 s after his pick had already changed (05:38:33-05:43:56), two links at once, "still on Wi-Fi Direct though both are on the router" (05:20-05:21), a PC left without internet. In section 20, most of "A link is open with another device" is no longer needed: B's link is gone before C's chat opens.
 - **What it doesn't:** the stuck file (22 A) and the phone that doesn't come home (22 B). **B has to be fixed first or together: this rule sends phones home far more often, and every time would leave the P30 Pro without Wi-Fi.**
 
-Details (Claude's proposal):
+**AGREED 25 Dec 05:55, this replaces the older way.** Details:
 - **Whose chat?** The device that made the link. The receiver often never opens the chat, and a PC may have it open all day.
 - A file on its way, sending or receiving, in either direction, also one waiting to go on: the link stays, and closes when it's done if the chat isn't open any more. A paused file doesn't hold it.
 - The file picker, the camera or "Open" from the chat isn't leaving it.
-- Another app in front or the screen off: closes after 1 minute, not at once (a quick look at a message shouldn't cost a new link). Velox's own home screen or another chat: at once.
+- **Only two things close it (user, 05:55): going to Velox's home screen, or into another device's chat** (also by tapping a notification from it). At once.
+- **Another app in front or the screen off isn't leaving: the link stays** (user, 05:55), with the 5 minutes as the net.
 - Chat left open and nothing sent: the 5 minutes stay as the net underneath.
 - A picked route stays picked; only the link goes, and the next file makes it again (1.5 to 8 s seen tonight).
 - Closing follows 22 B: the one who joined leaves first, then the host closes. "Home" is checked.
-- The same on the PC (chat closed, other chat, window minimised or in the tray).
+- The same on the PC: home or another chat closes it; minimised or in the tray doesn't.
