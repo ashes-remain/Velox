@@ -406,6 +406,14 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - **A low number can be the other partner's fault:** a phone tested only with a slow tablet looks slow itself. So a device's own number counts as its limit only from two different partners on; before that the 60 % guess is used if it's higher.
 - The number is the usual speed with its best partner (not one lucky peak), kept per direction (sending, receiving) and role (hosting, joining). With a PC the phone always hosts and the PC joins.
 
+**A link is already open (user, 03:55: "Go through the current link first and see how fast it goes"):**
+- The rule stays: Auto starts on the link that's open, whichever it is, and it gets the same 5 seconds. Its internet price is already paid, so staying asks nothing.
+- 50 MB/s or more: stay (2 / 5 min rule as above). 30 to 50: another route only if history or guess says it saves the time. New: today a slow Wi-Fi Direct or hotspot link is never questioned on Auto, only the router is.
+- Under 30 on Wi-Fi Direct or a hotspot: something is wrong with that link (2.4 GHz, two channels, distance). Home to the router first, then the normal rules from there.
+- Each route once per file, so it never goes round in circles.
+- A link Velox didn't make (joined by hand) is used, never closed by itself: there it's an offer.
+- After a test nothing should be left open; what is left was picked by hand or is waiting out its 5 minutes.
+
 **Going home first, in detail:**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
 - "The way it was found": devices that had no router in common don't wait for one. Then the new link is agreed on over Bluetooth, or over the old link before it closes.
