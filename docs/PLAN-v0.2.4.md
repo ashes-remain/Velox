@@ -152,9 +152,11 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 **How:** every line gets the other device's ID when it's written: from the thing being done (`AsyncLocal` on the PC, the coroutine's context on the phone), so ~400 log calls don't have to be changed one by one. Saved in the log file too. `log_req` carries "with": the asking device's ID, and the answer is already filtered on the other side.
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
 - A 0.2.3 device doesn't know "with" and sends everything: said in the text.
-- **A logs button at the top of the chat, next to the speed meter (user, 25 Dec 04:42):** a small notepad (a sheet with lines, like Windows' Notepad), phone and PC. One tap opens the same four choices as in the speed test's panel; those stay there as well. Same black glass menu.
-  - Room on the phone: with Auto, meter, notepad and bin, a long name ("Samsung SM-X916B") gets cut. Proposed, open: the bin goes into the chat's ⋮, where "Forget this device" (section 10) and "Always" (section 20) have to live anyway: Auto · meter · notepad · ⋮.
-  - Before the public release the button goes, and the logs move into Settings (LATER.md).
+- **The top of the chat gets two buttons and ⋮ (user, 25 Dec 04:42-04:43): Auto · speed meter · ⋮.** The bin moves into ⋮, and the logs button he first asked for as well. Phone and PC.
+  - ⋮ from top to bottom: "Logs" with a small notepad (a sheet with lines, like Windows' Notepad) and its four choices directly below, not in a second menu (two taps, as with a button of its own) · "Always use Wi-Fi Direct with this PC" (only once it was answered, section 20) · "Forget this device" (section 10) · last, in red, the bin: "Clear chat", which asks as today.
+  - The speed test's panel keeps its log menu.
+  - Black glass with an ember edge, like every menu (section 16).
+  - Before the public release only the Logs part goes, into Settings (LATER.md).
 
 ## 9. The battery in the logs (user, 24 Dec 08:20: "how am I going to send you the battery consumption?")
 **Already there since 0.2.2:** one `[battery]` line for every full hour on the phone, and a daily total. All hours so far are 0.2.2 on the Red Magic, screen mostly on, during tests: Velox about 6.0 of 307 mAh, 8.1 of 294, 17.8 of 456, 2.4 of 357 = roughly 1 to 4 % of what the phone used. Not measured yet: a night of doing nothing on 0.2.3.
