@@ -51,7 +51,13 @@ Proposed details:
 ## 4. The Bluetooth mark on the home screen (user, 25 Dec 14:58)
 "Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
 Bluetooth itself worked: with the Red Magic on another router, a message reached the P30 Pro over Bluetooth in 7.9 s, 5 s of them waiting for the tap on Accept.
-**Proposed, his answer is open:** a small blue Bluetooth sign beside the route badge whenever the device is heard over Bluetooth too. It says "still reachable if the router goes". No text. It must not flicker: with a connection the scan is on low power, so the sign stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
+**DECIDED (user, 25 Dec 15:01): the mark goes next to the green dot, not beside the badge.** Two places, two meanings:
+- **At the device's picture: how it's there.** Green dot = online. A small blue Bluetooth sign right beside the dot = its beacon is heard. No text.
+- **The badge on the right: what is in use.** Router, Wi-Fi Direct or Hotspot while connected. "Bluetooth" stands there only while Bluetooth really is the route: the two talk over it and nothing else connects them (messages going over Bluetooth).
+- Only a beacon heard, no connection: dot and Bluetooth sign, **no badge** (today the Bluetooth badge shows there). The line "Bluetooth · tap to connect" stays.
+- The badge appears with the first message over Bluetooth and goes when a real route connects, or a minute after the last one.
+- The sign must not flicker: with a connection the scan is on low power, so it stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
+- The same in "Send to" and in the PC's list, which shows a row of all ways today.
 
 ## 5. Seen in the same log
 - **New devices: passed on real phones.** Forgotten and accepted twice, once over the router (14:55:06) and once over Bluetooth with the two on different networks (14:56:24). First real proof of the locked Bluetooth talk between Android 16 and Android 10.
