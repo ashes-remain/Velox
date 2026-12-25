@@ -38,3 +38,12 @@ Proposed details:
 - **Step 1 (0.2.5):** tick boxes, Select all, router only. Try it with 2 devices, then with all of them; write down the speed of each and of all together, and whether any file stops.
 - **Step 2 (only if step 1 holds):** what step 1 showed: sharing out streams, the order, a slow device among fast ones.
 - **Step 3 (open, maybe never):** one hotspot or one Wi-Fi Direct group with several devices in it. Possible in principle: a hotspot takes several devices (Windows' own up to 8), a Wi-Fi Direct group can too, but how many differs per phone. Against it: Velox's links are built for a pair today (one link, one visit, one pick), every device has to join and some need a tap, some lose their internet, and all share the host's Wi-Fi. Worth it mainly where there's no router or a slow one.
+
+## 3. MUST FIX: Android 9 and 10 can't update from inside Velox (P30 Pro, 25 Dec 14:51)
+"Couldn't download it (it isn't signed with Velox's own key)" for the genuine 0.2.4. The published 0.2.2, 0.2.3 and 0.2.4 all have the same certificate (SHA-256 939362b9…).
+- **Cause (proven on virtual phones):** asked about an app *file* with `GET_SIGNING_CERTIFICATES` only, Android 9 and 10 give back nothing (`signingInfo=null`). Android 13 answers. Android 11 couldn't be checked. Velox took "no answer" for "wrong key".
+- **Fix:** ask with `GET_SIGNING_CERTIFICATES | GET_SIGNATURES`: the right certificate came back on 9, 10 and 13. `Logs.wrongWith` (one line), and `certs` falls back to `signatures`.
+- **Wording:** no answer and a wrong key are two things. "Couldn't download it" is wrong too: it was downloaded and matched GitHub's checksum. Say what failed, and offer [Open the page].
+- The same check runs before installing a Velox another phone sent, so that way fails on these phones too.
+- 0.2.3 **and 0.2.4** have it: Android 9/10 phones need the browser once more to get 0.2.5.
+- Add to the run-through: "Update now" on a virtual Android 10.
