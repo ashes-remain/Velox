@@ -44,6 +44,15 @@ Proposed details:
 - **Cause (proven on virtual phones):** asked about an app *file* with `GET_SIGNING_CERTIFICATES` only, Android 9 and 10 give back nothing (`signingInfo=null`). Android 13 answers. Android 11 couldn't be checked. Velox took "no answer" for "wrong key".
 - **Fix:** ask with `GET_SIGNING_CERTIFICATES | GET_SIGNATURES`: the right certificate came back on 9, 10 and 13. `Logs.wrongWith` (one line), and `certs` falls back to `signatures`.
 - **Wording:** no answer and a wrong key are two things. "Couldn't download it" is wrong too: it was downloaded and matched GitHub's checksum. Say what failed, and offer [Open the page].
-- The same check runs before installing a Velox another phone sent, so that way fails on these phones too.
-- 0.2.3 **and 0.2.4** have it: Android 9/10 phones need the browser once more to get 0.2.5.
+- **Corrected by the log of 25 Dec 14:53:** a Velox another phone *sends* works. The file is opened from the chat by hand, and nothing checks it there: the P30 Pro got it at 14:53:47 and started as 0.2.4 at 14:54:33. Only "Update now" and "Get it from …" run into the check.
+- 0.2.3 **and 0.2.4** have it: Android 9/10 phones get 0.2.5 from another phone or in the browser.
 - Add to the run-through: "Update now" on a virtual Android 10.
+
+## 4. The Bluetooth mark on the home screen (user, 25 Dec 14:58)
+"Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
+Bluetooth itself worked: with the Red Magic on another router, a message reached the P30 Pro over Bluetooth in 7.9 s, 5 s of them waiting for the tap on Accept.
+**Proposed, his answer is open:** a small blue Bluetooth sign beside the route badge whenever the device is heard over Bluetooth too. It says "still reachable if the router goes". No text. It must not flicker: with a connection the scan is on low power, so the sign stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
+
+## 5. Seen in the same log
+- **New devices: passed on real phones.** Forgotten and accepted twice, once over the router (14:55:06) and once over Bluetooth with the two on different networks (14:56:24). First real proof of the locked Bluetooth talk between Android 16 and Android 10.
+- **Late line:** the P30 Pro shows "Eyad RM11: Waiting for P30 Pro to accept · code 307 702" at 14:56:57, 28 s after it accepted. The Red Magic's own waiting line is mirrored to the other device when the two connect. Fix: that line isn't mirrored.
