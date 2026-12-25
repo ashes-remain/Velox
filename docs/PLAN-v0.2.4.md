@@ -343,12 +343,12 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 | Wi-Fi Direct, P30 Pro hosts | 66.9 | 64.2 |
 | Hotspot, Dell hosts | 50.9 | 29.1 |
 
-- **Real files:** P30 → Dell 1.56 GB at 66.3 MB/s and Dell → P30 2.23 GB at 61.5 MB/s over Wi-Fi Direct; P30 → Dell 1.67 GB at 52.5 MB/s over the hotspot. No file broke. User: "more impressive than I thought".
+- **Real files:** P30 → Dell 1.56 GB (the first 382 MB over the router, the rest at 66.3 MB/s) and Dell → P30 2.23 GB at 61.5 MB/s over Wi-Fi Direct; P30 → Dell 1.67 GB at 52.5 MB/s over the hotspot. No file broke. User: "more impressive than I thought".
 - Passed: the self-check on Android 10; hosting on the router's channel; the hotspot joined by Velox's own request in 7.7 and 8.3 s (no "Save this network?" page there). The message "join by hand" came at 5.2 s, just before it worked by itself: on Android 10 wait about 10 s first.
 - **MUST, proven: the Dell stayed without any network after Hotspot was picked while Wi-Fi Direct was open (03:15:30-03:16:13; the user put it back by hand).** `RouteSwitch.SetUp` closes the old link with `rejoinHome: false` ("a new one follows"), finds the phone gone, says "VOG-L29 isn't connected" after 0.15 s and stops there. It didn't wait, because the router address had last been seen over 10 s ago (`HasRouter`), as always after a minute on Wi-Fi Direct. Router picked at 03:15:46 didn't help: with no link open, `picked("router")` only says "Route: Router (chosen)".
   - Fix: for the hotspot the PC goes home first (it needs the router's internet to share anyway) and waits up to 15 s for the phone. Every setup that fails ends with a check: no link and no Wi-Fi → back to the home network. Picking Router always checks that the PC is on it.
   - Net under it: if Velox took the PC off its Wi-Fi and no link is open for 10 s, it goes home by itself, whatever went wrong.
-- **MUST, the user: "I thought that contradicts the whole auto rule."** 1.94 GB on Auto, Wi-Fi Direct measured at 66.9 half a minute before, and it went over the router at 12 MB/s for 34 s.
+- **MUST, the user: "I thought that contradicts the whole auto rule."** 1.56 GB on Auto, Wi-Fi Direct measured at 66.9 a minute before, and it went over the router at 12 MB/s for 34 s.
   - Why: the Dell has no cable, so Wi-Fi Direct costs it its internet, and for that Velox asks (agreed for v0.2.3). The rule worked; the question came far too late.
   - **Proven, my mistake: 23 s instead of about 6.** `Mover.auto` knows after about 6 s that it's a question. `MidSwitch.watch` sees "busy" at 8 s and then sleeps another 15 s.
   - Fix at least: with a record, ask at the very start, while the file already runs over the router.
