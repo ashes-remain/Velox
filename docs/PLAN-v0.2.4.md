@@ -372,7 +372,8 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 **The channel (user, 04:12: "Oh my god, here we are, the channel again"): a history counts only in the place it was made.** Every result keeps the network's name, the router's channel and the link's channel. Same network and same channel → known. Anything else → not wrong, just **not known yet**, so step 2 without a history. (Seen: Red Magic and S9 71.6 MB/s with both on 36, 55 / 48 with the link on 149.) Router results go stale after an hour, Wi-Fi Direct and hotspot after 7 days, as today.
 
 **A test before a really big file (user, 04:12, his number: from 5 GB):** "These two haven't been tested here yet. Test first (about 1.5 minutes)?" [Test first] [Just send]; only without a history.
-- Claude's doubt, open: All routes took 88-154 s tonight; 5 GB over Wi-Fi Direct at 67 MB/s takes 75 s. What the test can find on top is that the hotspot is faster (100 against 67): saves 25 s at 5 GB, 49 s at 10, 98 s at 20. Suggested: from 20 GB. Below that the file is the test.
+- Claude's doubt, open: All routes took 88-154 s tonight; 5 GB over Wi-Fi Direct at 67 MB/s takes 75 s. What the test can find on top is that the hotspot is faster (100 against 67): saves 25 s at 5 GB, 49 s at 10, 98 s at 20. Suggested: from 20 GB; with the shorter test of section 21 (about 1 min) from 15 GB. Below that the file is the test.
+- **A test Velox starts by itself before a file stays cancelled** (as in 0.2.3; asked by the user 04:27, Claude's advice): it holds the file up, against the golden rule, and the first file measures the same thing for free.
 
 **AGREED as a first version (user, 03:52: "that sounds like an initially good plan"; "let's try for 30 seconds and see how it works out").** In short:
 
