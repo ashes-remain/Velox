@@ -1,0 +1,42 @@
+name: Get
+on:
+  push:
+    branches: ['test/get']
+permissions:
+  contents: write
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p apk && gh release download v0.2.4-beta -p '*.apk' -D apk && ls -la apk
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - run: pip install opencv-python-headless
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          script: mkdir -p shots; python3 tools/get_and.py 2>&1 | tee shots/get_and.txt
+      - if: always()
+        run: |
+          git config user.name smoke; git config user.email smoke@local
+          git checkout --orphan shots-and; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-and
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh release download v0.2.4-beta -D out; Get-ChildItem out; Copy-Item (Get-ChildItem out/*.exe)[0] out/Velox.exe -ErrorAction SilentlyContinue
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - run: pip install pillow uiautomation opencv-python-headless
+      - run: mkdir shots; python tools/get_win.py > shots/get_win.txt 2>&1; Get-Content shots/get_win.txt
+        timeout-minutes: 8
+      - if: always()
+        shell: bash
+        run: |
+          git config user.name smoke; git config user.email smoke@local
+          git checkout --orphan shots-win; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-win
