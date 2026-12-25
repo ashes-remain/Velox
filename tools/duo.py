@@ -11,9 +11,9 @@ class Dev:
         except subprocess.TimeoutExpired: return ""
     def su(s, c, t=120): return s.sh("shell", c, t=t)
     def boot(s):
-        s.sh("wait-for-device", t=300)
-        for _ in range(150):
-            if s.su("getprop sys.boot_completed").strip() == "1": break
+        end = time.time() + 300
+        while s.su("getprop sys.boot_completed", t=10).strip() != "1":
+            if s.p.poll() is not None or time.time() > end: raise SystemExit(f"{s.n} never booted: " + open(f"shots/{s.n}_emu.txt").read()[-600:])
             time.sleep(2)
         s.sh("root"); time.sleep(4); s.sh("wait-for-device"); say(s.n, "booted; Wi-Fi:", s.su("cmd wifi status | head -4").strip().replace("\n", " | ")[:300]); say(s.n, re.findall(r"inet (\S+).* (\S+)", s.su("ip -4 addr")))
     def setup(s):
@@ -28,6 +28,8 @@ class Dev:
     def ui(s):
         for _ in range(3):
             s.su("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml"); x = s.su("cat /sdcard/u.xml")
+            if "responding" in x and 'text="Wait"' in x:
+                w = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); say(s.n, "emulator hung: Wait"); s.su(f"input tap {(int(w[1]) + int(w[3])) // 2} {(int(w[2]) + int(w[4])) // 2}"); time.sleep(3); continue
             if "<node" in x: return x
         return ""
     def find(s, t, exact=False):
