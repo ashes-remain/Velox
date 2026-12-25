@@ -1,0 +1,71 @@
+"""Two virtual phones, both with Velox: a whole visit."""
+import json, os, re, subprocess, time
+P = "com.ashesremain.velox"; T0 = time.time()
+def say(*a): print(f"[{time.time() - T0:5.0f}]", *a, flush=True)
+class Dev:
+    def __init__(s, avd, port, name):
+        s.n = avd; s.id = f"emulator-{port}"; s.name = name
+        s.p = subprocess.Popen(["emulator", "-avd", avd, "-port", str(port), "-no-window", "-gpu", "swiftshader_indirect", "-no-snapshot", "-no-audio", "-no-boot-anim", "-camera-back", "none", "-camera-front", "none", "-memory", "3072", "-cores", "2"], stdout=open(f"shots/{avd}_emu.txt", "w"), stderr=subprocess.STDOUT)
+    def sh(s, *a, t=120):
+        try: return subprocess.run(["adb", "-s", s.id, *a], capture_output=True, text=True, timeout=t).stdout
+        except subprocess.TimeoutExpired: return ""
+    def su(s, c, t=120): return s.sh("shell", c, t=t)
+    def boot(s):
+        s.sh("wait-for-device", t=300)
+        for _ in range(150):
+            if s.su("getprop sys.boot_completed").strip() == "1": break
+            time.sleep(2)
+        s.sh("root"); time.sleep(4); s.sh("wait-for-device"); say(s.n, "booted; Wi-Fi:", s.su("cmd wifi status | head -4").strip().replace("\n", " | ")[:300]); say(s.n, re.findall(r"inet (\S+).* (\S+)", s.su("ip -4 addr")))
+    def setup(s):
+        say(s.sh("install", "-r", "-g", "apk/app-release.apk", t=300).strip())
+        s.su(f"appops set {P} MANAGE_EXTERNAL_STORAGE allow; appops set {P} SYSTEM_ALERT_WINDOW allow; dumpsys deviceidle whitelist +{P}; settings put global hide_error_dialogs 1; svc power stayon true; settings put system screen_off_timeout 1800000; svc bluetooth enable")
+        for perm in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "NEARBY_WIFI_DEVICES", "POST_NOTIFICATIONS", "BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE"): s.su(f"pm grant {P} android.permission.{perm}")
+        d = f"/data/data/{P}"; uid = s.su(f"stat -c %u {d}").strip(); f = f"shots/{s.n}.xml"
+        open(f, "w").write(f'<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><boolean name="setup_done" value="true" /><string name="name">{s.name}</string></map>')
+        s.su(f"mkdir -p {d}/shared_prefs"); s.sh("push", f, f"{d}/shared_prefs/velox.xml"); os.remove(f); s.su(f"chown -R {uid}:{uid} {d}/shared_prefs; restorecon -R {d}; logcat -c; am start -n {P}/.MainActivity")
+    def shot(s, n):
+        open(f"shots/{n}_{s.n}.png", "wb").write(subprocess.run(["adb", "-s", s.id, "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
+    def ui(s):
+        for _ in range(3):
+            s.su("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml"); x = s.su("cat /sdcard/u.xml")
+            if "<node" in x: return x
+        return ""
+    def find(s, t, exact=False):
+        ms = re.findall(r'text="([^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s.ui()); ms = [m for m in ms if (m[0] == t if exact else t in m[0])]
+        if not ms: return None
+        m = ms[-1]; return (int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2
+    def tap(s, t, exact=False, tries=3):
+        for _ in range(tries):
+            p = s.find(t, exact)
+            if p: s.su(f"input tap {p[0]} {p[1]}"); say(s.n, "tap", t, p); time.sleep(1.5); return True
+            time.sleep(1.5)
+        say(s.n, "NOT THERE:", t); return False
+    def log(s): return s.su(f"cat /data/data/{P}/files/logs/*.log")
+    def waitlog(s, pat, sec, since=0):
+        end = time.time() + sec
+        while time.time() < end:
+            m = re.search(pat, s.log()[since:])
+            if m: return m.group(0)
+            time.sleep(1.5)
+        return None
+    def share(s, mb, name):
+        s.su(f"dd if=/dev/urandom of=/sdcard/Download/{name} bs=1m count={mb}", t=300); s.su("content call --uri content://media --method scan_volume --arg external_primary"); time.sleep(3)
+        i = re.search(r"_id=(\d+)", s.su(f"content query --uri content://media/external/file --projection _id:_display_name | grep {name}"))
+        s.su(f"am start -a android.intent.action.SEND -t application/octet-stream --eu android.intent.extra.STREAM content://media/external/file/{i[1]} --grant-read-uri-permission -n {P}/.MainActivity"); time.sleep(3)
+def step(t): say("=" * 6, t)
+os.makedirs("shots", exist_ok=True)
+a, b = Dev("a", 5554, "Alpha"), Dev("b", 5556, "Beta")
+try:
+    a.boot(); b.boot()
+    ipb = re.search(r"inet (10\.\S+|192\.\S+)/\d+.*wlan0", b.su("ip -4 addr show wlan0")); say("b's wlan0:", ipb and ipb[1]); say("ping a → b:", a.su(f"ping -c 2 -W 2 {ipb[1]}" if ipb else "echo no ip").strip()[-160:])
+    a.setup(); b.setup(); say("a sees b:", a.waitlog(r"heard Beta.*|.*Beta.*", 60)); time.sleep(15); a.shot("1"); b.shot("1"); say("listed:", a.find("Beta"), b.find("Alpha"))
+    step("small file, first contact"); n = len(a.log()); a.share(4, "small.bin"); a.shot("2"); a.tap("Beta"); a.shot("2b"); a.tap("Send", True); time.sleep(6); b.shot("3"); a.shot("3"); b.tap("Accept", True, 12); r = a.waitlog(r"Sent 1 file.*small.bin", 90, n); say("small:", r); a.shot("4"); b.shot("4")
+    step("big file, Wi-Fi Direct picked"); n = len(a.log()); a.share(500, "big.bin"); a.tap("Beta"); a.tap("Wi-Fi Direct"); a.shot("5"); a.tap("Send over"); time.sleep(12); a.shot("6"); b.shot("6"); r = a.waitlog(r"Sent 1 file.*big.bin", 240, n); say("big:", r); time.sleep(2); a.shot("7"); b.shot("7")
+    step("leaving the chat"); n = len(a.log()); a.su("input keyevent 4"); time.sleep(2); a.shot("8"); a.tap("Disconnect"); time.sleep(1); a.shot("9"); say("closed:", a.waitlog(r"closing .*|.*closed.*", 20, n)); say("home:", a.waitlog(r"both on the router.*", 25, n)); time.sleep(5); a.shot("10"); b.shot("10"); say(a.n, a.su("ip -4 addr").count("192.168.49."), "group addresses left", b.su("ip -4 addr").count("192.168.49."))
+    step("a second visit: Auto, big file"); n = len(a.log()); a.share(300, "auto.bin"); a.tap("Beta"); a.tap("Send", True); time.sleep(12); a.shot("11"); r = a.waitlog(r"Sent 1 file.*auto.bin", 240, n); say("auto:", r); a.shot("12"); b.shot("12")
+    step("cut in the middle"); n = len(a.log()); a.share(500, "cut.bin"); a.tap("Beta"); a.tap("Wi-Fi Direct"); a.tap("Send over"); say("up:", a.waitlog(r"Now on Wi-Fi Direct.*", 60, n)); time.sleep(3); b.su("svc wifi disable"); time.sleep(6); a.shot("13"); b.su("svc wifi enable"); r = a.waitlog(r"Sent 1 file.*cut.bin", 240, n); say("cut:", r); a.shot("14"); b.shot("14")
+    step("a stops dead (killed), then starts again"); a.su(f"am force-stop {P}"); n = len(a.log()); time.sleep(3); a.su(f"am start -n {P}/.MainActivity"); time.sleep(20); say(a.waitlog(r".*cleaning up from last time.*", 5, n)); a.shot("15"); b.shot("15")
+except Exception:
+    import traceback; traceback.print_exc()
+for d in (a, b):
+    open(f"shots/{d.n}_log.txt", "w").write(d.log()); open(f"shots/{d.n}_logcat.txt", "w").write(d.sh("logcat", "-d", "-t", "1500", "*:W")); say(d.n, "crash:", d.su(f"cat /data/data/{P}/files/crash*.txt") or "none"); d.p.kill()

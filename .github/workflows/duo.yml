@@ -1,0 +1,32 @@
+name: Duo
+on:
+  push:
+    branches: ['test/duo']
+permissions:
+  contents: write
+jobs:
+  duo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - run: cd android && gradle :app:assembleRelease --no-daemon -q && mkdir -p ../apk && cp app/build/outputs/apk/release/app-release.apk ../apk/
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; nproc; free -g
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
+          $ANDROID_HOME/emulator/emulator -version | head -2
+          for a in a b; do echo no | avdmanager create avd -n $a -k "system-images;android-35;google_apis;x86_64" -d pixel_5; done
+      - run: |
+          mkdir -p shots; export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          python3 tools/duo.py 2>&1 | tee shots/duo_out.txt
+      - if: always()
+        run: |
+          git config user.name smoke; git config user.email smoke@local
+          git checkout --orphan shots-duo; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-duo
