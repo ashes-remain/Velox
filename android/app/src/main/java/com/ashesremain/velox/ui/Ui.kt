@@ -1,5 +1,8 @@
 package com.ashesremain.velox.ui
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -145,6 +148,8 @@ fun VeloxUi(act: MainActivity) {
         var setup by remember { mutableStateOf(!act.setupDone()) }
         val qrOpen by QrPair.open.collectAsState()
         LaunchedEffect(qrOpen) { qrOpen?.let { go(Screen.Chat(it)); QrPair.open.value = null } }
+        val toHome by QrPair.goHome.collectAsState()
+        LaunchedEffect(toHome) { if (now() - toHome < 3000) { QrPair.goHome.value = 0L; Alerts.openChat = null; screen = Screen.Home } }
         val redirect by Beacon.redirect.collectAsState()
         LaunchedEffect(redirect) {
             val r = redirect ?: return@LaunchedEffect
@@ -1066,50 +1071,48 @@ fun Modifier.copyOnLongPress(text: String): Modifier = composed {
     })
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
-            // Long-press a word: just that word, with Android's handles and Copy bar. ⋮, or a tap on an empty place in the
-            // bubble: the menu for the whole message (v0.2.3). Long ones fold.
+            // Long-press a word: just that word, with Android's handles and Copy bar. A tap: the menu for a short message; a
+            // long one opens and closes with one tap anywhere on it (v0.2.4). ⋮ stands at the top right.
             var menu by remember(e) { mutableStateOf(false) }
             var expanded by remember(e) { mutableStateOf(false) }
-            val lines = remember(e) { e.text.count { it == '\n' } + 1 }
-            val long = lines > 10 || e.text.length > 900
-            val shown = if (!long || expanded) e.text else e.text.lineSequence().take(10).joinToString("\n").take(900).trimEnd() + " …"
+            val body = remember(e) { e.text.trimEnd() }
+            val lines = remember(e) { body.count { it == '\n' } + 1 }
+            // Folded only when that hides something worth it.
+            val long = lines >= 15 || body.length > 1200
+            val folded = remember(e) { body.lineSequence().take(10).joinToString("\n").take(900).trimEnd() }
+            val hidden = lines - folded.count { it == '\n' } - 1
             val ctx = androidx.compose.ui.platform.LocalContext.current
+            val top = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            val scope = rememberCoroutineScope()
+            fun fold() { expanded = !expanded; if (!expanded) scope.launch { delay(60); top.bringIntoView() } }
             Box {
                 Column(
                     Modifier.widthIn(max = 300.dp).glass(RoundedCornerShape(18.dp), mine = e.mine, dim = e.pending)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = true }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .then(if (long) Modifier else Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = true })
+                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)
                 ) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(shown, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
-                    }
-                    if (long) Text(if (expanded) "Show less" else "Show more ($lines lines)", color = if (e.mine) Color.White else Yellow, fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.size(26.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(1.dp).bringIntoViewRequester(top))
+                    Row {
+                        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f, fill = false).then(if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
+                            Text(if (!long || expanded) body else "$folded …", color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
+                        }
+                        Box(Modifier.size(30.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.MoreVert, "More", tint = if (e.mine) Color(0xFFFFD6D3) else TextLo, modifier = Modifier.size(17.dp))
+                            VMenu(menu, { menu = false }) {
+                                DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = { menu = false; copyText(ctx, e.text) })
+                                DropdownMenuItem(text = { Text("Delete (this device)", color = Red) }, onClick = { menu = false; Thread { Core.deleteText(p, e) }.start() })
+                            }
                         }
                     }
+                    if (long) Text(if (expanded) "Show less" else if (hidden > 0) "Show $hidden more line${if (hidden == 1) "" else "s"}" else "Show more", color = if (e.mine) Color.White else Yellow, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { fold() }.padding(top = 6.dp))
+                    Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-                // Beside the bubble's bottom, never on top of its words.
-                Box(Modifier.align(if (e.mine) Alignment.BottomStart else Alignment.BottomEnd)) { VMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = {
-                        menu = false
-                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox", e.text))
-                        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-                    })
-                    DropdownMenuItem(text = { Text("Delete (this device)", color = Red) }, onClick = {
-                        menu = false
-                        Thread { Core.deleteText(p, e) }.start()
-                    })
-                } }
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
@@ -1335,7 +1338,6 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     val running by SpeedState.running.collectAsState()
     val remote by SpeedState.remote.collectAsState()
     val result by SpeedState.result.collectAsState()
-    val endurance by SpeedState.endurance.collectAsState()
     val tk by Core.tick.collectAsState()
     val testWith = SpeedState.testingWith().also { tk.hashCode(); running.hashCode(); remote.hashCode() }   // v0.2.1: read live, not cached
     val mine = testWith == p.id
@@ -1370,32 +1372,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 else BigButton(if (other) "A test with another device is running" else "Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !other) { SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
-                    VMenu(more, { more = false }) {
-                        DropdownMenuItem(text = { Text("60 s endurance") }, enabled = !running, onClick = { more = false; SpeedState.runEndurance(p) })
-                        DropdownMenuItem(text = { Text("Copy debug log") }, onClick = {
-                            more = false
-                            val cm = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox log", Dbg.text()))
-                            android.widget.Toast.makeText(act, "Debug log copied: paste it to Claude", android.widget.Toast.LENGTH_SHORT).show()
-                        })
-                        DropdownMenuItem(text = { Text("Both logs: latest test") }, onClick = {
-                            more = false
-                            Thread {
-                                val f = Logs.collectBoth(p, latest = true)
-                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Latest test's logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
-                            }.start()
-                        })
-                        DropdownMenuItem(text = { Text("Both logs: everything") }, onClick = {
-                            more = false
-                            Thread {
-                                val f = Logs.collectBoth(p)
-                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Both logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
-                            }.start()
-                        })
-                        DropdownMenuItem(text = { Text("Export history") }, onClick = {
-                            more = false; val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
-                        })
-                    }
+                    VMenu(more, { more = false }) { LogItems(p) { more = false } }
                 }
             }
             if (here || there) {
@@ -1413,10 +1390,6 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
         ) {
             RouteChecklist(p, mine)
             result?.let { if (it.optString("peer") == p.name) ResultCard(it) }
-            if (endurance.isNotEmpty()) VCard {
-                Text("Endurance (MB/s, each second)", color = TextHi, fontWeight = FontWeight.SemiBold)
-                Text(endurance.joinToString("  ") { SpeedState.fmt(it / 8) }, color = TextLo, fontSize = 12.sp)
-            }
         }
         if (full) TimelineLog(p, Modifier.weight(1f))
     }
@@ -1985,7 +1958,8 @@ fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
             }
             if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(14.dp))
-            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.openWifi(ctx) }
+            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.byHand(); Routes.openWifi(ctx) }
+            Text("Saved already? Just tap it in the list.", color = Cream.copy(alpha = 0.8f), fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             BigButton(if (inTest) "Skip hotspot" else "Cancel", Surface2, Modifier.fillMaxWidth().height(48.dp)) { cancel() }
         }
@@ -2018,37 +1992,59 @@ fun ManualJoinBanner() {
     }
 }
 
-/** The red bin next to the route picker: Clear chat (on both devices; received files stay). Long-press says what it does. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** A sheet with lines, like Notepad's. */
+@Composable
+fun Notepad(size: Dp = 18.dp, tint: Color = Yellow) = Canvas(Modifier.size(size)) {
+    val w = this.size.width; val h = this.size.height; val s = Stroke(width = w * 0.09f)
+    drawRoundRect(tint, topLeft = Offset(w * 0.17f, h * 0.12f), size = androidx.compose.ui.geometry.Size(w * 0.66f, h * 0.8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = s)
+    for (x in listOf(0.34f, 0.5f, 0.66f)) drawLine(tint, Offset(w * x, h * 0.03f), Offset(w * x, h * 0.2f), w * 0.09f)
+    for (y in listOf(0.4f, 0.56f, 0.72f)) drawLine(tint, Offset(w * 0.32f, h * y), Offset(w * (if (y > 0.7f) 0.54f else 0.68f), h * y), w * 0.08f)
+}
+
+/** The one log menu (v0.2.4): the same four lines in the chat's ⋮ and in the speed test. */
+@Composable
+fun LogItems(p: Peer?, onClose: () -> Unit) {
+    val act = LocalContext.current as? MainActivity
+    for ((k, l) in Logs.KINDS) if (p != null || k == "hour" || k == "half") DropdownMenuItem(text = { Text(l, color = TextHi, fontSize = 14.5.sp) }, onClick = {
+        onClose()
+        Toast.makeText(act, "Collecting…", Toast.LENGTH_SHORT).show()
+        kotlin.concurrent.thread(isDaemon = true) {
+            val f = Logs.collect(k, p)
+            act?.runOnUiThread { Toast.makeText(act, if (f != null) "Saved and copied: ${f.name}" else "Couldn't collect the logs", Toast.LENGTH_LONG).show() }
+        }
+    })
+}
+
+/** ⋮ at the top of a chat (v0.2.4): logs, what was chosen and measured, forgetting the device, and in red the bin. */
 @Composable
 fun ChatMenu(p: Peer) {
-    var ask by remember { mutableStateOf(false) }
-    var speeds by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Surface1)
-            .combinedClickable(onClick = { speeds = false; ask = true },
-                onLongClick = { Toast.makeText(ctx, "Clear chat", Toast.LENGTH_SHORT).show() }),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Outlined.Delete, "Clear chat", tint = Red)
-    }
-    if (ask) AlertDialog(
-        onDismissRequest = { ask = false },
-        containerColor = Surface1,
-        title = { Text("Clear chat with ${p.name}?", color = TextHi) },
-        text = {
-            Column {
-                Text("Clears it on both devices. Files you received stay where they are. This can't be undone.", color = TextLo)
-                Row(Modifier.padding(top = 10.dp).clickable { speeds = !speeds }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = speeds, onCheckedChange = { speeds = it })
-                    Text("Also forget speed results with this device", color = TextHi, fontSize = 14.sp)
-                }
+    var open by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf("") }
+    Box {
+        RoundButton(Icons.Filled.MoreVert, "More") { open = true }
+        VMenu(open, { open = false }) {
+            @Composable fun line() = HorizontalDivider(color = EmberEdge.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))
+            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Notepad(); Spacer(Modifier.width(8.dp))
+                Text("Logs", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
-        },
-        confirmButton = { TextButton(onClick = { ask = false; val s = speeds; kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, s) } }) { Text("Clear", color = Red) } },
-        dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel", color = TextHi) } }
-    )
+            LogItems(p) { open = false }
+            line()
+            DropdownMenuItem(text = { Column { Text("Clear preferences", color = TextHi, fontSize = 14.5.sp); Text("Your choices and speeds with ${p.name}", color = Cream.copy(alpha = 0.75f), fontSize = 12.sp) } }, onClick = { open = false; ask = "prefs" })
+            DropdownMenuItem(text = { Text("Forget this device", color = TextHi, fontSize = 14.5.sp) }, onClick = { open = false; ask = "forget" })
+            line()
+            DropdownMenuItem(text = { Text("Clear chat", color = Red, fontSize = 14.5.sp) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Red) }, onClick = { open = false; ask = "chat" })
+        }
+    }
+    val close = { ask = "" }
+    when (ask) {
+        "chat" -> VAsk("Clear chat with ${p.name}?", "Clears it on both devices. Files you received stay where they are, and so do the speeds. This can't be undone.", "Keep it", "Clear chat", close,
+            { close(); kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, false) } }, close)
+        "prefs" -> VAsk("Clear preferences with ${p.name}?", "The picked and kept route, \"Always\" and the speeds from tests and files are forgotten on both devices. The chat stays.", "Keep them", "Clear preferences", close,
+            { close(); kotlin.concurrent.thread(isDaemon = true) { Visit.clearPrefs(p) } }, close)
+        "forget" -> VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect.", "Keep it", "Forget this device", close,
+            { close(); QrPair.goHome.value = now(); kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(400); Trust.forget(p) } }, close)
+    }
 }
 
 

@@ -150,18 +150,15 @@ private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color, a
 private fun TestMenu(e: ResultEvent, p: Peer) {
     var open by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
-    fun both(at: Long?) = kotlin.concurrent.thread(isDaemon = true) {
-        val (f, note) = if (at == null) Logs.collectBoth(p) to "" else Logs.collectTest(p, e)
+    fun both() = kotlin.concurrent.thread(isDaemon = true) {
+        val (f, note) = Logs.collectTest(p, e)
         android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(ctx, if (f != null) "Logs saved and copied${if (note.isNotEmpty()) " · $note" else ""}" else "Couldn't save the logs", Toast.LENGTH_LONG).show() }
     }
     Box {
         Box(Modifier.size(34.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.MoreVert, "More", tint = TextLo, modifier = Modifier.size(19.dp)) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             @Composable fun item(t: String, red: Boolean = false, f: () -> Unit) = DropdownMenuItem(text = { Text(t, color = if (red) Red else TextHi) }, onClick = { open = false; f() })
-            item("Both logs: this test") { both(e.time) }
-            item("Both logs: everything") { both(null) }
-            item("Copy this phone's log") { copyText(ctx, Dbg.text()) }
-            item("Export history") { val h = SpeedState.historyText(); (ctx as? MainActivity)?.shareText(if (h.isBlank()) "No results yet" else h) }
+            item("Both logs: this test") { both() }
             HorizontalDivider(color = Line)
             item("Copy result") { copyText(ctx, (listOf(e.title) + e.lines + listOf("", "Full log:") + e.log).joinToString("\n")) }
             item("Delete", red = true) { Core.remove(p, e) }

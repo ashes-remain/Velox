@@ -19,6 +19,8 @@ import kotlin.concurrent.thread
 object QrPair {
     /** A peer id to open the chat with after a successful scan. */
     val open = MutableStateFlow<String?>(null)
+    /** The open chat's device was forgotten: back to the home screen. */
+    val goHome = MutableStateFlow(0L)
     /** The code this phone is showing right now, or null. */
     val myCode = MutableStateFlow<String?>(null)
     val myStatus = MutableStateFlow("")

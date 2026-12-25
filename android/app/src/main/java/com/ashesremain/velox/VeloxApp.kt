@@ -143,8 +143,9 @@ class VeloxService : Service() {
                         val wantWifi = !searching && (why != null || com.ashesremain.velox.net.Quiet.busy() || Alerts.foreground)
                         val t = System.currentTimeMillis()
                         if (wantWifi) idleSince = 0L else if (idleSince == 0L) idleSince = t
-                        if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; log("Wi-Fi locks on: " + (why ?: if (Alerts.foreground) "on screen" else "a fast link is open")) }
+                        if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; com.ashesremain.velox.net.WifiLocks.held = true; log("Wi-Fi locks on: " + (why ?: if (Alerts.foreground) "on screen" else "a fast link is open")) }
                         else if (!wantWifi && wifiHeld && t - idleSince > 30_000) {
+                            com.ashesremain.velox.net.WifiLocks.held = false
                             try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}
                             wifiHeld = false; log("nothing going on: Wi-Fi locks off")
                         }
@@ -172,6 +173,7 @@ class VeloxService : Service() {
      * most), then the process.
      */
     private fun quit(why: String) {
+        try { com.ashesremain.velox.net.Battery.sofar() } catch (_: Throwable) {}
         com.ashesremain.velox.net.Dbg.log("service", why)
         getSharedPreferences("velox", MODE_PRIVATE).edit().putBoolean("quit", true).commit()
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}

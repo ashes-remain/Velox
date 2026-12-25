@@ -335,6 +335,14 @@ object Alerts {
     }
     fun wifiOffDone() { try { nm().cancel(ID_WIFI_OFF) } catch (_: Exception) {} }
 
+    /** Joined by hand, and Velox may not come to the front by itself here. */
+    fun joined() {
+        try {
+            val open = PendingIntent.getActivity(ctx, 11, Intent(ctx, com.ashesremain.velox.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm().notify(20, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox).setContentTitle("Connected").setContentText("Tap to go back to Velox")
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setSilent(true).setAutoCancel(true).setTimeoutAfter(20_000).setColor(YELLOW).setContentIntent(open).build())
+        } catch (_: SecurityException) {} catch (_: Exception) {}
+    }
     fun doneJoining() { try { nm().cancel(ID_JOIN) } catch (_: Exception) {} }
 
     private const val ID_ROUTE_ASK = 13

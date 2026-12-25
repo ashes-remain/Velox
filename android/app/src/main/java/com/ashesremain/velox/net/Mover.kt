@@ -96,7 +96,7 @@ object Mover {
         val auto = left >= SMALL && Core.ctx.prefs().getBoolean("auto_route", true)
         if (p.activeRoute != null && (pick == null || pick == p.activeRoute)) {
             PhoneSwitch.busy()
-            if (pick == null && auto) { job.settled = true; work(ev) { onLink(p, job) } }
+            if (pick == null && auto) { job.settled = true; work(p, ev) { onLink(p, job) } }
             return true
         }
         if (p.activeRoute != null && PhoneSwitch.sameRouter(p)) { closeLink(p); Core.awaitControl(p, 10_000) }
@@ -105,7 +105,7 @@ object Mover {
         if (pick == "router") {
             // Your pick: Velox only asks, quietly, and not at all when the route is kept for this device.
             job.settled = true
-            if (auto && !Visit.isKept(p)) work(ev) { look(p, job, mine = true) }
+            if (auto && !Visit.isKept(p)) work(p, ev) { look(p, job, mine = true) }
             return true
         }
         if (pick == null) {
@@ -117,13 +117,14 @@ object Mover {
         if (pick == "direct" && p.plat != "windows" && android.os.Build.VERSION.SDK_INT < 29) return true
         job.settled = true
         if (costsInternet(p, pick)) { busy += ev.xfer; try { picked(p, job, pick, left) } finally { busy -= ev.xfer } }   // it has to leave the router: the tries come first
-        else work(ev) { picked(p, job, pick, left) }
+        else work(p, ev) { picked(p, job, pick, left) }
         return true
     }
 
-    private fun work(ev: TransferEvent, f: () -> Unit) {
+    private fun work(p: Peer, ev: TransferEvent, f: () -> Unit) {
         busy += ev.xfer
         thread(isDaemon = true, name = "velox-mover-${ev.xfer.take(4)}") {
+            Dbg.with(p)
             try { f() } catch (e: Throwable) { Dbg.log("mover", android.util.Log.getStackTraceString(e).take(2000)) } finally { busy -= ev.xfer }
         }
     }
@@ -194,7 +195,7 @@ object Mover {
     private fun auto(p: Peer, job: OutgoingJob, left: Long) {
         val ev = job.ev
         if (left >= Auto.TEST_FIRST && Auto.know(p, "direct", true) <= 0 && Auto.know(p, "hotspot", true) <= 0) {
-            work(ev) {
+            work(p, ev) {
                 free(ev) {
                     if (MidSwitch.ask(p, ev, "These two haven't been tested here yet. Test first (about 1 minute)?", listOf("test" to "Test first", "no" to "Just send"), 20_000) == "test") testFirst(p, ev)
                 }
@@ -206,16 +207,16 @@ object Mover {
         if (v > 0 && w != null && w.known) {
             when (weigh(p, ev, v, w, left, free = !w.cost, how = "known")) {
                 "go" -> { first(p, job, w, v); return }
-                "ask" -> { work(ev) { free(ev) { offer(p, job, w, v) } }; return }
+                "ask" -> { work(p, ev) { free(ev) { offer(p, job, w, v) } }; return }
             }
         }
-        work(ev) { look(p, job) }
+        work(p, ev) { look(p, job) }
     }
 
     /** The fast link first, and the whole file over it. Not ready after 5 s: the router carries the file meanwhile. */
     private fun first(p: Peer, job: OutgoingJob, w: Auto.Way, v: Double) {
         val ev = job.ev; val ready = java.util.concurrent.CountDownLatch(1)
-        work(ev) { try { go(p, job, w, v) { ready.countDown() } } finally { ready.countDown() } }
+        work(p, ev) { try { go(p, job, w, v) { ready.countDown() } } finally { ready.countDown() } }
         // A PC that has to leave the router can't carry the file over it at the same time.
         ready.await(if (costsInternet(p, w.route)) 60_000L else Auto.READY_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         if (ready.count > 0) Dbg.log("auto", "${ev.title}: ${Proto.routeLabel(w.route)} isn't ready after 5 s: starting over the router meanwhile")
@@ -322,18 +323,13 @@ object Mover {
         }
         val stay = "no" to if (ev.route == "router" || ev.route.isEmpty()) "Stay on the router" else "Stay"
         val opts = if (!mine && w.route == "direct" && costsInternet(p, "direct")) listOf("always" to "Always", "one" to "Only this file", stay) else listOf("one" to "Switch", stay)
+        if (mine && (v >= Auto.FINE || p.stayPicked)) return
         val key = MidSwitch.ask(p, ev, (if (mine) "The router does ${Auto.mb(v)} MB/s here. " else "") + "$label is $fast.$price", opts)
         if (key.isEmpty()) return
-        if (key == "no") { note(p, ev, ""); return }
+        if (key == "no") { note(p, ev, ""); if (mine) p.stayPicked = true; return }       // not asked again in this visit
         if (key == "always") Auto.setAlways(p, true)
-        val pick = p.manualRoute
+        if (mine) { PhoneSwitch.setManual(p, w.route); return }       // as if you had picked it yourself now
         yes(p, ev, w.route)
-        // Picked by hand stays picked: when this file is over, back to it.
-        if (pick != null) thread(isDaemon = true, name = "velox-moved-one") {
-            while (!ev.finished) Thread.sleep(1000)
-            Thread.sleep(3000)
-            if (p.manualRoute == pick && p.activeRoute == w.route && liveWith(p).isEmpty()) { Dbg.log("auto", "back to ${Proto.routeLabel(pick)}: only that file was moved"); PhoneSwitch.setManual(p, pick) }
-        }
     }
 
     /** "Test first": the file waits (it asked for it), the test runs, and the file goes on with what was learned. */
@@ -437,7 +433,7 @@ object Mover {
             a == "skip" -> { ev.skipSetup = true; note(p, ev, "Skipped · sending over the router"); Budget.stopRun(ev.setupRun); if (p.plat == "windows") Core.send(p, Proto.obj("t" to "route_skip")); Routes.skipJoin() }
             a == "test" -> { ev.moveAct = ""; ev.moveNote = ev.moveNote.substringBeforeLast('\n', ""); Core.tick.value = now(); SpeedState.startTest(p, "all") }
             a == "back" -> { note(p, ev, "Moving to the router…"); PhoneSwitch.setManual(p, "router"); note(p, ev, "On the router (your pick)") }
-            a.startsWith("again:") -> { val r = a.substringAfter(':'); val job = Sender.jobOf(ev.xfer) ?: return; if (!busy(ev.xfer)) work(ev) { picked(p, job, r, (ev.total - ev.shown()).coerceAtLeast(0)) } }
+            a.startsWith("again:") -> { val r = a.substringAfter(':'); val job = Sender.jobOf(ev.xfer) ?: return; if (!busy(ev.xfer)) work(p, ev) { picked(p, job, r, (ev.total - ev.shown()).coerceAtLeast(0)) } }
         }
     }
 
@@ -445,8 +441,8 @@ object Mover {
     fun yes(p: Peer, ev: TransferEvent, route: String) {
         val job = Sender.jobOf(ev.xfer) ?: return
         val left = (ev.total - ev.shown()).coerceAtLeast(0)
-        if (!costsInternet(p, route)) work(ev) { picked(p, job, route, left, move = true) }
-        else work(ev) { pausing(p, job, route, Pace.avg(ev, 10_000), byItself = false) }
+        if (!costsInternet(p, route)) work(p, ev) { picked(p, job, route, left, move = true) }
+        else work(p, ev) { pausing(p, job, route, Pace.avg(ev, 10_000), byItself = false) }
     }
 
     /** A device has to leave the router for [route]: the file waits a few seconds, then goes on there (or on the router). */

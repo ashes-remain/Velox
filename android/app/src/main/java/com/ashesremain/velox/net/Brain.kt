@@ -204,7 +204,7 @@ object Prep {
         val rf = Platform.linkInfo().optInt("freq")
         val keeps = if (prefs().contains("hs_keeps")) (if (prefs().getBoolean("hs_keeps", false)) 1 else 0) else -1
         return JSONObject().put("prep", state).put("rf", rf).put("dRouter", canHostOnRouter(rf)).put("dFreq", prefs().getInt("cd_any", 0))
-            .put("hsBand", hsBand()).put("tdls", if (Tdls.supported()) 1 else 0).put("keeps", keeps).put("sdk", Build.VERSION.SDK_INT)
+            .put("hsBand", hsBand()).put("tdls", if (Tdls.supported()) 1 else 0).put("keeps", keeps).put("p2pKeeps", prefs().getInt("p2p_keeps", -1)).put("sdk", Build.VERSION.SDK_INT)
     }
 
     fun announce() {
@@ -223,7 +223,7 @@ object Prep {
         val rf = c.optInt("rf")
         val d = when (c.optInt("dRouter", -1)) { 1 -> "hosts Wi-Fi Direct on the router's channel ${chanOf(rf)}"; 0 -> "can't host on the router's channel ${chanOf(rf)}"; else -> "Wi-Fi Direct on this channel not checked" }
         val h = c.optString("hsBand").let { if (it.isEmpty()) "hotspot band unknown" else "hotspot on $it GHz" }
-        val k = when (c.optInt("keeps", -1)) { 1 -> "keeps Wi-Fi while hosting"; 0 -> "loses Wi-Fi while hosting"; else -> "" }
+        val k = listOf(when (c.optInt("p2pKeeps", -1)) { 1 -> "keeps Wi-Fi while hosting Wi-Fi Direct"; 0 -> "loses Wi-Fi while hosting Wi-Fi Direct"; else -> "" }, when (c.optInt("keeps", -1)) { 1 -> "keeps Wi-Fi with its hotspot on"; 0 -> "loses Wi-Fi with its hotspot on"; else -> "" }).filter { it.isNotEmpty() }.joinToString(" · ")
         return listOf(d, h, k).filter { it.isNotEmpty() }.joinToString(" · ") + if (c.optString("prep") == "running") " · still checking" else ""
     }
 
@@ -474,6 +474,7 @@ object SharedAsk {
 /** Wi-Fi and Bluetooth: is it on, and Android's own one-tap prompts, shown just in time. */
 object Radios {
     private fun wm() = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    fun locationOn(): Boolean = try { androidx.core.location.LocationManagerCompat.isLocationEnabled(Core.ctx.getSystemService(Context.LOCATION_SERVICE) as android.location.LocationManager) } catch (_: Exception) { true }
     fun wifiOn(): Boolean = try { wm().isWifiEnabled } catch (_: Exception) { true }
 
     fun btOn(): Boolean = try {
@@ -632,6 +633,7 @@ object Battery {
     private const val MA_AWAKE = 50.0        // while Velox keeps the CPU awake
     private var from = 0L; private var last = 0L
     private var checks0 = 0; private var beaconMs = 0L; private var awake0 = 0L; private var offMs = 0L
+    private var fileMs = 0L; private var lockMs = 0L
     private var charge0 = 0; private var pct0 = 0; private var charged = false
 
     private fun day(t: Long = now()) = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(t))
@@ -641,7 +643,7 @@ object Battery {
     private fun charging() = try { bm().isCharging } catch (_: Exception) { false }
 
     private fun begin() {
-        from = now(); last = from; checks0 = checks.get(); beaconMs = 0; awake0 = Quiet.awakeToday(); offMs = 0
+        from = now(); last = from; checks0 = checks.get(); beaconMs = 0; awake0 = Quiet.awakeToday(); offMs = 0; fileMs = 0; lockMs = 0
         charge0 = charge(); pct0 = pct(); charged = charging()
     }
 
@@ -653,6 +655,8 @@ object Battery {
         if (Beacon.running()) beaconMs += dt
         if (!Routes.screenOn()) offMs += dt
         if (charging()) charged = true
+        if (Core.activeBulk.get() > 0) fileMs += dt
+        if (WifiLocks.held) lockMs += dt
         if (t - from >= 3_600_000L) { hour(); begin() }
     }
 
@@ -669,7 +673,7 @@ object Battery {
             else -> "phone went from $pct0 % to $p1 % (no battery counter on this phone)"
         }
         val mins = (now() - from) / 60_000
-        Dbg.log("battery", "last ${if (mins in 58..65) "hour" else "$mins min"}: $n checks, beacon on ${beaconMs / 60_000} min, CPU awake ${awake / 60_000} min · Velox's share about ${"%.1f".format(mine)} mAh (estimate) · $phone · screen off ${offMs / 60_000} min")
+        Dbg.log("battery", "last ${if (mins in 58..65) "hour" else "$mins min"}: $n checks, beacon on ${beaconMs / 60_000} min, CPU awake ${awake / 60_000} min · files ${fileMs / 60_000} min, Wi-Fi lock ${lockMs / 60_000} min · Velox's share about ${"%.1f".format(mine)} mAh (estimate, without files) · $phone · screen off ${offMs / 60_000} min")
         val pr = prefs(); val d = day(from); val k = "bat_$d"
         if (!pr.contains(k)) {
             // A new day: yesterday's total goes in the log, and older ones are dropped.
@@ -680,6 +684,14 @@ object Battery {
         o.put("checks", o.optInt("checks") + n); o.put("beacon", o.optLong("beacon") + beaconMs); o.put("awake", o.optLong("awake") + awake)
         if (!charged && charge0 > 0 && c1 in 1..charge0) { o.put("phone", o.optInt("phone") + (charge0 - c1) / 1000); o.put("phoneH", o.optInt("phoneH") + 1) }
         pr.edit().putString(k, o.toString()).apply()
+    }
+    /** A log is being copied, or Velox closes: the hour that's running is written down too, as far as it is. */
+    fun sofar() { if (from > 0 && now() - from > 5 * 60_000L) { tick(); if (now() - from > 5 * 60_000L) { hour(); begin() } } }
+    /** For "last 12 hours": one row per hour, and the sum of the ones that weren't charging. */
+    fun table(l: List<String>): String {
+        val rows = l.filter { it.contains("[battery] last ") }.map { Dbg.plain(it).replace(" [battery] last ", "  ") }; if (rows.isEmpty()) return ""
+        fun sum(re: String) = rows.filter { !it.contains("charging") }.sumOf { Regex(re).find(it)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
+        return "\nBattery, hour by hour:\n" + rows.joinToString("\n") + "\nNot charging: Velox about ${"%.1f".format(sum("share about ([0-9.,]+) mAh"))} of ${"%.0f".format(sum("phone used ([0-9]+) mAh"))} mAh (estimate, without files)\n"
     }
     private fun load(k: String) = try { JSONObject(prefs().getString(k, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     private fun text(k: String): String {
@@ -698,6 +710,8 @@ object Battery {
 object WifiLocks {
     /** Set by the service: lets go of Velox's Wi-Fi locks at once. */
     @Volatile var release: (() -> Unit)? = null
+    /** The service holds them right now. */
+    @Volatile var held = false
     private val searching = java.util.concurrent.atomic.AtomicInteger()
     /** Someone is looking for a network: no Wi-Fi lock now (it makes Android scan less while Velox is on screen). */
     val off get() = searching.get() > 0

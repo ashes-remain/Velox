@@ -781,7 +781,7 @@ object PhoneSwitch {
     fun setManual(p: Peer, route: String) {
         if (testBusy(p)) return
         val no = pickNo.incrementAndGet()
-        p.pickMine = true
+        Dbg.with(p); p.pickMine = true
         if (route != "auto" && p.control != null && p.control?.gate != "open") {
             p.switching = "Waiting for ${p.name} to accept…"; Core.publish()
             val ok = Trust.awaitOpen(p, "a route change", { pickNo.get() == no }, 120_000) { p.switching = it; Core.publish() }

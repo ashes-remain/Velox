@@ -218,6 +218,14 @@ class Peer(val id: String) {
     @Volatile var card: JSONObject? = null
     /** Its best speeds with anybody (see [Auto.card]). */
     @Volatile var auto: JSONObject? = null
+    /** "Stay on the router" was answered: not asked again until the next visit. */
+    @Volatile var stayPicked = false
+    /** Calls to it that failed in a row, when that was said last, and when the router was found to be stuck. */
+    @Volatile var dialFails = 0
+    @Volatile var dialSaid = 0L
+    @Volatile var stuckAt = 0L
+    /** The last test lines sent, for after a reconnect: one written into a dying connection counts as sent. */
+    val sentLines = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, String>>()
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
     @Volatile var unreadStopped = false
     /** Notes that happened while the other device was away: sent when it's back. */
@@ -411,7 +419,7 @@ object Core {
         try { Trust.atStart() } catch (e: Throwable) { Dbg.log("trust", e.toString()) }
         Prep.onStart()
         publish()
-        Platform.watchWifi()
+        Platform.watchWifi(); Platform.watchSwitches()
         Quiet.start()
         // Wi-Fi Direct connects and drops are announced by Android: notice a group that ended.
         try {
@@ -486,7 +494,7 @@ object Core {
     }
 
     /** Whether this side should dial now. Normally the lower id dials; after 5 s stuck, either side does. */
-    fun shouldDial(p: Peer) = p.control == null && !Trust.blocked(p) && !p.dialing && (myId < p.id || now() - p.lostAt > 5000) && !Quiet.quiet
+    fun shouldDial(p: Peer) = p.control == null && (p.dialFails < 6 || now() - p.dialSaid > 60_000 || p.routeIp != null || p.queue.isNotEmpty()) && !Trust.blocked(p) && !p.dialing && (myId < p.id || now() - p.lostAt > 5000) && !Quiet.quiet
 
     /** Tells each connected device the pair's route state when it changed (both devices always show the same). */
     private fun shareStates() {
@@ -718,6 +726,7 @@ object Core {
         p.addrs[r] = ip
         p.seen[r] = now()
         p.lastSeen = now()
+        if (!wasOnline) Dbg.log("net", "heard ${p.name} at $ip")
         if (!wasOnline || peers.value.none { it.id == id }) publish()
         if (shouldDial(p)) p.ip?.let { dial(p, it) }
     }
@@ -727,17 +736,40 @@ object Core {
         p.dialing = true
         thread(isDaemon = true) {
             try {
-                val f = if (ip == p.routeIp) p.factory() else SocketFactory.getDefault()
+                // A router address goes out over the Wi-Fi network that has it, never over mobile data (v0.2.4).
+                val f = if (ip == p.routeIp) p.factory() else myIpBeside(ip)?.let { Routes.factoryOf(it) } ?: SocketFactory.getDefault()
                 val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
+                p.dialFails = 0
                 val cc = ControlConn(c, outgoing = true)
                 cc.send(hello(cc))
                 p.dialing = false
                 cc.loop()
             } catch (e: Exception) {
-                p.dialing = false
+                p.dialing = false; callFailed(p, ip, e)
             }
         }
     }
+    private fun myIpBeside(ip: String): String? = Home.addresses().firstOrNull { Proto.net(it) == Proto.net(ip) }
+
+    /**
+     * Heard, but it can't be reached (v0.2.4): the router passes one device's broadcasts to the other and nothing else
+     * (seen 24 Dec: only its restart helped). Said once, in plain words, and the other side is asked over Bluetooth to call
+     * instead: one direction is enough.
+     */
+    private fun callFailed(p: Peer, ip: String, e: Exception) {
+        val t = now(); p.dialFails++
+        if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed (${p.dialFails}×): ${e.message}") }
+        if (Proto.routeOf(ip) != "router" || p.dialFails < 3 || p.control != null || t - (p.seen["router"] ?: 0L) > 8_000 || !Home.onRouter()) return
+        if (t - p.stuckAt < 300_000) return
+        p.stuckAt = t
+        if (p.btNearby && Trust.accepted(p)) thread(isDaemon = true) {
+            val mine = Home.addresses().firstOrNull() ?: return@thread
+            Beacon.askToCall(p, mine)
+            Thread.sleep(6_000)
+            if (p.control == null && Home.onRouter() && now() - (p.seen["router"] ?: 0L) < 10_000) stuck(p)
+        } else stuck(p)
+    }
+    private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."))
 
     /** Delivers one message on a short-lived connection (used during the route race). */
     /**
@@ -764,7 +796,7 @@ object Core {
         thread(isDaemon = true) { Thread.sleep(6000); mirrorOut.execute { if (p.pendingLines.isEmpty()) send(p, j) } }
     }
     private fun queued(p: Peer, j: JSONObject) {
-        if (p.pendingLines.isEmpty() && send(p, j)) return
+        if (p.pendingLines.isEmpty() && send(p, j)) { if (j.has("no")) { p.sentLines.addLast(now() to j.toString()); while (p.sentLines.size > 10) p.sentLines.pollFirst() }; return }
         p.pendingLines.add(j.put("late", true).toString()); while (p.pendingLines.size > 300) p.pendingLines.poll()
     }
     private val gotMids = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -830,6 +862,7 @@ object Core {
     // ---------------- who's there ----------------
     /** The other device is who it says: it's judged, and the connection becomes the one with it. */
     private fun greeted(cc: ControlConn, p: Peer) {
+        Dbg.with(p)          // everything this connection does is about that device
         Trust.judge(cc, p)
         if (cc.isClosed) return
         // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
@@ -897,6 +930,8 @@ object Core {
             // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
             try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
             Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+            // The last lines may have gone into a connection that was just dying: once more, the numbers sort out doubles.
+            for ((at, l) in p.sentLines.toList()) if (now() - at < 60_000) cc.send(JSONObject(l).put("late", true))
             // Catch up: the test log first (in order), then notes, then the current route state.
             while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, try { JSONObject(l) } catch (_: Exception) { Proto.obj("t" to "test_line", "text" to l) })) break; p.pendingLines.poll() }
             while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
@@ -1029,15 +1064,12 @@ object Core {
             "xfer_streams" -> Receiver.setStreams(j.optString("xfer"), j.optInt("n"))
             "race_result" -> SpeedState.onRaceResult(p, j)
             "results_table" -> SpeedState.onTable(p, j)
-            "log_req" -> thread(isDaemon = true) {
-                cc.send(Proto.obj("t" to "log_resp", "text" to Dbg.text()))
-                // v0.2.0: "Collect both logs" saves a copy on each device, so an offline one can send its part later.
-                if (j.optBoolean("save", true)) Logs.saveOwn(p)
-            }
+            "log_req" -> thread(isDaemon = true) { Logs.answer(cc, p, j) }
             "log_resp" -> pending["log:" + p.id]?.complete(j)
             "clean_done" -> pending["clean:" + p.id]?.complete(j)
             "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
             "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
+            "clear_prefs" -> thread(isDaemon = true) { Visit.clearPrefs(p, fromPeer = true) }
             "clear_chat" -> thread(isDaemon = true) { clearChat(p, j.optBoolean("speeds"), fromPeer = true) }
             "apk_req" -> thread(isDaemon = true) { askToUpdate(p) }
             "update_please" -> {

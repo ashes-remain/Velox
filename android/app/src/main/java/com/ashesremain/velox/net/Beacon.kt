@@ -299,7 +299,7 @@ object Beacon {
             return
         }
         if (!s.open) { s.answer(JSONObject().put("s", "no")); return }
-        val p = Core.peerFor(s.id)
+        val p = Core.peerFor(s.id); Dbg.with(p)
         when (op) {
             // The PC started its hotspot and sent its name and password: just join it.
             "join" -> { s.answer(JSONObject().put("s", "ok")); thread(isDaemon = true) { joinPcHotspot(p, j.optString("ssid"), j.optString("pass"), "192.168.137.1", "", "") } }
@@ -308,6 +308,8 @@ object Beacon {
                 thread(isDaemon = true) { Routes.hostP2p(wpa2 = j.optBoolean("wpa2")) { a -> if (a.optString("t") == "p2p_ready") { a.put("id", Core.myId); a.put("name", Core.myName) }; s.answer(a) } }
             }
             "end" -> thread(isDaemon = true) { Routes.removeP2p() }
+            // It hears this phone but can't reach it: this phone calls instead.
+            "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) } }
             // A message, in pieces.
             "msg" -> {
                 val id = j.optString("id"); val of = j.optInt("of"); if (of !in 1..2000) return
@@ -567,6 +569,9 @@ object Beacon {
             true
         } catch (e: Exception) { Dbg.log("bt", "messages to ${p.name} over Bluetooth: ${e.message}"); false }
     }
+
+    /** "I hear you, but I can't reach you: call me at [ip]." */
+    fun askToCall(p: Peer, ip: String) { try { talk(p, "calling back").use { it.ask(JSONObject().put("op", "call").put("ip", ip)); Thread.sleep(500) } } catch (e: Exception) { Dbg.log("bt", "asking ${p.name} to call: ${e.message}") } }
 
     /** Tells the other phone (over Bluetooth) to close the group it made for us. */
     fun endPhoneGroup(p: Peer) { try { talk(p, "closing the link").use { it.ask(JSONObject().put("op", "end")) } } catch (_: Exception) {} }

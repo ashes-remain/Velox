@@ -32,8 +32,19 @@ object Visit {
 
     /** A chat is opened: the visit starts on the kept route, or on Auto. */
     fun entered(p: Peer) {
-        val k = kept(p)
+        val k = kept(p); p.stayPicked = false
         if (p.activeRoute == null && p.manualRoute != k && Mover.liveWith(p).isEmpty()) { p.manualRoute = k; Core.publish() }
+    }
+
+    /** "Clear preferences": every choice between the two, and the speeds they were based on, on both devices. The chat stays. */
+    fun clearPrefs(p: Peer, fromPeer: Boolean = false) {
+        keep(p, null, tell = false); Auto.forget(p); PhoneSwitch.forget(p); Mover.forget(p)
+        SpeedState.tables.value = SpeedState.tables.value - p.id
+        if (p.manualRoute != null) p.manualRoute = null
+        p.stayPicked = false
+        if (!fromPeer) Core.sendAny(p, Proto.obj("t" to "clear_prefs"))
+        p.add(InfoEvent(if (fromPeer) "${p.name} cleared the preferences between you" else "Preferences cleared: the next file starts on Auto, with nothing known", remote = fromPeer))
+        Core.publish()
     }
 
     // ---------------- leaving ----------------

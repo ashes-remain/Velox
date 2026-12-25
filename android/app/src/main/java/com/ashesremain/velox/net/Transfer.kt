@@ -251,6 +251,7 @@ object Sender {
         synchronized(p) {
             if (p.worker?.isAlive != true) {
                 p.worker = thread(name = "velox-send-${p.id.take(6)}", isDaemon = true) {
+                    Dbg.with(p)
                     while (true) {
                         val job = p.queue.poll(60, TimeUnit.SECONDS) ?: break
                         try { if (!job.ev.finished) run(p, job) } catch (e: Throwable) {
@@ -289,7 +290,7 @@ object Sender {
         Prep.waitReady(p, ev)
         // Offer / wait loop
         var reply: JSONObject
-        var radiosAsked = false
+        var radiosAsked = false; var byBt = false
         var silent = 0
         while (true) {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
@@ -304,7 +305,7 @@ object Sender {
                     if (!p.btNearby && !Radios.btOn()) { ev.status = "Bluetooth is off: allow it to find ${p.name}"; Radios.needBt(20_000) }
                 }
                 if (!tried && p.btNearby && Visit.busyWith(p) == null) {
-                    tried = true
+                    tried = true; byBt = true
                     ev.status = "Connecting over Bluetooth…"
                     thread(isDaemon = true) { autoConnect(p) }
                 } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = Visit.busyWith(p)?.takeIf { !Home.onRouter() }?.let { "Waiting: ${it.name} still has a file on its way" } ?: if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
@@ -405,6 +406,9 @@ object Sender {
         ev.route = p.route
         ev.how = howText(p, ev.route)
         Hop.log(p)
+        // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
+        if (p.manualRoute != null && p.manualRoute != ev.route && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
+        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${Proto.routeLabel(ev.route)}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)
         if (ev.route == "router") Tdls.checkFar(p, ev)

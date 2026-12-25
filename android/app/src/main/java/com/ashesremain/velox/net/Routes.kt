@@ -239,6 +239,8 @@ object Routes {
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
                 val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked, "sec" to if (canChooseSecurity() && !wpa2) "mix" else "wpa2")
                 mine = j
+                // Does this phone keep its router while it hosts? Asked of Android's own state, not of the hotspot check.
+                if (Home.onRouter()) kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(3000); if (hosting) Core.ctx.prefs().edit().putInt("p2p_keeps", if (Home.onRouter()) 1 else 0).apply() }
                 out(JSONObject(j.toString()))
                 watchIdle(m, c)
                 return
@@ -606,7 +608,8 @@ object Routes {
 
     /** The channel (MHz) of this phone's own Wi-Fi network, the one with a router: never the side link Velox joined. */
     fun routerFreq(side: Network? = RouteSwitch.sideNetwork()): Int = try {
-        if (Build.VERSION.SDK_INT < 31) Platform.linkInfo().optInt("freq")
+        // On a hotspot of Velox's this phone has no router: the channel is the hotspot's, not one to compare with.
+        if (Build.VERSION.SDK_INT < 31) (if (Home.onRouter()) Platform.linkInfo().optInt("freq") else 0)
         else cm().allNetworks.mapNotNull { n ->
             val c = cm().getNetworkCapabilities(n)
             if (n == side || c == null || !c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) null
@@ -704,6 +707,19 @@ object Routes {
     /** Back in Velox while the join message waits: only then does it show its one line of help. */
     fun onAppResumed() { if (manualJoin.value != null) cameBack = true }
     @Volatile private var cameBack = false
+    @Volatile private var handsOn = false
+    /** The user goes to the Wi-Fi settings to join by hand. */
+    fun byHand() { handsOn = true }
+
+    /** On the hotspot, joined by hand: Velox comes back to the front by itself, or says that it's done. */
+    private fun front() {
+        if (Alerts.foreground) return
+        if (canOverlay()) try {
+            Core.ctx.startActivity(android.content.Intent(Core.ctx, com.ashesremain.velox.MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            Dbg.log("join", "back to Velox by itself"); return
+        } catch (e: Exception) { Dbg.log("join", "couldn't come to the front: ${e.message}") }
+        Alerts.joined()
+    }
 
     /** The network this phone is on now, by name, if Android tells (it needs Location). */
     @Suppress("DEPRECATION")
@@ -728,6 +744,7 @@ object Routes {
      * spoil the measuring (seen 24 Dec): wait until Velox is on screen again, 15 s at most (v0.2.4).
      */
     private fun backToVelox() {
+        front()
         if (Alerts.foreground || SpeedState.testingWith() == null) return
         SpeedState.line("Joined. Come back to Velox: the measuring starts then")
         val until = now() + 15_000
@@ -830,7 +847,28 @@ object Routes {
         a.cb = cb
         cm().requestNetwork(req, cb)
         SpeedState.line("Joining $ssid… (tap Connect if Android asks)")
+        watchFailures()
         return a
+    }
+
+    private var watching = false
+    /** Android 14 and newer say why a join of Velox's own failed: into the log. */
+    private fun watchFailures() {
+        if (Build.VERSION.SDK_INT < 34 || watching) return
+        watching = true
+        try {
+            (Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).addLocalOnlyConnectionFailureListener(java.util.concurrent.Executors.newSingleThreadExecutor()) { spec, why ->
+                Dbg.log("join", "Android's reason: " + when (why) {
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_ASSOCIATION -> "the hotspot answered and didn't let this phone in"
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_AUTHENTICATION -> "the password didn't fit"
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_IP_PROVISIONING -> "it got no address there"
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_NOT_FOUND -> "the hotspot wasn't found"
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_NO_RESPONSE -> "the hotspot didn't answer"
+                    WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_USER_REJECT -> "you said no"
+                    else -> "unknown ($why)"
+                })
+            }
+        } catch (e: Throwable) { Dbg.log("join", "Android's reasons can't be read: ${e.message}") }
     }
 
     /** The phone is on the network an [Ask] was for: its address, the host's address, and the way back out. */
@@ -882,7 +920,7 @@ object Routes {
         fun secs() = SpeedState.fmt((now() - t0) / 1000.0)
         var ask: Ask? = null
         var asks = 0; var refusedAt = 0L
-        var quietLeft = if (quietJoin.get() == true) 20_000L else if (canAsk && Alerts.foreground) 5_000L else 0L
+        var quietLeft = if (quietJoin.get() == true) 20_000L else if (canAsk && Alerts.foreground) (if (Build.VERSION.SDK_INT == 29) 10_000L else 5_000L) else 0L      // Android 10 needs 7-8 s to get there by itself
         var dialogMs = 0L
         var last = now(); var popup = false; var lastNote = ""
         var seen: android.net.wifi.ScanResult? = null; var seenSaid = false
@@ -912,6 +950,8 @@ object Routes {
                 // (After the short pause, Android's own answer wins: closing that request would drop the link it made.)
                 val byHand = alreadyOn(ssid, pc) ?: if (popup) wifiNets().firstOrNull { Proto.net(it.ip) !in before && (!pc || it.ip.startsWith("192.168.137.")) }?.let { bound(it, "joined by hand") } else null
                 if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s by the phone's Wi-Fi settings"); backToVelox(); return byHand }; continue }
+                // The button to Wi-Fi settings was pressed: Velox's own request doesn't knock at the same moment as the user's tap.
+                if (handsOn) { handsOn = false; ask?.leave(); ask = null; refusedAt = t0.coerceAtLeast(now()); }
                 if (joinStopped || (popup && manualJoin.value == null)) throw UserSkipped(if (skippedThere.isNotEmpty()) "skipped by $skippedThere" else if (SpeedState.running.value || SpeedState.helping != null) "skipped by you" else "cancelled by you")
 
                 val t = now(); val dt = t - last; last = t
@@ -929,7 +969,8 @@ object Routes {
 
                 ask?.let { a -> if (a.refused && refusedAt == 0L) {
                     refusedAt = t; Dbg.log("join", "Android didn't join $ssid (closed, or not found)"); a.leave()
-                    quietLeft = 0
+                    // The first answer of a hotspot is sometimes "full", and the second try connects at once: asked again once, before any message.
+                    if (!popup && asks == 1 && seen != null && approved(ssid)) { asks = 0; quietLeft = maxOf(quietLeft, 5_000L) } else quietLeft = 0
                 } }
                 // Ask Android at once whenever Velox is on screen: it searches for that one network by itself. Again only
                 // for a network it already knows (then it's silent), so no question ever covers the message.
@@ -948,6 +989,7 @@ object Routes {
                     val note = when {
                         !Radios.wifiOn() -> "Wi-Fi is off. Turn it on to see $ssid."
                         !cameBack -> ""
+                        Build.VERSION.SDK_INT <= 30 && !Radios.locationOn() -> "Location is off: on this Android it has to be on to see Wi-Fi networks."
                         !ourName(ssid) -> "Doesn't connect? Your phone may have an old password: forget $ssid, then use this one."
                         seen == null -> "Not in the list? Turn Wi-Fi off and on."
                         on != null && on != ssid -> "You're on $on. Not in the list? Turn Wi-Fi off and on."
