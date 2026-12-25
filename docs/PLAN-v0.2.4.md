@@ -620,3 +620,12 @@ Counted over every log he sent:
 - Small and quick files: nothing is said.
 - The one time Velox goes against the pick is the golden rule: the router doesn't answer → the file goes another way, one quiet line on its card.
 - The offer, on Auto and on a pick, is a line with buttons on the file's card, silent, no pop-up and no notification: the file goes on whether it's answered or not, and it's gone when the file is done.
+
+**If Velox stops (user, 06:08: "the next time it runs, it clears everything and gets back to the router if things have not been settled").** Crash, killed by Android, battery empty, power cut: the next start does the same as leaving a chat.
+- PC: there already (`Wlan.Sweep`, `Hotspot.CleanStart`: own Wi-Fi profiles, going home, the hotspot's name). To add: a Velox hotspot that's still on is closed too, and it's checked that the PC is on its network.
+- **Phone: missing, found in the code.** `Core.start` closes nothing. Worse: an own group that's still open is taken for one made by hand (`onDiscovered`: "Found an open Wi-Fi Direct link… using it", `linkHow = "external"`) and is then never closed.
+  - Fix: write down on disk what Velox opens or joins (group, hotspot, network) and cross it out when it's closed. At the start, whatever is still on the list is closed first, then home, checked. Only then devices are looked for.
+- Only Velox's own things. A link the user made in Android's or Windows' settings is left alone.
+- Every pick is gone, all chats start on Auto. A file that wasn't finished is kept and offered: "Continue?" It goes over the router first, by the normal rules.
+- **The other device doesn't wait for it:** nothing heard from the partner for 30 s and no data → it closes the link and goes home by itself (today up to 5 minutes). A file that was running waits on the card and goes on when the partner is back.
+- One log line at the start: "Cleaned up from last time: Wi-Fi Direct with Galaxy A15", or nothing.
