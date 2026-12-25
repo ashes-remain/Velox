@@ -363,7 +363,9 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 4. **Anything goes wrong → back to the router**, and the file goes on.
 
 **The elephant in the room (user, 04:08: "why are we determining the fastest route if we're not going to take it anyway in the auto route?").** He's right: waiting 5 s for what a test has already shown is wasted. So:
-- **With a history** (a test, or a real file of 200 MB or more, between these two on this network): no 5 seconds. The fastest route is set up from the first moment; the router only carries the file until it's ready (4.3 s for Dell and P30 Pro). It still has to save the time in the table below, counted with the whole file. The offer, if one is needed, comes at once too.
+- **With a history** (a test, or a real file of 200 MB or more, between these two on this network) **it's a sum before the first byte (user, 04:09): size and speeds are known, so the time on every route is.** P30 Pro → Dell, 13.5 / 66.9 MB/s, 5 s to set up: 100 MB 7 / 6 s (stays), 500 MB 37 / 12 s, 2 GB 148 / 35 s, 10 GB 12 min 21 s / 2 min 34 s. The offer, if one is needed, comes at once too.
+  - **Clearly faster → the fast route is made first and the whole file goes over it, no detour over the router.** Fewer moves in the middle of a file, where several of tonight's bugs were.
+  - **Not ready after 5 s → the router starts carrying the file meanwhile** (the file comes first: the OnePlus once needed 14 s for nothing). This changes "the file always starts at once over the router" for this one case.
 - **Without a history:** the 5 seconds, then the table.
 - What the file really reaches is written down each time, so a history that's no longer true corrects itself with the next file.
 
