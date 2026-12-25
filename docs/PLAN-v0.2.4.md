@@ -314,6 +314,7 @@ On H155-383's network, channel 36. The realme has Wi-Fi 5 with a 36.5 MB/s link 
 ## 16. Small things in the chat (user, 25 Dec, from another chat)
 - ⋮ on text messages goes to the top right, sent and received, phone and PC (0.2.3 promised it).
 - "Show more (11 lines)" can open nothing: 11 is the total, and the last line was empty. Ignore empty lines at the end, show what's hidden ("Show 14 more lines"), and fold only when at least 5 lines would be hidden. Phone and PC.
+- **The tip "turn on OnePlus 15's own hotspot (on 5 GHz, sharing its Wi-Fi) and connect this PC to it once" goes** (user, 04:38, very likely about this line: "what is ... once to get? how is it that different from the normal hotspot? I don't get it"). It reads like a fourth route, it's work by hand, not every phone can share its Wi-Fi, and Auto now takes the PC's own hotspot when the internet has to stay (section 20). A link made that way by hand is still found and used.
 
 ## 17. OnePlus 15 ↔ Dell, no cable, tests 5 and 6 and a real folder (user, 25 Dec 03:00-03:03, both logs)
 | Route | OnePlus → Dell | Dell → OnePlus |
