@@ -563,8 +563,25 @@ Counted over every log he sent:
 - `Mover.around` waits 12 s for a pause of a file that isn't moving: nothing arrived for 10 s → don't wait.
 - The bet (moves by itself within 15 s): it did move in 15 s, and carried nothing. Lost.
 
-**It arrived after all (user, 05:48, photo of both phones):** both Velox quit and opened again, and the file went on by itself over Wi-Fi Direct: 839.6 MB, 76.0 MB of it already there, 37.0 MB/s, 21.6 s, complete on both. The test had said 36.5.
-- Fits A: quitting threw away the A15's old attempt, so the next offer was accepted. Nothing was wrong with the link, the pieces or the record.
-- Continuing after a restart works on this pair, without a question and without sending anything twice.
+**It arrived after all (user, 05:48, photo of both phones; then both logs, 05:50):** 839.6 MB, 76.0 MB of it already there, 37.0 MB/s, 21.6 s, complete on both. The test had said 36.5.
+
+**When exactly it went on (user, 05:50): at 05:38:35, by itself, before anything was quit.** (Claude had first said the restart did it. Wrong: P30 Pro quit 05:44:08, A15 05:47:33.)
+| Time | What happened |
+|---|---|
+| 05:33:09 | stuck at 72 MB (76.0 MB counted by the A15) |
+| 05:37:54 | "Wi-Fi Direct closed: nothing sent for 5 min": the tidy-up rule cuts the link, with a file waiting on it |
+| 05:38:01 | the A15 asks "still have it?", nobody can answer: **it lets go of the old attempt** ("broke at 76.0 MB: waiting for it to go on") |
+| 05:38:26 | the waiting file makes Wi-Fi Direct over Bluetooth once more (third time), up at 05:38:34 |
+| 05:38:35 | the same offer as before, now accepted. Done 05:38:56 |
+- **That proves A:** the same link and the same offer as at 05:36:34 and 05:37:17; the only difference is that the A15 had let go. 5 min 26 s lost, and only the 5 minute rule ended it, by accident.
+- The 5 minute rule mustn't count while a file waits on the link; with A fixed it isn't needed for this any more.
+
+**The clean run (05:49-05:50), Wi-Fi Direct picked by hand:** up in 1.5 s, another file of 847.2 MB at **37.3 MB/s** in 23.8 s, Router picked, back at once. The P30 Pro hosted and **never left the router** (no "network went away"). This is what the new Auto does with this pair.
+- Its card says "loses Wi-Fi while hosting" all the same. That comes from the check of the phone's own hotspot. Two values: hotspot (loses it), Wi-Fi Direct (keeps it, seen here).
+
+**Also in this log:**
+- **MUST: an older pick mustn't finish after a newer one.** P30 Pro ↔ Red Magic: Hotspot picked 05:37:54, Router 2.5 s later ("Router (chosen)" 05:38:01), and at 05:38:34 it still ends in "Now on Eyad RM11's hotspot" and "Route: Hotspot (chosen)". A new pick stops the setup of the old one (section 15: one setup at a time).
+- Two links at once, both with the host at 192.168.49.1 (the Red Magic's group as Wi-Fi, the A15's as Wi-Fi Direct, 05:38:34-05:43:56). The file went to the right phone this time. Velox shouldn't have both open: section 20, "a link is open with another device".
+- For B: before the quit at 05:44:08 the P30 Pro had been without Wi-Fi for 12 s (the Red Magic's hotspot closed 05:43:56), so that trial is weaker than it looked. It's a third case of "host closes, phone doesn't come home", and the first two were 73 s and longer.
 - Small: sizes count 1 MB as 1,048,576 bytes (`Platform.size`), speeds as 1,000,000. Whoever divides gets 35.4 instead of 37.0. One way for both, on phone and PC: 1,000,000.
 - "FASTEST" on the hotspot (39.6 against 36.5) is the 15 % rule again: here it should say "about the same".
