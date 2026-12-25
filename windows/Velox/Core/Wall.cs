@@ -1,4 +1,4 @@
-using System.Runtime.CompilerServices;
+﻿using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -16,7 +16,7 @@ namespace Velox.Core;
 public static class Wall
 {
     /// <summary>How bright the wallpaper is shown over pure black (user's pick: between home 34 % and chat 24 %).</summary>
-    public const double Strength = 0.30;
+    public const double Strength = 0.45;
     const int Down = 8;
     public static BitmapSource? Sharp { get; private set; }
     static readonly Dictionary<string, BitmapSource> glass = new();
@@ -53,10 +53,8 @@ public static class Wall
         double w = root.ActualWidth, h = root.ActualHeight;
         if (w < 10 || h < 10) return;
         var dpi = VisualTreeHelper.GetDpi(root).DpiScaleX;
-        // Full size: the glow (a blurred copy of the art) under the sharp art, on black.
-        var full = new Grid { Width = w, Height = h, Background = Brushes.Black };
-        full.Children.Add(new Canvas { Width = w, Height = h, Opacity = 0.8, Effect = new BlurEffect { Radius = 46, KernelType = KernelType.Gaussian } }.With(c => c.Children.Add(Art(w, h))));
-        full.Children.Add(new Canvas { Width = w, Height = h }.With(c => c.Children.Add(Art(w, h))));
+        var full = new Grid { Width = w, Height = h, Background = Brushes.Black, ClipToBounds = true };
+        full.Children.Add(Fire(w, h));
         var sharp = Snap(full, w, h, dpi);
         // The blurred backdrop for glass: small, soft.
         var soft = new Grid { Width = w, Height = h, Background = Brushes.Black };
@@ -106,6 +104,19 @@ public static class Wall
             c.Children.Add(new System.Windows.Shapes.Path { Data = geo, Fill = new LinearGradientBrush(C(sh.Top), C(sh.Bottom), 90) });
         }
         return c;
+    }
+
+    /// <summary>The fire: over the chat (between the device list and the speed panel), its tip just above the message bar.</summary>
+    static UIElement Fire(double w, double h)
+    {
+        var img = new BitmapImage(new Uri("pack://application:,,,/vx_fire.jpg"));
+        bool wide = w > 760;
+        double left = wide ? 310 : 0, right = wide ? 250 : 0, bar = 76;
+        double k = Math.Min((h - bar) * 0.74 / 561, (w - left - right) * 1.10 / 559);
+        var c = new Canvas { Width = w, Height = h };
+        var i = new Image { Source = img, Width = 1594 * k, Height = 1288 * k, Stretch = Stretch.Fill };
+        Canvas.SetLeft(i, left + (w - left - right) / 2 - 802 * k); Canvas.SetTop(i, h - bar - 10 - 881 * k);
+        c.Children.Add(i); return c;
     }
 
     static Color C(uint v) => Color.FromArgb((byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v);

@@ -27,4 +27,5 @@
     <!-- The Android app, put here by the build (CI): phones get it from this PC, no internet needed. -->
     <EmbeddedResource Include="velox.apk" Condition="Exists('velox.apk')" LogicalName="velox.apk" />
   </ItemGroup>
+  <ItemGroup><Resource Include="vx_fire.jpg"/></ItemGroup>
 </Project>
