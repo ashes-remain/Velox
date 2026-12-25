@@ -356,6 +356,17 @@ He opened a very long log in the chat by mistake and had to scroll all the way t
 - The channel lines: "this phone: router channel 161 · Hotspot unknown" while the phone is on the hotspot: 161 is the hotspot's.
 
 ## 20. The rules of Auto, revised (user, 25 Dec 03:21-03:26)
+**AGREED as a first version (user, 03:52: "that sounds like an initially good plan"; "let's try for 30 seconds and see how it works out").** In short:
+
+| Router, after 5 s | Nobody loses the internet | Somebody would lose it |
+|---|---|---|
+| under 30 MB/s | Wi-Fi Direct by itself, if it saves 5 s | offer, if the file needs 30 s or more on the router |
+| 30 to 50 | the fastest by history or guess, by itself, if it saves 5 s | offer, same 30 s |
+| 50 or more | by itself, if it saves 2 min | offer, if it saves 5 min |
+
+- All the numbers (5 s, 30 s, 2 min, 5 min, 30 and 50 MB/s) stand in one place in the code, the same on phone and PC.
+- **To judge it afterwards, one log line per file:** "Auto: router 13.5 MB/s after 5 s · Wi-Fi Direct expected 66 (history) · saves 1 min 27 s · moved by itself", and at the end what it really saved.
+
 Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast enough"; under 30 s left nothing moves; another route has to be 1.25× faster; a PC that would lose its internet means a question, which came after 23 s.
 
 **Decided by the user (03:26):**
@@ -376,13 +387,13 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Somebody would lose it: an offer, from **5 minutes** saved (about 30 GB and 99 GB in the same two cases).
 - Always counted with what's left of the file and the speed measured now, not with the whole size.
 
-**Open:** the offer remembers the answer: [Always] [Only this file] [Keep its internet]? (asked 03:21 and 03:26)
+**The offer remembers the answer:** [Always] [Only this file] [Keep its internet], per PC, changeable in ⋮. Claude's choice after the user didn't answer it (told him 03:52); a word from him changes it.
 
 **Under 30 MB/s on the router: no guessing (user, 03:43: "the Wi-Fi direct can never get any slower than that, unless that device or the connection itself is broken somehow").**
 - Router under 30 → Wi-Fi Direct, with or without a history: by itself if nobody loses the internet, else an offer. 30 to 50 → the rules with history or guess. 50 and more → the time saved.
 - One condition: both devices can do 5 GHz. On 2.4 GHz the links in the logs did 5-10 MB/s. If the link lands on 2.4 GHz all the same, or on another channel than the router's (hopping, 22.8 MB/s seen once over a hotspot), the check after about 10 s sends it back.
 
-**Without a history (user, 03:34: "What if there isn't a history? ... how much faster? That depends."). Proposed, not agreed yet:**
+**Without a history (user, 03:34: "What if there isn't a history? ... how much faster? That depends."):**
 - **A device brings its own best with it.** Every device keeps the best speed it ever reached per route and direction, with anyone, and says it in its card. The guess for a new pair is the lower of the two bests. Seen on 23-25 Dec over Wi-Fi Direct: the Dell reached 66.3 MB/s with the Red Magic, 66.3 with the OnePlus and 66.9 with the P30 Pro. Three phones, one number: the Dell's own ceiling.
 - No best yet (a fresh install): about 60 % of the fastest link the weaker device's Wi-Fi can do. Measured share in the logs: P30 Pro / Dell 60 %, realme 65 %, Red Magic / S9 80 %. Not the link to the router: that's often far lower (P30 Pro: 32 MB/s to the router, 108 direct).
 - Under 50 MB/s on the router: Wi-Fi Direct is tried either way. Free → by itself, the file is the measurement, back if it's slower. Costs the internet → an offer that says "probably", never a promised number.
