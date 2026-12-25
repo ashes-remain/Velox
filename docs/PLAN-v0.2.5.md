@@ -153,13 +153,13 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 "No more progress bars in yellow unless they are sent by the router. … The progress bar will tell me exactly which route was used."
 - **The bar, the line with the speed and the route's name on a file's card wear the route's colour**, on phone and PC, in the chat and wherever a transfer's bar shows (the row on the home screen, the PC's list, the route bars in "Send to", the notification's colour). "via …" stays as words, so it never hangs on the colour alone.
 - **A file that changed roads shows it (my addition, drawn):** the first part of the bar yellow, the rest violet, "via Router, then Wi-Fi Direct". Needs a new small list on the transfer: where each route began (saved with the chat, sent along so both devices show the same). Older cards have one route, so one colour.
-- Stopped or failed: red, as today. Waiting, nothing moved yet: no colour. Paused: the route's colour, dimmed. The update's bar isn't a route: it stays yellow.
+- **Stopped or failed (user, 17:09): the part that got there keeps its route's colour, only the rest is red,** "because that's the one that did not make it". The word "Stopped" or "Failed" is red too; the line with the speed keeps the route's colour. After Resume the red goes, and the bar goes on in the colour of the route it goes on with. In the row on the home screen the same. Waiting, nothing moved yet: no colour. Paused: the route's colour, dimmed. The update's bar isn't a route: it stays yellow.
 - The same three colours in every log, on both devices.
 
 ## 17. FASTEST burns (user, 25 Dec 17:02: "some sort of fire glowing out of the word")
 - Drawn with real app code and filmed: heat rises from the letters, cools and flickers; the word itself stays still, light yellow with a thin dark edge, so it stays readable. The film is the approved kind of look, once he says so.
 - A small field of numbers (156 × 60), no shader: works on Android 8 and up, and the same way on Windows. About 1.3 ms a step on the build machine, 30 steps a second.
-- **It burns only while it's on the screen, and only on the newest result.** Older results in the chat keep a still flame. With battery saver, or animations switched off in Android or Windows: a still flame too. Check the battery on the P30 Pro.
+- **It burns for 10 seconds, then stays as a still picture of the flame (user, 17:09).** Again for 10 seconds when the speed test is opened again. Only the newest result burns, older ones in the chat keep the still flame. With battery saver, or animations switched off in Android or Windows: still from the start.
 - "About the same" (no winner): no fire.
 - The code: `tools/look/Fire.kt` and `tools/look/preview.patch` (all of today's drawings) on the branch `test/look`.
 
