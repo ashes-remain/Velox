@@ -370,9 +370,12 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Speed still rising at 5 s: up to 2 s more.
 - The card says why: "Wi-Fi Direct: saves about 1 min 10 s". Slower than promised: back, once, as today.
 
-**Open, asked 25 Dec 03:26:**
-- Above 50 MB/s: stay always, or move for very big files when it costs nothing and saves 30 s or more (50 GB at 77 against 101 MB/s: 2 min 29 s)?
-- The offer remembers the answer: [Always] [Only this file] [Keep its internet]?
+**Above 50 MB/s the time saved decides (user, 03:29: "If it's saving more than like 5 minutes, I would say do the switch"):**
+- 5 minutes saved, setup included. In sizes: about 30 GB at 50 against 100 MB/s, about 99 GB at 77 against 101.
+- Proposed on top, not agreed yet: 5 minutes where somebody would lose the internet (an offer), 1 minute where it costs nobody anything (6.5 GB and 21 GB in the same two cases).
+- Always counted with what's left of the file and the speed measured now, not with the whole size.
+
+**Open:** the offer remembers the answer: [Always] [Only this file] [Keep its internet]? (asked 03:21 and 03:26)
 
 **Going home first, in detail:**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
