@@ -66,9 +66,10 @@ Bluetooth itself worked: with the Red Magic on another router, a message reached
 
 ## 6. MUST: "Both logs: last hour" (user, 25 Dec 15:15: "This is very important")
 Today "last hour" exists only as "All logs" (every line, every connected device). Wanted: only the two of this chat, both devices, last hour.
-- The chat's ⋮ (phone and PC) stays at four entries: **Both logs: last hour** (first), Both logs: new since last time, Both logs: everything, All logs: last 12 hours.
-- "All logs: last hour" stays in the speed test's menu when no chat is open, where "both" means nothing.
-- It keeps the hour whole after a test that was already running (as "new" does), leaves out lines about other devices and says how many, and doesn't move the "new since last time" mark.
+**DECIDED (user, 15:19): it takes the place of "Both logs: new since last time", in both menus** (the chat's ⋮ and the speed test's), on phone and PC. "That last time does not function properly … 1 hour of logs is not too much."
+- The four entries: **Both logs: last hour**, Both logs: everything, All logs: last hour, All logs: last 12 hours. With no chat open only the two "All logs".
+- "New since last time" goes completely: the kind `new`, the stored moment (`lm_<id>`, `markNow`/`MarkNow`). An older Velox that asks for `new` gets the last hour.
+- It keeps the hour whole after a test that was already running, leaves out lines about other devices and says how many.
 - `log_req` gets the kind `hour2`. An older Velox doesn't know it and would send everything: ask it for `hour` instead.
 
 ## 7. The Wi-Fi lock is held too long (user, 25 Dec 15:15: 13 minutes with no file)
@@ -79,3 +80,11 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - **Check:** the first seconds of a file and small files must not get slower, and a device must not look offline while Velox is on screen. The hourly battery line, on battery, with Velox on screen and nothing sent, before and after.
 - **Confirmed by the P30 Pro's log (14:54:33-15:08:06):** locks on at 14:54:33 "the self-check", which was over after 4 s; no "locks off" line in all 13 min, files 0 min, screen off 0 min, no link open. So Velox on screen kept it. Velox's estimate for that time: 2.3 mAh, without the lock; the phone went from 80 % to 79 % with the screen on.
 - **The log hid it:** the reason is written only when the lock goes on. It stayed on, so the change from "the self-check" to "on screen" was never said. Fix: a line when the reason changes, and the battery line says for what ("Wi-Fi lock 13 min: 13 on screen, 0 for work").
+
+## 8. A cleaner top of the home screen (user, 25 Dec 15:19)
+- **The name alone, bigger:** "Ready as" goes, the phone's name grows from 12.5 to about 18 sp, bold, with the dot and the pen.
+- **One line under it:** Wi-Fi type, band and the beacon together ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on") instead of two. If something is wrong (Wi-Fi off, Bluetooth off, beacon waiting), that part stays yellow and may take a second line: it must not be cut off.
+- **"Scan with Velox on the other phone (Home ▸ Scan)" goes down,** just above the bar with Scan code, My code and Settings. All messages about codes stand there.
+- Found with it: that line is a leftover. It belongs to "My code" and stays on the home screen after the code is closed, when there's nothing to scan any more (`QrPair.closeMine` doesn't clear `myStatus`). So: under the code while it's open, gone when it closes. Down there only what's still true ("That isn't a Velox code"), for a few seconds.
+- **"Online now" moves up** by what gets free.
+- The PC's own corner ("Ready to receive") the same way: the name, one line under it.
