@@ -61,24 +61,20 @@ object Alerts {
         })
     }
 
-    private const val ID_QUESTION = 17
-    /** A faster route for a running transfer: its own notification with the answers on it, unless that chat is open. */
-    fun question(p: Peer, s: SwitchEvent, text: String, sound: Boolean) {
-        if (looking(p)) return
+    private const val ID_TRUST = 19
+    /** "Sam's phone wants to connect": needs an answer, so it comes with sound, unless Velox is on screen (v0.2.4). */
+    fun trustAsk(q: Trust.Question) {
+        if (foreground) return
         try {
             val b = NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
-                .setContentTitle(text).setContentText("With ${p.name}. The file goes on meanwhile.")
-                .setStyle(NotificationCompat.BigTextStyle().bigText("With ${p.name}. The file goes on meanwhile."))
-                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setAutoCancel(true).setColor(YELLOW).setSilent(!sound).setContentIntent(openIntent(p))
-            s.options.take(3).forEachIndexed { i, (k, l) ->
-                b.addAction(0, l, PendingIntent.getService(ctx, 40 + i, Intent(ctx, VeloxService::class.java).setAction("swq").putExtra("sid", s.id).putExtra("key", k),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            }
-            nm().notify(p.id, ID_QUESTION, b.build())
+                .setContentTitle(q.title + if (q.code.isNotEmpty()) " · ${q.code}" else "").setContentText(q.text).setStyle(NotificationCompat.BigTextStyle().bigText(q.text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_CALL).setAutoCancel(true).setColor(YELLOW).setContentIntent(openIntent(q.p))
+            for ((i, x) in listOf("yes" to (if (q.kind == "old") "Yes" else "Accept"), "no" to "Not now", "block" to "Block").withIndex())
+                b.addAction(0, x.second, PendingIntent.getService(ctx, 50 + i, Intent(ctx, VeloxService::class.java).setAction("trust").putExtra("qid", q.id).putExtra("key", x.first), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            nm().notify("trust", ID_TRUST, b.build())
         } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
     }
-    fun doneQuestion(p: Peer) { try { nm().cancel(p.id, ID_QUESTION) } catch (_: Exception) {} }
+    fun trustDone() { try { nm().cancel("trust", ID_TRUST) } catch (_: Exception) {} }
 
     /** "Continue sending …?" after an interruption: needs an answer too. */
     fun resumeAsk(p: Peer, text: String) {
@@ -339,6 +335,14 @@ object Alerts {
     }
     fun wifiOffDone() { try { nm().cancel(ID_WIFI_OFF) } catch (_: Exception) {} }
 
+    /** Joined by hand, and Velox may not come to the front by itself here. */
+    fun joined() {
+        try {
+            val open = PendingIntent.getActivity(ctx, 11, Intent(ctx, com.ashesremain.velox.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            nm().notify(20, NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox).setContentTitle("Connected").setContentText("Tap to go back to Velox")
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setSilent(true).setAutoCancel(true).setTimeoutAfter(20_000).setColor(YELLOW).setContentIntent(open).build())
+        } catch (_: SecurityException) {} catch (_: Exception) {}
+    }
     fun doneJoining() { try { nm().cancel(ID_JOIN) } catch (_: Exception) {} }
 
     private const val ID_ROUTE_ASK = 13

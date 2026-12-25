@@ -24,7 +24,7 @@ public static class Tuning
         // Big jobs: 8 streams (4 on 2.4 GHz). More only if a test proved more is faster; never fewer because a short
         // test burst liked 1 or 2 (long transfers need the lanes to ride out hiccups: 2 streams gave 40 of 64 MB/s).
         // Big jobs: 8 streams (4 on 2.4 GHz); 16 only where a deep test on this route kept 16 (strong links only).
-        if (total >= (64L << 20)) streams = learned == 16 && fast ? 16 : fast ? 8 : 4;
+        if (total >= (64L << 20)) streams = learned == 16 && fast && route == "router" ? 16 : fast ? 8 : 4;
         return (streams, chunk);
     }
 }
@@ -106,6 +106,10 @@ public static class Files
         if (s > 0 && paths.All(p => p.StartsWith(paths[0][..(s + 1)]))) return $"{paths[0][..s]} ({n} files)";
         return $"{Last(paths[0])} + {n - 1} more";
     }
+
+    /// <summary>Whose storage held a big file back, in words, or null (v0.2.4).</summary>
+    public static string? SlowStorage(Peer p, TransferItem ev) => ev.Total < (200L << 20) || !ev.DiskSlow ? null
+        : $"{(ev.OtherDisk > ev.DiskShare ? p.Name : Node.MyName)}'s storage was the slow part";
 
     /// <summary>One log line per finished transfer: what, how much, how long, how fast, over which link.</summary>
     public static void Summary(TransferItem ev, string who) => Dbg.Log("xfer",
@@ -276,13 +280,19 @@ public static class Sender
         if (ActiveOut.TryGetValue(xfer, out var ev)) Interlocked.Exchange(ref ev.Confirmed, done);
     }
 
+    /// <summary>Offered, and no answer yet (v0.2.4): told to the other device when it asks whether the file still comes.</summary>
+    static readonly ConcurrentDictionary<string, byte> Offering = new();
+    public static string State(string xfer) => Offering.ContainsKey(xfer) ? "offering" : ActiveOut.ContainsKey(xfer) ? "sending" : "waiting";
     public static bool IsBusy(string xfer) => ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
     /// <summary>Connects by itself when the phone is only nearby over Bluetooth (hotspot first, per your rule).</summary>
     public static void AutoConnect(Peer p)
     {
         if (p.Control != null || !p.BtNearby || p.Plat != "android") return;
+        // Home first (v0.2.4): nobody on the way back to the router is pulled onto another link.
+        if (RouteSwitch.Home(p, "before a new link over Bluetooth")) return;
         Beacon.ConnectSmart(p);
+        if (p.ActiveRoute != null) p.LinkMine = true;
     }
 
     public static void Enqueue(Peer p, string title, List<Src> items) => EnqueueWith(p, title, items, Guid.NewGuid().ToString(), 0);
@@ -293,6 +303,7 @@ public static class Sender
         var files = items.Where(i => !i.Dir).ToList();
         var ev = new TransferItem(xfer, true, title, files.Sum(f => f.Size), files.Count);
         ev.PeerId = p.Id;
+        Visit.Only(p);       // a fast link with another device goes first, unless a file still runs over it
         if (chunk > 0)
         {
             ev.Status = "Continuing…";
@@ -351,7 +362,7 @@ public static class Sender
         }
         var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0), ("title", ev.Title));
 
-        JsonObject reply;
+        JsonObject reply; int silent = 0; bool byBt = false;
         while (true)
         {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
@@ -360,19 +371,30 @@ public static class Sender
             {
                 if (ev.Finished) return;
                 if (ev.WantRetry) { ev.WantRetry = false; tried = false; }
-                if (!tried && p.BtNearby)
+                var other = Visit.BusyWith(p);
+                if (other != null && !Lan.All().Any(a => Proto.RouteOf(a.Ip) == "router")) { ev.Status = $"Waiting: {other.Name} still has a file on its way"; continue; }
+                if (!tried && p.BtNearby && other == null)
                 {
-                    tried = true;
+                    tried = true; byBt = true;
                     ev.Status = "Connecting over Bluetooth…";
                     Node.Bg(() => AutoConnect(p), "autoconnect");
                 }
                 else if (!ev.Status.StartsWith("Connecting") || !p.BtNearby) { ev.Status = $"Waiting for {p.Name}"; if (!p.BtNearby) Beacon.EnsureBtOn(); }
             }
+            // A new device has to accept this PC first; the file waits, nothing is refused by silence (v0.2.4).
+            if (!Trust.AwaitOpen(p, ev.Title, () => !ev.Finished, say: s => ev.Status = s))
+            {
+                if (ev.Finished) return;
+                Fail(ev, $"{p.Name} said not now"); return;
+            }
+            if (p.Control == null) continue;
             if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;
+            Offering[xfer] = 0;
             Node.Send(p, (JsonObject)offer.DeepClone());
             reply = Node.Await(xfer, tcs, 30_000) ?? Proto.Obj(("t", "timeout"));
+            Offering.TryRemove(xfer, out _);
             if (ev.Finished) { p.OfferOutstanding = false; return; }
             var t = Proto.S(reply, "t");
             if (t == "accept") break;
@@ -389,7 +411,18 @@ public static class Sender
             }
             // The card says why it's waiting (v0.2.0).
             if (t == "wait") { var why = Proto.S(reply, "why"); ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer"); Thread.Sleep(2000); continue; }
-            if (t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
+            if (t == "timeout")
+            {
+                ev.Status = "Waiting for the link…"; Thread.Sleep(2000);
+                // Offered twice into silence although the link stands (v0.2.4): the link is made new, once.
+                if (++silent == 2 && p.Control != null)
+                {
+                    Dbg.Log("xfer", $"{p.Name} didn't answer two offers for {ev.Title}: starting again from the router");
+                    if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.Control?.Close();
+                    RouteSwitch.Home(p, "after two silent offers");
+                }
+                continue;
+            }
             p.OfferOutstanding = false;
             Fail(ev, Proto.S(reply, "reason", "Declined"));
             return;
@@ -457,11 +490,14 @@ public static class Sender
         }
         ev.Status = "Sending";
         ev.StartMs = Proto.NowMs(); ev.PausedMs = 0; ev.PauseStart = 0;
-        ev.Route = p.Route;
+        // Named after the address the data really goes to (v0.2.4: "Sent · Router" once stood on a file that went over Wi-Fi Direct).
+        ev.Route = p.RouteIp != null ? p.Route : Proto.RouteOf(p.Ip);
+        // Velox went against the pick, because the file comes first: said once, quietly, on its card.
+        if (p.ManualRoute != null && p.ManualRoute != ev.Route && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {Proto.RouteLabel(ev.Route)}");
+        else if (byBt && ev.Route != "router" && p.ManualRoute == null && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"The router didn't connect the two, so it went over {Proto.RouteLabel(ev.Route)}");
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
         Pace.Start(p, ev);
-        MidSwitch.Watch(p, ev);
         Race.TdlsFor(p, ev);
         bool source = false;
         var handles = new ConcurrentDictionary<int, SafeFileHandle>();
@@ -504,7 +540,8 @@ public static class Sender
                     job.Breaks++; job.BreakAt = ev.Shown;
                     Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
                     Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
-                    if (p.Route != "router" && !Reachable(p))
+                    // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
+                    if (p.Route != "router" && (job.Breaks >= 2 || !Reachable(p)))
                     {
                         if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
                         Mover.Note(p, ev, $"The {Proto.RouteLabel(ev.Route)} link broke · going on over what's left");
@@ -534,12 +571,13 @@ public static class Sender
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
             if (ev.Ok) Files.Summary(ev, p.Name); else Dbg.Log("xfer", $"sending {ev.Title} to {p.Name} failed: {Proto.S(r, "error")}");
-            if (ev.Ok) RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
+            if (ev.Ok) { RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, true, ev.DiskSlow); Mover.Finished(p, ev); }
             if (ev.Ok)
             {
                 var parts = new List<string> { $"dates {Proto.I(r, "datesOk")}/{Proto.I(r, "datesOk") + Proto.I(r, "datesFailed")} kept" };
                 if (Proto.L(r, "setup") >= 3000) parts.Add($"{Fmt.N(Proto.L(r, "setup") / 1000.0)} s to set up the link first");
                 if (Proto.I(r, "renamed") > 0) parts.Add($"{Proto.I(r, "renamed")} renamed");
+                if (Files.SlowStorage(p, ev) is { } slow) parts.Add(slow);
                 // Notes from a pause or an interruption are history once it's delivered.
                 if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
                 ev.Detail = string.Join(" · ", parts);
@@ -650,6 +688,8 @@ public sealed class Incoming
     /// <summary>1 once data arrived: the clock starts at the first byte, not at the offer (route setup isn't transfer time).</summary>
     public int GotData;
     public long SetupMs;
+    /// <summary>The connections this try runs over: closed with it, so none of them writes into the next one (v0.2.4).</summary>
+    public readonly ConcurrentDictionary<Conn, byte> Conns = new();
 }
 
 public static class Receiver
@@ -696,6 +736,7 @@ public static class Receiver
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
+        foreach (var c in inc.Conns.Keys) try { c.Dispose(); } catch { }
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
@@ -740,7 +781,10 @@ public static class Receiver
     public static void OnOffer(Peer p, ControlConn cc, JsonObject j)
     {
         var xfer = Proto.S(j, "xfer");
-        if (Active.ContainsKey(xfer)) return;
+        // Offered again (v0.2.4): the sender has given up on the try this PC still waits for (its "link broke" got lost).
+        // What's here is kept, and this offer is the one that counts. Before, both waited for each other for ever.
+        bool again = Active.TryGetValue(xfer, out var oldTry);
+        if (again) Hold(oldTry!, $"{p.Name} offers it again");
         if (Node.ActiveBulk > 0 || (p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
             var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
@@ -756,7 +800,8 @@ public static class Receiver
             string? firstName = null;
             var names = ((JsonArray)j["files"]!).Select(n => n!.AsObject()).Where(o => !Proto.B(o, "dir")).Select(o => Proto.S(o, "path").Replace('\\', '/')).ToList();
             // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
-            var rec = Proto.B(j, "resume") ? Resume.InRecord(xfer) : null;
+            var rec = Proto.B(j, "resume") || again ? Resume.InRecord(xfer) : null;
+            if (rec != null && !Proto.B(j, "resume") && Proto.I(rec, "chunk", 0) != Proto.I(j, "chunk", -1)) rec = null;
             var haveJ = new JsonObject();
             if (rec != null)
             {
@@ -885,6 +930,8 @@ public static class Receiver
     public static void HandleData(Conn c, JsonObject pre)
     {
         if (!Active.TryGetValue(Proto.S(pre, "xfer"), out var inc)) { c.Dispose(); return; }
+        inc.Conns[c] = 0;
+        if (Volatile.Read(ref inc.Finished) == 1) { c.Dispose(); return; }
         var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
         var hdr = new byte[20];
         // The route actually used (a switch can happen after the offer).
@@ -983,7 +1030,7 @@ public static class Receiver
         ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
         if (ok) Files.Summary(ev, inc.Peer.Name); else Dbg.Log("xfer", $"receiving {ev.Title} from {inc.Peer.Name} ended incomplete");
-        if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs);
+        if (ok) RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, false, ev.DiskSlow);
         History.Touch();
         RouteSwitch.Idle(inc.Peer);
         ev.Status = ok ? "Received" : "Failed: incomplete";
@@ -991,6 +1038,7 @@ public static class Receiver
         if (inc.SetupMs >= 3000) parts.Add($"{Fmt.N(inc.SetupMs / 1000.0)} s to set up the link first");
         if (inc.Renamed > 0) parts.Add($"{inc.Renamed} renamed for Windows");
         if (ev.Detail.Length > 0 && !ev.Detail.StartsWith("paused at") && !ev.Detail.StartsWith("you'll be asked")) parts.Add(ev.Detail);
+        if (Files.SlowStorage(inc.Peer, ev) is { } slow) parts.Add(slow);
         ev.Detail = string.Join(" · ", parts);
         Node.Send(inc.Peer, Proto.Obj(("t", "done"), ("xfer", inc.Xfer), ("ok", ok), ("files", inc.Files.Count),
             ("bytes", Interlocked.Read(ref ev.Done)), ("ms", ev.EndMs - ev.StartMs), ("active", ev.ActiveMs), ("setup", inc.SetupMs), ("datesOk", inc.DatesOk),
@@ -1024,6 +1072,7 @@ public static class Receiver
                 bool asked = Node.Send(p, Proto.Obj(("t", "xfer_alive"), ("xfer", inc.Xfer)));
                 var a = asked ? Node.Await("alive:" + inc.Xfer, t, 6000) : null;
                 if (!asked) Node.Pending.TryRemove("alive:" + inc.Xfer, out _);
+                if (a != null && Proto.S(a, "state") == "offering") { Hold(inc, $"{p.Name} is offering it again"); return; }
                 if (a != null && Proto.B(a, "alive")) { Dbg.Log("xfer", $"{p.Name} still has it: waiting on"); since = Proto.NowMs(); continue; }
                 if (a == null) { Hold(inc, $"{p.Name} didn't answer"); return; }
                 Dbg.Log("xfer", $"{p.Name} {(a == null ? "didn't answer" : "no longer has it")}: stopping (the record stays to continue later)");

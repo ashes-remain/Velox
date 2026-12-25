@@ -1,0 +1,235 @@
+using System.Text.Json.Nodes;
+
+namespace Velox.Core;
+
+/// <summary>
+/// Auto (v0.2.4), the whole of it in four steps:
+///  1. Start now: on the link that's open with this device, else on the router.
+///  2. The fastest route is known? Take it right away. Not known? Give this one 5 seconds and look.
+///  3. It costs nobody anything: do it. It costs somebody the internet: ask.
+///  4. Anything goes wrong: back to the router, and the file goes on.
+/// Everything below only fills in numbers, and they all stand here (the phone has the same ones in Auto.kt).
+/// </summary>
+public static class Auto
+{
+    /// <summary>How long a route may show what it can do, and up to 2 s more while it's still speeding up.</summary>
+    public const int LookMs = 5_000, MoreMs = 2_000;
+    /// <summary>Mbit/s. Under 30 MB/s on the router: a direct link is faster, known or not. From 50 MB/s on only big savings count.</summary>
+    public const double Slow = 240, Fine = 400;
+    /// <summary>Seconds the whole file has to save, setup included: by itself, or as an offer (which also needs 30 s on the router).</summary>
+    public const double SaveFree = 5, SaveFreeFine = 120, SaveAskFine = 300, AskMinS = 30;
+    /// <summary>Less than 15 % apart is the same.</summary>
+    public const double Equal = 1.15;
+    /// <summary>The fast link has this long before the router starts carrying the file.</summary>
+    public const int ReadyMs = 5_000;
+    /// <summary>Without a history, a test is offered first from here on.</summary>
+    public const long TestFirst = 15L << 30;
+    const long Day = 86_400_000L;
+
+    // ---------------- the rule itself ----------------
+    /// <summary>
+    /// [v]: the router's speed, [m]: the other route's (0: nobody knows), both Mbit/s; [left] bytes; [cost]: somebody loses
+    /// the internet or has to tap; [setupS]: how long the link takes. "go", "ask" or "stay".
+    /// </summary>
+    public static string Decide(double v, long left, double m, bool cost, double setupS)
+    {
+        if (v <= 0 || left <= 0) return "stay";
+        double onRouter = left * 8.0 / (v * 1e6);
+        // Under 30 MB/s a direct link is tried without knowing: it never does less than that unless something is broken.
+        double other = m > 0 ? m : v < Slow ? Slow : 0;
+        if (other <= 0 || other < v * Equal) return "stay";
+        double saves = onRouter - (left * 8.0 / (other * 1e6) + setupS);
+        if (v < Fine) return saves < SaveFree ? "stay" : !cost ? "go" : onRouter >= AskMinS ? "ask" : "stay";
+        return !cost ? (saves >= SaveFreeFine ? "go" : "stay") : saves >= SaveAskFine ? "ask" : "stay";
+    }
+    public static double Saves(double v, long left, double m, double setupS) => v <= 0 || m <= 0 ? 0 : left * 8.0 / (v * 1e6) - left * 8.0 / (m * 1e6) - setupS;
+
+    // ---------------- what's known, and only here: this network, this channel ----------------
+    static volatile string _last = "";
+    /// <summary>The router's name and channel. While this PC is on a link of Velox's: the ones it came from.</summary>
+    static string Place()
+    {
+        if (_last.Length == 0 || !Node.AllPeers().Any(x => x.ActiveRoute != null))
+        {
+            var w = Wlan.Current();
+            if (w is { } c && !c.Profile.Contains("DIRECT-")) _last = $"{c.Profile}|{c.Channel}"; else if (w == null && Lan.HasCable()) _last = "cable";
+        }
+        return _last.Length == 0 ? "none" : _last;
+    }
+    static JsonObject Load(string k) { try { return JsonNode.Parse(Settings.Get(k, "{}")) as JsonObject ?? new(); } catch { return new(); } }
+    static string Key(Peer p) => "auh_" + p.Id;
+    static string Slot(string route, bool outward) => $"{Place()}|{route}|{(outward ? "out" : "in")}";
+    static readonly object L = new();
+
+    /// <summary>A result: [outward] this PC → the other. A test, or a file from 1 GB on, replaces what was there; a smaller file mixes in.</summary>
+    public static void Note(Peer p, string route, bool outward, double mbps, long bytes = long.MaxValue)
+    {
+        if (mbps <= 0 || bytes < (200L << 20)) return;
+        lock (L)
+        {
+            var h = Load(Key(p)); var s = Slot(route, outward);
+            double old = h[s] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < 7 * Day ? Proto.D(o, "m") : 0;
+            double m = bytes >= (1L << 30) || old <= 0 ? mbps : (old + mbps) / 2;
+            h[s] = Proto.Obj(("m", m), ("at", Proto.NowMs()));
+            Settings.Set(Key(p), h.ToJsonString());
+            // This PC's own best per partner: what it can do with somebody it never met.
+            if (route != "router")
+            {
+                var b = Load("aub"); var k = $"{route}|{(outward ? "out" : "in")}"; var by = b[k] as JsonObject ?? new JsonObject();
+                by[p.Id.Length > 8 ? p.Id[..8] : p.Id] = m; b[k] = by.DeepClone(); Settings.Set("aub", b.ToJsonString());
+            }
+        }
+    }
+
+    /// <summary>A test's results, turned so that "out" is this PC → the other. Two rounds far apart: the lower one counts.</summary>
+    public static void Learn(Peer p, JsonObject? data)
+    {
+        if (data?["routes"] is not JsonArray a) return;
+        foreach (var o in a.OfType<JsonObject>().Where(o => Proto.B(o, "ok")))
+            foreach (var k in new[] { "out", "in" }) Note(p, Proto.S(o, "route"), k == "out", Proto.D(o, "low_" + k) > 0 ? Proto.D(o, "low_" + k) : Proto.D(o, k));
+        Settings.Set("tested_" + p.Id, "1");
+    }
+    public static bool Tested(Peer p) => Settings.Get("tested_" + p.Id).Length > 0;
+
+    /// <summary>What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days.</summary>
+    public static double Know(Peer p, string route, bool outward) =>
+        Load(Key(p))[Slot(route, outward)] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < (route == "router" ? 3_600_000L : 7 * Day) ? Proto.D(o, "m") : 0;
+    public static void Forget(Peer p) { foreach (var k in new[] { "auh_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); }
+
+    /// <summary>Told to the other device in the hello: this PC's best per route and direction, with how many partners, and its fastest link.</summary>
+    public static JsonObject Card()
+    {
+        var b = Load("aub"); var best = new JsonObject();
+        foreach (var (k, v) in b) if (v is JsonObject by && by.Count > 0) best[k] = Proto.Obj(("m", by.Max(x => { try { return x.Value!.GetValue<double>(); } catch { return 0; } })), ("n", by.Count));
+        return Proto.Obj(("best", best), ("link", MaxLink()));
+    }
+    /// <summary>The fastest link this PC's Wi-Fi has had on 5/6 GHz (its link to the router right now can be far lower).</summary>
+    static int MaxLink()
+    {
+        int top = Settings.GetInt("maxlink", 866);
+        if (Wlan.Current() is { Channel: > 14 } w && w.RxMbps > top) { top = (int)w.RxMbps; Settings.SetInt("maxlink", top); }
+        return Wlan.HasWifi() ? top : 0;
+    }
+    /// <summary>One side's part of a guess: its best with others, a limit only from two partners on; else about 60 % of its fastest link.</summary>
+    static double Side(JsonObject? c, string k)
+    {
+        if (c == null) return 0;
+        var b = (c["best"] as JsonObject)?[k] as JsonObject; double m = b == null ? 0 : Proto.D(b, "m");
+        return b != null && Proto.I(b, "n") >= 2 ? m : Math.Max(m, Proto.I(c, "link") * 0.6);
+    }
+    /// <summary>Never measured here: the lower of what the two can do.</summary>
+    static double Guess(Peer p, string route, bool outward)
+    {
+        double a = Side(Card(), $"{route}|{(outward ? "out" : "in")}"), b = Side(p.AutoCard, $"{route}|{(outward ? "in" : "out")}");
+        return a > 0 && b > 0 ? Math.Min(a, b) : 0;
+    }
+
+    // ---------------- which route ----------------
+    public sealed record Way(string Route, double Mbps, bool Known, bool Cost, double SetupS);
+
+    public static bool Always(Peer p) => Settings.Get("always_" + p.Id) == "1";
+    /// <summary>"Always": this PC may go offline for a file without being asked (until "Clear preferences").</summary>
+    public static void SetAlways(Peer p, bool on, bool tell = true) { Settings.Set("always_" + p.Id, on ? "1" : ""); if (tell) Node.Send(p, Proto.Obj(("t", "always"), ("on", on))); }
+
+    /// <summary>The other way than the router for a file, or null. [skip]: a route that has just shown it's no good.</summary>
+    public static Way? Other(Peer p, bool outward, string skip = "")
+    {
+        if (!Wlan.HasWifi() || Hotspot.RadioOff()) return null;
+        bool Ok(string r) => skip != r && !Mover.FailedLately(p, r) && !Mover.SlowerHere(p, r);
+        double h = Ok("hotspot") ? Know(p, "hotspot", outward) : 0;
+        if (p.Plat == "windows")
+        {
+            if (!Ok("hotspot")) return null;
+            bool offline2 = !p.Cable && !Lan.HasCable();           // the joining PC has to leave the router
+            return new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, offline2 && !Always(p), 12);
+        }
+        bool dOk = Ok("direct"); double d = dOk ? Know(p, "direct", outward) : 0, dg = dOk && d <= 0 ? Guess(p, "direct", outward) : d;
+        bool offline = !Lan.HasCable();
+        string? route = !dOk ? (h > 0 ? "hotspot" : null)
+            : h <= 0 ? "direct"
+            : offline ? (dg > h * Equal ? "direct" : "hotspot")        // about the same: the one where nobody goes offline
+            : h > dg * Equal && dg > 0 ? "hotspot" : "direct";
+        if (route == null) return null;
+        return new Way(route, route == "hotspot" ? h : dg, route == "hotspot" ? h > 0 : d > 0, route == "direct" && offline && !Always(p), 8);
+    }
+
+    // ---------------- who wins a test ----------------
+    /// <summary>
+    /// Each way by itself, never an average of both. Within 15 % it's the same, and then the one that costs least counts:
+    /// the router (nothing to set up), then Wi-Fi Direct; with a PC that isn't on a cable its hotspot first (nobody offline).
+    /// </summary>
+    public static (string winner, bool same, string line) Verdict(Peer p, JsonArray routes, string outKey = "out", string inKey = "in")
+    {
+        var rs = routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok")).ToList();
+        if (rs.Count == 0) return ("", false, "");
+        var order = p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
+        List<string> Near(string k) { double top = rs.Max(o => Proto.D(o, k)); return top <= 0 ? new() : rs.Where(o => Proto.D(o, k) * Equal > top).Select(o => Proto.S(o, "route")).OrderBy(r => Array.IndexOf(order, r)).ToList(); }
+        var a = Near(outKey); var b = Near(inKey);
+        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, "");
+        var both = a.Where(b.Contains).ToList();
+        if (both.Count > 1) return (both[0], true, $"{string.Join(" and ", both.Select(Proto.RouteLabel))}: about the same. Auto takes {Proto.RouteLabel(both[0])}");
+        if (both.Count == 1) return (both[0], false, "");
+        return (a[0], true, $"{Node.MyName} → {p.Name}: {Proto.RouteLabel(a[0])} · {p.Name} → {Node.MyName}: {Proto.RouteLabel(b[0])}");
+    }
+
+    public static string Mb(double x) => Fmt.N(x / 8);
+    public static string Time(double s) => s < 60 ? $"{Math.Max(1, Math.Round(s)):0} s" : Fmt.Dur((long)(Math.Max(0, s) * 1000));
+}
+
+/// <summary>
+/// A question on a file's own card (v0.2.4): silent, on both devices, and the file goes on whether it's answered or not.
+/// Whoever answers first decides for both.
+/// </summary>
+public sealed class CardOffer
+{
+    public sealed record Choice(string Key, string Label, bool First);
+    public string Id = "", Text = ""; public bool Remote;
+    public List<Choice> Options = new();
+    /// <summary>What was tapped.</summary>
+    public readonly TaskCompletionSource<string> Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+public static class CardAsk
+{
+    static JsonArray Opts(IEnumerable<(string, string)> o) => new(o.Select(x => (JsonNode?)new JsonArray(x.Item1, x.Item2)).ToArray());
+    static void Set(TransferItem ev, CardOffer? o) { ev.Offer = o; Ui.Run(ev.RaiseAll); }
+
+    /// <summary>Asks on the card and waits for the answer: its key, or "" (the file ended, or [ms] went by).</summary>
+    public static string Ask(Peer p, TransferItem ev, string text, (string key, string label)[] options, long ms = long.MaxValue)
+    {
+        long until = ms == long.MaxValue ? ms : Proto.NowMs() + ms;
+        while (ev.Offer != null && !ev.Finished && Proto.NowMs() < until) Thread.Sleep(500);      // one question at a time
+        if (ev.Finished || ev.Cancelled) return "";
+        var o = new CardOffer { Id = Guid.NewGuid().ToString("N")[..8], Text = text, Options = options.Select((x, i) => new CardOffer.Choice(x.key, x.label, i == 0)).ToList() };
+        Set(ev, o); Dbg.Log("auto", $"{ev.Title}: asked: {text}");
+        object? sentOn = null;
+        while (!o.Answer.Task.IsCompleted && !ev.Finished && !ev.Cancelled && Proto.NowMs() < until)
+        {
+            // The other device shows it too, also when it was away for a moment.
+            var c = p.Control; if (c != null && !ReferenceEquals(c, sentOn)) { sentOn = c; Node.Send(p, Proto.Obj(("t", "offer_show"), ("xfer", ev.Xfer), ("oid", o.Id), ("text", text), ("opts", Opts(options)))); }
+            o.Answer.Task.Wait(500);
+        }
+        var key = o.Answer.Task.IsCompleted ? o.Answer.Task.Result : "";
+        Set(ev, null);
+        Node.SendAny(p, Proto.Obj(("t", "offer_done"), ("xfer", ev.Xfer), ("oid", o.Id)));
+        if (key.Length > 0) Dbg.Log("auto", $"{ev.Title}: answered: {options.FirstOrDefault(x => x.key == key).label ?? key}");
+        return key;
+    }
+
+    static TransferItem? Find(Peer p, JsonObject j) { var x = Proto.S(j, "xfer"); return Ui.Get(() => p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == x), null); }
+
+    /// <summary>Clicked on this PC's card.</summary>
+    public static void Tap(Peer p, TransferItem ev, string key)
+    {
+        if (ev.Offer is not { } o) return;
+        if (o.Remote) { Node.SendAny(p, Proto.Obj(("t", "offer_ans"), ("xfer", ev.Xfer), ("oid", o.Id), ("key", key))); Set(ev, null); }
+        else o.Answer.TrySetResult(key);
+    }
+    public static void OnShow(Peer p, JsonObject j)
+    {
+        if (Find(p, j) is not { } ev || j["opts"] is not JsonArray a) return;
+        Set(ev, new CardOffer { Id = Proto.S(j, "oid"), Text = Proto.S(j, "text"), Remote = true, Options = a.OfType<JsonArray>().Select((o, i) => new CardOffer.Choice(o[0]!.GetValue<string>(), o[1]!.GetValue<string>(), i == 0)).ToList() });
+    }
+    public static void OnAnswer(Peer p, JsonObject j) { if (Find(p, j)?.Offer is { Remote: false } o && o.Id == Proto.S(j, "oid")) { Dbg.Log("auto", $"answered on {p.Name}"); o.Answer.TrySetResult(Proto.S(j, "key")); } }
+    public static void OnDone(Peer p, JsonObject j) { if (Find(p, j) is { Offer: { Remote: true } o } ev && o.Id == Proto.S(j, "oid")) Set(ev, null); }
+}

@@ -25,13 +25,36 @@ object Platform {
             val req = android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build()
             cm.registerNetworkCallback(req, object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
-                    wifiUpAt = System.currentTimeMillis(); Dbg.log("wifi", "a Wi-Fi network came up")
+                    wifiUpAt = System.currentTimeMillis(); 
                     // The address comes a moment later: the other devices hear about it then (v0.2.2).
-                    kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(1200); Core.announceNow("a Wi-Fi network came up"); Core.publish() }
+                    kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(1200)
+                        val lp = try { cm.getLinkProperties(network) } catch (_: Exception) { null }
+                        val ip = lp?.linkAddresses?.mapNotNull { it.address as? java.net.Inet4Address }?.firstOrNull()?.hostAddress ?: "no address yet"
+                        val side = Proto.routeOf(ip) != "router"
+                        Dbg.log("wifi", "a Wi-Fi network came up: " + (if (side) "a link of Velox's" else Beacon.wifiSsid().ifEmpty { "name hidden by Android" }) + " · $ip" + PhoneSwitch.bandText(linkInfo().optInt("freq")).let { if (it.isEmpty() || side) "" else " · $it" })
+                        Core.announceNow("a Wi-Fi network came up"); Core.publish() }
                 }
                 override fun onLost(network: android.net.Network) { Core.announceNow("a Wi-Fi network went away"); Core.publish() }
             })
         } catch (e: Exception) { Dbg.log("wifi", "watch: ${e.message}") }
+    }
+
+    /** Bluetooth, Location and Wi-Fi switched on or off: in the log, with the time (v0.2.4). */
+    fun watchSwitches() {
+        try {
+            val f = android.content.IntentFilter().apply { addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); addAction(android.location.LocationManager.MODE_CHANGED_ACTION); addAction(android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION) }
+            val last = HashMap<String, Boolean>()
+            Core.ctx.registerReceiver(object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                    val (what, on) = when (i.action) {
+                        android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0)) { android.bluetooth.BluetoothAdapter.STATE_ON -> "Bluetooth" to true; android.bluetooth.BluetoothAdapter.STATE_OFF -> "Bluetooth" to false; else -> return }
+                        android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION -> when (i.getIntExtra(android.net.wifi.WifiManager.EXTRA_WIFI_STATE, 0)) { android.net.wifi.WifiManager.WIFI_STATE_ENABLED -> "Wi-Fi" to true; android.net.wifi.WifiManager.WIFI_STATE_DISABLED -> "Wi-Fi" to false; else -> return }
+                        else -> "Location" to Radios.locationOn()
+                    }
+                    val was = last.put(what, on); if (was != on && (was != null || !on)) Dbg.log("switches", "$what is ${if (on) "on" else "off"}")
+                }
+            }, f)
+        } catch (e: Exception) { Dbg.log("switches", "can't watch them: ${e.message}") }
     }
 
     /** Deletes a received file (a path or a content address). True if it's gone. */
@@ -72,7 +95,7 @@ object Platform {
     fun usingFallbackFolder(): Boolean = receiveRoot() != downloadsVelox
 
     // ---------- opening received files ----------
-    private fun uriFor(path: String): Uri =
+    fun uriFor(path: String): Uri =
         if (path.startsWith("content://")) Uri.parse(path)
         else androidx.core.content.FileProvider.getUriForFile(Core.ctx, Core.ctx.packageName + ".files", File(path))
 
@@ -92,14 +115,9 @@ object Platform {
     fun open(ctx: Context, path: String): String? {
         if (!exists(path)) return "This file was moved or deleted"
         val type = mime(path)
-        // An app installer only opens for apps allowed to "install unknown apps".
-        if (type == "application/vnd.android.package-archive" && Build.VERSION.SDK_INT >= 26 && !ctx.packageManager.canRequestPackageInstalls()) {
-            try {
-                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) {}
-            return "Allow Velox to install apps, then tap Open again"
-        }
+        // An app installer (v0.2.4: every .apk the same way): not allowed yet → Android's page, and back in Velox it goes
+        // on by itself. The file is remembered on disk: some phones restart the app when this permission changes.
+        if (type == "application/vnd.android.package-archive") return Logs.openApk(ctx, path)
         return try {
             val uri = uriFor(path)
             val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
@@ -197,9 +215,10 @@ object Platform {
     }
 
     fun size(b: Long): String = when {
-        b >= 1L shl 30 -> "%.2f GB".format(b / 1073741824.0)
-        b >= 1L shl 20 -> "%.1f MB".format(b / 1048576.0)
-        b >= 1L shl 10 -> "%.0f KB".format(b / 1024.0)
+        // 1 MB is 1,000,000 bytes, like the speeds: who divides gets what the card says (v0.2.4).
+        b >= 1_000_000_000L -> "%.2f GB".format(b / 1e9)
+        b >= 1_000_000L -> "%.1f MB".format(b / 1e6)
+        b >= 1_000L -> "%.0f KB".format(b / 1e3)
         else -> "$b B"
     }
 

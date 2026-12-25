@@ -52,6 +52,10 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
 private fun howText(p: Peer, route: String) = if (!p.linkHow.endsWith("_group")) "" else if (route == "hotspot") "Wi-Fi Direct · joined as Wi-Fi" else if (route == "direct") "joined as Wi-Fi" else ""
 
+/** Whose storage held a big file back, in words, or null (v0.2.4). */
+fun slowStorage(p: Peer, ev: TransferEvent): String? = if (ev.total < (200L shl 20) || !ev.diskSlow()) null
+    else "${if (ev.otherDisk > ev.diskShare()) p.name else Core.myName}'s storage was the slow part"
+
 /** Largest single file read or write (see Sender.stream). */
 private const val SLICE = 256 shl 10
 
@@ -80,7 +84,7 @@ object Tuning {
         val chunk = if (avg < 4L shl 20) 1 shl 20 else 2 shl 20
         val learned = prefs.getInt("bs2_${peerId}_$route", 0)
         val fast = Platform.linkInfo().optInt("freq") >= 4900 || route != "router"
-        if (total >= 64L shl 20) streams = if (learned == 16 && fast) 16 else if (fast) 8 else 4
+        if (total >= 64L shl 20) streams = if (learned == 16 && fast && route == "router") 16 else if (fast) 8 else 4
         return fit(streams, chunk) to chunk
     }
 }
@@ -93,6 +97,9 @@ class SaveError(msg: String) : Exception(msg)
 // ============================== SENDING ==============================
 object Sender {
     private val active = ConcurrentHashMap<String, TransferEvent>()
+    /** Offered, and no answer yet (v0.2.4): the other device is told so when it asks whether the file still comes. */
+    private val offering = ConcurrentHashMap.newKeySet<String>()
+    fun state(xfer: String) = if (xfer in offering) "offering" else if (active.containsKey(xfer)) "sending" else "waiting"
     private val jobs = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
     /**
      * Paused jobs. Pausing stops the data streams cleanly (nothing idles, nothing can time out), keeps the resume
@@ -216,8 +223,12 @@ object Sender {
 
     /** Connects on its own when the device is only nearby over Bluetooth (PC: hotspot first; phone: Wi-Fi Direct). */
     fun autoConnect(p: Peer) {
+        // Home first (v0.2.4): a phone on its way back to the router isn't pulled onto another link.
+        Home.await()
+        if (Home.expected(p) && Home.both(p, "before a new link over Bluetooth")) return
         if (p.control != null || !p.btNearby) return
-        if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p)
+        try { if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p) } catch (e: Exception) { Dbg.log("route", "connecting by itself: ${e.message}") }
+        if (p.activeRoute != null) p.linkMine = true
     }
 
     private fun enqueueWith(p: Peer, title: String, items: List<Src>, xfer: String, chunk: Int) {
@@ -229,6 +240,7 @@ object Sender {
         if (chunk > 0) p.events.value.filterIsInstance<TransferEvent>().filter { it.xfer == xfer }.forEach { Core.remove(p, it) }
         p.add(ev)
         val job = OutgoingJob(title, items, ev).apply { resumeChunk = chunk }
+        Visit.only(p)       // a fast link with another device goes first, unless a file still runs over it
         Quiet.touch()
         jobs[ev.xfer] = p to job
         p.queue.add(job)
@@ -239,6 +251,7 @@ object Sender {
         synchronized(p) {
             if (p.worker?.isAlive != true) {
                 p.worker = thread(name = "velox-send-${p.id.take(6)}", isDaemon = true) {
+                    Dbg.with(p)
                     while (true) {
                         val job = p.queue.poll(60, TimeUnit.SECONDS) ?: break
                         try { if (!job.ev.finished) run(p, job) } catch (e: Throwable) {
@@ -277,7 +290,8 @@ object Sender {
         Prep.waitReady(p, ev)
         // Offer / wait loop
         var reply: JSONObject
-        var radiosAsked = false
+        var radiosAsked = false; var byBt = false
+        var silent = 0
         while (true) {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
             var tried = false
@@ -290,18 +304,25 @@ object Sender {
                     if (!Radios.wifiOn()) { ev.status = "Wi-Fi is off: turn it on to connect (no network needed)"; Radios.needWifi(30_000) }
                     if (!p.btNearby && !Radios.btOn()) { ev.status = "Bluetooth is off: allow it to find ${p.name}"; Radios.needBt(20_000) }
                 }
-                if (!tried && p.btNearby) {
-                    tried = true
+                if (!tried && p.btNearby && Visit.busyWith(p) == null) {
+                    tried = true; byBt = true
                     ev.status = "Connecting over Bluetooth…"
                     thread(isDaemon = true) { autoConnect(p) }
-                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
+                } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = Visit.busyWith(p)?.takeIf { !Home.onRouter() }?.let { "Waiting: ${it.name} still has a file on its way" } ?: if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
             }
+            // A new device has to accept this phone first; the file waits, nothing is refused by silence (v0.2.4).
+            if (!Trust.awaitOpen(p, ev.title, { !ev.finished }) { ev.status = it }) {
+                if (ev.finished) return
+                fail(ev, "${p.name} said not now"); return
+            }
+            if (p.control == null) continue
             if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()
             Core.pending[xfer] = f
             p.offerOutstanding = true
+            offering += xfer
             Core.send(p, offer)
-            reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") }
+            reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") } finally { offering -= xfer }
             Core.pending.remove(xfer)
             if (ev.finished) { p.offerOutstanding = false; return }
             when (reply.optString("t")) {
@@ -317,7 +338,17 @@ object Sender {
                 }
                 // The sender's card says why it's waiting.
                 "wait" -> { ev.status = "Waiting: ${reply.optString("why").ifEmpty { "${p.name} is busy with another transfer" }}"; Thread.sleep(2000) }
-                "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
+                "timeout" -> {
+                    ev.status = "Waiting for the link…"; Thread.sleep(2000)
+                    // Offered twice into silence although the link stands (v0.2.4): the link is made new, once.
+                    if (++silent == 2 && p.control != null) {
+                        Dbg.log("xfer", "${p.name} didn't answer two offers for ${ev.title}: starting again from the router")
+                        if (p.activeRoute != null && p.plat == "android") PhoneSwitch.deactivate(p, say = false)
+                        else if (p.activeRoute != null) Core.sendAny(p, Proto.obj("t" to "route_close"))
+                        else p.control?.close()
+                        Home.both(p, "after two silent offers")
+                    }
+                }
                 else -> { p.offerOutstanding = false; fail(ev, reply.optString("reason", "Declined")); return }
             }
         }
@@ -375,6 +406,9 @@ object Sender {
         ev.route = p.route
         ev.how = howText(p, ev.route)
         Hop.log(p)
+        // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
+        if (p.manualRoute != null && p.manualRoute != ev.route && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
+        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${Proto.routeLabel(ev.route)}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)
         if (ev.route == "router") Tdls.checkFar(p, ev)
@@ -417,7 +451,8 @@ object Sender {
                     job.breaks++; job.breakAt = ev.shown()
                     Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
-                    if (p.route != "router" && !Core.reachable(p, 2_500)) {
+                    // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
+                    if (p.route != "router" && (job.breaks >= 2 || !Core.reachable(p, 2_500))) {
                         if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
                         else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
                         Mover.note(p, ev, "The ${Proto.routeLabel(ev.route)} link broke · going on over what's left")
@@ -443,7 +478,7 @@ object Sender {
             // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
             if (ev.ok && r.optLong("active") > 0) { ev.startMs = ev.endMs - r.optLong("active"); ev.pausedMs = 0; ev.pauseStart = 0 }
             if (ev.ok) Resume.deleteOut(xfer)
-            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs()) }
+            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs(), true, ev.diskSlow()); Mover.finished(p, ev) }
             PhoneSwitch.busy()
             ev.finished = true
             if (ev.ok) summary(ev, p.name) else Dbg.log("xfer", "sending ${ev.title} to ${p.name} failed: ${r.optString("error")}")
@@ -454,6 +489,7 @@ object Sender {
                 if (r.optLong("setup") >= 3000) parts += "${SpeedState.fmt(r.optLong("setup") / 1000.0)} s to set up the link first"
                 if (r.optInt("renamed") > 0) parts += "${r.optInt("renamed")} renamed"
                 if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
+                slowStorage(p, ev)?.let { parts += it }
                 ev.detail = parts.joinToString(" · ")
             }
         } finally {
@@ -567,6 +603,8 @@ class Incoming(
     val datesFailed = AtomicInteger(0)
     val pendingFiles = AtomicInteger(files.values.count { it.size > 0 })
     val scan = ConcurrentLinkedQueue<String>()
+    /** The connections this attempt runs over: closed with it, so none of them writes into the next one (v0.2.4). */
+    val conns: MutableSet<Proto.Conn> = ConcurrentHashMap.newKeySet()
     /** The clock starts at the first byte, not at the offer (setting up a route isn't transfer time). */
     val gotData = AtomicBoolean(false)
     @Volatile var setupMs = 0L
@@ -606,6 +644,7 @@ object Receiver {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
+        for (c in inc.conns) try { c.close() } catch (_: Exception) {}
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
@@ -642,7 +681,9 @@ object Receiver {
 
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
-        incoming[xfer]?.let { return }
+        // Offered again (v0.2.4): the sender has given up on the try this device still waits for (its "link broke" got
+        // lost). What's here is kept, and this offer is the one that counts. Before, both waited for each other for ever.
+        val again = incoming[xfer]?.also { hold(it, "${p.name} offers it again") } != null
         // Swiped away while something ran: it finishes that and quits; nothing new comes in (v0.2.2).
         if (Core.closing) { cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Velox on ${Core.myName} is closing")); return }
         Quiet.touch()
@@ -661,7 +702,7 @@ object Receiver {
             var total = 0L
             var count = 0
             // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
-            val rec = if (j.optBoolean("resume")) Resume.inRecord(xfer) else null
+            val rec = if (j.optBoolean("resume") || again) Resume.inRecord(xfer)?.takeIf { j.optBoolean("resume") || it.optInt("chunk") == j.optInt("chunk") } else null
             val haveJ = JSONObject()
             if (rec != null) {
                 val chunk = rec.optInt("chunk", 8 shl 20).toLong()
@@ -787,6 +828,7 @@ object Receiver {
                 val asked = Core.send(p, Proto.obj("t" to "xfer_alive", "xfer" to inc.xfer))
                 val a = if (asked) try { f.get(6, TimeUnit.SECONDS) } catch (_: Exception) { null } else null
                 Core.pending.remove("alive:${inc.xfer}")
+                if (a?.optString("state") == "offering") { hold(inc, "${p.name} is offering it again"); return }
                 if (a?.optBoolean("alive") == true) { Dbg.log("xfer", "${p.name} still has it: waiting on"); since = now(); continue }
                 if (a == null) { hold(inc, "${p.name} didn't answer"); return }
                 Dbg.log("xfer", "${p.name} ${if (a == null) "didn't answer" else "no longer has it"}: stopping (the record stays to continue later)")
@@ -808,6 +850,8 @@ object Receiver {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
         // The route actually used (a switch can happen after the offer): the pair's shared state first.
         c.socket.inetAddress?.hostAddress?.let { inc.ev.route = if (it == inc.peer.routeIp) inc.peer.route else Routes.realRoute(Proto.routeOf(it), inc.peer.plat) }
+        inc.conns += c
+        if (inc.finished.get()) { c.close(); return }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {
@@ -830,6 +874,7 @@ object Receiver {
                 val t1 = System.nanoTime()
                 crc.reset(); crc.update(buf, 0, len)
                 if (crc.value != sum) throw IllegalStateException("checksum mismatch")
+                if (inc.finished.get()) throw java.io.IOException("this try is over")
                 val f = inc.files[idx.toInt()] ?: throw IllegalStateException("unknown file $idx")
                 val ch = f.raf!!.channel
                 // Written in 256 KB slices, for the same reason as reading (the hidden copy stays small).
@@ -904,7 +949,7 @@ object Receiver {
         History.touch()
         RouteSwitch.idle(inc.peer)
         PhoneSwitch.busy()
-        if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs())
+        if (ok) PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, ev.activeMs(), false, ev.diskSlow())
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
         // The Velox you asked another device for: its installer opens by itself.
         if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {
@@ -915,6 +960,7 @@ object Receiver {
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")
         if (inc.setupMs >= 3000) parts += "${SpeedState.fmt(inc.setupMs / 1000.0)} s to set up the link first"
         if (ev.detail.isNotEmpty() && !ev.detail.startsWith("paused at") && !ev.detail.startsWith("you'll be asked")) parts += ev.detail
+        slowStorage(inc.peer, ev)?.let { parts += it }
         ev.detail = parts.joinToString(" · ")
         Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to ok, "files" to inc.files.size,
             "bytes" to ev.done.get(), "ms" to (ev.endMs - ev.startMs), "active" to ev.activeMs(), "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,

@@ -1,5 +1,8 @@
 package com.ashesremain.velox.ui
 
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -13,6 +16,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Check
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -123,11 +127,29 @@ sealed class Screen {
 
 @Composable
 fun VeloxUi(act: MainActivity) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1)) {
+    // Every surface black (v0.2.4): the menus took Android's own grey from here.
+    MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1, surfaceContainer = Surface1, surfaceContainerHigh = Surface1,
+        surfaceContainerHighest = Surface1, surfaceContainerLow = Surface1, surfaceContainerLowest = Bg, surfaceVariant = Surface1, onSurface = TextHi, onSurfaceVariant = TextLo, outline = Line, outlineVariant = Line)) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        // Leaving a chat (v0.2.4): with a fast link of this phone's open it's asked first; else it just happens.
+        var leaving by remember { mutableStateOf<Pair<Peer, Screen>?>(null) }
+        fun chatOf(s: Screen) = (s as? Screen.Chat)?.peerId ?: (s as? Screen.Test)?.peerId
+        fun leaveTo(p: Peer, to: Screen) {
+            Alerts.openChat = null
+            Visit.left(p)?.let { Toast.makeText(act, it, Toast.LENGTH_LONG).show() }
+            screen = to
+        }
+        fun go(to: Screen) {
+            val from = chatOf(screen)
+            if (from == null || from == chatOf(to)) { screen = to; return }
+            val p = Core.peerFor(from)
+            if (Visit.asks(p)) leaving = p to to else leaveTo(p, to)
+        }
         var setup by remember { mutableStateOf(!act.setupDone()) }
         val qrOpen by QrPair.open.collectAsState()
-        LaunchedEffect(qrOpen) { qrOpen?.let { screen = Screen.Chat(it); QrPair.open.value = null } }
+        LaunchedEffect(qrOpen) { qrOpen?.let { go(Screen.Chat(it)); QrPair.open.value = null } }
+        val toHome by QrPair.goHome.collectAsState()
+        LaunchedEffect(toHome) { if (now() - toHome < 3000) { QrPair.goHome.value = 0L; Alerts.openChat = null; screen = Screen.Home } }
         val redirect by Beacon.redirect.collectAsState()
         LaunchedEffect(redirect) {
             val r = redirect ?: return@LaunchedEffect
@@ -135,7 +157,15 @@ fun VeloxUi(act: MainActivity) {
             if (s is Screen.Chat && s.peerId == r.first) screen = Screen.Chat(r.second)
             Beacon.redirect.value = null
         }
-        BackHandler(enabled = screen != Screen.Home && !setup) { screen = Screen.Home }
+        BackHandler(enabled = screen != Screen.Home && !setup) { go(Screen.Home) }
+        leaving?.let { (p, to) ->
+            VAsk("Leave ${p.name}?", Visit.question(p), "Send another file", "Disconnect",
+                onYes = { leaving = null; Visit.pickNow.value = now() },
+                onNo = { leaving = null; leaveTo(p, to) }, onDismiss = { leaving = null })
+        }
+        // A new device asks first, once (v0.2.4).
+        val tq by Trust.question.collectAsState()
+        tq?.let { q -> TrustAsk(q) }
         // Back on the home screen asks before quitting (Stop in the notification is the other way out).
         var askQuit by remember { mutableStateOf(false) }
         BackHandler(enabled = screen == Screen.Home && !setup) { askQuit = true }
@@ -167,13 +197,13 @@ fun VeloxUi(act: MainActivity) {
                 if (setup) { Setup(act) { act.finishSetup(); setup = false; if (act.nearbyOk()) Prep.runIfDue() }; return@Box }
                 shared?.let { sh ->
                     BackHandler { ShareIn.now.value = null }
-                    SendTo(sh, onSent = { screen = Screen.Chat(it.id); ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
+                    SendTo(sh, onSent = { go(Screen.Chat(it.id)); ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
                     return@Box
                 }
                 when (val s = screen) {
                     Screen.Home -> Home(onOpen = { screen = Screen.Chat(it) }, onPrefs = { screen = Screen.Prefs })
-                    is Screen.Chat -> Chat(act, s.peerId, onBack = { screen = Screen.Home })
-                    is Screen.Test -> Chat(act, s.peerId, onBack = { screen = Screen.Home }, startTest = true)
+                    is Screen.Chat -> Chat(act, s.peerId, onBack = { go(Screen.Home) })
+                    is Screen.Test -> Chat(act, s.peerId, onBack = { go(Screen.Home) }, startTest = true)
                     Screen.Prefs -> Prefs(act, onBack = { screen = Screen.Home })
                 }
                 // The join pop-up shows wherever you are in Velox (v0.2.2), not only in the chat.
@@ -183,6 +213,43 @@ fun VeloxUi(act: MainActivity) {
             joining?.let { (ssid, pass) -> JoinMessage(ssid, pass, soft) }
         }
     }
+}
+
+/** A question in black glass (v0.2.4). The yellow button is the kind one; a tap beside it, or Back, changes nothing. */
+@Composable
+fun VAsk(title: String, text: String, yes: String, no: String, onYes: () -> Unit, onNo: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val sh = RoundedCornerShape(24.dp)
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(sh).background(Color(0xFF050101)).border(1.dp, EmberEdge.copy(alpha = 0.7f), sh).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = TextHi, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(text, color = Cream, fontSize = 14.5.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(4.dp))
+            BigButton(yes, Yellow, Modifier.fillMaxWidth().height(50.dp), dark = true, onClick = onYes)
+            BigButton(no, Surface2, Modifier.fillMaxWidth().height(48.dp), onClick = onNo)
+        }
+    }
+}
+
+/** "Sam's phone wants to connect", with the code to compare. Only its buttons close it. */
+@Composable
+fun TrustAsk(q: Trust.Question) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        val sh = RoundedCornerShape(24.dp)
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(sh).background(Color(0xFF050101)).border(1.dp, EmberEdge.copy(alpha = 0.7f), sh).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { DeviceGlyph(q.p.plat, true); Spacer(Modifier.width(12.dp)); Text(q.title, color = TextHi, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+            Text(q.text, color = Cream, fontSize = 14.5.sp, lineHeight = 20.sp)
+            if (q.code.isNotEmpty()) Text(q.code, color = Yellow, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp))
+            BigButton(if (q.kind == "old") "Yes" else "Accept", Yellow, Modifier.fillMaxWidth().height(50.dp), dark = true) { Trust.tap(q, "yes") }
+            BigButton("Not now", Surface2, Modifier.fillMaxWidth().height(48.dp)) { Trust.tap(q, "no") }
+            Text("Block", color = Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(10.dp)).clickable { Trust.tap(q, "block") }.padding(horizontal = 18.dp, vertical = 8.dp))
+        }
+    }
+}
+
+/** A menu in black glass with an ember edge, like everything else (v0.2.4). */
+@Composable
+fun VMenu(open: Boolean, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose, containerColor = Color(0xF2050101), shape = RoundedCornerShape(16.dp), border = androidx.compose.foundation.BorderStroke(1.dp, EmberEdge.copy(alpha = 0.55f)), tonalElevation = 0.dp, content = content)
 }
 
 // ---------------------------------------------------------------- icons
@@ -278,6 +345,19 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         )
         if (bts.isNotEmpty()) Text(bts, color = TextLo, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 34.dp, end = 18.dp))
         if (qrStatus.isNotEmpty() && !showMine) Text(qrStatus, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        val cleaning by Visit.status.collectAsState()
+        if (cleaning.isNotEmpty()) Row(Modifier.padding(horizontal = 18.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (cleaning.endsWith("…")) CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(13.dp)) else Icon(Icons.Filled.Check, null, tint = Green, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(8.dp)); Text(cleaning, color = Cream, fontSize = 13.sp)
+        }
+        val lostHome by com.ashesremain.velox.net.Home.stuck.collectAsState()
+        lostHome?.let { n ->
+            val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Not back on ${n.ifEmpty { "your Wi-Fi" }} yet", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+            }
+        }
         val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
@@ -501,15 +581,12 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
     val waits = Routes.waitingFor(p)
     // Long-press → Remove device (with a confirmation): its chat, records and results go.
     var askRemove by remember { mutableStateOf(false) }
-    if (askRemove) AlertDialog(
-        onDismissRequest = { askRemove = false },
-        containerColor = Surface1,
-        title = { Text("Remove ${p.name}?", color = TextHi) },
-        text = { Text("Its chat, transfer records and speed results on this phone are deleted." +
-            if (p.online) " ${p.name} is online now, so it will show up again (as new)." else "", color = TextLo) },
-        confirmButton = { TextButton(onClick = { askRemove = false; Core.forget(p) }) { Text("Remove", color = Red) } },
-        dismissButton = { TextButton(onClick = { askRemove = false }) { Text("Keep", color = Yellow) } }
-    )
+    val blocked = remember(p.id, Core.rev.collectAsState().value) { Trust.blocked(p) }
+    if (askRemove) {
+        if (blocked) VAsk("Unblock ${p.name}?", "It may ask to connect again.", "Unblock", "Leave it blocked", { askRemove = false; Trust.unblock(p) }, { askRemove = false }, { askRemove = false })
+        else VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect." +
+            if (p.plat == "windows") " It may still know the hotspot password of a PC: that one is changed in Windows." else "", "Keep it", "Forget this device", { askRemove = false }, { askRemove = false; Trust.forget(p) }, { askRemove = false })
+    }
     val here = p.online || p.btNearby
     val unseen = p.unread > 0 || p.unreadStopped
     // The transfer with this device fills its row from left to right, like the Windows taskbar during a copy.
@@ -548,7 +625,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
-                if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
+                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
                 else if (waits.isNotEmpty()) waits else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
@@ -742,6 +819,9 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             }
         }.start()
     }
+    LaunchedEffect(peerId) { Visit.entered(p) }
+    val pickNow by Visit.pickNow.collectAsState()
+    LaunchedEffect(pickNow) { if (now() - pickNow < 3000) { Visit.pickNow.value = 0L; KeepAlive.pick(p, true, tell = true); pickFiles.launch(arrayOf("*/*")) } }
     // Two phones on the same router: straight to each other (TDLS) from the moment the chat is open.
     LaunchedEffect(peerId, p.control != null) { if (p.control != null) kotlin.concurrent.thread(isDaemon = true) { try { Tdls.on(p, "the chat is open") } catch (_: Throwable) {} } }
     val listState = rememberLazyListState()
@@ -764,6 +844,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${Proto.routeLabel(p.route)} · Auto"
+                        else if (Visit.isKept(p)) (if (m == p.route) "${Proto.routeLabel(m)} · kept" else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} kept")
                         else if (m == p.route) "${Proto.routeLabel(p.route)} · chosen"
                         else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} chosen"
                     } else if (p.online) "Connecting…"
@@ -811,8 +892,8 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. It closes 5 min after the last file or message"
-                else "On ${Proto.routeLabel(p.route)}: closes 5 min after the last file or message", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text((if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. " else "On ${Proto.routeLabel(p.route)}. ") +
+                (if (p.linkMine) "It closes when you leave this chat" else "It closes when ${p.name} leaves this chat"), color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                     // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
@@ -971,7 +1052,7 @@ fun ItemMenu(copy: () -> String, onDelete: () -> Unit, tint: Color = TextLo) {
         Box(Modifier.size(28.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.MoreVert, "More", tint = tint, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             DropdownMenuItem(text = { Text("Copy", color = TextHi) }, onClick = { open = false; copyText(ctx, copy()) })
             DropdownMenuItem(text = { Text("Delete", color = Red) }, onClick = { open = false; onDelete() })
         }
@@ -990,50 +1071,48 @@ fun Modifier.copyOnLongPress(text: String): Modifier = composed {
     })
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EventView(e: Event, tick: Long, p: Peer) {
     when (e) {
         is TextEvent -> Row(Modifier.fillMaxWidth(), horizontalArrangement = if (e.mine) Arrangement.End else Arrangement.Start) {
-            // Long-press a word: just that word, with Android's handles and Copy bar. ⋮, or a tap on an empty place in the
-            // bubble: the menu for the whole message (v0.2.3). Long ones fold.
+            // Long-press a word: just that word, with Android's handles and Copy bar. A tap: the menu for a short message; a
+            // long one opens and closes with one tap anywhere on it (v0.2.4). ⋮ stands at the top right.
             var menu by remember(e) { mutableStateOf(false) }
             var expanded by remember(e) { mutableStateOf(false) }
-            val lines = remember(e) { e.text.count { it == '\n' } + 1 }
-            val long = lines > 10 || e.text.length > 900
-            val shown = if (!long || expanded) e.text else e.text.lineSequence().take(10).joinToString("\n").take(900).trimEnd() + " …"
+            val body = remember(e) { e.text.trimEnd() }
+            val lines = remember(e) { body.count { it == '\n' } + 1 }
+            // Folded only when that hides something worth it.
+            val long = lines >= 15 || body.length > 1200
+            val folded = remember(e) { body.lineSequence().take(10).joinToString("\n").take(900).trimEnd() }
+            val hidden = lines - folded.count { it == '\n' } - 1
             val ctx = androidx.compose.ui.platform.LocalContext.current
+            val top = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+            val scope = rememberCoroutineScope()
+            fun fold() { expanded = !expanded; if (!expanded) scope.launch { delay(60); top.bringIntoView() } }
             Box {
                 Column(
                     Modifier.widthIn(max = 300.dp).glass(RoundedCornerShape(18.dp), mine = e.mine, dim = e.pending)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = true }
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .then(if (long) Modifier else Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = true })
+                        .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)
                 ) {
-                    androidx.compose.foundation.text.selection.SelectionContainer {
-                        Text(shown, color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
-                    }
-                    if (long) Text(if (expanded) "Show less" else "Show more ($lines lines)", color = if (e.mine) Color.White else Yellow, fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp).clickable { expanded = !expanded })
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.size(26.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(1.dp).bringIntoViewRequester(top))
+                    Row {
+                        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f, fill = false).then(if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
+                            Text(if (!long || expanded) body else "$folded …", color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
+                        }
+                        Box(Modifier.size(30.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.MoreVert, "More", tint = if (e.mine) Color(0xFFFFD6D3) else TextLo, modifier = Modifier.size(17.dp))
+                            VMenu(menu, { menu = false }) {
+                                DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = { menu = false; copyText(ctx, e.text) })
+                                DropdownMenuItem(text = { Text("Delete (this device)", color = Red) }, onClick = { menu = false; Thread { Core.deleteText(p, e) }.start() })
+                            }
                         }
                     }
+                    if (long) Text(if (expanded) "Show less" else if (hidden > 0) "Show $hidden more line${if (hidden == 1) "" else "s"}" else "Show more", color = if (e.mine) Color.White else Yellow, fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().clickable { fold() }.padding(top = 6.dp))
+                    Text(timeFmt.format(Date(e.time)) + if (e.pending) "  ·  waiting to send" else "", color = if (e.mine) Color(0xFFFFD6D3) else TextLo, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-                // Beside the bubble's bottom, never on top of its words.
-                Box(Modifier.align(if (e.mine) Alignment.BottomStart else Alignment.BottomEnd)) { DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Copy all", color = TextHi) }, onClick = {
-                        menu = false
-                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox", e.text))
-                        if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-                    })
-                    DropdownMenuItem(text = { Text("Delete (this device)", color = Red) }, onClick = {
-                        menu = false
-                        Thread { Core.deleteText(p, e) }.start()
-                    })
-                } }
             }
         }
         is InfoEvent -> Text(e.text, color = TextLo, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().copyOnLongPress(e.text).padding(4.dp))
@@ -1068,19 +1147,6 @@ fun EventView(e: Event, tick: Long, p: Peer) {
             ) {
                 Text((if (o.star) "⭐ " else "") + o.label, color = if (o.enabled) TextHi else TextLo, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 if (o.detail.isNotEmpty()) Text(o.detail, color = TextLo, fontSize = 12.sp)
-            }
-        }
-        is SwitchEvent -> Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF221D0A))
-                .border(1.dp, Yellow, RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(e.text, color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                e.options.forEachIndexed { i, (k, l) ->
-                    SmallAction(l, if (k == "no") Icons.Filled.Close else if (i == 0) Icons.Filled.PlayArrow else Icons.Filled.Schedule) { Thread { try { MidSwitch.answer(p, e, k) } catch (x: Throwable) { Dbg.log("switch", x.toString()) } }.start() }
-                }
             }
         }
         is ResumeEvent -> {
@@ -1213,14 +1279,19 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             // One line about the link it moves to (v0.2.3), with one button while it still means something.
             if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                val act = if (e.finished) "" else e.moveAct
-                val word = when { act == "skip" -> "Skip"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
-                if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
+                val act = if (e.finished && e.moveAct != "test") "" else e.moveAct
+                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
+                if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else if (act == "test") Icons.Filled.Bolt else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
             }
-            val slow = remember(t / 1000, e.paused, e.finished) { try { e.showSlow { PhoneSwitch.slowAllowed(p) } } catch (_: Throwable) { false } }
-            if (slow) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("⚡ Slower than 50 MB/s", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                SmallAction("Run a speed test", Icons.Filled.Bolt) { e.slowDismissed = true; Thread { PhoneSwitch.slowTest(p, e) }.start() }
+            // A question about this file: silent, and the file goes on either way (v0.2.4).
+            e.offer?.takeIf { !e.finished }?.let { o ->
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(o.text, color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((k, l) in o.options) SmallAction(l, if (k == "no") Icons.Filled.Close else if (k == "always") Icons.Filled.Check else Icons.Filled.Bolt) { Thread { MidSwitch.tap(p, e, k) }.start() }
+                    }
+                }
             }
             if (gone) Text("Moved or deleted", color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             else if (e.note.isNotEmpty()) Text(e.note, color = Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -1267,7 +1338,6 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     val running by SpeedState.running.collectAsState()
     val remote by SpeedState.remote.collectAsState()
     val result by SpeedState.result.collectAsState()
-    val endurance by SpeedState.endurance.collectAsState()
     val tk by Core.tick.collectAsState()
     val testWith = SpeedState.testingWith().also { tk.hashCode(); running.hashCode(); remote.hashCode() }   // v0.2.1: read live, not cached
     val mine = testWith == p.id
@@ -1293,7 +1363,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 "current" -> "Whatever connects you now, ~10 s, nothing set up"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
-                else -> if (!here && !there) "Tests every route. Takes about 2 minutes." else ""
+                else -> if (!here && !there) "Tests every route. Takes about 1 minute." else ""
             }
             if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1302,32 +1372,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 else BigButton(if (other) "A test with another device is running" else "Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !other) { SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("60 s endurance") }, enabled = !running, onClick = { more = false; SpeedState.runEndurance(p) })
-                        DropdownMenuItem(text = { Text("Copy debug log") }, onClick = {
-                            more = false
-                            val cm = act.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Velox log", Dbg.text()))
-                            android.widget.Toast.makeText(act, "Debug log copied: paste it to Claude", android.widget.Toast.LENGTH_SHORT).show()
-                        })
-                        DropdownMenuItem(text = { Text("Both logs: latest test") }, onClick = {
-                            more = false
-                            Thread {
-                                val f = Logs.collectBoth(p, latest = true)
-                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Latest test's logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
-                            }.start()
-                        })
-                        DropdownMenuItem(text = { Text("Both logs: everything") }, onClick = {
-                            more = false
-                            Thread {
-                                val f = Logs.collectBoth(p)
-                                act.runOnUiThread { android.widget.Toast.makeText(act, if (f != null) "Both logs saved and copied: ${f.name}" else "Couldn't collect the logs", android.widget.Toast.LENGTH_LONG).show() }
-                            }.start()
-                        })
-                        DropdownMenuItem(text = { Text("Export history") }, onClick = {
-                            more = false; val h = SpeedState.historyText(); act.shareText(if (h.isBlank()) "No results yet" else h)
-                        })
-                    }
+                    VMenu(more, { more = false }) { LogItems(p) { more = false } }
                 }
             }
             if (here || there) {
@@ -1345,10 +1390,6 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
         ) {
             RouteChecklist(p, mine)
             result?.let { if (it.optString("peer") == p.name) ResultCard(it) }
-            if (endurance.isNotEmpty()) VCard {
-                Text("Endurance (MB/s, each second)", color = TextHi, fontWeight = FontWeight.SemiBold)
-                Text(endurance.joinToString("  ") { SpeedState.fmt(it / 8) }, color = TextLo, fontSize = 12.sp)
-            }
         }
         if (full) TimelineLog(p, Modifier.weight(1f))
     }
@@ -1389,7 +1430,10 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     if (rows.isEmpty()) { Text("No test with this device yet. Press Test.", color = TextLo, fontSize = 13.sp); return }
     val (a, b) = Core.myName to p.name
     val ranked = rows.filter { it.state == "done" && (it.up > 0 || it.down > 0) }.sortedByDescending { FastMetric.score(it.up, maxOf(it.down, 0.0)) }
-    val winner = if (!live && ranked.size > 1) ranked[0].route else ""
+    fun score(r: CheckRow) = FastMetric.score(r.up, maxOf(r.down, 0.0))
+    // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
+    val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
+    if (!live && ranked.size > 1 && winner.isEmpty()) Text("${Proto.routeLabel(ranked[0].route)} and ${Proto.routeLabel(ranked[1].route)}: about the same", color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     for (row in rows) {
         val col = routeCol(row.route)
         val win = row.route == winner
@@ -1627,7 +1671,7 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
             }
             VCard {
                 Text("Automatic route switch", color = TextHi, fontWeight = FontWeight.SemiBold)
-                Text("A file starts over the router at once. From 200 MB on, Velox sets a faster link up next to it and moves over when it's ready. It asks first if that takes a device offline.", color = TextLo, fontSize = 13.sp)
+                Text("Velox takes the fastest way it knows for each file, and asks first when a device would lose its internet. A fast link closes when you leave the chat.", color = TextLo, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill("On", autoRoute) { autoRoute = true; prefs.edit().putBoolean("auto_route", true).apply() }
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
@@ -1740,10 +1784,10 @@ fun RoutePicker(p: Peer) {
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode), color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             val pc = p.plat == "windows"
             for (r in listOf("auto", "router", "hotspot", "direct")) {
                 val why = when {
@@ -1754,11 +1798,11 @@ fun RoutePicker(p: Peer) {
                     enabled = why.isEmpty(),
                     text = {
                         Column {
-                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto (recommended)" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
+                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
                             Text(
                                 why.ifEmpty {
                                     when (r) {
-                                        "auto" -> "Picks the fastest route from your tests"
+                                        "auto" -> "Finds the fastest way for each file"
                                         "router" -> "Always the shared Wi-Fi"
                                         "hotspot" -> if (pc) "The PC hotspot; the PC keeps its internet" else "A private Velox hotspot on one phone; the other may drop its Wi-Fi while on it"
                                         else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
@@ -1767,19 +1811,19 @@ fun RoutePicker(p: Peer) {
                             )
                         }
                     },
-                    onClick = { open = false; if (r != mode) Thread { PhoneSwitch.setManual(p, r) }.start() }
+                    onClick = { open = false; if (r != mode) Thread { if (r == "auto" && Visit.kept(p) != null) Visit.keep(p, null); PhoneSwitch.setManual(p, r) }.start() }
                 )
             }
-            HorizontalDivider(color = Line)
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text("Approve hotspot (once)", fontWeight = FontWeight.SemiBold)
-                        Text("Tap Connect on Android's pop-up one time; after that it joins by itself", fontSize = 11.sp, color = TextLo)
-                    }
-                },
-                onClick = { open = false; Thread { PhoneSwitch.approveHotspot(p) }.start() }
-            )
+            // Only after a pick by hand (v0.2.4): every visit starts on it, instead of on Auto.
+            if (mode != "auto") {
+                HorizontalDivider(color = Line)
+                val on = Visit.isKept(p)
+                DropdownMenuItem(
+                    text = { Text("Keep for ${p.name}", fontWeight = FontWeight.SemiBold) },
+                    trailingIcon = { Switch(checked = on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF17140A), checkedTrackColor = Yellow, uncheckedThumbColor = TextLo, uncheckedTrackColor = Surface2, uncheckedBorderColor = Line)) },
+                    onClick = { val r = if (on) null else mode; Thread { Visit.keep(p, r) }.start() }
+                )
+            }
         }
     }
 }
@@ -1914,7 +1958,8 @@ fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
             }
             if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(14.dp))
-            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.openWifi(ctx) }
+            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.byHand(); Routes.openWifi(ctx) }
+            Text("Saved already? Just tap it in the list.", color = Cream.copy(alpha = 0.8f), fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             BigButton(if (inTest) "Skip hotspot" else "Cancel", Surface2, Modifier.fillMaxWidth().height(48.dp)) { cancel() }
         }
@@ -1947,37 +1992,59 @@ fun ManualJoinBanner() {
     }
 }
 
-/** The red bin next to the route picker: Clear chat (on both devices; received files stay). Long-press says what it does. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** A sheet with lines, like Notepad's. */
+@Composable
+fun Notepad(size: Dp = 18.dp, tint: Color = Yellow) = Canvas(Modifier.size(size)) {
+    val w = this.size.width; val h = this.size.height; val s = Stroke(width = w * 0.09f)
+    drawRoundRect(tint, topLeft = Offset(w * 0.17f, h * 0.12f), size = androidx.compose.ui.geometry.Size(w * 0.66f, h * 0.8f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.1f), style = s)
+    for (x in listOf(0.34f, 0.5f, 0.66f)) drawLine(tint, Offset(w * x, h * 0.03f), Offset(w * x, h * 0.2f), w * 0.09f)
+    for (y in listOf(0.4f, 0.56f, 0.72f)) drawLine(tint, Offset(w * 0.32f, h * y), Offset(w * (if (y > 0.7f) 0.54f else 0.68f), h * y), w * 0.08f)
+}
+
+/** The one log menu (v0.2.4): the same four lines in the chat's ⋮ and in the speed test. */
+@Composable
+fun LogItems(p: Peer?, onClose: () -> Unit) {
+    val act = LocalContext.current as? MainActivity
+    for ((k, l) in Logs.KINDS) if (p != null || k == "hour" || k == "half") DropdownMenuItem(text = { Text(l, color = TextHi, fontSize = 14.5.sp) }, onClick = {
+        onClose()
+        Toast.makeText(act, "Collecting…", Toast.LENGTH_SHORT).show()
+        kotlin.concurrent.thread(isDaemon = true) {
+            val f = Logs.collect(k, p)
+            act?.runOnUiThread { Toast.makeText(act, if (f != null) "Saved and copied: ${f.name}" else "Couldn't collect the logs", Toast.LENGTH_LONG).show() }
+        }
+    })
+}
+
+/** ⋮ at the top of a chat (v0.2.4): logs, what was chosen and measured, forgetting the device, and in red the bin. */
 @Composable
 fun ChatMenu(p: Peer) {
-    var ask by remember { mutableStateOf(false) }
-    var speeds by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(Surface1)
-            .combinedClickable(onClick = { speeds = false; ask = true },
-                onLongClick = { Toast.makeText(ctx, "Clear chat", Toast.LENGTH_SHORT).show() }),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(Icons.Outlined.Delete, "Clear chat", tint = Red)
-    }
-    if (ask) AlertDialog(
-        onDismissRequest = { ask = false },
-        containerColor = Surface1,
-        title = { Text("Clear chat with ${p.name}?", color = TextHi) },
-        text = {
-            Column {
-                Text("Clears it on both devices. Files you received stay where they are. This can't be undone.", color = TextLo)
-                Row(Modifier.padding(top = 10.dp).clickable { speeds = !speeds }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = speeds, onCheckedChange = { speeds = it })
-                    Text("Also forget speed results with this device", color = TextHi, fontSize = 14.sp)
-                }
+    var open by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf("") }
+    Box {
+        RoundButton(Icons.Filled.MoreVert, "More") { open = true }
+        VMenu(open, { open = false }) {
+            @Composable fun line() = HorizontalDivider(color = EmberEdge.copy(alpha = 0.35f), modifier = Modifier.padding(vertical = 4.dp))
+            Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Notepad(); Spacer(Modifier.width(8.dp))
+                Text("Logs", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 14.sp)
             }
-        },
-        confirmButton = { TextButton(onClick = { ask = false; val s = speeds; kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, s) } }) { Text("Clear", color = Red) } },
-        dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancel", color = TextHi) } }
-    )
+            LogItems(p) { open = false }
+            line()
+            DropdownMenuItem(text = { Column { Text("Clear preferences", color = TextHi, fontSize = 14.5.sp); Text("Your choices and speeds with ${p.name}", color = Cream.copy(alpha = 0.75f), fontSize = 12.sp) } }, onClick = { open = false; ask = "prefs" })
+            DropdownMenuItem(text = { Text("Forget this device", color = TextHi, fontSize = 14.5.sp) }, onClick = { open = false; ask = "forget" })
+            line()
+            DropdownMenuItem(text = { Text("Clear chat", color = Red, fontSize = 14.5.sp) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Red) }, onClick = { open = false; ask = "chat" })
+        }
+    }
+    val close = { ask = "" }
+    when (ask) {
+        "chat" -> VAsk("Clear chat with ${p.name}?", "Clears it on both devices. Files you received stay where they are, and so do the speeds. This can't be undone.", "Keep it", "Clear chat", close,
+            { close(); kotlin.concurrent.thread(isDaemon = true) { Core.clearChat(p, false) } }, close)
+        "prefs" -> VAsk("Clear preferences with ${p.name}?", "The picked and kept route, \"Always\" and the speeds from tests and files are forgotten on both devices. The chat stays.", "Keep them", "Clear preferences", close,
+            { close(); kotlin.concurrent.thread(isDaemon = true) { Visit.clearPrefs(p) } }, close)
+        "forget" -> VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect.", "Keep it", "Forget this device", close,
+            { close(); QrPair.goHome.value = now(); kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(400); Trust.forget(p) } }, close)
+    }
 }
 
 

@@ -69,13 +69,13 @@ object Budget {
 
     /**
      * v0.2.1: waiting for the user (the join pop-up) is never on the clock. Called in the wait loop: every run going on
-     * keeps at least 30 s ahead, and the idle clock starts again, so the test resumes with its time intact.
+     * keeps at least 90 s ahead, and the idle clock starts again, so the test resumes with its time intact.
      */
     @Volatile private var heldUntil = 0L
     fun hold() {
         val t = now()
         heldUntil = t + 2_500
-        for (r in runs) { if (r.end < t + 30_000) r.end = t + 30_000; if (r.stepEnd < t + 30_000) r.stepEnd = t + 30_000; r.lastProgress = t }
+        for (r in runs) { if (r.end < t + 90_000) r.end = t + 90_000; if (r.stepEnd < t + 90_000) r.stepEnd = t + 90_000; r.lastProgress = t }
     }
 
     /** v0.2.1: this run has at least [ms] left (a host keeps its group open until the joiner has really given up). */
@@ -135,51 +135,71 @@ object Dbg {
     private val lines = ArrayDeque<String>()
     private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val day = SimpleDateFormat("yyyyMMdd", Locale.US)
+    private val full = SimpleDateFormat("yyyyMMdd HH:mm:ss.SSS", Locale.US)
     /** v0.2.0: the log is also written to a file per day and kept for a day, so it survives restarts, Quit and updates. */
     private val disk = java.util.concurrent.Executors.newSingleThreadExecutor()
     @Volatile private var loaded = false
 
+    /**
+     * Which device this work is about (v0.2.4): threads started from it inherit it, so nobody has to say it at every line.
+     * It stands at the end of the line in the file (" @1a2b3c4d") and never in what's copied.
+     */
+    private val about = InheritableThreadLocal<String?>()
+    fun with(p: Peer?) { about.set(p?.id?.takeIf { !it.startsWith("bt-") }?.replace("-", "")?.take(8)) }
+    private val mark = Regex(" @([0-9a-f]{8})$")
+    fun whose(l: String): String = mark.find(l)?.groupValues?.get(1) ?: ""
+    fun plain(l: String) = l.replace(mark, "")
+
     private fun dir(): java.io.File? = try { java.io.File(Core.ctx.filesDir, "logs").also { it.mkdirs() } } catch (_: Throwable) { null }
 
-    /** Reads what earlier runs wrote today and yesterday (the last ~1500 lines), once, at start. */
+    /** Marks the start in the file, and drops what's older than a day. */
     fun load() {
         if (loaded) return
         loaded = true
         disk.execute {
             try {
                 val d = dir() ?: return@execute
-                // Older than a day: gone.
                 d.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 26 * 3600_000L) it.delete() }
-                val old = d.listFiles()?.sortedBy { it.name }?.flatMap { f -> f.readLines().map { (if (f.name.contains(day.format(Date()))) "" else f.name.substring(4, 12) + " ") + it } } ?: emptyList()
-                synchronized(lines) {
-                    val now = lines.toList(); lines.clear()
-                    for (l in old.takeLast(1500)) lines.addLast(l)
-                    if (old.isNotEmpty()) lines.addLast("${fmt.format(Date())} [log] ──── Velox started again (lines above are from before) ────")
-                    for (l in now) lines.addLast(l)
-                    while (lines.size > 3000) lines.removeFirst()
-                }
+                val pr = Core.ctx.prefs(); val was = pr.getString("log_ver", "") ?: ""
+                if (was != Proto.VERSION) pr.edit().putString("log_ver", Proto.VERSION).apply()
+                val had = d.listFiles()?.any { it.length() > 0 } == true
+                if (had) java.io.File(d, "vlx-${day.format(Date())}.log").appendText("${fmt.format(Date())} [log] ──── " +
+                    (if (was.isNotEmpty() && was != Proto.VERSION) "Updated from Velox $was to ${Proto.VERSION}" else "Velox ${Proto.VERSION} started again") + " (lines above are from before) ────\n")
             } catch (_: Throwable) {}
         }
     }
 
     fun log(tag: String, msg: String) {
-        val l = "${fmt.format(Date())} [$tag] $msg"
-        synchronized(lines) { lines.addLast(l); while (lines.size > 3000) lines.removeFirst() }
+        val l = "${synchronized(fmt) { fmt.format(Date()) }} [$tag] $msg"
         android.util.Log.d("Velox", l)
+        val who = about.get(); val out = l + if (who == null) "" else msg.split('\n').let { if (it.size > 1) "" else " @$who" }
+        synchronized(lines) { lines.addLast(out); while (lines.size > 3000) lines.removeFirst() }
         try {
-            disk.execute {
-                try { dir()?.let { java.io.File(it, "vlx-${day.format(Date())}.log").appendText(l + "\n") } } catch (_: Throwable) {}
-            }
+            disk.execute { try { dir()?.let { java.io.File(it, "vlx-${day.format(Date())}.log").appendText(out + "\n") } } catch (_: Throwable) {} }
         } catch (_: Throwable) {}
     }
 
-    fun text(): String {
-        val head = "Velox ${Proto.VERSION} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
-            "Wi-Fi: ${Platform.linkInfo().let { o -> if (o.optInt("linkMbps") <= 0) (if (!Radios.wifiOn()) "off" else "not on a network (Wi-Fi Direct only)") else listOf(o.optString("standard"), PhoneSwitch.bandText(o.optInt("freq")), SpeedState.link(o.optInt("linkMbps"))).filter { it.isNotEmpty() }.joinToString(" · ") }}\nAddresses: " + try {
-                java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.joinToString(", ") { ni ->
-                    ni.name + "=" + ni.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().joinToString("/") { it.hostAddress ?: "" }
-                }
-            } catch (_: Exception) { "?" }
-        return head + "\n\n" + synchronized(lines) { lines.joinToString("\n") }
+    class Line(val at: Long, val text: String)
+    /** Every line kept, oldest first, from the files (what's in memory is only the newest part). Lines of another day start with it. */
+    fun all(): List<Line> {
+        try { disk.submit {}.get(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
+        val today = day.format(Date()); val out = ArrayList<Line>(); var last = 0L
+        for (f in dir()?.listFiles()?.filter { it.name.startsWith("vlx-") }?.sortedBy { it.name } ?: emptyList()) {
+            val d = f.name.substring(4, 12)
+            try { f.forEachLine { l ->
+                val t = if (l.length > 12 && l[2] == ':' && l[5] == ':') try { full.parse("$d ${l.substring(0, 12)}")!!.time } catch (_: Exception) { last } else last
+                last = t; out += Line(t, (if (d == today) "" else "$d ") + l)
+            } } catch (_: Exception) {}
+        }
+        return out
     }
+
+    /** What stands on top of every log: this phone, its Wi-Fi and what's switched on. */
+    fun head(): String = "Velox ${Proto.VERSION} · ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE}\n" +
+        "Wi-Fi: ${Platform.linkInfo().let { o -> if (o.optInt("linkMbps") <= 0) (if (!Radios.wifiOn()) "off" else "not on a network (Wi-Fi Direct only)") else listOf(Beacon.wifiSsid(), o.optString("standard"), PhoneSwitch.bandText(o.optInt("freq")), SpeedState.link(o.optInt("linkMbps"))).filter { it.isNotEmpty() }.joinToString(" · ") }}" +
+        " · Bluetooth: ${if (Radios.btOn()) "on" else "off"} · Location: ${if (Radios.locationOn()) "on" else "off"}\nAddresses: " + try {
+            java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.joinToString(", ") { ni ->
+                ni.name + "=" + ni.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().joinToString("/") { it.hostAddress ?: "" }
+            }
+        } catch (_: Exception) { "?" }
 }

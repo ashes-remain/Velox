@@ -21,14 +21,48 @@ object Logs {
      */
     const val DIVIDER = "━━━━━━"
 
-    /** Marks the last test in a section "(newest)"; with [latest], keeps only that test onwards. */
-    fun sections(log: String, latest: Boolean): String {
-        val lines = log.split('\n').toMutableList()
-        val last = lines.indexOfLast { it.contains("$DIVIDER Test ") }
-        if (last < 0) return lines.joinToString("\n") { tag(it) }
-        lines[last] = lines[last].trimEnd() + " (newest)"
-        return (if (latest) lines.drop(last) else lines).joinToString("\n") { tag(it) }
+    /** The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed test, on phone and PC. */
+    val KINDS = listOf("new" to "Both logs: new since last time", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
+
+    /**
+     * This phone's part. With [p]: only lines about the two (and about this phone itself); lines with other devices are
+     * left out and counted. A line Velox can't place stays in.
+     */
+    fun part(kind: String, p: Peer?): String {
+        try { Battery.sofar() } catch (_: Throwable) {}
+        val all = Dbg.all(); val t = now()
+        var from = when (kind) { "new" -> Core.ctx.prefs().getLong("lm_${p?.id}", 0); "hour" -> t - 3_600_000L; "half" -> t - 12 * 3_600_000L; else -> 0L }
+        var l = all
+        if (from > 0) {
+            // A test that was running at that moment is taken from its beginning.
+            all.lastOrNull { it.at in (from - 600_000L)..from && it.text.contains("$DIVIDER Test ") }?.let { d -> if (all.none { it.at in d.at..from && it.text.contains("Done in ") }) from = d.at }
+            l = all.filter { it.at >= from }
+        }
+        // The last hour is this version's only: what an older one wrote says nothing about it.
+        if (kind == "hour") l.indexOfLast { it.text.contains("──── Updated from") }.let { if (it > 0) l = l.drop(it) }
+        val out = StringBuilder("===== ${Core.myName} =====\n${Dbg.head()}\n")
+        var left = HashMap<String, Int>()
+        if (p != null) {
+            val me = p.id.replace("-", "").take(8); val others = Core.allPeers().filter { it !== p && it.name != p.name && it.name.length > 2 }
+            val byId = others.associate { it.id.replace("-", "").take(8) to it.name }
+            l = l.filter { x ->
+                val who = Dbg.whose(x.text)
+                val o = if (who == me || x.text.contains(DIVIDER) || x.text.contains(p.name)) null
+                    else if (who.isNotEmpty()) (byId[who] ?: "another device") else others.firstOrNull { x.text.contains(it.name) }?.name
+                if (o != null) left.merge(o, 1, Int::plus)
+                o == null
+            }
+        }
+        if (left.isNotEmpty()) out.append("Left out: ${left.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.value} line${if (it.value == 1) "" else "s"} with ${it.key}" }}\n")
+        if (kind == "half") out.append(Battery.table(l.map { it.text }))
+        out.append("\n")
+        val i = l.indexOfLast { it.text.contains("$DIVIDER Test ") }
+        for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text))).append(if (n == i) " (newest)\n" else "\n")
+        if (l.isEmpty()) out.append("(nothing new since then)\n")
+        return out.toString()
     }
+    /** The next "new since last time" with [p] starts here. */
+    fun markNow(p: Peer) = Core.ctx.prefs().edit().putLong("lm_${p.id}", if (SpeedState.testingWith() == p.id) SpeedState.startedAt - 2_000 else now()).apply()
 
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
     private fun tag(l: String): String {
@@ -60,26 +94,44 @@ object Logs {
 
     /** The test on one card, from both devices' logs; the log saved with the card when it's gone there. */
     fun collectTest(p: Peer, e: ResultEvent): Pair<File?, String> {
-        val mine = around(Dbg.text(), e.time); val raw = theirs(p); val th = if (raw.startsWith("(")) raw else around(raw, e.time)
+        val mine = around(Dbg.all().joinToString("\n") { Dbg.plain(it.text) }, e.time); val raw = theirs(p, "all"); val th = if (raw.startsWith("(")) raw else around(raw, e.time)
         if (mine.isEmpty() && (th.isEmpty() || th.startsWith("(")))
             return save("===== ${Core.myName}, saved with the card =====\n${(listOf(e.title) + e.lines + "" + e.log).joinToString("\n")}\n") to "that test isn't in the logs any more: the one saved with the card was used"
         return save("===== ${Core.myName} =====\n${mine.ifEmpty { "(that test isn't in this log any more)" }}\n\n===== ${p.name} =====\n${th.ifEmpty { "(that test isn't in this log any more)" }}\n") to if (th.startsWith("(")) th.trim('(', ')') else ""
     }
 
-    private fun theirs(p: Peer): String {
+    /** The other device's part, already sorted there; it may be between two networks right now, so up to 20 s for the connection. */
+    private fun theirs(p: Peer, kind: String, wait: Long = 20_000): String {
+        if (p.control == null && !Core.awaitControl(p, wait)) return "(${p.name} isn't connected)"
+        if (p.control?.gate != "open") return "(${p.name} hasn't accepted this phone yet)"
         val f = CompletableFuture<org.json.JSONObject>()
         Core.pending["log:" + p.id] = f
         return try {
-            if (Core.send(p, Proto.obj("t" to "log_req"))) f.get(8, TimeUnit.SECONDS).optString("text") else "(${p.name} isn't connected)"
+            if (!Core.send(p, Proto.obj("t" to "log_req", "kind" to kind, "save" to false))) "(${p.name} isn't connected)"
+            else f.get(12, TimeUnit.SECONDS).let { j -> j.optString("text").let { if (j.optInt("v") >= 2) it else "===== ${p.name} (an older Velox: it sends everything) =====\n$it" } }
         } catch (_: Exception) { "(${p.name} didn't answer)" } finally { Core.pending.remove("log:" + p.id) }
     }
 
-    fun collectBoth(p: Peer, latest: Boolean = false): File? = save("===== ${Core.myName} =====\n${sections(Dbg.text(), latest)}\n\n===== ${p.name} =====\n${sections(theirs(p), latest)}\n")
+    /** One entry of the menu. "Both": this phone and [p]. "All": this phone and every device that's connected. */
+    fun collect(kind: String, p: Peer?): File? {
+        val both = kind == "new" || kind == "all"
+        val sb = StringBuilder(part(kind, if (both) p else null))
+        if (both && p != null) { sb.append("\n").append(theirs(p, kind).let { if (it.startsWith("(")) "===== ${p.name} =====\n$it\n" else it }); markNow(p) }
+        else for (q in Core.peers.value.filter { it.control != null || it === p }) sb.append("\n").append(theirs(q, kind, 5_000).let { if (it.startsWith("(")) "===== ${q.name} =====\n$it\n" else it })
+        return save(sb.toString())
+    }
+    /** The other device asks for this phone's part. */
+    fun answer(cc: ControlConn, p: Peer, j: org.json.JSONObject) {
+        val kind = j.optString("kind").ifEmpty { "all" }
+        cc.send(Proto.obj("t" to "log_resp", "v" to 2, "text" to part(kind, if (kind == "new" || kind == "all") p else null)))
+        if (kind == "new" || kind == "all") markNow(p)
+        Dbg.log("logs", "sent this phone's log to ${p.name} ($kind)")
+    }
 
     private fun save(text: String): File? {
         try {
             val cm = Core.ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            android.os.Handler(android.os.Looper.getMainLooper()).post { cm.setPrimaryClip(ClipData.newPlainText("Velox logs", text)) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { try { cm.setPrimaryClip(ClipData.newPlainText("Velox logs", text)) } catch (e: Throwable) { Dbg.log("logs", "too long to copy (${text.length} characters), it's in the file") } }
         } catch (_: Exception) {}
         return try {
             val dir = Platform.receiveRoot().also { it.mkdirs() }
@@ -215,9 +267,30 @@ object Logs {
         try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
     }
 
+    /** An .apk opened from a chat. Null: Android's installer is on its way. */
+    fun openApk(ctx: Context, path: String): String? {
+        val pr = Core.ctx.prefs()
+        if (!allowed(ctx)) {
+            pr.edit().putString("apk_wait", path).putLong("apk_wait_at", now()).apply()
+            askInstallPermission(ctx)
+            return "Allow Velox to install apps, then come back: it goes on by itself"
+        }
+        pr.edit().remove("apk_wait").apply()
+        return try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(Platform.uriFor(path), "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            null
+        } catch (e: Exception) { Dbg.log("open", "installer: ${e.message}"); "Android's installer didn't open; use Show in folder" }
+    }
+
     /** Back in Velox: allowed meanwhile and the file is here → the installer opens by itself, no second tap. */
     fun onResumed(ctx: Context) {
         val ok = allowed(ctx); if (ok) blocked.value = false
+        val pr = Core.ctx.prefs()
+        pr.getString("apk_wait", null)?.let { path ->
+            pr.edit().remove("apk_wait").apply()          // once: not allowed, or too late → nothing opens
+            if (ok && now() - pr.getLong("apk_wait_at", 0) < 5 * 60_000L) { openWhenBack = false; openApk(ctx, path); return }
+        }
         val f = ready
         if (openWhenBack && ok && f != null && f.exists()) { openWhenBack = false; install(ctx, f) }
     }
@@ -276,16 +349,6 @@ object Logs {
 
     /** "v0.2.0-beta" → "0.2.0". */
     fun ver(tag: String) = tag.removePrefix("v").substringBefore("-")
-
-    /** "Collect both logs" on the other device: this device keeps its own copy too. */
-    fun saveOwn(p: Peer) {
-        try {
-            val dir = Platform.receiveRoot().also { it.mkdirs() }
-            val name = "velox-log-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
-            File(dir, name).writeText("===== ${Core.myName} (collected by ${p.name}) =====\n${sections(Dbg.text(), false)}\n")
-            Dbg.log("logs", "saved this device's log as $name (asked by ${p.name})")
-        } catch (e: Exception) { Dbg.log("logs", "save: ${e.message}") }
-    }
 
     /** The newer release's .apk on GitHub (the file itself, not the page). */
     @Volatile var apkUrl: String? = null

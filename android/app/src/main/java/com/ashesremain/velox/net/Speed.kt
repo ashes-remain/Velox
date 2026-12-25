@@ -77,7 +77,7 @@ object Speed {
     @Volatile var thrownOut = ""
 
     fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
-        thrownOut = ""
+        thrownOut = ""; about = false; low = null
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
         Dbg.log("test", "$label: measured on $ip")
@@ -132,37 +132,42 @@ object Speed {
             SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
             return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
         }
-        // Deep test: the first round only warms the link up (Wi-Fi rate, TCP ramp-up), so it isn't counted.
+        // v0.2.4: the first round only warms the link up; one counted round is the result. No comparing of stream counts
+        // any more: over 33 tests it measured mostly its own noise. A second round only where it decides something.
         SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-        // A slow link (under ~15 MB/s) gains nothing from more streams: one light round, never over the time limit.
-        if (maxOf(u0, d0) < 120) {
-            SpeedState.line("$label: a slow link, so one full round is enough")
-            val u = upload(ip, 4, first, factory); val d = download(ip, 4, first, factory)
-            return if (u > 0 || d > 0) Triple(u, d, first) else Triple(up, down, first)
-        }
-        // 16 streams only where both devices have a strong link (Wi-Fi 6 or newer, 5/6 GHz, ~80 MB/s link) and memory
-        // to spare; the weaker device decides. Otherwise 8, measured twice.
-        val try16 = allow16()
-        if (!try16) SpeedState.line("$label: 8 streams (16 is only tried when both devices have a strong Wi-Fi 6 link)")
-        val order = if (try16) listOf(8, 16, 16, 8) else listOf(8, 8)
-        val r8 = mutableListOf<Pair<Double, Double>>(); val r16 = mutableListOf<Pair<Double, Double>>()
-        for (n in order) {
+        val n = if (route == "router" && allow16()) 16 else 8
+        val rounds = mutableListOf<Pair<Double, Double>>()
+        for (k in 1..2) {
+            if (k == 2 && !decides(route, minOf(rounds[0].first, rounds[0].second))) break
             if (Budget.left() < 7000) break
             val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
-            SpeedState.line("$label · $n streams: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            (if (n == 8) r8 else r16) += u to d
+            SpeedState.line("$label · ${if (k == 1) "measured" else "once more, it's close"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
+            if (u > 0 || d > 0) rounds += u to d
+            if (rounds.isEmpty()) break
         }
-        fun avg(l: List<Pair<Double, Double>>) = l.map { it.first }.average() to l.map { it.second }.average()
-        if (r8.isEmpty()) return Triple(up, down, first)
-        val (u8, d8) = avg(r8)
-        up = u8; down = d8; bestN = 8
-        if (r16.isNotEmpty()) {
-            val (u16, d16) = avg(r16)
-            SpeedState.line("$label · on average: 8 streams ${SpeedState.mb(minOf(u8, d8))}, 16 streams ${SpeedState.mb(minOf(u16, d16))}")
-            // 16 is kept only if it clearly wins (more than 5%); otherwise 8, which is lighter.
-            if (minOf(u16, d16) > minOf(u8, d8) * 1.05) { up = u16; down = d16; bestN = 16 }
+        if (rounds.isEmpty()) return Triple(up, down, first)
+        up = rounds.map { it.first }.average(); down = rounds.map { it.second }.average()
+        if (rounds.size == 2) {
+            // Two rounds more than 25 % apart: the result says "about", and Auto counts with the lower one.
+            fun apart(a: Double, b: Double) = maxOf(a, b) > minOf(a, b) * 1.25
+            about = apart(rounds[0].first, rounds[1].first) || apart(rounds[0].second, rounds[1].second)
+            low = minOf(rounds[0].first, rounds[1].first) to minOf(rounds[0].second, rounds[1].second)
         }
-        return Triple(up, down, bestN)
+        seen += minOf(up, down)
+        return Triple(up, down, n)
+    }
+
+    /** This test's results so far (the slower direction). */
+    private val seen = java.util.concurrent.CopyOnWriteArrayList<Double>()
+    @Volatile private var about = false
+    @Volatile private var low: Pair<Double, Double>? = null
+    fun newTest() { seen.clear(); about = false; low = null }
+    /** Marks a result whose two rounds were far apart. */
+    fun tag(o: JSONObject) { if (about) { o.put("about", true); low?.let { o.put("low_up", it.first).put("low_down", it.second) } } }
+    /** Close to another route's result, or the router close to one of Auto's two lines (30 and 50 MB/s). */
+    private fun decides(route: String, v: Double): Boolean {
+        fun close(a: Double, b: Double) = maxOf(a, b) < minOf(a, b) * Auto.EQUAL
+        return v > 0 && (seen.any { close(it, v) } || route == "router" && (close(v, Auto.SLOW) || close(v, Auto.FINE)))
     }
 
     /** The other device's Wi-Fi link (band, link speed), or null. */
@@ -362,7 +367,6 @@ object SpeedState {
     val lines = MutableStateFlow<List<String>>(emptyList())
     val result = MutableStateFlow<JSONObject?>(null)
     val race = MutableStateFlow<JSONObject?>(null)
-    val endurance = MutableStateFlow<List<Double>>(emptyList())
 
     /** The device the running test is with: its log streams there live, line by line. */
     @Volatile var peer: Peer? = null
@@ -438,7 +442,6 @@ object SpeedState {
 
     fun save(j: JSONObject) { try { historyFile().appendText(j.toString() + "\n") } catch (_: Exception) {} }
 
-    fun historyText(): String = try { historyFile().readText() } catch (_: Exception) { "" }
 
     fun onRaceResult(p: Peer, j: JSONObject) {
         j.put("kind", "race"); j.put("peer", p.name); j.put("at", now())
@@ -459,11 +462,12 @@ object SpeedState {
         }
         val w = j.optString("winner")
         val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
-        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else "Fastest route: ${label(w)}")
+        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
         if (route1(j) != "current") Mover.forget(p)
-        p.add(ResultEvent.from(j, lines.value, p, there = p.plat == "windows"))
+        val card = ResultEvent.from(j, lines.value, p, there = p.plat == "windows")
+        Auto.learn(p, card.data); p.add(card)
         running.value = false; etaAt = 0
     }
 
@@ -521,9 +525,19 @@ object SpeedState {
 
     fun startTest(p: Peer, route: String) {
         if (running.value) return
+        // A new device has to accept this phone first (v0.2.4).
+        if (p.control != null && p.control?.gate != "open") {
+            peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
+            thread(isDaemon = true) {
+                var said = ""
+                val ok = Trust.awaitOpen(p, "a speed test", { running.value }, 180_000) { if (it != said) { said = it; line(it, mirror = false) } }
+                running.value = false
+                if (ok) startTest(p, route) else line("${p.name} hasn't accepted this phone yet", mirror = false)
+            }
+            return
+        }
         peer = p
         startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
-        if (route == "router" && p.plat == "windows") { runFull(p); return }
         race.value = null; result.value = null; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
         limitSecs = 0
         Quiet.touch()
@@ -535,7 +549,7 @@ object SpeedState {
             val what = if (route == "all") "All routes" else "${label(route)} only"
             line("${Logs.DIVIDER} Test $n · ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date())} · $what ${Logs.DIVIDER}")
             thread(isDaemon = true) {
-                Budget.start(if (route == "current") LIMIT_MS else DEEP_MS)
+                Dbg.with(p); Budget.start(if (route == "current") LIMIT_MS else DEEP_MS)
                 if (route != "current") Budget.idle(IDLE_MS)
                 try { PhoneSwitch.runTest(p, route) }
                 catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 10-minute safety limit" }); LiveTest.end() }
@@ -569,65 +583,6 @@ object SpeedState {
             }
             if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
             etaAt = 0
-        }
-    }
-
-    fun runFull(p: Peer) {
-        if (running.value) return
-        peer = p
-        running.value = true; result.value = null; lines.value = emptyList()
-        thread(isDaemon = true) {
-            try {
-                if (!Core.awaitControl(p, 20_000)) throw IllegalStateException("could not reach ${p.name}")
-                val ip = p.ip ?: throw IllegalStateException("No address")
-                val r = JSONObject()
-                r.put("kind", "full"); r.put("peer", p.name); r.put("at", now()); r.put("route", p.route)
-                val f = p.factory()
-                line("Measuring latency…")
-                val pings = (0 until 10).mapNotNull { Core.ping(p) }.sorted()
-                r.put("rttMs", if (pings.isEmpty()) -1.0 else pings[pings.size / 2] / 1000.0)
-                r.put("myLink", Platform.linkInfo())
-                val lf = java.util.concurrent.CompletableFuture<JSONObject>()
-                Core.pending["linkinfo:" + p.id] = lf
-                Core.send(p, Proto.obj("t" to "linkinfo_req"))
-                r.put("peerLink", try { lf.get(3, TimeUnit.SECONDS).optJSONObject("wifi") } catch (_: Exception) { null })
-                Core.pending.remove("linkinfo:" + p.id)
-                val up = JSONObject(); val down = JSONObject()
-                for (s in listOf(1, 2, 4, 8)) {
-                    line("Upload with $s stream${if (s > 1) "s" else ""}…")
-                    up.put(s.toString(), Speed.upload(ip, 3, s, f))
-                    result.value = JSONObject(r.toString()).put("up", up).put("down", down)
-                    line("Download with $s stream${if (s > 1) "s" else ""}…")
-                    down.put(s.toString(), Speed.download(ip, 3, s, f))
-                    result.value = JSONObject(r.toString()).put("up", up).put("down", down)
-                }
-                r.put("up", up); r.put("down", down)
-                line("Testing this phone's storage…")
-                val (w, rd) = Speed.disk(Platform.receiveRoot())
-                r.put("diskWrite", w); r.put("diskRead", rd)
-                r.put("verdict", verdict(r))
-                result.value = r
-                save(r)
-                line("Done.")
-                p.add(InfoEvent("Speed test: best ${mb(best(r))}"))
-            } catch (e: Exception) {
-                line("Speed test failed: ${e.message}")
-            } finally { running.value = false }
-        }
-    }
-
-    fun runEndurance(p: Peer) {
-        if (running.value) return
-        running.value = true; endurance.value = emptyList(); lines.value = emptyList()
-        thread(isDaemon = true) {
-            try {
-                val ip = p.ip ?: throw IllegalStateException("No address")
-                line("60-second download with 4 streams…")
-                val avg = Speed.download(ip, 60, 4, p.factory()) { s -> endurance.value = endurance.value + s }
-                val e = endurance.value
-                line("Average ${mb(avg)} · min ${mb(e.minOrNull() ?: 0.0)} · max ${mb(e.maxOrNull() ?: 0.0)}")
-                save(Proto.obj("kind" to "endurance", "peer" to p.name, "at" to now(), "avg" to avg, "samples" to JSONArray(e)))
-            } catch (ex: Exception) { line("Failed: ${ex.message}") } finally { running.value = false }
         }
     }
 

@@ -19,9 +19,14 @@ import kotlin.concurrent.thread
 object QrPair {
     /** A peer id to open the chat with after a successful scan. */
     val open = MutableStateFlow<String?>(null)
+    /** The open chat's device was forgotten: back to the home screen. */
+    val goHome = MutableStateFlow(0L)
     /** The code this phone is showing right now, or null. */
     val myCode = MutableStateFlow<String?>(null)
     val myStatus = MutableStateFlow("")
+    /** Who scans the code this phone shows is accepted: it brings this number back (v0.2.4). */
+    @Volatile var token = ""
+    private fun mine() = "&k=$token&f=" + Keys.short(Keys.pub)
 
     private fun reachable(ip: String): Boolean = try {
         Socket().use { it.connect(InetSocketAddress(ip, Proto.PORT), 1500); true }
@@ -37,6 +42,10 @@ object QrPair {
         val p = Core.peerFor(id)
         u.getQueryParameter("n")?.let { p.name = it }
         u.getQueryParameter("pl")?.let { p.plat = it }
+        // The code carries the other device's key (in short) and a number that proves this phone really saw it.
+        Trust.expect(id, u.getQueryParameter("f") ?: ""); Trust.start(p)
+        val seen = u.getQueryParameter("k") ?: ""
+        if (seen.isNotEmpty()) thread(isDaemon = true) { val end = now() + 90_000; while (now() < end) { val c = p.control; if (c != null && c.send(Proto.obj("t" to "qr", "k" to seen))) break; Thread.sleep(300) } }
         Core.publish()
         open.value = p.id
         thread(isDaemon = true) {
@@ -81,7 +90,8 @@ object QrPair {
     fun showMine() {
         myCode.value = null
         myStatus.value = "Creating a Wi-Fi Direct group…"
-        val base = "velox://pair?v=1&id=" + Uri.encode(Core.myId) + "&n=" + Uri.encode(Core.myName) + "&pl=android&ips=" + Uri.encode(routerIps())
+        token = Crypto.random(9).joinToString("") { "%02x".format(it) }
+        val base = "velox://pair?v=1&id=" + Uri.encode(Core.myId) + "&n=" + Uri.encode(Core.myName) + "&pl=android&ips=" + Uri.encode(routerIps()) + mine()
         if (android.os.Build.VERSION.SDK_INT < 29) { myCode.value = base; myStatus.value = "Works on the same Wi-Fi (Wi-Fi Direct pairing needs Android 10+)"; return }
         kotlin.concurrent.thread(isDaemon = true) { Routes.hostP2p { j: JSONObject ->
             if (j.optString("t") == "p2p_ready") {
@@ -96,7 +106,7 @@ object QrPair {
 
     /** Closing the code: drop the group if nobody joined it. */
     fun closeMine() {
-        myCode.value = null
+        myCode.value = null; thread(isDaemon = true) { val t = token; Thread.sleep(30_000); if (token == t) token = "" }
         if (Core.peers.value.none { it.activeRoute != null || (it.control != null && Proto.routeOf(it.control?.remoteIp) == "direct") })
             kotlin.concurrent.thread(isDaemon = true) { Routes.removeP2p() }
     }

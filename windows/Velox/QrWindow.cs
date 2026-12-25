@@ -100,7 +100,9 @@ public class QrWindow : Window
             else note = "Hotspot unavailable (" + hr.Error + "). The code still works on the same Wi-Fi.";
         }
         catch (Exception e) { note = "Hotspot unavailable (" + e.Message + "). The code still works on the same Wi-Fi."; }
-        var url = "velox://pair?v=1&id=" + Uri.EscapeDataString(Node.MyId) + "&n=" + Uri.EscapeDataString(Node.MyName)
+        // Who scans it is accepted: it brings this number back. And it knows this PC's key from the code (v0.2.4).
+        Trust.QrToken = Convert.ToHexString(Crypto.Random(9)).ToLowerInvariant();
+        var url = "velox://pair?v=1&k=" + Trust.QrToken + "&f=" + Keys.Short(Keys.Pub) + "&id=" + Uri.EscapeDataString(Node.MyId) + "&n=" + Uri.EscapeDataString(Node.MyName)
                   + "&pl=windows&ips=" + Uri.EscapeDataString(string.Join(",", RouterIps()))
                   + (ssid.Length > 0 ? "&s=" + Uri.EscapeDataString(ssid) + "&p=" + Uri.EscapeDataString(pass) + "&gw=192.168.137.1" : "");
         byte[] png;

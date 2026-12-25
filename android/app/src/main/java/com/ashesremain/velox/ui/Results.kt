@@ -48,7 +48,7 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
     var open by remember(e) { mutableStateOf(false) }
     var log by remember { mutableStateOf(false) }
     val rs = remember(e) { routesOf(e) }
-    val win = rs.filter { it.optBoolean("ok") }.maxByOrNull { FastMetric.score(it.optDouble("out"), it.optDouble("in")) }
+    val win = rs.filter { it.optBoolean("ok") }.let { ok -> ok.firstOrNull { it.optString("route") == e.data?.optString("take") } ?: ok.maxByOrNull { FastMetric.score(it.optDouble("out"), it.optDouble("in")) } }
     if (!latest && !open) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(Modifier.clip(RoundedCornerShape(16.dp)).acrylic(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -94,18 +94,20 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     if (cmp) for (o in rs) was(o)?.first?.let { top = maxOf(top, it.optDouble("out", 0.0), it.optDouble("in", 0.0)) }
     if (top <= 0) top = 1.0
     val me = short(Core.myName); val other = short(p.name)
+    e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
     for (o in rs) {
         val r = o.optString("route"); val ok = o.optBoolean("ok"); val host = o.optString("host"); val w = if (cmp && ok) was(o) else null
         Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(routeIcon(r), null, tint = routeCol(r), modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
             Text(routeName(r), color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            if (ok && host.isNotEmpty()) { Spacer(Modifier.width(8.dp)); Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp)) }
-            Spacer(Modifier.weight(0.01f).widthIn(min = 8.dp))
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                if (ok && host.isNotEmpty()) Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp))
+            }
             if (r == e.data?.optString("winner") && r.isNotEmpty()) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
         }
         if (ok) {
-            Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r))
-            Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r))
+            Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
+            Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
         }
         val ways = o.optJSONArray("ways")
         var said = false
@@ -128,14 +130,14 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
 }
 
 @Composable
-private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color) {
+private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color, about: Boolean = false) {
     Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
         Text(name, color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (was > 0) {
             val d = (v - was) / was
             Text(if (abs(d) <= 0.05) "same" else (if (d > 0) "+" else "−") + SpeedState.fmt(abs(v - was) / 8), color = if (abs(d) <= 0.05) TextLo else if (d > 0) Green else EmberHot, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
         }
-        Text(SpeedState.fmt(v / 8), color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(" MB/s", color = TextLo, fontSize = 11.sp)
+        Text((if (about) "about " else "") + SpeedState.fmt(v / 8), color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(" MB/s", color = TextLo, fontSize = 11.sp)
     }
     BoxWithConstraints(Modifier.padding(top = 3.dp).fillMaxWidth().height(9.dp)) {
         Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.015f, 1f)).clip(RoundedCornerShape(5.dp)).background(col))
@@ -148,18 +150,15 @@ private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color) {
 private fun TestMenu(e: ResultEvent, p: Peer) {
     var open by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
-    fun both(at: Long?) = kotlin.concurrent.thread(isDaemon = true) {
-        val (f, note) = if (at == null) Logs.collectBoth(p) to "" else Logs.collectTest(p, e)
+    fun both() = kotlin.concurrent.thread(isDaemon = true) {
+        val (f, note) = Logs.collectTest(p, e)
         android.os.Handler(android.os.Looper.getMainLooper()).post { Toast.makeText(ctx, if (f != null) "Logs saved and copied${if (note.isNotEmpty()) " · $note" else ""}" else "Couldn't save the logs", Toast.LENGTH_LONG).show() }
     }
     Box {
         Box(Modifier.size(34.dp).clip(CircleShape).clickable { open = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.MoreVert, "More", tint = TextLo, modifier = Modifier.size(19.dp)) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        VMenu(open, { open = false }) {
             @Composable fun item(t: String, red: Boolean = false, f: () -> Unit) = DropdownMenuItem(text = { Text(t, color = if (red) Red else TextHi) }, onClick = { open = false; f() })
-            item("Both logs: this test") { both(e.time) }
-            item("Both logs: everything") { both(null) }
-            item("Copy this phone's log") { copyText(ctx, Dbg.text()) }
-            item("Export history") { val h = SpeedState.historyText(); (ctx as? MainActivity)?.shareText(if (h.isBlank()) "No results yet" else h) }
+            item("Both logs: this test") { both() }
             HorizontalDivider(color = Line)
             item("Copy result") { copyText(ctx, (listOf(e.title) + e.lines + listOf("", "Full log:") + e.log).joinToString("\n")) }
             item("Delete", red = true) { Core.remove(p, e) }

@@ -47,23 +47,17 @@ public sealed class TextItem : EventItem
     public string Text { get; }
     /// <summary>The message's id on both devices (deleting your own deletes it on both).</summary>
     public string Id { get; init; } = Guid.NewGuid().ToString();
-    // Long messages (a pasted log) fold to their first 10 lines, with "Show more".
+    // Long messages (a pasted log) fold to their first 10 lines; one click anywhere on them opens and closes them (v0.2.4).
     const int FoldLines = 10, FoldChars = 900;
-    public bool IsLong => Text.Count(c => c == '\n') >= FoldLines || Text.Length > FoldChars;
+    string Body => Text.TrimEnd();
+    int LineCount => Body.Count(c => c == '\n') + 1;
+    /// <summary>Folded only when that hides something worth it.</summary>
+    public bool IsLong => LineCount >= FoldLines + 5 || Body.Length > FoldChars + 300;
     bool _expanded;
     public bool Expanded { get => _expanded; set { _expanded = value; On(); On(nameof(Shown)); On(nameof(MoreLabel)); } }
-    public string Shown
-    {
-        get
-        {
-            if (!IsLong || Expanded) return Text;
-            var lines = Text.Split('\n');
-            var head = string.Join("\n", lines.Take(FoldLines));
-            if (head.Length > FoldChars) head = head[..FoldChars];
-            return head.TrimEnd() + " …";
-        }
-    }
-    public string MoreLabel => Expanded ? "Show less" : $"Show more ({Text.Split('\n').Length} lines)";
+    string Head { get { var h = string.Join("\n", Body.Split('\n').Take(FoldLines)); return (h.Length > FoldChars ? h[..FoldChars] : h).TrimEnd(); } }
+    public string Shown => !IsLong || Expanded ? Body : Head + " …";
+    public string MoreLabel { get { if (Expanded) return "Show less"; int n = LineCount - Head.Count(c => c == '\n') - 1; return n > 0 ? $"Show {n} more line{(n == 1 ? "" : "s")}" : "Show more"; } }
     bool _pending;
     /// <summary>Not sent yet: waits for the device to connect.</summary>
     public bool Pending { get => _pending; set { _pending = value; On(); On(nameof(TimeLine)); } }
@@ -131,8 +125,9 @@ public sealed class ResultRow
     public double InWidth => Math.Max(3, W * In / Top);
     public string OutName { get; init; } = "";
     public string InName { get; init; } = "";
-    public string OutText => Fmt.N(Out / 8);
-    public string InText => Fmt.N(In / 8);
+    public bool About { get; init; }
+    public string OutText => (About ? "about " : "") + Fmt.N(Out / 8);
+    public string InText => (About ? "about " : "") + Fmt.N(In / 8);
     /// <summary>Under the route: why it failed, or what's worth knowing ("2.4 GHz, slow", "same link as Wi-Fi Direct").</summary>
     public string Note { get; init; } = "";
     public bool HasNote => Note.Length > 0;
@@ -185,7 +180,7 @@ public sealed class ResultItem : EventItem
     {
         get
         {
-            var w = Data == null ? null : Routes.Where(o => Proto.B(o, "ok")).OrderByDescending(o => FastMetric.Score(Proto.D(o, "out"), Proto.D(o, "in"))).FirstOrDefault();
+            var w = Data == null ? null : Routes.Where(o => Proto.B(o, "ok")).OrderByDescending(o => Proto.S(o, "route") == Proto.S(Data!, "take")).ThenByDescending(o => FastMetric.Score(Proto.D(o, "out"), Proto.D(o, "in"))).FirstOrDefault();
             if (w == null) return $"{Title}  ·  {Time:d MMM HH:mm}";
             return $"{Race.Label(Proto.S(w, "route"))}  {Fmt.N(Proto.D(w, "out") / 8)} / {Fmt.N(Proto.D(w, "in") / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
         }
@@ -193,6 +188,8 @@ public sealed class ResultItem : EventItem
     public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
     public string Hint => Data == null ? "" : Proto.S(Data, "hint");
     public bool HasHint => Hint.Length > 0;
+    public string Line => Data == null ? "" : Proto.S(Data, "line");
+    public bool HasLine => Line.Length > 0;
 
     public static bool Compare => Settings.GetBool("cmp_open", false);
     public bool CanCompare => Data != null && Routes.Any(o => Was(o) != null);
@@ -232,7 +229,7 @@ public sealed class ResultItem : EventItem
                     Route = Proto.S(o, "route"), Host = ok && host.Length > 0 ? $"{Short(host)} hosts" : "", Fastest = Proto.S(o, "route") == w && w.Length > 0, Ok = ok,
                     Out = Proto.D(o, "out"), In = Proto.D(o, "in"), Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
                     Note = ok ? note : others.Count > 0 ? "" : (Outcome.StateOf(o) == "skipped" ? "–  " : "") + (note.Length > 0 ? note : Outcome.Words(o)),
-                    Others = others, WasOut = y == null ? 0 : Proto.D(y, "out"), WasIn = y == null ? 0 : Proto.D(y, "in"), WasNote = wn
+                    Others = others, About = Proto.B(o, "about"), WasOut = y == null ? 0 : Proto.D(y, "out"), WasIn = y == null ? 0 : Proto.D(y, "in"), WasNote = wn
                 };
             }).ToList();
         }
@@ -253,7 +250,8 @@ public sealed class ResultItem : EventItem
         var w = Proto.S(r, "winner");
         var other = p?.Name ?? "the other device"; var me = Node.MyName;
         var lines = new List<string>(); var routes = new JsonArray();
-        void Turn(JsonObject o) { double u = Proto.D(o, "up"), d = Proto.D(o, "down"); o["out"] = there ? d : u; o["in"] = there ? u : d; o.Remove("up"); o.Remove("down"); }
+        void Turn(JsonObject o) { double u = Proto.D(o, "up"), d = Proto.D(o, "down"); o["out"] = there ? d : u; o["in"] = there ? u : d; o.Remove("up"); o.Remove("down");
+            if (o.ContainsKey("low_up")) { o["low_out"] = Proto.D(o, there ? "low_down" : "low_up"); o["low_in"] = Proto.D(o, there ? "low_up" : "low_down"); o.Remove("low_up"); o.Remove("low_down"); } }
         bool one = r["routes"] is JsonArray ra && ra.Count == 1;
         if (r["routes"] is JsonArray arr)
             foreach (var n in arr)
@@ -267,11 +265,12 @@ public sealed class ResultItem : EventItem
                     ? $"{name}: {me} → {other} {Fmt.MB(Proto.D(o, "out"))} · {other} → {me} {Fmt.MB(Proto.D(o, "in"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
-        if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
+        var (take, same, line) = p != null && !one ? Auto.Verdict(p, routes) : (w, false, "");
+        if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
-        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
-        var data = Proto.Obj(("routes", routes), ("winner", one ? "" : w), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
+        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : same ? "Speed test · about the same" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
+        var data = Proto.Obj(("routes", routes), ("winner", one || same ? "" : w), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
         return new ResultItem(title, lines, log.TakeLast(400).ToList(), data) { OtherName = other };
     }
 }
@@ -355,14 +354,24 @@ public sealed class TransferItem : EventItem
     public volatile string Moving = "";
     /// <summary>The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does.</summary>
     public volatile string MoveNote = "", MoveAct = "";
+    /// <summary>A question about this file, on its card (v0.2.4).</summary>
+    public volatile CardOffer? Offer;
+    public bool HasOffer => Offer != null && !Finished;
+    public string OfferText => Offer?.Text ?? "";
+    public List<CardOffer.Choice>? OfferOptions => Offer?.Options;
     /// <summary>The link being set up for this transfer (to skip it), and that you skipped it.</summary>
     public volatile object? SetupRun;
     public volatile bool SkipSetup;
     /// <summary>One sample a second: time, bytes there (see Pace); and how long the streams waited for the network and the disk.</summary>
     public readonly LinkedList<(long t, long s)> Samples = new();
     public long NetTicks, DiskTicks;
+    /// <summary>The other device's streams waited this much of the time for its storage, in % (it says so every 10 s).</summary>
+    public volatile int OtherDisk;
+    public int DiskShare { get { long n = Interlocked.Read(ref NetTicks), d = Interlocked.Read(ref DiskTicks); return n + d <= 0 ? 0 : (int)(d * 100 / (n + d)); } }
+    /// <summary>A storage (a memory card, say) held this file back, not the route (v0.2.4).</summary>
+    public bool DiskSlow => DiskShare >= 25 || OtherDisk >= 25;
     public bool HasMoveNote => MoveNote.Length > 0;
-    public string MoveLabel => Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Proto.RouteLabel(MoveAct[6..])} again" : "";
+    public string MoveLabel => MoveAct == "test" ? "Test" : Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Proto.RouteLabel(MoveAct[6..])} again" : "";
     public bool HasMoveAct => MoveLabel.Length > 0;
     /// <summary>The files' names (the first 200), so the card can say what was sent.</summary>
     public List<string> Names = new();
@@ -482,41 +491,8 @@ public sealed class TransferItem : EventItem
     public bool Failed => Finished && !Ok;
     public override void Refresh() => RaiseAll();
 
-    // ---- "⚡ Slower than 50 MB/s · [Run a speed test]" (v0.1.22): once per transfer, never for a chosen route ----
     /// <summary>The device this transfer is with.</summary>
     public string PeerId = "";
-    /// <summary>Set by the route code: may this transfer offer a speed test (Auto, nothing better confirmed)?</summary>
-    public static Func<TransferItem, bool>? SlowAllowed;
-    public volatile bool SlowDismissed;
-    bool _slowShown;
-    long _sAt, _sBytes, _slowSince;
-    double _recent = -1;
-    const double SlowMbps = 400;   // 50 MB/s
-
-    public bool ShowSlow
-    {
-        get
-        {
-            if (Finished || Paused || StartMs == 0 || SlowDismissed) return false;
-            long now = Proto.NowMs(), shown = Shown;
-            if (_sAt == 0) { _sAt = now; _sBytes = shown; return false; }
-            if (now - _sAt >= 5000) { _recent = (shown - _sBytes) * 8.0 / (now - _sAt) / 1000.0; _sAt = now; _sBytes = shown; }
-            if (_recent < 0) return false;
-            if (_recent >= SlowMbps)
-            {
-                // Recovered: gone, and it doesn't come back for this transfer.
-                if (_slowShown) SlowDismissed = true;
-                _slowSince = 0; return false;
-            }
-            if (_slowSince == 0) _slowSince = now;
-            if (now - _slowSince < 15_000) return false;
-            // Less than a minute left: not worth a test.
-            if (_recent > 0 && Math.Max(0, Total - shown) * 8.0 / (_recent * 1_000_000) < 60) return false;
-            if (!_slowShown && SlowAllowed?.Invoke(this) == false) return false;
-            _slowShown = true;
-            return true;
-        }
-    }
 }
 
 public sealed class Peer : Notify
@@ -530,7 +506,10 @@ public sealed class Peer : Notify
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, long> Seen = new();
     /// <summary>Set while an automatic route switch is active.</summary>
     public volatile string? RouteIp;
-    public volatile string? ActiveRoute;
+    volatile string? _activeRoute;
+    public string? ActiveRoute { get => _activeRoute; set { _activeRoute = value; if (value == null) LinkMine = false; } }
+    /// <summary>This device made the link that's open (its chat holds it), and this device made the pick (v0.2.4, see Visit).</summary>
+    public volatile bool LinkMine, PickMine;
     /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
     public volatile string? ManualRoute;
     public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
@@ -559,6 +538,8 @@ public sealed class Peer : Notify
     public long LastSeen;
     /// <summary>When the control connection was last lost (or the peer first seen).</summary>
     public long LostAt = Proto.NowMs();
+    /// <summary>When the two last were connected over a router (v0.2.4): that's home for this pair.</summary>
+    public long SharedAt;
     public volatile BeaconSeen? Bt;
     public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
     public volatile ControlConn? Control;
@@ -636,6 +617,14 @@ public sealed class Peer : Notify
 
     /// <summary>The phone's own hotspot address, when it hosts one (its system hotspot, e.g. sharing its Wi-Fi).</summary>
     public volatile string ApIp = "";
+    /// <summary>Its best speeds with anybody (see Auto.Card).</summary>
+    public volatile JsonObject? AutoCard;
+    /// <summary>"Stay on the router" was answered: not asked again until the next visit.</summary>
+    public volatile bool StayPicked;
+    /// <summary>Calls to it that failed in a row, when that was said last, and when the router was found to be stuck.</summary>
+    public int DialFails; public long DialSaid, StuckAt;
+    /// <summary>The last test lines sent, for after a reconnect: one written into a dying connection counts as sent.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<(long at, string line)> SentLines = new();
     /// <summary>This PC is connected to the phone's own hotspot: the "router" is the phone itself.</summary>
     public bool ViaItsHotspot => ApIp.Length > 0 && Control?.C.RemoteIp == ApIp;
     /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
@@ -762,11 +751,12 @@ public static class Fmt
     }
     public static string Size(long b) => b switch
     {
-        >= 1L << 30 => $"{b / 1073741824.0:0.00} GB",
-        >= 1L << 20 => $"{b / 1048576.0:0.0} MB",
-        >= 1L << 10 => $"{b / 1024.0:0} KB",
+        // 1 MB is 1,000,000 bytes, like the speeds: who divides gets what the card says (v0.2.4).
+        >= 1_000_000_000L => $"{b / 1e9:0.00} GB",
+        >= 1_000_000L => $"{b / 1e6:0.0} MB",
+        >= 1_000L => $"{b / 1e3:0} KB",
         _ => $"{b} B"
     };
 }
 
-public sealed record BeaconSeen(long At, ulong Address, string Plat, int Routes, string Prefix, string Name, string Ssid);
+public sealed record BeaconSeen(long At, ulong Address, string Plat, int Routes, string Prefix, string Name, string Ssid, int Ver = 2);

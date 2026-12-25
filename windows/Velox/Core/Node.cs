@@ -18,9 +18,38 @@ public sealed class ControlConn
     public bool IsClosed => Volatile.Read(ref _closed) == 1;
     public ControlConn(Conn c, bool outgoing) { C = c; Outgoing = outgoing; }
 
+    // ---- who's on the other end (v0.2.4) ----
+    readonly Lazy<Meeting> _me = new(() => new Meeting());
+    /// <summary>This side of the meeting, and the key the other device proved to have.</summary>
+    public Meeting Me => _me.Value;
+    public byte[]? TheirPub; public byte[] TheirCommit = Array.Empty<byte>();
+    public volatile Crypto.Met? Met;
+    /// <summary>An older Velox without keys: known by its ID only. Once: a short connection for one message.</summary>
+    public volatile bool Legacy, Once, TheyOnce;
+    /// <summary>Accepted here; it isn't who it was; days since it was here last (over 30).</summary>
+    public volatile bool Trusted, Fake; public volatile int OldDays;
+    /// <summary>What the other side says about this PC: "open", "asked", "no" ("" nothing yet).</summary>
+    public volatile string Gate = ""; public volatile bool Knocked;
+    public JsonObject? Hi, About; int _up;
+    public bool FirstUp() => Interlocked.Exchange(ref _up, 1) == 0;
+    public readonly ConcurrentDictionary<string, byte> RefusedSaid = new();
+
+    /// <summary>A Wi-Fi password never goes out in the open: it's locked with this connection's key.</summary>
+    JsonObject Locked(JsonObject j)
+    {
+        if (Met is not { } m || !j.ContainsKey("pass")) return j;
+        var o = (JsonObject)j.DeepClone(); o.Remove("pass"); o["lock"] = Crypto.B64(Crypto.Seal(m.Key, Encoding.UTF8.GetBytes(Proto.S(j, "pass")), "pass"));
+        return o;
+    }
+    JsonObject Unlocked(JsonObject j)
+    {
+        if (Met is { } m && j.ContainsKey("lock")) j["pass"] = Crypto.Open(m.Key, Crypto.Un64(Proto.S(j, "lock")), "pass") is { } b ? Encoding.UTF8.GetString(b) : "";
+        return j;
+    }
+
     public bool Send(JsonObject j)
     {
-        try { lock (C.Out) Proto.WriteFrame(C.Out, j); Interlocked.Exchange(ref LastTx, Proto.NowMs()); return true; }
+        try { lock (C.Out) Proto.WriteFrame(C.Out, Locked(j)); Interlocked.Exchange(ref LastTx, Proto.NowMs()); return true; }
         catch { Close(); return false; }
     }
 
@@ -34,7 +63,7 @@ public sealed class ControlConn
 
     public void Loop()
     {
-        try { while (true) { var j = Proto.ReadFrame(C.In); Interlocked.Exchange(ref LastRx, Proto.NowMs()); Node.OnControl(this, j); } }
+        try { while (true) { var j = Unlocked(Proto.ReadFrame(C.In)); Interlocked.Exchange(ref LastRx, Proto.NowMs()); Node.OnControl(this, j); } }
         catch { }
         finally { Close(); }
     }
@@ -150,6 +179,7 @@ public static class Node
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         History.Load();
         Resume.Load();
+        try { Trust.AtStart(); } catch (Exception e) { Dbg.Log("trust", e.Message); }
         Publish();
         Bg(ServerLoop, "server");
         Bg(DiscoveryRx, "disc-rx");
@@ -161,7 +191,7 @@ public static class Node
             NetworkChange.NetworkAddressChanged += (_, _) =>
             {
                 if (Proto.NowMs() - Interlocked.Exchange(ref _netAt, Proto.NowMs()) < 1000) return;
-                Lan.Clear();
+                Lan.Clear(); foreach (var q in AllPeers()) q.DialFails = 0;
                 Dbg.Log("net", "this PC's network changed: telling the other devices");
                 Bg(() => { Thread.Sleep(800); Interlocked.Exchange(ref _poke, 3); Publish(); }, "net-change");
             };
@@ -183,8 +213,8 @@ public static class Node
             }
         }, "home");
         Beacon.Start();
+        Battery.Start();
         Hotspot.WatchRadio();
-        TransferItem.SlowAllowed = RouteSwitch.SlowOfferAllowed;
     }
 
     /// <summary>The quick check: not while a link is being changed; asked twice; a link replaced meanwhile doesn't count (v0.2.3).</summary>
@@ -217,7 +247,7 @@ public static class Node
     }
 
     /// <summary>Normally the lower id dials; after 5 s stuck, either side does.</summary>
-    public static bool ShouldDial(Peer p) => p.Control == null && !p.Dialing &&
+    public static bool ShouldDial(Peer p) => p.Control == null && (p.DialFails < 6 || Proto.NowMs() - p.DialSaid > 60_000 || p.RouteIp != null || p.Queue.Count > 0) && !p.Dialing && !Trust.Blocked(p) &&
         (string.CompareOrdinal(MyId, p.Id) < 0 || Proto.NowMs() - Interlocked.Read(ref p.LostAt) > 5000);
 
     /// <summary>The rename pen: the new name here, and the other devices update at once.</summary>
@@ -275,14 +305,29 @@ public static class Node
         Task.Run(() => { try { ShareStates(); } catch { } });
     });
 
-    public static JsonObject Hello(bool once = false) => Proto.Obj(
-        ("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
-        ("hw", MyHw), ("enc", 0), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At));
+    /// <summary>The first words on every connection. Only what a stranger may know; the rest follows once it's accepted (About).</summary>
+    public static JsonObject Hello(ControlConn cc, bool once = false)
+    {
+        cc.Once = once;
+        return Proto.Obj(("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
+            ("pub", Crypto.B64(Keys.Pub)), ("cm", Crypto.B64(cc.Me.Side.Commit)));
+    }
+    public static JsonObject About() => Proto.Obj(("hw", MyHw), ("auto", Auto.Card()), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At));
+    /// <summary>The answer to a hello: this PC's part of the meeting, signed with its key.</summary>
+    static JsonObject AuthOf(ControlConn cc) => Proto.Obj(("t", "auth"), ("e", Crypto.B64(cc.Me.Side.EphPub)), ("n", Crypto.B64(cc.Me.Side.Nonce)), ("s", Crypto.B64(Keys.Sign(Crypto.Signed(cc.Me.Side, cc.TheirCommit)))));
+    /// <summary>The other side's part: true when it's its own key, and the numbers it promised.</summary>
+    static bool Proven(ControlConn cc, JsonObject j)
+    {
+        if (cc.TheirPub is not { } pub) return false;
+        var them = new Crypto.Side(pub, Crypto.Un64(Proto.S(j, "e")), Crypto.Un64(Proto.S(j, "n")));
+        if (!them.Commit.AsSpan().SequenceEqual(cc.TheirCommit) || !Crypto.Verify(pub, Crypto.Signed(them, cc.Me.Side.Commit), Crypto.Un64(Proto.S(j, "s")))) return false;
+        cc.Met = Crypto.Meet(cc.Me.Side, cc.Me.Eph, them); return true;
+    }
 
     // ---------------- server ----------------
     static void ServerLoop()
     {
-        bool said = false;
+        bool said = false; long t0 = Proto.NowMs();
         Firewall.WaitReady();     // Velox's own rule first, so Windows has nothing to ask (v0.2.2)
         while (true)
         {
@@ -303,9 +348,9 @@ public static class Node
             catch (Exception e)
             {
                 PortBusy = true;
-                if (!said) Say($"Can't listen on port {Proto.Port}: {e.Message}");
-                said = true;
-                Thread.Sleep(3000);
+                // The older Velox is still closing while the new one takes over: quick tries, and no warning in the first 5 s.
+                if (!said && Proto.NowMs() - t0 > 5_000) { Say($"Can't listen on port {Proto.Port}: {e.Message}"); said = true; }
+                Thread.Sleep(Proto.NowMs() - t0 < 10_000 ? 250 : 3000);
             }
         }
     }
@@ -326,7 +371,7 @@ public static class Node
             {
                 case Proto.KindControl:
                     var cc = new ControlConn(c, false);
-                    cc.Send(Hello());
+                    cc.Send(Hello(cc));
                     cc.Loop();
                     break;
                 case Proto.KindData: Receiver.HandleData(c, Proto.ReadFrame(c.In)); break;
@@ -454,6 +499,7 @@ public static class Node
         p.Addrs[route] = ip;
         p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
+        if (!wasOnline) Dbg.Log("net", $"heard {p.Name} at {ip}");
         if (!wasOnline || !Peers.Contains(p)) Publish();
         if (ShouldDial(p) && p.Ip != null) Dial(p, p.Ip);
     }
@@ -466,13 +512,31 @@ public static class Node
             try
             {
                 var c = Proto.Connect(ip, Proto.KindControl);
+                p.DialFails = 0;
                 var cc = new ControlConn(c, true);
-                cc.Send(Hello());
+                cc.Send(Hello(cc));
                 p.Dialing = false;
                 cc.Loop();
             }
-            catch { p.Dialing = false; }
+            catch (Exception e) { p.Dialing = false; CallFailed(p, ip, e); }
         }, "dial");
+    }
+
+    /// <summary>
+    /// Heard, but it can't be reached (v0.2.4): the router passes one device's broadcasts to the other and nothing else (seen
+    /// 24 Dec: only its restart helped). Said once, in plain words, and the other side is asked over Bluetooth to call instead:
+    /// one direction is enough.
+    /// </summary>
+    static void CallFailed(Peer p, string ip, Exception e)
+    {
+        long t = Proto.NowMs(); p.DialFails++;
+        if (t - p.DialSaid > 30_000) { p.DialSaid = t; Dbg.Log("net", $"calling {p.Name} at {ip} failed ({p.DialFails}×): {e.Message}"); }
+        var mine = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(ip))?.Ip;
+        if (Proto.RouteOf(ip) != "router" || p.DialFails < 3 || p.Control != null || t - p.Seen.GetValueOrDefault("router") > 8_000 || mine == null || t - p.StuckAt < 300_000) return;
+        p.StuckAt = t;
+        if (p.BtNearby && p.Plat == "android" && Trust.Accepted(p)) { Beacon.AskToCall(p, mine); Thread.Sleep(6_000); }
+        if (p.Control == null && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000)
+            p.Add(new InfoItem($"{Wlan.Current()?.Profile ?? "Your router"} isn't passing anything between {MyName} and {p.Name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."));
     }
 
     public static bool OneShot(string ip, JsonObject j)
@@ -480,16 +544,31 @@ public static class Node
         try
         {
             using var c = Proto.Connect(ip, Proto.KindControl, null, 4000);
-            Proto.WriteFrame(c.Out, Hello(true));
-            Proto.WriteFrame(c.Out, j);
-            c.Sock.ReceiveTimeout = 3000;
+            var cc = new ControlConn(c, true);
+            c.Sock.ReceiveTimeout = 4000;
+            cc.Send(Hello(cc, once: true));
+            // Who's there, and is it really that one? Only then the message (v0.2.4).
+            var h = Proto.ReadFrame(c.In); var pub = Crypto.Un64(Proto.S(h, "pub"));
+            if (pub.Length == 64)
+            {
+                cc.TheirPub = pub; cc.TheirCommit = Crypto.Un64(Proto.S(h, "cm")); cc.Send(AuthOf(cc));
+                JsonObject a = new(); for (int i = 0; i < 5 && Proto.S(a, "t") != "auth"; i++) a = Proto.ReadFrame(c.In);
+                if (!Proven(cc, a) || !Trust.Same(Proto.S(h, "id"), pub)) { Dbg.Log("trust", $"somebody at {ip} isn't who it says: nothing sent"); return false; }
+            }
+            bool ok = cc.Send(j);
             try { Proto.ReadFrame(c.In); } catch { }
-            return true;
+            return ok;
         }
         catch { return false; }
     }
 
-    public static bool Send(Peer p, JsonObject j) => p.Control?.Send(j) ?? false;
+    public static bool Send(Peer p, JsonObject j)
+    {
+        if (p.Control is not { } cc) return false;
+        // Not accepted here (or not who it was): it's told nothing.
+        if (!cc.Trusted && !Trust.Free.Contains(Proto.S(j, "t"))) return false;
+        return cc.Send(j);
+    }
 
     /// <summary>
     /// Clear chat: the chat with [p] on both devices (received files stay). [speeds]: also forget the speed
@@ -540,7 +619,7 @@ public static class Node
         foreach (var p in PeerMap.Values)
         {
             var cc = p.Control;
-            if (cc == null) continue;
+            if (cc is not { Trusted: true }) continue;
             var st = $"{p.ActiveRoute}|{p.ManualRoute}|{p.LinkHow}|{p.LinkFreq}";
             if (st == p.SentState) continue;
             p.SentState = st;
@@ -561,7 +640,7 @@ public static class Node
             Interlocked.Exchange(ref p.ManualAt, Math.Max(Proto.L(j, "mat"), Interlocked.Read(ref p.ManualAt)));
             var m = Proto.S(j, "manual");
             string? manual = m.Length > 0 ? m : null;
-            if (manual != p.ManualRoute) { p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
+            if (manual != p.ManualRoute) { p.PickMine = false; p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
             p.SentManual = manual;
         }
         if (Proto.I(j, "freq") > 0 && p.ActiveRoute == null) p.LinkFreq = Proto.I(j, "freq");
@@ -612,85 +691,140 @@ public static class Node
         finally { Pending.TryRemove(key, out _); }
     }
 
+    // ---------------- who's there ----------------
+    /// <summary>The other device is who it says: it's judged, and the connection becomes the one with it.</summary>
+    static void Greeted(ControlConn cc, Peer p0)
+    {
+        Dbg.With(p0);          // everything this connection does is about that device
+        Trust.Judge(cc, p0);
+        if (cc.IsClosed) return;
+        // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
+        if (cc.Fake && p0.Control is { Trusted: true, IsClosed: false }) return;
+        if (cc.Hi is { } h) { p0.Name = Proto.S(h, "name", p0.Name); p0.Plat = Proto.S(h, "plat", p0.Plat); p0.Version = Proto.S(h, "ver", p0.Version); }
+        // An answer to one message only (sent on a short connection).
+        if (!cc.Once && !cc.TheyOnce && !Attach(cc, p0)) return;
+        if (cc.Trusted && !cc.Legacy) cc.Send(Trust.Open(cc));
+        Opened(cc, p0);
+    }
+
+    static bool Attach(ControlConn cc, Peer p0)
+    {
+        var old = p0.Control;
+        // Both sides may dial at once: keep the link dialed by the lower id, unless the new one is a
+        // switched route (hotspot / Wi-Fi Direct), which always wins.
+        bool lowerIsMe = string.CompareOrdinal(MyId, p0.Id) < 0;
+        bool newByLower = cc.Outgoing == lowerIsMe;
+        bool oldByLower = old != null && old.Outgoing == lowerIsMe;
+        bool newSwitched = Proto.RouteOf(cc.C.RemoteIp) != "router";
+        if (old != null && !ReferenceEquals(old, cc) && !old.IsClosed && oldByLower && !newByLower && !newSwitched
+            && Proto.RouteOf(old.C.RemoteIp) == Proto.RouteOf(cc.C.RemoteIp))
+        { cc.Close(); return false; }
+        p0.Control = cc;
+        if (old != null && !ReferenceEquals(old, cc)) old.Close();
+        var rip = cc.C.RemoteIp;
+        if (rip.Length > 0) { p0.Addrs[Proto.RouteOf(rip)] = rip; if (Proto.RouteOf(rip) == "router") Interlocked.Exchange(ref p0.SharedAt, Proto.NowMs()); }
+        // Back on this PC's hotspot, maybe with another address (it moved its Wi-Fi onto it): send there.
+        if (p0.ActiveRoute == "hotspot" && rip.StartsWith("192.168.137.")) p0.RouteIp = rip;
+        if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
+        else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
+        { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
+        History.Changed(p0);
+        Interlocked.Exchange(ref p0.LastSeen, Proto.NowMs());
+        Publish();
+        return true;
+    }
+
+    /// <summary>What an accepted device tells about itself.</summary>
+    static void OnAbout(Peer p0, JsonObject j)
+    {
+        if (j["auto"] is JsonObject au) p0.AutoCard = (JsonObject)au.DeepClone();
+        p0.ApIp = Proto.S(j, "ap");
+        // What "fastest" means: the pair agrees on the one set last (the golden rule).
+        if (Proto.L(j, "fmAt") > FastMetric.At && Proto.S(j, "fm").Length > 0) FastMetric.Adopt(Proto.S(j, "fm"), Proto.L(j, "fmAt"));
+        // The same device under an older ID (Velox reinstalled there): one entry, not two.
+        var hw = Proto.S(j, "hw");
+        if (hw.Length > 0)
+        {
+            if (Settings.Get("hw_" + p0.Id) != hw) Settings.Set("hw_" + p0.Id, hw);
+            foreach (var q in AllPeers())
+                if (q.Id != p0.Id && q.Control == null && Settings.Get("hw_" + q.Id) == hw)
+                {
+                    Dbg.Log("pc", $"{q.Name} came back with a new ID (reinstalled): the old entry goes");
+                    foreach (var k in new[] { "rs_" })
+                        if (Settings.Get(k + p0.Id).Length == 0 && Settings.Get(k + q.Id).Length > 0) Settings.Set(k + p0.Id, Settings.Get(k + q.Id));
+                    Forget(q, quiet: true);
+                }
+        }
+    }
+
+    /// <summary>Accepted on both sides: what waited goes out now. Called whenever one side says so; does its work once.</summary>
+    public static void Opened(ControlConn cc, Peer p0)
+    {
+        if (!cc.Trusted) return;
+        if (cc.About is { } ab) { cc.About = null; OnAbout(p0, ab); }
+        if (cc.Gate != "open" || cc.Once || cc.TheyOnce || !ReferenceEquals(p0.Control, cc) || !cc.FirstUp()) return;
+        // Now connected: send waiting messages and offer to continue interrupted transfers.
+        Bg(() =>
+        {
+            Thread.Sleep(500);
+            // A chat cleared here while the phone was away: it clears its copy now.
+            var clr = Settings.Get("clr_" + p0.Id);
+            if (clr.Length > 0 && Send(p0, Proto.Obj(("t", "clear_chat"), ("speeds", clr == "speeds")))) Settings.Set("clr_" + p0.Id, "");
+            FlushTexts(p0); FlushDeletes(p0);
+            // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
+            try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
+            Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+            // The last lines may have gone into a connection that was just dying: once more, the numbers sort out doubles.
+            foreach (var (at, line) in p0.SentLines.ToArray()) if (Proto.NowMs() - at < 60_000) { var o = JsonNode.Parse(line)!.AsObject(); o["late"] = true; Send(p0, o); }
+            // Catch up: the test log first (in order), then notes, then the route state.
+            while (p0.PendingLines.TryPeek(out var l) && Send(p0, l.StartsWith('{') ? JsonNode.Parse(l)!.AsObject() : Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
+            while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
+            p0.SentState = ""; Publish();
+            if (p0.Plat == "android") Send(p0, RouteSwitch.TableMsg(p0));
+        }, "reconnected");
+    }
+
     // ---------------- control dispatch ----------------
     public static void OnControl(ControlConn cc, JsonObject j)
     {
         var t = Proto.S(j, "t");
         if (t == "hello")
         {
+            if (Proto.S(j, "id") == MyId) { Dbg.Log("pc", $"that was this PC itself ({cc.C.RemoteIp}): closed"); cc.Close(); return; }
             var p0 = PeerFor(Proto.S(j, "id"));
-            p0.Name = Proto.S(j, "name", p0.Name);
-            p0.Plat = Proto.S(j, "plat", p0.Plat);
-            p0.Version = Proto.S(j, "ver", p0.Version);
-            cc.Peer = p0;
-            // The same device under an older ID (Velox reinstalled there): one entry, not two.
-            p0.ApIp = Proto.S(j, "ap");
-            // What "fastest" means: the pair agrees on the one set last (the golden rule).
-            if (Proto.L(j, "fmAt") > FastMetric.At && Proto.S(j, "fm").Length > 0) FastMetric.Adopt(Proto.S(j, "fm"), Proto.L(j, "fmAt"));
-            var hw = Proto.S(j, "hw");
-            if (hw.Length > 0)
+            cc.Peer = p0; cc.Hi = j;
+            var pub = Crypto.Un64(Proto.S(j, "pub")); cc.TheyOnce = Proto.B(j, "once");
+            if (pub.Length == 64)
             {
-                if (Settings.Get("hw_" + p0.Id) != hw) Settings.Set("hw_" + p0.Id, hw);
-                foreach (var q in AllPeers())
-                    if (q.Id != p0.Id && q.Control == null && Settings.Get("hw_" + q.Id) == hw)
-                    {
-                        Dbg.Log("pc", $"{q.Name} came back with a new ID (reinstalled): the old entry goes");
-                        foreach (var k in new[] { "rs_" })
-                            if (Settings.Get(k + p0.Id).Length == 0 && Settings.Get(k + q.Id).Length > 0) Settings.Set(k + p0.Id, Settings.Get(k + q.Id));
-                        Forget(q, quiet: true);
-                    }
+                // It says who it is; next it has to prove it (v0.2.4). Nothing else counts before that.
+                cc.TheirPub = pub; cc.TheirCommit = Crypto.Un64(Proto.S(j, "cm"));
+                cc.Send(AuthOf(cc)); return;
             }
-            if (!Proto.B(j, "once"))
-            {
-                var old = p0.Control;
-                // Both sides may dial at once: keep the link dialed by the lower id, unless the new one is a
-                // switched route (hotspot / Wi-Fi Direct), which always wins.
-                bool lowerIsMe = string.CompareOrdinal(MyId, p0.Id) < 0;
-                bool newByLower = cc.Outgoing == lowerIsMe;
-                bool oldByLower = old != null && old.Outgoing == lowerIsMe;
-                bool newSwitched = Proto.RouteOf(cc.C.RemoteIp) != "router";
-                if (old != null && !ReferenceEquals(old, cc) && !old.IsClosed && oldByLower && !newByLower && !newSwitched
-                    && Proto.RouteOf(old.C.RemoteIp) == Proto.RouteOf(cc.C.RemoteIp))
-                { cc.Close(); return; }
-                p0.Control = cc;
-                if (old != null && !ReferenceEquals(old, cc)) old.Close();
-                var rip = cc.C.RemoteIp;
-                if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
-                // Back on this PC's hotspot, maybe with another address (it moved its Wi-Fi onto it): send there.
-                if (p0.ActiveRoute == "hotspot" && rip.StartsWith("192.168.137.")) p0.RouteIp = rip;
-                // Now connected: send waiting messages and offer to continue interrupted transfers.
-                Bg(() =>
-                {
-                    Thread.Sleep(500);
-                    // A chat cleared here while the phone was away: it clears its copy now.
-                    var clr = Settings.Get("clr_" + p0.Id);
-                    if (clr.Length > 0 && Send(p0, Proto.Obj(("t", "clear_chat"), ("speeds", clr == "speeds")))) Settings.Set("clr_" + p0.Id, "");
-                    FlushTexts(p0); FlushDeletes(p0);
-                    // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
-                    try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
-                    Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
-                    // Catch up: the test log first (in order), then notes, then the route state.
-                    while (p0.PendingLines.TryPeek(out var l) && Send(p0, l.StartsWith('{') ? JsonNode.Parse(l)!.AsObject() : Proto.Obj(("t", "race_progress"), ("text", l)))) p0.PendingLines.TryDequeue(out _);
-                    while (p0.PendingNotes.TryDequeue(out var n)) Send(p0, Proto.Obj(("t", "note"), ("text", n), ("late", true)));
-                    p0.SentState = ""; Publish();
-                    if (p0.Plat == "android") Send(p0, RouteSwitch.TableMsg(p0));
-                }, "reconnected");
-                if (Proto.RouteOf(rip) != "router" && Pending.TryGetValue("routeconn:" + p0.Id, out var rc)) rc.TrySetResult(Proto.Obj(("ip", rip)));
-                else if (Proto.RouteOf(rip) == "hotspot" && Beacon.HotspotForBt && p0.ActiveRoute == null)
-                { Beacon.HotspotForBt = false; RouteSwitch.AdoptBt(p0, "hotspot", rip); p0.Add(new InfoItem("Connected over the PC hotspot (set up over Bluetooth)")); }
-                History.Changed(p0);
-                Interlocked.Exchange(ref p0.LastSeen, Proto.NowMs());
-                Publish();
-            }
+            cc.Legacy = true; cc.Gate = "open"; cc.About = (JsonObject)j.DeepClone();
+            Greeted(cc, p0);
             return;
         }
+        if (t == "auth")
+        {
+            if (cc.Peer is not { } p1) return;
+            if (!Proven(cc, j)) { Dbg.Log("trust", $"somebody at {cc.C.RemoteIp} says it's {p1.Name} and can't prove it: closed"); cc.Close(); return; }
+            Greeted(cc, p1);
+            return;
+        }
+        if (cc.Met == null && !cc.Legacy) return;       // not proven yet: nothing counts
         var p = cc.Peer;
         if (p == null) return;
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
+        if (!cc.Trusted && !Trust.Free.Contains(t)) { Trust.Refused(cc, p, t); return; }
         void Complete(string key) { if (Pending.TryGetValue(key, out var tcs)) tcs.TrySetResult(j); }
+        // "This phone" in a reason means the device that says it.
+        if (Proto.S(j, "reason") is { Length: > 0 } rs && (rs.Contains("this PC") || rs.Contains("this phone"))) j["reason"] = rs.Replace("this PC", p.Name).Replace("this phone", p.Name);
         switch (t)
         {
             case "ka": break;
+            case "gate": Trust.OnGate(cc, p, j); break;
+            case "knock": Trust.OnKnock(cc, p, j); break;
+            case "qr": Trust.OnQr(cc, p, j); break;
             // v0.2.0
             case "name":
             {
@@ -709,8 +843,10 @@ public static class Node
             case "pchs_left": Bg(() => PcPc.OnLeft(p), "pchs-left"); break;
             case "pchs_host": Bg(() => PcPc.OnHost(p, j), "pchs-host"); break;
             case "pchs_hosted": Complete("pchh:" + p.Id); break;
-            case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))))); break;
+            case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))), ("state", Sender.State(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
+            case "keep_route": Visit.Keep(p, Proto.S(j, "route") is { Length: > 0 } kr ? kr : null, tell: false); if (p.ActiveRoute == null) { p.ManualRoute = Visit.Kept(p); Publish(); } break;
+            case "xfer_disk": Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == Proto.S(j, "xfer")) is { } de) de.OtherDisk = Proto.I(j, "share"); }); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;
             case "xfer_note":
             {
@@ -718,9 +854,10 @@ public static class Node
                 Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == nx) is { } e) { e.MoveNote = nt; e.MoveAct = ""; e.RaiseAll(); } });
                 break;
             }
-            case "swq_show": MidSwitch.OnShow(p, j); break;
-            case "swq_answer": Bg(() => MidSwitch.OnAnswer(p, j), "answer"); break;
-            case "swq_done": MidSwitch.OnDone(p, j); break;
+            case "offer_show": CardAsk.OnShow(p, j); break;
+            case "offer_ans": CardAsk.OnAnswer(p, j); break;
+            case "offer_done": CardAsk.OnDone(p, j); break;
+            case "always": Auto.SetAlways(p, Proto.B(j, "on"), tell: false); break;
             case "picking": RouteSwitch.Pick(p, Proto.B(j, "on"), tell: false); break;
             case "tdls_a": Complete("tdls:" + p.Id); break;
             case "ping": cc.Send(Proto.Obj(("t", "pong"), ("n", Proto.I(j, "n")), ("ts", Proto.L(j, "ts")))); break;
@@ -784,6 +921,7 @@ public static class Node
                 }
                 break;
             case "route_close": Bg(() => { if (!Race.Running && p.ActiveRoute != null) RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p)); }, "back-to-router"); break;
+            case "clear_prefs": Bg(() => Visit.ClearPrefs(p, fromPeer: true), "clear-prefs"); break;
             case "clear_chat": ClearChat(p, Proto.B(j, "speeds"), fromPeer: true); break;
             case "apk_req":
                 // The phone runs an older Velox and asks for this PC's app: send it as a normal transfer.
@@ -804,7 +942,7 @@ public static class Node
             }
             case "clean_done": Complete("clean:" + p.Id); break;
             case "log_req":
-                Bg(() => { cc.Send(Proto.Obj(("t", "log_resp"), ("text", Dbg.Text()))); Logs.SaveOwn(p); }, "log");
+                Bg(() => Logs.Answer(cc, p, j), "log");
                 break;
             case "log_resp": Complete("log:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()), ("cable", Lan.All().Where(a => a.Wired).Select(a => a.Mbps).DefaultIfEmpty(0).Max()))); break;
@@ -850,10 +988,24 @@ public static class Node
     {
         var e = new TextItem(true, text);
         RouteSwitch.Touch(p);
-        if (!Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
+        Trust.Start(p);
+        if (!Trust.IsOpen(p) || !Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text))))
         {
             e.Pending = true;
-            if (p.Control == null && p.BtNearby) Bg(() => Sender.AutoConnect(p), "autoconnect");
+            // It hasn't accepted this PC yet: it's asked, and the message goes when it has.
+            if (p.Control != null) Bg(() =>
+            {
+                var said = "";
+                if (!Trust.AwaitOpen(p, "a message", () => e.Pending && Ui.Get(() => p.Events.Contains(e), false), say: s => { if (s != said) { said = s; p.Add(new InfoItem(s)); } }) && e.Pending) p.Add(new InfoItem($"{p.Name} said not now. The message waits here"));
+                else if (e.Pending) FlushTexts(p);
+            }, "message-gate");
+            // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
+            // Bluetooth, which needs no link at all. A link of its own is only the last resort.
+            if (p.Control == null && p.BtNearby) Bg(() =>
+            {
+                RouteSwitch.Home(p, "a message is waiting");
+                if (p.Control == null && !AwaitControl(p, 4_000) && !Beacon.SendMessages(p)) Sender.AutoConnect(p);
+            }, "message-out");
         }
         p.Add(e);
     }

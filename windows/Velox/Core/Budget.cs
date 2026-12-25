@@ -31,6 +31,8 @@ public static class Budget
 
     public static bool Stopped => R?.Stopped == true;
     public static bool Active => R != null;
+    /// <summary>Any setup or test at all is running (a forgotten one stops counting 30 s after its end).</summary>
+    public static bool AnyActive => Runs.Keys.Any(r => !r.Done && !r.Stopped && Proto.NowMs() < Interlocked.Read(ref r.End) + 30_000);
 
     public static void Start(long ms) { var r = new RunState(Proto.NowMs() + ms); Cur.Value = r; Runs[r] = 0; }
     public static void Finish() { if (Cur.Value is { } r) { r.Done = true; r.Cleanups.Clear(); Runs.TryRemove(r, out _); } Cur.Value = null; }
@@ -142,11 +144,22 @@ public static class Dbg
 {
     static readonly LinkedList<string> Lines = new();
     /// <summary>v0.2.0: also written to a file per day (kept for a day), so it survives restarts, Quit and updates.</summary>
-    static readonly System.Collections.Concurrent.BlockingCollection<string> Disk = new();
+    static readonly System.Collections.Concurrent.BlockingCollection<object> Disk = new();
     static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "logs");
     static int _started;
 
-    /// <summary>Reads what earlier runs wrote (today and yesterday, the last ~1500 lines) and starts the file writer.</summary>
+    /// <summary>
+    /// Which device this work is about (v0.2.4): tasks and threads started from it inherit it, so nobody has to say it at
+    /// every line. It stands at the end of the line in the file (" @1a2b3c4d") and never in what's copied.
+    /// </summary>
+    static readonly AsyncLocal<string?> About = new();
+    public static void With(Peer? p) => About.Value = p == null || p.Id.StartsWith("bt-") ? null : Id8(p);
+    public static string Id8(Peer p) { var s = p.Id.Replace("-", ""); return s.Length > 8 ? s[..8] : s; }
+    static readonly System.Text.RegularExpressions.Regex Mark = new(" @([0-9a-f]{8})$");
+    public static string Whose(string l) => Mark.Match(l) is { Success: true } m ? m.Groups[1].Value : "";
+    public static string Plain(string l) => Mark.Replace(l, "");
+
+    /// <summary>Starts the file writer, marks the start, and drops what's older than a day.</summary>
     public static void Load()
     {
         if (Interlocked.Exchange(ref _started, 1) == 1) return;
@@ -155,49 +168,105 @@ public static class Dbg
             Directory.CreateDirectory(Dir);
             foreach (var f in Directory.GetFiles(Dir, "vlx-*.log"))
                 if (DateTime.Now - File.GetLastWriteTime(f) > TimeSpan.FromHours(26)) try { File.Delete(f); } catch { }
-            var today = $"vlx-{DateTime.Now:yyyyMMdd}.log";
-            var old = Directory.GetFiles(Dir, "vlx-*.log").OrderBy(f => f)
-                .SelectMany(f => File.ReadAllLines(f).Select(l => (Path.GetFileName(f) == today ? "" : Path.GetFileName(f).Substring(4, 8) + " ") + l)).ToList();
-            lock (Lines)
-            {
-                var now = Lines.ToList(); Lines.Clear();
-                foreach (var l in old.Skip(Math.Max(0, old.Count - 1500))) Lines.AddLast(l);
-                if (old.Count > 0) Lines.AddLast($"{DateTime.Now:HH:mm:ss.fff} [log] ──── Velox started again (lines above are from before) ────");
-                foreach (var l in now) Lines.AddLast(l);
-                while (Lines.Count > 3000) Lines.RemoveFirst();
-            }
+            var vf = Path.Combine(Dir, "version.txt"); var was = File.Exists(vf) ? File.ReadAllText(vf).Trim() : "";
+            if (was != Proto.Version) File.WriteAllText(vf, Proto.Version);
+            if (Directory.GetFiles(Dir, "vlx-*.log").Any(f => new FileInfo(f).Length > 0))
+                File.AppendAllText(Path.Combine(Dir, $"vlx-{DateTime.Now:yyyyMMdd}.log"), $"{DateTime.Now:HH:mm:ss.fff} [log] ──── {(was.Length > 0 && was != Proto.Version ? $"Updated from Velox {was} to {Proto.Version}" : $"Velox {Proto.Version} started again")} (lines above are from before) ────\n");
         }
         catch { }
         new Thread(() =>
         {
-            foreach (var l in Disk.GetConsumingEnumerable())
-                try { File.AppendAllText(Path.Combine(Dir, $"vlx-{DateTime.Now:yyyyMMdd}.log"), l + "\n"); } catch { }
+            foreach (var x in Disk.GetConsumingEnumerable())
+                if (x is ManualResetEventSlim done) done.Set();
+                else try { File.AppendAllText(Path.Combine(Dir, $"vlx-{DateTime.Now:yyyyMMdd}.log"), x + "\n"); } catch { }
         }) { IsBackground = true, Name = "log-file" }.Start();
     }
 
     public static void Log(string tag, string msg)
     {
-        var l = $"{DateTime.Now:HH:mm:ss.fff} [{tag}] {msg}";
+        var l = $"{DateTime.Now:HH:mm:ss.fff} [{tag}] {msg}" + (About.Value is { } who && !msg.Contains('\n') ? " @" + who : "");
         lock (Lines) { Lines.AddLast(l); while (Lines.Count > 3000) Lines.RemoveFirst(); }
         try { Disk.Add(l); } catch { }
     }
 
-    public static string Text()
+    /// <summary>Every line kept, oldest first, from the files. Lines of another day start with it.</summary>
+    public static List<(DateTime at, string text)> All()
+    {
+        try { using var done = new ManualResetEventSlim(); Disk.Add(done); done.Wait(3000); } catch { }
+        var res = new List<(DateTime, string)>(); var last = DateTime.MinValue;
+        try
+        {
+            foreach (var f in Directory.GetFiles(Dir, "vlx-*.log").OrderBy(x => x))
+            {
+                var ds = Path.GetFileName(f).Substring(4, 8); if (!DateTime.TryParseExact(ds, "yyyyMMdd", null, System.Globalization.DateTimeStyles.None, out var day)) continue;
+                using var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); using var r = new StreamReader(fs);
+                while (r.ReadLine() is { } l)
+                {
+                    if (l.Length > 12 && l[2] == ':' && l[5] == ':' && TimeSpan.TryParseExact(l[..12], @"hh\:mm\:ss\.fff", null, out var ts)) last = day + ts;
+                    res.Add((last, (day == DateTime.Today ? "" : ds + " ") + l));
+                }
+            }
+        }
+        catch { }
+        return res;
+    }
+
+    /// <summary>What stands on top of every log: this PC, its adapters and what's switched on.</summary>
+    public static string Head()
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Velox {Proto.Version} · {Environment.MachineName} · {Environment.OSVersion}");
+        var w = Wlan.Current();
+        sb.AppendLine($"Wi-Fi: {(!Wlan.HasWifi() ? "no adapter" : Hotspot.RadioOff() ? "off" : w == null ? "not on a network" : $"{w.Profile.Replace("Velox · ", "")} · channel {w.Channel} · {Fmt.Link(w.RxMbps)}")} · {Beacon.Status}");
         try
         {
             foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                var v4 = ni.GetIPProperties().UnicastAddresses.Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.Address.ToString());
-                sb.AppendLine($"{ni.Name} ({ni.NetworkInterfaceType}): {string.Join("/", v4)}");
+                var ip = ni.GetIPProperties(); var gw = ip.GatewayAddresses.Select(g => g.Address.ToString()).FirstOrDefault(g => g.Contains('.') && g != "0.0.0.0");
+                var v4 = ip.UnicastAddresses.Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Select(a => a.Address.ToString()).ToList();
+                if (v4.Count > 0 && !v4[0].StartsWith("127.")) sb.AppendLine($"{ni.Name} ({ni.NetworkInterfaceType}): {string.Join("/", v4)}{(gw != null ? " · router " + gw : "")}");
             }
         }
         catch { }
-        sb.AppendLine();
-        lock (Lines) foreach (var l in Lines) sb.AppendLine(l);
-        return sb.ToString();
+        return sb.ToString().Replace("\r\n", "\n");
+    }
+}
+
+/// <summary>A PC on battery (v0.2.4): one row an hour in the log. Windows tells the charge, not a share per app.</summary>
+public static class Battery
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct Status { public byte Ac, Flag, Percent, Saver; public int Left, Full; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Status s);
+    static long _from; static int _pct0; static int _offMin, _fileMin;
+    static readonly object L = new();
+
+    public static void Start()
+    {
+        if (!GetSystemPowerStatus(out var s) || (s.Flag & 128) != 0 || s.Percent > 100) return;      // no battery here
+        _from = Proto.NowMs(); _pct0 = s.Percent;
+        Node.Bg(() =>
+        {
+            while (true)
+            {
+                Thread.Sleep(60_000);
+                if (!GetSystemPowerStatus(out var n)) continue;
+                lock (L) { if (n.Ac == 0) _offMin++; if (Volatile.Read(ref Node.ActiveBulk) > 0) _fileMin++; }
+                if (Proto.NowMs() - _from >= 3_600_000) Row();
+            }
+        }, "battery");
+    }
+    /// <summary>A log is being copied, or Velox closes: the hour that's running is written down too, as far as it is.</summary>
+    public static void SoFar() { if (_from > 0 && Proto.NowMs() - _from > 5 * 60_000) Row(); }
+    static void Row()
+    {
+        if (!GetSystemPowerStatus(out var s)) return;
+        lock (L)
+        {
+            long min = (Proto.NowMs() - _from) / 60_000;
+            Dbg.Log("battery", $"last {(min is >= 58 and <= 65 ? "hour" : min + " min")}: battery {_pct0} % → {s.Percent} %, unplugged {_offMin} min, files {_fileMin} min");
+            _from = Proto.NowMs(); _pct0 = s.Percent; _offMin = 0; _fileMin = 0;
+        }
     }
 }
