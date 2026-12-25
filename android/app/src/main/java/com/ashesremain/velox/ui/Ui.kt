@@ -864,7 +864,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                         .padding(horizontal = 12.dp, vertical = 8.dp))
             }
             RoutePicker(p)
-            RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, bg = Color(0x1FFF6A3D), onClick = onTest)
+            if (p.control != null || !p.btNearby) RoundButton(Icons.Filled.Speed, "Speed test", tint = Yellow, bg = Color(0x1FFF6A3D), onClick = onTest)      // beside "Connect" the name needs the room
             ChatMenu(p)
         }
         // Both devices should run the same Velox (the way they talk changes between versions).
