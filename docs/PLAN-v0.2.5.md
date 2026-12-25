@@ -120,7 +120,9 @@ A message that wraps to a second line shows no ⋮: the text takes the whole wid
 He wanted to give Velox to a phone that doesn't have it (24 Dec) and couldn't find the way. It never went away (since v0.1.21), but it's buried: Settings, far down, below "Lab".
 - **His decision:** in the bottom bar, between My code and Settings, with a share arrow: Scan code · My code · **Share Velox** · Settings. It opens the same window as today. The card in Settings goes.
 - **The label says "Share Velox", never only "Share"** (my advice): with "Share" alone people would tap it to send a file.
-- Check that four labels fit on a narrow phone and with large text.
+- **All four icons yellow** (user, 16:40: "fetch the same theme with yellow icons"); the labels stay white. Today only Scan code is yellow.
+- Drawn and sent with two signs, waiting for his pick: **1** a curved arrow (my advice, his words and like the arrows in the logo), **2** Android's share sign (three dots).
+- Four labels fit on a normal phone. On a small one (320 dp) with large text "Share Velox" takes two lines: centre them (in the drawing they stand to the left).
 - PC: it's in "Pair with QR" ▸ "Phone doesn't have Velox? Get the app", one tap from the start. Stays there unless he says otherwise.
 
 ## Before building (user, 25 Dec 15:58)
