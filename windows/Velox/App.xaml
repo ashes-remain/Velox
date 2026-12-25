@@ -59,6 +59,14 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator"><Border Height="1" Margin="10,5" Background="#55FF8A5C"/></ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="MenuItem">
             <Setter Property="FontFamily" Value="Segoe UI"/>
             <Setter Property="OverridesDefaultStyle" Value="True"/>

@@ -516,12 +516,12 @@
                 <Border DockPanel.Dock="Bottom" Margin="20,8,20,16" Padding="8" CornerRadius="14" BorderBrush="{StaticResource Line}" BorderThickness="1" core:Glass.Kind="card">
                     <DockPanel>
                         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                            <Button Style="{StaticResource Btn}" Content="Files" Click="OnPickFiles"/>
-                            <Button Style="{StaticResource Btn}" Content="Folder" Click="OnPickFolder"/>
+                            <Button Style="{StaticResource Btn}" VerticalAlignment="Bottom" Content="Files" Click="OnPickFiles"/>
+                            <Button Style="{StaticResource Btn}" VerticalAlignment="Bottom" Content="Folder" Click="OnPickFolder"/>
                         </StackPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource RedBtn}" Content="Send" Click="OnSendText" Margin="0"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource RedBtn}" VerticalAlignment="Bottom" Content="Send" Click="OnSendText" Margin="0"/>
                         <TextBox x:Name="MsgBox" Margin="0,0,8,0" PreviewKeyDown="OnMessageKey" VerticalContentAlignment="Center" AcceptsReturn="True" TextWrapping="Wrap" MaxLines="5" VerticalScrollBarVisibility="Auto"
-                                 ToolTip="Enter sends, Shift+Enter makes a new line. Paste pictures and files here, or drop them anywhere"/>
+                                 ToolTip="Shift+Enter: new line. Files can be pasted here"/>
                     </DockPanel>
                 </Border>
                 <ListBox x:Name="EventList" Foreground="{StaticResource TextHi}" Background="Transparent" BorderThickness="0" Padding="16,8"

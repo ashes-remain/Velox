@@ -881,7 +881,7 @@ object Core {
         val newByLower = if (cc.outgoing) myId < p.id else p.id < myId
         val oldByLower = old != null && (if (old.outgoing) myId < p.id else p.id < myId)
         val newSwitched = Proto.routeOf(cc.remoteIp) != "router"
-        if (old != null && old !== cc && !old.isClosed && oldByLower && !newByLower && !newSwitched &&
+        if (old != null && old !== cc && !old.isClosed && oldByLower && !newByLower && !newSwitched && (old.trusted || !cc.trusted) &&
             Proto.routeOf(old.remoteIp) == Proto.routeOf(cc.remoteIp)) {
             cc.close(); return false
         }
@@ -1101,12 +1101,14 @@ object Core {
         KeepAlive.touch(p)
         Trust.start(p)
         val open = p.control?.let { it.trusted && it.gate == "open" } ?: false
-        if (!open || !send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
-            e.pending = true
+        val sent = open && send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))
+        e.pending = !sent
+        p.add(e)          // in the chat first: what waits below looks for it there
+        if (!sent) {
             // It hasn't accepted this phone yet: it's asked, and the message goes when it has.
             if (p.control != null) kotlin.concurrent.thread(isDaemon = true) {
                 var said = ""
-                if (!Trust.awaitOpen(p, "a message", { e.pending && p.events.value.contains(e) }) { s -> if (s != said) { said = s; p.add(InfoEvent(s)) } } && e.pending) p.add(InfoEvent("${p.name} said not now. The message waits here"))
+                if (!Trust.awaitOpen(p, "a message", { e.pending && p.events.value.contains(e) }) { s -> if (s != said) { said = s; p.add(InfoEvent(s)) } } && e.pending && p.events.value.contains(e)) p.add(InfoEvent("${p.name} said not now. The message waits here"))
                 else if (e.pending) flushTexts(p)
             }
             // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
@@ -1116,7 +1118,6 @@ object Core {
                 if (p.control == null && !awaitControl(p, 4_000) && !Beacon.sendMessages(p) && Radios.needWifi()) Sender.autoConnect(p)
             }
         }
-        p.add(e)
     }
 
     /** Deletes a message on this device only (v0.2.0: only "Clear chat" affects both devices). */
