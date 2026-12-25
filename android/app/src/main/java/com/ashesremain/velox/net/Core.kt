@@ -416,6 +416,7 @@ object Core {
         Dbg.load()
         History.load()
         Resume.load()
+        try { endOldPicks() } catch (e: Throwable) { Dbg.log("start", e.toString()) }
         try { Trust.atStart() } catch (e: Throwable) { Dbg.log("trust", e.toString()) }
         Prep.onStart()
         publish()
@@ -499,6 +500,7 @@ object Core {
     /** Tells each connected device the pair's route state when it changed (both devices always show the same). */
     private fun shareStates() {
         for (p in peerMap.values) {
+            notePick(p)
             val cc = p.control?.takeIf { it.trusted } ?: continue
             val st = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
             if (st == p.sentState) continue
@@ -510,6 +512,21 @@ object Core {
         }
     }
 
+    /**
+     * A pick lives as long as its visit (v0.2.4). It's written down while it's there, so a Velox that was killed knows at the
+     * next start that it ended: Auto from then on, on both devices, and the partner can't hand the old pick back.
+     */
+    private val picksNoted = java.util.Collections.synchronizedSet(HashSet<String>())
+    private fun notePick(p: Peer) {
+        val on = p.manualRoute != null && !p.id.startsWith("bt-")
+        if (on && picksNoted.add(p.id)) ctx.prefs().edit().putBoolean("pick_${p.id}", true).apply()
+        else if (!on && picksNoted.remove(p.id)) ctx.prefs().edit().remove("pick_${p.id}").apply()
+    }
+    private fun endOldPicks() {
+        val pr = ctx.prefs(); val old = pr.all.keys.filter { it.startsWith("pick_") }; if (old.isEmpty()) return
+        val e = pr.edit(); for (k in old) { e.remove(k); peerMap[k.removePrefix("pick_")]?.let { it.manualAt = now(); Dbg.log("start", "cleaned up from last time: the route picked for ${it.name}") } }; e.apply()
+    }
+
     /** The other device's route state: show the same; a pick by hand applies to the pair. */
     private fun onRouteState(p: Peer, j: JSONObject) {
         p.peerRoute = j.optString("route").ifEmpty { null }
@@ -519,7 +536,7 @@ object Core {
             p.manualAt = maxOf(j.optLong("mat"), p.manualAt)
             val manual = j.optString("manual").ifEmpty { null }
             if (manual != p.manualRoute) { p.pickMine = false; p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
-            p.sentManual = manual
+            p.sentManual = manual; notePick(p)
         }
         if (j.optInt("freq") > 0 && p.activeRoute == null) p.linkFreq = j.optInt("freq")
         // Our echo must not bounce back: record it as already known.
