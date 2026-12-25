@@ -629,3 +629,12 @@ Counted over every log he sent:
 - Every pick is gone, all chats start on Auto. A file that wasn't finished is kept and offered: "Continue?" It goes over the router first, by the normal rules.
 - **The other device doesn't wait for it:** nothing heard from the partner for 30 s and no data → it closes the link and goes home by itself (today up to 5 minutes). A file that was running waits on the card and goes on when the partner is back.
 - One log line at the start: "Cleaned up from last time: Wi-Fi Direct with Galaxy A15", or nothing.
+
+**A route kept for one device (user, 06:10: "if some user wants to make this route for that device like permanent, like he knows better").** For the one who doesn't want to pick by hand at every visit.
+- No new setting and nothing in Settings: **after a pick by hand the route menu shows one switch below the four routes, "Keep for Galaxy A15"**, off. On Auto it isn't there. Phone and PC.
+- On → the chat starts on this route at every visit; the button at the top says "Wi-Fi Direct · kept". For the pair, so both devices show it. Off, or picking Auto → normal again. "Clear preferences" removes it too.
+- **Everything of this section stays as it is:** leaving asks, closes the link and goes home; the kept route is made from the router, never straight from another link. So it can't bring the old mess back.
+- The link is made when a file is picked, not when the chat is opened (a PC without a cable would lose its internet just from looking).
+- He knows better: no offers of a faster route, no "Router is slow here", every file takes this route, small ones too. Only the golden rule stands above it: it doesn't come up → the file goes another way, one quiet line, and the next file tries the kept route again.
+- Router kept = "never take this PC offline", the lasting no that was lost when picks started to end with the visit.
+- Not the same as [Always] on the offer: that stays Auto and only stops asking. So the words differ: "Keep" here, "Always" there.
