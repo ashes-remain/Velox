@@ -1,0 +1,93 @@
+package v
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import com.ashesremain.velox.net.*
+import com.ashesremain.velox.ui.*
+import org.json.*
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.*
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h860dp-xhdpi")
+class Shots {
+    @get:Rule val r = createAndroidComposeRule<ComponentActivity>()
+    fun setCtx() { val f = Core::class.java.declaredFields.first { it.name == "ctx" }; f.isAccessible = true; f.set(Core, r.activity.applicationContext); Core.myName = "Red Magic 11 Pro" }
+    fun shot(n: String) { r.waitForIdle(); val v = r.activity.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); r.runOnUiThread { v.draw(android.graphics.Canvas(b)) }; File("/tmp/shots").mkdirs(); File("/tmp/shots/$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    fun route(r: String, ok: Boolean, o: Double, i: Double, host: String = "", note: String = "", ways: JSONArray? = null) = JSONObject().put("route", r).put("ok", ok).put("up", o * 8).put("down", i * 8).put("host", host).put("note", note).apply { ways?.let { put("ways", it) } }
+    fun way(h: String, ok: Boolean, o: Double, i: Double, why: String, st: String) = JSONObject().put("host", h).put("ok", ok).put("up", o * 8).put("down", i * 8).put("why", why).put("state", st)
+    fun peers(): List<Peer> {
+        val a = Core.peerFor("aaaa"); a.name = "Galaxy Tab S9 Ultra"; a.plat = "android"
+        val b = Core.peerFor("bbbb"); b.name = "LOSTREALMX"; b.plat = "windows"
+        val c = Core.peerFor("cccc"); c.name = "Dell AIO"; c.plat = "windows"
+        val t = { p: Peer, l: List<Triple<String, Double, Double>> -> SpeedState.tables.value = SpeedState.tables.value + (p.id to JSONArray(l.map { JSONObject().put("route", it.first).put("ok", true).put("at", System.currentTimeMillis()).put("mbps", it.second * 8).put("phoneToPc", it.second * 8).put("pcToPhone", it.third * 8) })) }
+        t(b, listOf(Triple("router", 20.9, 22.8), Triple("direct", 56.7, 75.0), Triple("hotspot", 97.1, 106.0)))
+        for (x in listOf(a, b)) for (n in listOf("btSeen","btAt","btLast")) try { x.javaClass.getDeclaredField(n).let { it.isAccessible = true; it.set(x, System.currentTimeMillis()) } } catch (_: Exception) {}
+        Core.peers.value = listOf(a, b, c); return listOf(a, b, c)
+    }
+    fun result(p: Peer, o: Double, t: Long): ResultEvent {
+        val e = ResultEvent.from(JSONObject().put("winner", "router").put("secs", 212).put("routes", JSONArray(listOf(
+            route("router", true, o, 84.1, note = "direct (TDLS)"),
+            route("direct", true, 71.6, 71.0, "Red Magic 11 Pro", ways = JSONArray(listOf(way("Red Magic 11 Pro", true, 71.6, 71.0, "", "ok"), way("Galaxy Tab S9 Ultra", false, 0.0, 0.0, "Android never joined the group", "not_set_up")))),
+            route("hotspot", false, 0.0, 0.0, ways = JSONArray(listOf(way("Galaxy Tab S9 Ultra", false, 0.0, 0.0, "Red Magic 11 Pro couldn't join it", "not_set_up"), way("Red Magic 11 Pro", false, 0.0, 0.0, "the devices weren't connected yet", "not_tried"))))))), listOf("a", "b"), p)
+        return ResultEvent(e.title, e.lines, e.log, t, e.data)
+    }
+    @Test fun cards() { setCtx(); val p = peers()[0]
+        val now = System.currentTimeMillis()
+        p.events.value = listOf(result(p, 80.0, now - 86_400_000), TextEvent(true, "winget upgrade --all\nsfc /scannow"), result(p, 104.0, now))
+        r.setContent { Column(Modifier.fillMaxSize().background(Bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for (e in p.events.value) EventView(e, now, p) } }
+        shot("card"); r.onNodeWithText("Compare with the last test", substring = true).performClick(); shot("card_cmp") 
+        r.onNodeWithText("Speed test", substring = false).assertExists() }
+    @Test fun sendTo() { setCtx(); peers()
+        val sh = ShareIn.Shared(listOf(android.net.Uri.parse("content://x/1"), android.net.Uri.parse("content://x/2")), ""); sh.bytes = 4_910_000_000L
+        r.setContent { Box(Modifier.fillMaxSize().background(Bg)) { SendTo(sh, {}, {}) } }
+        shot("send0"); r.onNodeWithText("LOSTREALMX").performClick(); shot("send1"); r.onNodeWithText("Hotspot").performClick(); shot("send2"); r.onNodeWithText("Wi-Fi Direct").performClick(); shot("send3") }
+    @Test fun rows() { setCtx(); val ps = peers(); Logs.newer.value = "0.2.4"; Logs.newerNotes.value = listOf("Something new"); Logs.percent.value = 43; Logs.updating.value = "43 % · 32 MB of 74 MB · 11.2 MB/s"
+        ps[0].events.value = listOf(TextEvent(false, "Hello there"), result(ps[0], 90.0, 1))
+        r.setContent { Column(Modifier.fillMaxSize().background(Bg)) { UpdateCard(ps); for (p in ps) PeerRow(p) {}; RouteChecklist(ps[1], false) } }
+        shot("rows") }
+    @Test fun join() { setCtx(); r.setContent { Box(Modifier.fillMaxSize().background(Bg)) { JoinMessage("Velox-SuperX_HS", "8Hk0O1l!x", false) } }; shot("join") }
+    fun fire(n: String, darks: List<Pair<String, Float>> = listOf("" to .35f)) { setCtx(); Core.myName = if (n.startsWith("tab")) "Galaxy Tab S9 Ultra" else "Eyad RM11"; val ps = peers(); val now = System.currentTimeMillis()
+        val x = TransferEvent("x1", true, "The Odyssey (2026) 2160p.mkv", 5_400_000_000L, 1); x.status = "Delivered"; x.startMs = now - 61_000; x.endMs = now; x.finished = true; x.ok = true; x.done.set(x.total); x.confirmed.set(x.total); x.route = "direct"
+        ps[0].name = "P30 Pro"; ps[0].version = Proto.VERSION; ps[0].events.value = listOf(TextEvent(false, "Ready"), TextEvent(true, "Here it comes"), x, TextEvent(false, "Got it, the whole movie. That was really fast!"), TextEvent(true, "Then the other one comes next"), TextEvent(false, "Send it"), TextEvent(true, "On its way"))
+        val act = org.robolectric.Robolectric.buildActivity(com.ashesremain.velox.MainActivity::class.java).get(); Wall.file = "/tmp/wall/fire_wide.png"; Wall.look = "C"
+        val k = androidx.compose.runtime.mutableIntStateOf(0); val chat = androidx.compose.runtime.mutableStateOf(false)
+        r.setContent { androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) { Box(Modifier.fillMaxSize().background(Bg)) { WallBackground(); androidx.compose.runtime.key(k.intValue) { if (chat.value) Chat(act, "aaaa", {}) else Home({}, {}) } } } }
+        Core.peers.value = ps; Wall.again()
+        fun go(name: String) { k.intValue++; r.waitForIdle(); shot("w_tmp"); Thread.sleep(3500); k.intValue++; for (q in ps) q.lastSeen = System.currentTimeMillis(); if (testRow) { SpeedState.remote.value = ps[0].id; SpeedState.remoteAt = System.currentTimeMillis(); SpeedState.startedAt = System.currentTimeMillis() - 35_000; SpeedState.eta(45) }; r.runOnUiThread { Core.tick.value += 1 }; r.waitForIdle(); shot("f_$name") }
+        Wall.alpha.floatValue = .50f; go(n + "_home"); chat.value = true; Wall.alpha.floatValue = .34f
+        for ((d, v) in darks) { Wall.chatDark = v; go(n + "_chat" + d) } }
+    var testRow = false
+    fun tr(id: String, mine: Boolean, name: String, gb: Double, mbps: Double, pct: Float, rt: String, status: String, now: Long): TransferEvent {
+        val x = TransferEvent(id, mine, name, (gb * 1e9).toLong(), 1); val sent = (x.total * pct).toLong(); x.status = status; x.startMs = now - (sent / mbps / 1000).toLong(); x.route = rt
+        x.done.set(sent); x.confirmed.set(sent); if (status in listOf("Delivered", "Received", "Stopped")) { x.endMs = now; x.finished = true; x.ok = status != "Stopped" }; return x }
+    fun stage(list: List<Event>, sheet: Boolean): androidx.compose.runtime.MutableIntState { setCtx(); Core.myName = "Eyad RM11"; Wall.router = 1; Wall.sign = "B"; val ps = peers()
+        ps[0].name = "P30 Pro"; ps[1].name = "SuperX"; for (q in ps) q.version = Proto.VERSION; ps[1].events.value = list
+        val act = org.robolectric.Robolectric.buildActivity(com.ashesremain.velox.MainActivity::class.java).get(); Wall.file = "/tmp/wall/fire_wide.png"; Wall.look = "C"; Wall.alpha.floatValue = .34f
+        val k = androidx.compose.runtime.mutableIntStateOf(0)
+        r.setContent { androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) { Box(Modifier.fillMaxSize().background(Bg)) { WallBackground(); androidx.compose.runtime.key(k.intValue) { Chat(act, "bbbb", {}); if (sheet) SpeedSheet(act, ps[1], 2, 60.dp) {} } } } }
+        Core.peers.value = ps; Wall.again(); k.intValue++; r.waitForIdle(); shot("w_tmp"); Thread.sleep(3500); k.intValue++; for (q in ps) q.lastSeen = System.currentTimeMillis(); r.runOnUiThread { Core.tick.value += 1 }; r.waitForIdle(); return k }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h1030dp-xxhdpi") fun wallBars() { val now = System.currentTimeMillis()
+        Wall.parts["m"] = listOf("router" to .22f, "direct" to 1f)
+        stage(listOf(tr("a", true, "Holiday photos.zip", 1.2, 21.0, 1f, "router", "Delivered", now), tr("b", false, "The Odyssey (2026) 2160p.mkv", 5.4, 88.0, 1f, "direct", "Received", now),
+            tr("c", true, "Backup SuperX.7z", 9.8, 97.0, 1f, "hotspot", "Delivered", now), tr("m", true, "Wedding video.mp4", 7.6, 84.0, 1f, "direct", "Delivered", now), tr("s", true, "Old movies.rar", 2.0, 20.0, .61f, "router", "Stopped", now)), false); shot("bars") }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h860dp-xxhdpi") fun wallFire() { stage(listOf(TextEvent(false, "Ready")), true); shot("fire_full")
+        val v = r.activity.window.decorView; File("/tmp/shots/fr").apply { deleteRecursively(); mkdirs() }
+        val y0 = System.getProperty("fy")?.toInt() ?: 700; val b = Bitmap.createBitmap(1200, 1100, Bitmap.Config.ARGB_8888); val t0 = System.currentTimeMillis()
+        for (n in 0 until 150) { r.runOnUiThread { Wall.frame.intValue = n + 1 }; r.waitForIdle(); r.runOnUiThread { val c = android.graphics.Canvas(b); c.translate(0f, -y0.toFloat()); v.draw(c) }
+            File("/tmp/shots/fr/%03d.png".format(n)).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        println("frames ms " + (System.currentTimeMillis() - t0))
+        val f = FireField("FASTEST", 39f, 1.5f, 48f); val t1 = System.nanoTime(); repeat(300) { f.step() }; File("/tmp/shots/fire_cost.txt").writeText("${f.w}x${f.h} cells, ${(System.nanoTime() - t1) / 300 / 1000} us a step") }
+    data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
+}

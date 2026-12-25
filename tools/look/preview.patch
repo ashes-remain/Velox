@@ -1,0 +1,317 @@
+Only in /tmp/robo/app/src/main/java/com/ashesremain/velox/ui: Fire.kt
+diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Glass.kt
+--- /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Glass.kt	2026-12-23 09:54:29.787194074 +0300
++++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Glass.kt	2026-12-25 17:03:55.725576993 +0300
+@@ -11,6 +11,7 @@
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.getValue
+ import androidx.compose.runtime.mutableFloatStateOf
++import androidx.compose.runtime.mutableIntStateOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.ui.Modifier
+@@ -49,6 +50,20 @@
+ object Wall {
+     /** Downscale of the blurred copy (it's blurry anyway, so 1/8 is plenty and cheap). */
+     const val SCALE = 8
++    @JvmStatic var file = ""
++    /** How much black lies over the glass: everywhere, and over what's read in a chat. */
++    val dark = androidx.compose.runtime.compositionLocalOf { 0.20f }
++    @JvmStatic var chatDark = 0.50f
++    @JvmStatic var sign = "B"
++    val parts = HashMap<String, List<Pair<String, Float>>>()
++    val frame = mutableIntStateOf(0)
++    @JvmStatic var wifi = true
++    @JvmStatic var router = 2
++    @JvmStatic var bt = true
++    @JvmStatic var look = "A"
++    val softs = HashMap<String, ImageBitmap>()
++    var full = IntSize.Zero
++    fun again() { made = IntSize.Zero; sharp.value = null; blur.value = null }
+     val sharp = mutableStateOf<ImageBitmap?>(null)
+     val blur = mutableStateOf<ImageBitmap?>(null)
+     /** How bright the wallpaper is drawn: home 0.34, chats 0.24 (user's pick, over pure black). */
+@@ -61,20 +76,19 @@
+         making = true
+         Thread {
+             try {
+-                val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+-                val c = Canvas(full); c.drawColor(android.graphics.Color.BLACK)
+-                val r = artRect(w, h)
+-                // Glow: the art drawn small, blurred and laid under the sharp art.
+                 val gw = max(1, w / SCALE); val gh = max(1, h / SCALE)
+-                val glow = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888)
+-                drawArt(Canvas(glow), floatArrayOf(r[0] / SCALE, r[1] / SCALE, r[2] / SCALE))
+-                boxBlur(glow, 3); boxBlur(glow, 3)
+-                c.drawBitmap(glow, null, android.graphics.Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 200 })
+-                drawArt(c, r)
++                val art = android.graphics.BitmapFactory.decodeFile(if (h >= w) file.replace("wide", "tall") else file); val den = com.ashesremain.velox.net.Core.ctx.resources.displayMetrics.density
++                val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(full); c.drawColor(android.graphics.Color.BLACK)
++                val bar = 82 * den
++                // Upright: as wide as the screen. On its side: as high as there's room for, in the middle.
++                val k = if (h >= w) w * 0.942f / 559f else min((h - bar) * 0.76f / 561f, w * 0.942f / 559f)
++                val x = w / 2f - 802 * k; val y = h - bar - 13 * den - 881 * k
++                c.drawBitmap(art, null, android.graphics.RectF(x, y, x + 1594 * k, y + 1288 * k), Paint(Paint.FILTER_BITMAP_FLAG))
+                 val small = Bitmap.createScaledBitmap(full, gw, gh, true)
+                 boxBlur(small, 4); boxBlur(small, 4)
++                for ((n, rad) in listOf("B" to 9, "C" to 0)) { val q = Bitmap.createScaledBitmap(full, max(1, w / 4), max(1, h / 4), true); repeat(3) { boxBlur(q, rad) }; softs[n] = q.asImageBitmap() }
+                 sharp.value = full.asImageBitmap(); blur.value = small.asImageBitmap()
+-                made = IntSize(w, h)
++                made = IntSize(w, h); Wall.full = made
+             } catch (_: Throwable) {
+             } finally { making = false }
+         }.start()
+@@ -148,27 +162,21 @@
+ fun Modifier.glass(shape: Shape, mine: Boolean = false, dim: Boolean = false): Modifier = composed {
+     val pos = remember { mutableStateOf(Offset.Zero) }
+     val blurImg by Wall.blur
+-    val a = Wall.alpha.floatValue
++    val a = Wall.alpha.floatValue; val dk = Wall.dark.current
+     this.onGloballyPositioned { pos.value = it.positionInRoot() }
+         .clip(shape)
+         .drawBehind {
+             drawRect(Color.Black)
+-            val b = blurImg
++            val b = if (Wall.look == "A") blurImg else Wall.softs[Wall.look] ?: blurImg
+             if (b != null) {
+-                val s = Wall.SCALE.toFloat()
+-                val sx = pos.value.x / s; val sy = pos.value.y / s
+-                val x0 = max(0f, sx); val y0 = max(0f, sy)
+-                val x1 = min(b.width.toFloat(), sx + size.width / s); val y1 = min(b.height.toFloat(), sy + size.height / s)
+-                if (x1 - x0 >= 1f && y1 - y0 >= 1f) {
+-                    val sw = (x1 - x0).toInt().coerceAtMost(b.width - x0.toInt()); val sh = (y1 - y0).toInt().coerceAtMost(b.height - y0.toInt())
+-                    if (sw > 0 && sh > 0) drawImage(b, srcOffset = IntOffset(x0.toInt(), y0.toInt()), srcSize = IntSize(sw, sh),
+-                        dstOffset = IntOffset(((x0 - sx) * s).toInt(), ((y0 - sy) * s).toInt()),
+-                        dstSize = IntSize((sw * s).toInt() + 1, (sh * s).toInt() + 1), alpha = a, filterQuality = FilterQuality.Low)
+-                }
++                val p = pos.value
++                drawContext.canvas.save(); drawContext.canvas.translate(-p.x, -p.y)
++                drawImage(b, srcOffset = IntOffset.Zero, srcSize = IntSize(b.width, b.height), dstOffset = IntOffset.Zero, dstSize = Wall.full, alpha = a, filterQuality = FilterQuality.High)
++                drawContext.canvas.restore()
+             }
+-            drawRect(Color.Black.copy(alpha = if (dim) 0.45f else 0.20f))
++            drawRect(Color.Black.copy(alpha = if (dim) max(0.45f, dk) else dk))
+             if (mine) drawRect(DeepRed.copy(alpha = 0.55f))
+-            drawRect(ShaderBrush(ImageShader(Wall.grain, TileMode.Repeated, TileMode.Repeated)), alpha = 0.35f)
++            if (Wall.look == "A") drawRect(ShaderBrush(ImageShader(Wall.grain, TileMode.Repeated, TileMode.Repeated)), alpha = 0.35f)
+         }
+         .border(1.dp, if (mine) EmberMine else if (dim) Ember.copy(alpha = 0.22f) else Ember, shape)
+ }
+diff -ru /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt
+--- /home/claude/velox/android/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 08:30:45.737480549 +0300
++++ /tmp/robo/app/src/main/java/com/ashesremain/velox/ui/Ui.kt	2026-12-25 17:03:55.725066810 +0300
+@@ -17,6 +17,10 @@
+ import androidx.compose.ui.window.Dialog
+ import androidx.compose.material.icons.filled.CameraAlt
+ import androidx.compose.material.icons.filled.Check
++import androidx.compose.material.icons.filled.WifiOff
++import androidx.compose.material.icons.filled.BluetoothDisabled
++import androidx.compose.material.icons.filled.Share
++import androidx.compose.material.icons.automirrored.filled.Shortcut
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+ import androidx.compose.foundation.Canvas
+@@ -289,10 +293,9 @@
+         ) {
+             Icon(if (plat == "windows") Icons.Filled.Laptop else Icons.Filled.PhoneAndroid, null, tint = TextHi)
+         }
+-        if (online) Box(
+-            Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).clip(CircleShape).background(Bg).padding(3.dp)
+-                .clip(CircleShape).background(Green)
+-        )
++        if (online) Row(Modifier.align(Alignment.BottomEnd).offset(5.dp, 4.dp).clip(RoundedCornerShape(9.dp)).background(Bg).padding(horizontal = 2.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
++            Icon(Icons.Filled.Bluetooth, null, tint = BtCol, modifier = Modifier.size(13.dp)); Box(Modifier.padding(end = 1.dp).size(8.dp).clip(CircleShape).background(Green))
++        }
+     }
+ }
+ 
+@@ -332,18 +335,20 @@
+         var rename by remember { mutableStateOf(false) }
+         if (rename) RenameDialog { rename = false }
+         Row(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (band.isNotEmpty()) Green else Yellow))
++            Box(Modifier.size(8.dp).clip(CircleShape).background(Green))
+             Spacer(Modifier.width(8.dp))
+-            Text("Ready as ${Core.myName}", color = Cream, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
++            Text(Core.myName, color = TextHi, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f, fill = false))
+-            Icon(Icons.Filled.Edit, "Rename this phone", tint = Yellow, modifier = Modifier.padding(start = 6.dp).size(16.dp).clickable { rename = true })
++            Icon(Icons.Filled.Edit, "Rename this phone", tint = Yellow, modifier = Modifier.padding(start = 8.dp).size(18.dp).clickable { rename = true })
++        }
++        Row(Modifier.padding(start = 33.dp, end = 18.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
++            val off = Color(0xFF8A8078)
++            if (Wall.wifi) { Icon(androidx.compose.material.icons.Icons.Filled.Wifi, "Wi-Fi", tint = Yellow, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(6.dp)); Text("6 · 5 GHz", color = Yellow, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
++            else Icon(androidx.compose.material.icons.Icons.Filled.WifiOff, "Wi-Fi is off", tint = off, modifier = Modifier.size(19.dp))
++            Spacer(Modifier.width(14.dp))
++            if (Wall.bt) Icon(androidx.compose.material.icons.Icons.Filled.Bluetooth, "Bluetooth is on", tint = Color(0xFF4DA3FF), modifier = Modifier.size(19.dp))
++            else Icon(androidx.compose.material.icons.Icons.Filled.BluetoothDisabled, "Bluetooth is off", tint = off, modifier = Modifier.size(19.dp))
+         }
+-        Text(
+-            if (band.isNotEmpty()) "${link.optString("standard", "Wi-Fi")} · $band" else Radios.wifiLine(),
+-            color = if (band.isNotEmpty()) TextLo else Yellow, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+-            modifier = Modifier.padding(start = 34.dp, end = 18.dp)
+-        )
+-        if (bts.isNotEmpty()) Text(bts, color = TextLo, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 34.dp, end = 18.dp))
+         if (qrStatus.isNotEmpty() && !showMine) Text(qrStatus, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+         val cleaning by Visit.status.collectAsState()
+         if (cleaning.isNotEmpty()) Row(Modifier.padding(horizontal = 18.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+@@ -358,7 +363,7 @@
+                 SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+             }
+         }
+-        val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
++        val fallback = false
+         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
+         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
+         // v0.2.0: a device Velox finds over Bluetooth only is online too (marked with the Bluetooth icon); Offline is
+@@ -367,7 +372,7 @@
+         val offline = peers.filter { !it.online && !it.btNearby }
+         val prepOn by Prep.visible.collectAsState()
+         var showOffline by remember { mutableStateOf(false) }
+-        LazyColumn(Modifier.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
++        LazyColumn(Modifier.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp).fillMaxWidth(), contentPadding = PaddingValues(bottom = 8.dp)) {
+             item { UpdateCard(peers) }
+             item { OnceCards(act = LocalContext.current) }
+             if (prepOn) item { PrepCard() }
+@@ -400,8 +405,9 @@
+                 scan.launch(com.journeyapps.barcodescanner.ScanOptions().setPrompt("Scan the Velox code on the other device")
+                     .setBeepEnabled(false).setOrientationLocked(false).setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE))
+             }
+-            BarButton("My code", Icons.Filled.QrCode, TextHi, Modifier.weight(1f)) { showMine = true; Thread { QrPair.showMine() }.start() }
+-            BarButton("Settings", Icons.Filled.Settings, TextHi, Modifier.weight(1f), onClick = onPrefs)
++            BarButton("My code", Icons.Filled.QrCode, Yellow, Modifier.weight(1f)) { showMine = true; Thread { QrPair.showMine() }.start() }
++            BarButton("Share Velox", if (Wall.sign == "A") androidx.compose.material.icons.Icons.AutoMirrored.Filled.Shortcut else androidx.compose.material.icons.Icons.Filled.Share, Yellow, Modifier.weight(1f)) { }
++            BarButton("Settings", Icons.Filled.Settings, Yellow, Modifier.weight(1f), onClick = onPrefs)
+         }
+     }
+ }
+@@ -625,7 +631,7 @@
+                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+             }
+             Text(
+-                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
++                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Running a speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
+                 else if (waits.isNotEmpty()) waits else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
+                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
+                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
+@@ -650,8 +656,8 @@
+             }
+         }
+         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
+-        if (running) {}         // the row itself says it all while a transfer runs
+-        else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
++        if (running || test) {}         // the row itself says it all while a transfer runs
++        else if (p.online) { Spacer(Modifier.width(8.dp)); RouteTag(when (p.name) { "SuperX" -> "direct"; "Dell AIO" -> "hotspot"; else -> "router" }) }
+         else if (p.btNearby) { Spacer(Modifier.width(8.dp)); BtTag() }
+     }
+ }
+@@ -918,7 +924,7 @@
+         LazyColumn(Modifier.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 760.dp), state = listState, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+             items(shown.size) { i ->
+                 when (val item = shown[i]) {
+-                    is ChatItem.One -> EventView(item.e, tick, p)
++                    is ChatItem.One -> androidx.compose.runtime.CompositionLocalProvider(Wall.dark provides Wall.chatDark) { EventView(item.e, tick, p) }
+                     is ChatItem.Steps -> StepsLine(item.lines, i == shown.size - 1, tick, p)
+                 }
+             }
+@@ -1098,9 +1104,9 @@
+                 ) {
+                     Box(Modifier.size(1.dp).bringIntoViewRequester(top))
+                     Row {
+-                        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f, fill = false).then(if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
++                        Box(Modifier.weight(1f, fill = false)) { androidx.compose.foundation.text.selection.SelectionContainer(Modifier.then(if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
+                             Text(if (!long || expanded) body else "$folded …", color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
+-                        }
++                        } }
+                         Box(Modifier.size(30.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
+                             Icon(Icons.Filled.MoreVert, "More", tint = if (e.mine) Color(0xFFFFD6D3) else TextLo, modifier = Modifier.size(17.dp))
+                             VMenu(menu, { menu = false }) {
+@@ -1254,10 +1260,13 @@
+                 }
+             }
+             Spacer(Modifier.height(8.dp))
+-            LinearProgressIndicator(
+-                progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+-                color = if (e.finished && !e.ok) Red else Yellow, trackColor = Line
+-            )
++            // The bar wears the colour of the road each part of the file took.
++            val parts = Wall.parts[e.xfer] ?: listOf(e.route.ifEmpty { "router" } to 1f)
++            val barCol = if (e.finished && !e.ok) Red else routeTextCol(parts.last().first)
++            Canvas(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))) {
++                drawRect(Line); var x0 = 0f
++                for ((r, f) in parts) { val x1 = minOf(f, pct) * size.width; if (x1 > x0) drawRect(if (e.finished && !e.ok) Red else routeTextCol(r), topLeft = Offset(x0, 0f), size = androidx.compose.ui.geometry.Size(x1 - x0, size.height)); x0 = f * size.width }
++            }
+             Spacer(Modifier.height(6.dp))
+             Text(
+                 if (e.finished && e.ok && e.startMs > 0 && e.activeMs() < 1000) "100% · instant" else buildString {
+@@ -1267,7 +1276,7 @@
+                     else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
+                     if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
+                 },
+-                color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
++                color = barCol, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+             )
+             if (!e.finished && !e.paused && e.startMs > 0 && speed > 0) {
+                 val left = (e.total - shown).coerceAtLeast(0)
+@@ -1275,7 +1284,10 @@
+                 Text("${Platform.size(left)} left · ~${SpeedState.dur((eta * 1000).toLong())}", color = TextLo, fontSize = 12.sp)
+             }
+             if (e.detail.isNotEmpty() && !moving) Text(e.detail, color = TextLo, fontSize = 12.sp)
+-            if (e.route.isNotEmpty()) Text("via ${e.via}", color = TextLo, fontSize = 12.sp)
++            if (e.route.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
++                Text("via ", color = TextLo, fontSize = 12.sp)
++                parts.forEachIndexed { i, (r, _) -> if (i > 0) Text(", then ", color = TextLo, fontSize = 12.sp); Text(Proto.routeLabel(r), color = routeTextCol(r), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
++            }
+             // One line about the link it moves to (v0.2.3), with one button while it still means something.
+             if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                 Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+@@ -1353,9 +1365,9 @@
+                 for (r in listOf("all", "current", "router", "hotspot", "direct")) {
+                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
+                     val sel = route == r
+-                    Text(routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Yellow else Color(0x14FF6A3D))
+-                            .border(1.dp, if (sel) Yellow else Line, RoundedCornerShape(50))
++                    Text(routeName(r), color = if (sel) Yellow else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
++                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x14FF6A3D))
++                            .border(if (sel) 1.5.dp else 1.dp, if (sel) Yellow else Line, RoundedCornerShape(50))
+                             .then(if (off || here || there) Modifier else Modifier.clickable { route = r }).padding(horizontal = 13.dp, vertical = 8.dp))
+                 }
+             }
+@@ -1369,7 +1381,7 @@
+             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                 if (here) BigButton("Stop", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stop(p) }.start() }
+                 else if (there) BigButton("Stop the test on ${p.name}", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stopRemote(p) }.start() }
+-                else BigButton(if (other) "A test with another device is running" else "Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !other) { SpeedState.startTest(p, route) }
++                else Box(Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x14FF6A3D)).border(1.5.dp, Yellow, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Text("Test", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                 Box {
+                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
+                     VMenu(more, { more = false }) { LogItems(p) { more = false } }
+@@ -1450,7 +1462,10 @@
+                 when {
+                     running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                     row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
+-                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win) Yellow else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
++                    row.state == "done" && (row.up > 0 || row.down > 0) -> Row(verticalAlignment = Alignment.CenterVertically) {
++                        if (win) { FireWord("FASTEST", Wall.frame.intValue); Spacer(Modifier.width(12.dp)) }
++                        Text(SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win) Yellow else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
++                    }
+                 }
+             }
+             if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
+@@ -2049,12 +2064,12 @@
+ 
+ 
+ // ---------------------------------------------------------------- speed panel (v0.1.24)
+-val RouterCol = Color(0xFF2DD4C4)
++val RouterCol: Color get() = if (Wall.router == 1) Yellow else Color(0xFFE8C476)
+ val DirectCol = Color(0xFFB79CFF)
+-val HotspotCol = Color(0xFFF26B1D)
++val HotspotCol = Color(0xFFFF8A1F)
+ fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; else -> HotspotCol }
+ /** Small text in the log: a little lighter, easy to read on the dark screen. */
+-fun routeTextCol(r: String) = when (r) { "router" -> Color(0xFF5EE6D8); "direct" -> Color(0xFFC9B5FF); "hotspot" -> Color(0xFFFF8F4D); else -> TextLo }
++fun routeTextCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> Color(0xFFC9B5FF); "hotspot" -> HotspotCol; else -> TextLo }
+ fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct" -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
+ 
+ /** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */
