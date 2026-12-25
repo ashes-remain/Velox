@@ -493,7 +493,8 @@ public static class Sender
         // Named after the address the data really goes to (v0.2.4: "Sent · Router" once stood on a file that went over Wi-Fi Direct).
         ev.Route = p.RouteIp != null ? p.Route : Proto.RouteOf(p.Ip);
         // Velox went against the pick, because the file comes first: said once, quietly, on its card.
-        if (p.ManualRoute != null && p.ManualRoute != ev.Route && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {Proto.RouteLabel(ev.Route)}");
+        // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
+        if (p.ManualRoute == "router" && ev.Route != "router" && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {Proto.RouteLabel(ev.Route)}");
         else if (byBt && ev.Route != "router" && p.ManualRoute == null && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"The router didn't connect the two, so it went over {Proto.RouteLabel(ev.Route)}");
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
