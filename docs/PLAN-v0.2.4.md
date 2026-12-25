@@ -447,3 +447,15 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Phones on Wi-Fi Direct never left the router: only the old link closes.
 - A router that doesn't connect the two (24 Dec): 10 s at most, then Bluetooth.
 - One setup at a time (section 15). This holds for tests, picks by hand and Auto alike.
+
+## 21. Shorter tests (user, 25 Dec 04:17: "cut the time of testing the router ... We're testing different streams ... it's insignificant")
+Counted over every log he sent:
+- **Seconds per part (router / Wi-Fi Direct / hotspot, joins included):** P30 Pro-Dell 24 / 28 / 39 · OnePlus-Dell 34 / 28 / 26 · realme 26 / 84 / 44 · OnePlus-Red Magic 38 / 76 / 69 · SuperX-Red Magic 51 / 41 / 57 · S9-Red Magic 77 / 68 / 81. So the router takes about as long as the others, though it needs no setup at all.
+- **8 against 16 streams:** Wi-Fi Direct -10 to +25 %, hotspot mostly within 10 %, no winner. On the router 16 was ahead 7 times out of 7, by 3 to 26 % (typically 7). The same stream count measured twice in one test differs by 9 % in the middle, and by more than 27 % in a quarter of the cases. So the test mostly measures its own noise.
+
+**Agreed in principle, details proposed:**
+- No stream comparison in any test. Fixed: 8; 16 on the router between two strong Wi-Fi 6 devices.
+- Every route: warm up, then one counted round (about 12 s in all). The router: 12 s instead of 24-77.
+- A second round only where it decides something: two routes within 15 %, or the router within 15 % of 30 or 50 MB/s.
+- The direct link (TDLS) with a PC isn't tried again (10 s) once that card has answered "no direct link"; asked again after a new driver.
+- Expected: P30 Pro-Dell about 1 min instead of 1.5; two phones that both host about half.
