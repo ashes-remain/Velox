@@ -115,3 +115,6 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 
 ## 11. The ⋮ of longer messages is missing (seen while drawing section 10)
 A message that wraps to a second line shows no ⋮: the text takes the whole width and pushes it out (`SelectionContainer(Modifier.weight …)` in the message's row, Ui.kt). Short ones have it. Seen in the drawing with the real screen code. Fix: the weight on a box around the text, so 30 dp always stay for the ⋮ (tried in the drawing: works).
+
+## Before building (user, 25 Dec 15:58)
+"We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
