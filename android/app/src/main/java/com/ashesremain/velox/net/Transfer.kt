@@ -309,6 +309,12 @@ object Sender {
                     thread(isDaemon = true) { autoConnect(p) }
                 } else if (ev.status != "Connecting over Bluetooth…" || !p.btNearby) ev.status = Visit.busyWith(p)?.takeIf { !Home.onRouter() }?.let { "Waiting: ${it.name} still has a file on its way" } ?: if (!Radios.wifiOn()) "Wi-Fi is off: turn it on to connect (no network needed)" else "Waiting for ${p.name}"
             }
+            // A new device has to accept this phone first; the file waits, nothing is refused by silence (v0.2.4).
+            if (!Trust.awaitOpen(p, ev.title, { !ev.finished }) { ev.status = it }) {
+                if (ev.finished) return
+                fail(ev, "${p.name} said not now"); return
+            }
+            if (p.control == null) continue
             if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()
             Core.pending[xfer] = f

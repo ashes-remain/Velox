@@ -22,14 +22,16 @@ public static class Beacon
     const ushort Company = 0xFFFF, CompanyWifi = 0xFFFE;
     static readonly Guid Service = Guid.Parse("7e1a0001-5643-4f58-9a1e-56454c4f5801");
     static readonly Guid Ctrl = Guid.Parse("7e1a0002-5643-4f58-9a1e-56454c4f5801");
-    const byte OpHotspot = 1, OpDirect = 2, OpJoinMe = 3, OpJoinCreds = 4, OpSmart = 5, OpEnd = 7;
+    // v0.2.4: every talk is locked. A write is [Part][more][piece]; the pieces together are Key1 + promise, Key2 + device key,
+    // throwaway key, number and signature, or Box + locked JSON. Reading gives Me + the same four, Boxed + locked JSON, or
+    // plain JSON for "who are you". The same in Beacon.kt; docs/PROTOCOL.md has it all.
+    const byte Part = 0x10, Key1 = 1, Key2 = 2, Box = 3, Me = 0x91, Boxed = 0x92;
 
     static BluetoothLEAdvertisementPublisher? _pub;
     static BluetoothLEAdvertisementWatcher? _watch;
     static GattServiceProvider? _gatt;
     static string _payloadKey = "";
     static readonly ConcurrentDictionary<ulong, string> SsidByAddr = new();
-    static readonly ConcurrentDictionary<string, byte[]> Responses = new();
     public static volatile string Status = "Bluetooth beacon: starting…";
     /// <summary>Set while a hotspot started over Bluetooth waits for the phone to connect.</summary>
     public static volatile bool HotspotForBt;
@@ -168,7 +170,7 @@ public static class Beacon
             try { old.Stop(); } catch { }
             for (int i = 0; i < 30 && old.Status is BluetoothLEAdvertisementPublisherStatus.Started or BluetoothLEAdvertisementPublisherStatus.Stopping or BluetoothLEAdvertisementPublisherStatus.Waiting; i++) await Task.Delay(100);
         }
-        var data = new byte[] { 0x56, 0x58, 1, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
+        var data = new byte[] { 0x56, 0x58, 2, 2, (byte)routes }.Concat(IdBytes()).Concat(Utf8(Node.MyName, 14)).ToArray();
         var adv = new BluetoothLEAdvertisement();
         adv.ManufacturerData.Add(new BluetoothLEManufacturerData(Company, CryptographicBuffer.CreateFromByteArray(data)));
         _pub = new BluetoothLEAdvertisementPublisher(adv);
@@ -237,7 +239,7 @@ public static class Beacon
             var plat = b[3] == 2 ? "windows" : "android";
             var name = Encoding.UTF8.GetString(b, 9, b.Length - 9);
             var seen = new BeaconSeen(Proto.NowMs(), a.BluetoothAddress, plat, b[4], prefix, name,
-                SsidByAddr.TryGetValue(a.BluetoothAddress, out var s) ? s : "");
+                SsidByAddr.TryGetValue(a.BluetoothAddress, out var s) ? s : "", b[2]);
             var p = Node.AllPeers().FirstOrDefault(x => !x.Id.StartsWith("bt-") && x.Id.Replace("-", "").StartsWith(prefix))
                     ?? Node.PeerFor("bt-" + prefix);
             bool was = p.BtNearby;
@@ -281,24 +283,7 @@ public static class Beacon
                 var req = await a.GetRequestAsync();
                 CryptographicBuffer.CopyToByteArray(req.Value, out var v);
                 if (req.Option == GattWriteOption.WriteWithResponse) req.Respond();
-                var who = a.Session.DeviceId.Id;
-                if (v != null && v.Length > 0 && v[0] == OpHotspot) StartHotspotFor(who);
-                else if (v != null && v.Length >= 5 && v[0] == OpSmart)
-                {
-                    // The phone asks us to link: pref 0 = we pick, 1 = hotspot, 2 = Wi-Fi Direct.
-                    var prefix = Convert.ToHexString(v, 1, 4).ToLowerInvariant();
-                    int pref = v.Length >= 6 ? v[5] : 0;
-                    var p = Node.AllPeers().FirstOrDefault(x => x.Id.Replace("-", "").StartsWith(prefix) && !x.Id.StartsWith("bt-"))
-                            ?? Node.AllPeers().FirstOrDefault(x => x.Id == "bt-" + prefix);
-                    if (p != null && pref != 0) p.ManualRoute = pref == 2 ? "direct" : "hotspot";
-                    string pick = pref == 1 ? "hotspot" : pref == 2 ? "direct" : p != null ? RouteSwitch.ChooseBt(p) : "hotspot";
-                    if (p != null && pick == "direct")
-                    {
-                        Responses[who] = Encoding.UTF8.GetBytes("{\"do\":\"direct\"}");
-                        Node.Bg(() => { Thread.Sleep(2500); ConnectToPhone(p); }, "bt-direct");
-                    }
-                    else StartHotspotFor(who);
-                }
+                if (v is { Length: > 0 }) OnWrite(a.Session.DeviceId.Id, v);
             }
             catch { }
             finally { def.Complete(); }
@@ -309,8 +294,8 @@ public static class Beacon
             try
             {
                 var req = await a.GetRequestAsync();
-                var all = Responses.TryGetValue(a.Session.DeviceId.Id, out var x) ? x
-                    : Encoding.UTF8.GetBytes(Proto.Obj(("id", Node.MyId), ("name", Node.MyName)).ToJsonString());
+                var all = Sessions.TryGetValue(a.Session.DeviceId.Id, out var x) && x.Out is { } o ? o
+                    : Encoding.UTF8.GetBytes(Proto.Obj(("id", Node.MyId), ("name", Node.MyName), ("v", 2)).ToJsonString());
                 int off = (int)Math.Min(req.Offset, (uint)all.Length);
                 req.RespondWithValue(CryptographicBuffer.CreateFromByteArray(all[off..]));
             }
@@ -333,18 +318,112 @@ public static class Beacon
         _gatt = prov;
     }
 
-    static void StartHotspotFor(string who)
+    /// <summary>One caller, from its promise to its last request.</summary>
+    sealed class Session
     {
-        Responses[who] = Encoding.UTF8.GetBytes("{\"wait\":true}");
+        public readonly Meeting M = new(); public byte[] Promise = Array.Empty<byte>(), Pub = Array.Empty<byte>();
+        public readonly List<byte> Buf = new(); public Crypto.Met? Met;
+        public string Id = ""; public volatile bool Open; public int N; public long At = Proto.NowMs();
+        /// <summary>What a read gives; made once, so a long read in pieces stays one answer.</summary>
+        public volatile byte[]? Out;
+        public readonly Dictionary<string, string?[]> Texts = new();
+        public void Answer(JsonObject j) { if (Met is { } m) Out = Crypto.Join(new[] { Boxed }, Crypto.Seal(m.Key, Encoding.UTF8.GetBytes(j.ToJsonString()), "answer")); }
+    }
+    static readonly ConcurrentDictionary<string, Session> Sessions = new();
+    static readonly BlockingCollection<Action> Work = new();
+    static int _working;
+
+    static void OnWrite(string key, byte[] v)
+    {
+        if (Interlocked.Exchange(ref _working, 1) == 0) Node.Bg(() => { foreach (var w in Work.GetConsumingEnumerable()) try { w(); } catch (Exception e) { Dbg.Log("bt", e.Message); } }, "bt-work");
+        foreach (var old in Sessions.Where(x => Proto.NowMs() - x.Value.At > 600_000).ToList()) Sessions.TryRemove(old.Key, out _);
+        if (v[0] != Part)
+        {
+            // An older Velox: its talk isn't locked, so it gets no password any more.
+            Sessions[key] = new Session { Out = Encoding.UTF8.GetBytes(Proto.Obj(("error", "update Velox on this device to 0.2.4 or newer: older ones can't lock what goes over Bluetooth")).ToJsonString()) };
+            Dbg.Log("bt", "an older Velox asked over Bluetooth: told to update"); return;
+        }
+        if (v.Length < 2) return;
+        Sessions.TryGetValue(key, out var s);
+        if (v.Length == 35 && v[2] == Key1 && (s == null || s.Buf.Count == 0)) Sessions[key] = s = new Session();
+        if (s == null) return;
+        s.At = Proto.NowMs(); s.Buf.AddRange(v.AsSpan(2).ToArray());
+        if (v[1] != 0) { if (s.Buf.Count > 16_000) Sessions.TryRemove(key, out _); return; }
+        var d = s.Buf.ToArray(); s.Buf.Clear();
+        Work.Add(() => OnPiece(key, s, d));
+    }
+
+    static void OnPiece(string key, Session s, byte[] d)
+    {
+        if (d[0] == Key1)
+        {
+            s.Promise = d[1..33]; var me = s.M.Side;
+            s.Out = Crypto.Join(new[] { Me }, me.All, Keys.Sign(Crypto.Signed(me, s.Promise)));
+        }
+        else if (d[0] == Key2)
+        {
+            if (d.Length < 146 || s.Promise.Length != 32) { Sessions.TryRemove(key, out _); return; }
+            var them = new Crypto.Side(d[1..65], d[65..129], d[129..145]);
+            if (!them.Commit.AsSpan().SequenceEqual(s.Promise) || !Crypto.Verify(them.Pub, Crypto.Signed(them, s.M.Side.Commit), d[145..])) { Dbg.Log("bt", "somebody couldn't prove who it is: ignored"); Sessions.TryRemove(key, out _); return; }
+            s.Pub = them.Pub; s.Met = Crypto.Meet(s.M.Side, s.M.Eph, them);
+            s.Answer(Proto.Obj(("s", "ready")));
+        }
+        else if (d[0] == Box && s.Met is { } met && Crypto.Open(met.Key, d[1..], "ask") is { } b)
+        {
+            var j = JsonNode.Parse(b)!.AsObject();
+            if (Proto.I(j, "n") <= s.N) return;
+            s.N = Proto.I(j, "n"); OnAsk(s, j);
+        }
+    }
+
+    /// <summary>A locked request from a device that proved its key.</summary>
+    static void OnAsk(Session s, JsonObject j)
+    {
+        var op = Proto.S(j, "op");
+        if (op == "hi")
+        {
+            s.Id = Proto.S(j, "id"); if (s.Id.Length == 0 || s.Id == Node.MyId) return;
+            var a = Trust.OverBluetooth(s.Id, Proto.S(j, "name"), Proto.S(j, "plat"), s.Pub, s.Met!.Code, x => { s.Open = x == "open"; s.Answer(Proto.Obj(("s", x))); });
+            s.Open = a == "open"; s.Answer(Proto.Obj(("s", a))); Node.Publish();
+            return;
+        }
+        if (!s.Open) { s.Answer(Proto.Obj(("s", "no"))); return; }
+        var p = Node.PeerFor(s.Id);
+        if (op == "smart")
+        {
+            // The phone asks us to link: pref 0 = we pick, 1 = hotspot, 2 = Wi-Fi Direct.
+            int pref = Proto.I(j, "pref");
+            if (pref != 0) p.ManualRoute = pref == 2 ? "direct" : "hotspot";
+            if ((pref == 1 ? "hotspot" : pref == 2 ? "direct" : RouteSwitch.ChooseBt(p)) == "direct")
+            {
+                s.Answer(Proto.Obj(("do", "direct")));
+                Node.Bg(() => { Thread.Sleep(2500); ConnectToPhone(p); }, "bt-direct");
+            }
+            else StartHotspotFor(s);
+        }
+        else if (op == "msg")
+        {
+            // A message, in pieces.
+            var id = Proto.S(j, "id"); int of = Proto.I(j, "of"), i = Proto.I(j, "i"); if (of is < 1 or > 2000) return;
+            if (!s.Texts.TryGetValue(id, out var a)) s.Texts[id] = a = new string?[of];
+            if (i >= 0 && i < a.Length) a[i] = Proto.S(j, "text");
+            if (a.Any(x => x == null)) return;
+            s.Texts.Remove(id);
+            if (!Ui.Get(() => p.Events.OfType<TextItem>().Any(x => x.Id == id), false)) { p.Add(new TextItem(false, string.Concat(a)) { Id = id }); Dbg.Log("bt", $"a message from {p.Name} came over Bluetooth"); }
+            s.Answer(Proto.Obj(("got", id)));
+        }
+    }
+
+    static void StartHotspotFor(Session s)
+    {
+        s.Answer(Proto.Obj(("wait", true)));
         Node.Say("A phone asked over Bluetooth for the PC hotspot…");
         Node.Bg(() =>
         {
             var (ssid, pass) = Hotspot.Credentials();
-            var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
-            var j = hr.Error != null
-                ? Proto.Obj(("error", hr.Error))
-                : Proto.Obj(("ssid", hr.Ssid), ("pass", hr.Pass), ("ip", "192.168.137.1"), ("id", Node.MyId), ("name", Node.MyName));
-            Responses[who] = Encoding.UTF8.GetBytes(j.ToJsonString());
+            var hr = Hotspot.StartAsync(ssid, pass, x => Node.Say(x)).GetAwaiter().GetResult();
+            s.Answer(hr.Error != null ? Proto.Obj(("error", hr.Error))
+                : Proto.Obj(("ssid", hr.Ssid), ("pass", hr.Pass), ("ip", "192.168.137.1"), ("id", Node.MyId), ("name", Node.MyName)));
             if (hr.Error == null)
             {
                 HotspotForBt = true;
@@ -356,34 +435,109 @@ public static class Beacon
     }
 
     // ---------------- GATT client: this PC asks a phone ----------------
-    sealed class PhoneLink : IDisposable
+    /// <summary>A locked talk with a phone over Bluetooth, once both know who the other is and it has accepted this PC.</summary>
+    sealed class Talk : IDisposable
     {
-        public BluetoothLEDevice Dev = null!; public GattDeviceService Svc = null!; public GattCharacteristic Ch = null!;
+        public BluetoothLEDevice Dev = null!; public GattDeviceService? Svc; public GattCharacteristic Ch = null!;
+        public Crypto.Met Met = null!; public Peer P = null!; int _n;
         public void Dispose() { try { Svc?.Dispose(); } catch { } try { Dev?.Dispose(); } catch { } }
+        public byte[] Read()
+        {
+            var rr = Ch.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
+            if (rr.Status != GattCommunicationStatus.Success) return Array.Empty<byte>();
+            CryptographicBuffer.CopyToByteArray(rr.Value, out var v); return v ?? Array.Empty<byte>();
+        }
+        /// <summary>Any length, in pieces that fit one packet each.</summary>
+        public void Write(byte[] b)
+        {
+            for (int i = 0; i < b.Length;)
+            {
+                int n = Math.Min(180, b.Length - i);
+                var ws = Ch.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(Crypto.Join(new[] { Part, (byte)(i + n < b.Length ? 1 : 0) }, b[i..(i + n)])), GattWriteOption.WriteWithResponse).AsTask().GetAwaiter().GetResult();
+                if (ws != GattCommunicationStatus.Success) throw new IOException($"the phone refused the request ({ws})");
+                i += n;
+            }
+        }
+        public void Ask(JsonObject j) { j["n"] = ++_n; Write(Crypto.Join(new[] { Box }, Crypto.Seal(Met.Key, Encoding.UTF8.GetBytes(j.ToJsonString()), "ask"))); }
+        public JsonObject? Answer() { var b = Read(); return b.Length == 0 || b[0] != Boxed || Crypto.Open(Met.Key, b[1..], "answer") is not { } o ? null : JsonNode.Parse(o) as JsonObject; }
     }
 
-    static PhoneLink OpenPhone(Peer p, byte[] request)
+    const string Older = "update Velox on {0} to 0.2.4 or newer first: what goes over Bluetooth is locked now";
+
+    /// <summary>Calls the phone over Bluetooth, proves who this PC is, checks who it is there, and waits until it's accepted.</summary>
+    static Talk OpenTalk(Peer p, string what)
     {
         var b = p.Bt ?? throw new IOException($"{p.Name} isn't seen over Bluetooth right now");
+        if (b.Ver == 1) throw new IOException(string.Format(Older, p.Name));
         var dev = BluetoothLEDevice.FromBluetoothAddressAsync(b.Address, BluetoothAddressType.Random).AsTask().GetAwaiter().GetResult()
                   ?? BluetoothLEDevice.FromBluetoothAddressAsync(b.Address).AsTask().GetAwaiter().GetResult()
                   ?? throw new IOException("could not reach the phone over Bluetooth");
-        var l = new PhoneLink { Dev = dev };
+        var l = new Talk { Dev = dev };
         try
         {
             var sr = dev.GetGattServicesForUuidAsync(Service, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
             l.Svc = sr.Services.FirstOrDefault() ?? throw new IOException("Velox service not found on the phone (is Velox open?)");
             var cr = l.Svc.GetCharacteristicsForUuidAsync(Ctrl, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
             l.Ch = cr.Characteristics.FirstOrDefault() ?? throw new IOException("Velox control not found on the phone");
-            var ws = l.Ch.WriteValueAsync(CryptographicBuffer.CreateFromByteArray(request), GattWriteOption.WriteWithResponse).AsTask().GetAwaiter().GetResult();
-            if (ws != GattCommunicationStatus.Success) throw new IOException($"the phone refused the request ({ws})");
-            return l;
+            JsonObject who; try { who = JsonNode.Parse(l.Read())!.AsObject(); } catch { throw new IOException($"{p.Name} didn't say who it is"); }
+            var id = Proto.S(who, "id");
+            if (id.Length == 0) throw new IOException($"{p.Name} didn't say who it is");
+            if (Proto.I(who, "v") < 2) throw new IOException(string.Format(Older, p.Name));
+            var m = new Meeting(); var me = m.Side;
+            l.Write(Crypto.Join(new[] { Key1 }, me.Commit));
+            var a = Array.Empty<byte>();
+            for (long until = Proto.NowMs() + 8_000; Proto.NowMs() < until; Thread.Sleep(80)) { a = l.Read(); if (a.Length > 145 && a[0] == Me) break; }
+            if (a.Length <= 145 || a[0] != Me) throw new IOException($"{p.Name} didn't answer over Bluetooth");
+            var them = new Crypto.Side(a[1..65], a[65..129], a[129..145]);
+            if (!Crypto.Verify(them.Pub, Crypto.Signed(them, me.Commit), a[145..])) throw new IOException($"{p.Name} couldn't prove who it is");
+            l.Write(Crypto.Join(new[] { Key2 }, me.All, Keys.Sign(Crypto.Signed(me, them.Commit))));
+            l.Met = Crypto.Meet(me, m.Eph, them);
+            if (Trust.Calling(id, p.Name, them.Pub) is { } wrong) throw new IOException(wrong);
+            l.P = Node.PeerFor(id); l.P.Name = p.Name; l.P.Plat = b.Plat; if (!ReferenceEquals(l.P, p)) l.P.Bt = p.Bt;
+            l.Ask(Proto.Obj(("op", "hi"), ("id", Node.MyId), ("name", Node.MyName), ("plat", "windows"), ("what", what)));
+            bool said = false;
+            for (long until = Proto.NowMs() + 180_000; Proto.NowMs() < until && !Budget.Stopped; Thread.Sleep(said ? 700 : 120))
+                switch (Proto.S(l.Answer() ?? new(), "s"))
+                {
+                    case "open": return l;
+                    case "no": throw new IOException($"{p.Name} said not now");
+                    case "asked": Budget.Hold(); if (!said) { said = true; p.Add(new InfoItem($"Waiting for {p.Name} to accept · code {l.Met.Code}")); } break;
+                }
+            throw new IOException($"{p.Name} didn't accept in time");
         }
         catch { l.Dispose(); throw; }
     }
 
-    /// <summary>Waiting messages over Bluetooth, locked (v0.2.4). False: it didn't work.</summary>
-    public static bool SendMessages(Peer p) => false;
+    /// <summary>About 1200 characters each, and never through the middle of an emoji.</summary>
+    static List<string> Pieces(string s)
+    {
+        var l = new List<string>(); int i = 0;
+        while (i < s.Length) { int n = Math.Min(1200, s.Length - i); if (i + n < s.Length && char.IsHighSurrogate(s[i + n - 1])) n--; l.Add(s.Substring(i, n)); i += n; }
+        if (l.Count == 0) l.Add(""); return l;
+    }
+
+    /// <summary>Waiting messages over Bluetooth, locked (v0.2.4): no link is made for a message. False: it didn't work.</summary>
+    public static bool SendMessages(Peer p)
+    {
+        var all = Ui.Get(() => p.Events.OfType<TextItem>().Where(t => t.Mine && t.Pending).ToList(), new List<TextItem>()); if (all.Count == 0) return true;
+        try
+        {
+            long t0 = Proto.NowMs();
+            using var t = OpenTalk(p, "a message");
+            foreach (var e in all)
+            {
+                var parts = Pieces(e.Text);
+                for (int i = 0; i < parts.Count; i++) t.Ask(Proto.Obj(("op", "msg"), ("id", e.Id), ("i", i), ("of", parts.Count), ("text", parts[i])));
+                bool got = false;
+                for (long until = Proto.NowMs() + 10_000; Proto.NowMs() < until && !got;) { got = Proto.S(t.Answer() ?? new(), "got") == e.Id; if (!got) Thread.Sleep(150); }
+                if (!got) throw new IOException("no word that it arrived");
+                Ui.Run(() => e.Pending = false);
+            }
+            History.Changed(p); Dbg.Log("bt", $"{all.Count} message{(all.Count == 1 ? "" : "s")} to {p.Name} over Bluetooth in {(Proto.NowMs() - t0) / 1000.0:0.0} s");
+            return true;
+        }
+        catch (Exception e) { Dbg.Log("bt", $"messages to {p.Name} over Bluetooth: {e.Message}"); return false; }
+    }
 
     /// <summary>Connects with the phone the best way (hotspot first; Wi-Fi Direct if it's clearly faster or the hotspot fails).</summary>
     public static bool ConnectSmart(Peer p)
@@ -405,9 +559,11 @@ public static class Beacon
             var hr = Hotspot.StartAsync(ssid, pass, s => Node.Say(s)).GetAwaiter().GetResult();
             if (hr.Error != null) { p.Add(new InfoItem(hr.Error)); return false; }
             HotspotForBt = true;
-            var payload = new[] { OpJoinCreds }.Concat(IdBytes()).Concat(Encoding.UTF8.GetBytes(hr.Ssid)).Append((byte)0)
-                .Concat(Encoding.UTF8.GetBytes(hr.Pass)).ToArray();
-            using (OpenPhone(p, payload)) { }
+            using (var t = OpenTalk(p, "a connection"))
+            {
+                t.Ask(Proto.Obj(("op", "join"), ("ssid", hr.Ssid), ("pass", hr.Pass)));
+                for (int i = 0; i < 20 && Proto.S(t.Answer() ?? new(), "s") != "ok"; i++) Thread.Sleep(150);      // it has it; the phone does the rest
+            }
             // Inside a test or setup, its time limit counts too: a leg the test gave up on must stop here, not keep
             // waiting while the next route is set up (seen: the hotspot and Wi-Fi Direct set up at once).
             var end = Proto.NowMs() + (Budget.Active ? Budget.Cap(ms) : ms);
@@ -441,21 +597,16 @@ public static class Beacon
         p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
         try
         {
-            using var link = OpenPhone(p, new byte[] { OpDirect, 1 });      // 1: plain WPA2, a PC joins as ordinary Wi-Fi
-            var ch = link.Ch;
+            using var link = OpenTalk(p, "a connection");
+            link.Ask(Proto.Obj(("op", "direct"), ("wpa2", true)));      // plain WPA2: a PC joins as ordinary Wi-Fi
             JsonObject j = new();
             var end = Proto.NowMs() + 45_000;
             // Skip and the countdown stop this road too.
             while (Proto.NowMs() < end && !Budget.Over)
             {
-                var rr = ch.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
-                if (rr.Status == GattCommunicationStatus.Success)
-                {
-                    CryptographicBuffer.CopyToByteArray(rr.Value, out var v);
-                    try { j = JsonNode.Parse(v)!.AsObject(); } catch { j = Proto.Obj(("wait", true)); }
-                    if (!Proto.B(j, "wait")) break;
-                }
-                Thread.Sleep(1000);
+                j = link.Answer() ?? new JsonObject();
+                if (Proto.S(j, "t").Length > 0) break;
+                Thread.Sleep(500);
             }
             if (Proto.S(j, "t") == "p2p_failed") throw new IOException(Proto.S(j, "reason"));
             if (Proto.S(j, "t") != "p2p_ready") throw new IOException("the phone did not create a group in time");

@@ -141,6 +141,7 @@ object Mover {
         PhoneSwitch.lastFail = ""
         val t0 = now()
         val ok = try {
+            if (!Trust.awaitOpen(p, "a faster link", ms = 120_000)) throw IllegalStateException("${p.name} hasn't accepted this phone yet")
             if (p.plat == "windows") RouteSwitch.force(p, route, quiet)
             else PhoneSwitch.setUp(p, route, quiet) { ev?.setupRun = it }
         } catch (e: Throwable) { PhoneSwitch.lastFail = e.message ?: e.toString(); false } finally { ev?.setupRun = null }

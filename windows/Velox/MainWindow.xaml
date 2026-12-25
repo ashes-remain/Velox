@@ -411,7 +411,7 @@
                         <DataTemplate DataType="{x:Type core:Peer}">
                             <Grid Background="Transparent">
                                 <Grid.ContextMenu>
-                                    <ContextMenu><MenuItem Header="Remove device…" Click="OnRemoveDevice"/></ContextMenu>
+                                    <ContextMenu><MenuItem Header="Forget this device… / Unblock…" Click="OnRemoveDevice"/></ContextMenu>
                                 </Grid.ContextMenu>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="46"/>

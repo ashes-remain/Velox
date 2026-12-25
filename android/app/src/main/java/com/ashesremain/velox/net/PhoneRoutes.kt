@@ -782,6 +782,12 @@ object PhoneSwitch {
         if (testBusy(p)) return
         val no = pickNo.incrementAndGet()
         p.pickMine = true
+        if (route != "auto" && p.control != null && p.control?.gate != "open") {
+            p.switching = "Waiting for ${p.name} to accept…"; Core.publish()
+            val ok = Trust.awaitOpen(p, "a route change", { pickNo.get() == no }, 120_000) { p.switching = it; Core.publish() }
+            p.switching = ""; Core.publish()
+            if (!ok) { p.add(InfoEvent("${p.name} hasn't accepted this phone yet")); return }
+        }
         if (p.plat != "windows") stopSetup("you picked $route for ${p.name}")
         if (route != "router" && route != "auto") Visit.only(p)
         if (route == "router" && (p.activeRoute != null || p.route != "router")) {

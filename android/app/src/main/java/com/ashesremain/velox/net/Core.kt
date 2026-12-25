@@ -290,8 +290,42 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     val isClosed get() = closed.get()
     val remoteIp: String? = c.socket.inetAddress?.hostAddress
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
+    // ---- who's on the other end (v0.2.4) ----
+    /** This side of the meeting, and the key the other device proved to have. */
+    val me by lazy { Meeting() }
+    @Volatile var theirPub: ByteArray? = null
+    @Volatile var theirCommit = ByteArray(0)
+    @Volatile var met: Crypto.Met? = null
+    /** An older Velox without keys: known by its ID only. */
+    @Volatile var legacy = false
+    @Volatile var once = false
+    @Volatile var theyOnce = false
+    @Volatile var hi: JSONObject? = null
+    /** Accepted here; it isn't who it was; days since it was here last (over 30). */
+    @Volatile var trusted = false
+    @Volatile var fake = false
+    @Volatile var oldDays = 0
+    /** What the other side says about this phone: "open", "asked", "no" ("" nothing yet). */
+    @Volatile var gate = ""
+    @Volatile var knocked = false
+    @Volatile var about: JSONObject? = null
+    @Volatile var upDone = false
+    val refusedSaid: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** A Wi-Fi password never goes out in the open: it's locked with this connection's key. */
+    private fun locked(j: JSONObject): JSONObject {
+        val m = met
+        if (m == null || !j.has("pass")) return j
+        return JSONObject(j.toString()).also { it.remove("pass"); it.put("lock", Crypto.b64(Crypto.seal(m.key, j.optString("pass").toByteArray(), "pass"))) }
+    }
+    private fun unlocked(j: JSONObject): JSONObject {
+        val m = met ?: return j
+        if (j.has("lock")) j.put("pass", Crypto.open(m.key, Crypto.un64(j.optString("lock")), "pass")?.let { String(it) } ?: "")
+        return j
+    }
+
     fun send(j: JSONObject): Boolean = try {
-        synchronized(c.out) { Proto.writeFrame(c.out, j) }; lastTx = now(); true
+        synchronized(c.out) { Proto.writeFrame(c.out, locked(j)) }; lastTx = now(); true
     } catch (e: Exception) { close(); false }
 
     fun close() {
@@ -302,7 +336,7 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     }
 
     fun loop() {
-        try { while (true) { val j = Proto.readFrame(c.inp); lastRx = now(); Core.onControl(this, j) } }
+        try { while (true) { val j = unlocked(Proto.readFrame(c.inp)); lastRx = now(); Core.onControl(this, j) } }
         catch (_: Exception) {} finally { close() }
     }
 }
@@ -374,6 +408,7 @@ object Core {
         Dbg.load()
         History.load()
         Resume.load()
+        try { Trust.atStart() } catch (e: Throwable) { Dbg.log("trust", e.toString()) }
         Prep.onStart()
         publish()
         Platform.watchWifi()
@@ -451,12 +486,12 @@ object Core {
     }
 
     /** Whether this side should dial now. Normally the lower id dials; after 5 s stuck, either side does. */
-    fun shouldDial(p: Peer) = p.control == null && !p.dialing && (myId < p.id || now() - p.lostAt > 5000) && !Quiet.quiet
+    fun shouldDial(p: Peer) = p.control == null && !Trust.blocked(p) && !p.dialing && (myId < p.id || now() - p.lostAt > 5000) && !Quiet.quiet
 
     /** Tells each connected device the pair's route state when it changed (both devices always show the same). */
     private fun shareStates() {
         for (p in peerMap.values) {
-            val cc = p.control ?: continue
+            val cc = p.control?.takeIf { it.trusted } ?: continue
             val st = "${p.activeRoute ?: ""}|${p.manualRoute ?: ""}|${p.linkHow}|${p.linkFreq}"
             if (st == p.sentState) continue
             p.sentState = st
@@ -504,11 +539,23 @@ object Core {
 
     fun peerFor(id: String): Peer = peerMap.getOrPut(id) { Peer(id) }
 
-    fun hello(once: Boolean = false) = Proto.obj(
+    fun allPeers(): List<Peer> = peerMap.values.toList()
+
+    /** The first words on every connection. Only what a stranger may know; the rest follows once it's accepted ([about]). */
+    fun hello(cc: ControlConn, once: Boolean = false): JSONObject { cc.once = once; return Proto.obj(
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
-        "hw" to myHw, "enc" to 0, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at,
-        "card" to Prep.card(), "auto" to Auto.card()
-    )
+        "pub" to Crypto.b64(Keys.pub), "cm" to Crypto.b64(cc.me.side.commit)
+    ) }
+    fun about() = Proto.obj("hw" to myHw, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at, "card" to Prep.card(), "auto" to Auto.card())
+    /** The answer to a hello: this phone's part of the meeting, signed with its key. */
+    private fun auth(cc: ControlConn) = Proto.obj("t" to "auth", "e" to Crypto.b64(cc.me.side.eph), "n" to Crypto.b64(cc.me.side.nonce), "s" to Crypto.b64(Keys.sign(Crypto.signed(cc.me.side, cc.theirCommit))))
+    /** The other side's part: true when it's its own key, and the numbers it promised. */
+    private fun proven(cc: ControlConn, j: JSONObject): Boolean {
+        val pub = cc.theirPub ?: return false
+        val them = Crypto.Side(pub, Crypto.un64(j.optString("e")), Crypto.un64(j.optString("n")))
+        if (!them.commit.contentEquals(cc.theirCommit) || !Crypto.verify(pub, Crypto.signed(them, cc.me.side.commit), Crypto.un64(j.optString("s")))) return false
+        cc.met = Crypto.meet(cc.me.side, cc.me.eph, them); return true
+    }
 
     // ---------------- server ----------------
     private fun serverLoop() {
@@ -542,7 +589,7 @@ object Core {
             when (c.inp.readUnsignedByte()) {
                 Proto.KIND_CONTROL -> {
                     val cc = ControlConn(c, outgoing = false)
-                    cc.send(hello())
+                    cc.send(hello(cc))
                     cc.loop()
                 }
                 Proto.KIND_DATA -> Receiver.handleData(c, Proto.readFrame(c.inp))
@@ -683,7 +730,7 @@ object Core {
                 val f = if (ip == p.routeIp) p.factory() else SocketFactory.getDefault()
                 val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
                 val cc = ControlConn(c, outgoing = true)
-                cc.send(hello())
+                cc.send(hello(cc))
                 p.dialing = false
                 cc.loop()
             } catch (e: Exception) {
@@ -739,14 +786,27 @@ object Core {
 
     fun oneShot(ip: String, j: JSONObject, factory: SocketFactory = SocketFactory.getDefault()): Boolean = try {
         val c = Proto.connect(ip, Proto.KIND_CONTROL, null, factory, 4000)
-        Proto.writeFrame(c.out, hello(true))
-        Proto.writeFrame(c.out, j)
-        c.socket.soTimeout = 3000
+        val cc = ControlConn(c, outgoing = true)
+        c.socket.soTimeout = 4000
+        cc.send(hello(cc, once = true))
+        // Who's there, and is it really that one? Only then the message (v0.2.4).
+        val h = Proto.readFrame(c.inp); cc.theirPub = Crypto.un64(h.optString("pub")).takeIf { it.size == 64 }
+        if (cc.theirPub != null) {
+            cc.theirCommit = Crypto.un64(h.optString("cm")); cc.send(auth(cc))
+            var a = JSONObject(); for (i in 0 until 5) { a = Proto.readFrame(c.inp); if (a.optString("t") == "auth") break }
+            check(proven(cc, a) && Trust.same(h.optString("id"), cc.theirPub!!)) { "it isn't who it says" }
+        }
+        val ok = cc.send(j)
         try { Proto.readFrame(c.inp) } catch (_: Exception) {}
-        c.close(); true
+        c.close(); ok
     } catch (e: Exception) { false }
 
-    fun send(p: Peer, j: JSONObject): Boolean = p.control?.send(j) ?: false
+    fun send(p: Peer, j: JSONObject): Boolean {
+        val cc = p.control ?: return false
+        // Not accepted here (or not who it was): it's told nothing.
+        if (!cc.trusted && j.optString("t") !in Trust.FREE) return false
+        return cc.send(j)
+    }
 
     /** Waits up to [ms] for a live control connection. */
     fun awaitControl(p: Peer, ms: Long): Boolean {
@@ -767,6 +827,83 @@ object Core {
         return try { f.get(3, TimeUnit.SECONDS) } catch (e: Exception) { null } finally { pings.remove(n) }
     }
 
+    // ---------------- who's there ----------------
+    /** The other device is who it says: it's judged, and the connection becomes the one with it. */
+    private fun greeted(cc: ControlConn, p: Peer) {
+        Trust.judge(cc, p)
+        if (cc.isClosed) return
+        // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
+        if (cc.fake && p.control?.let { it.trusted && !it.isClosed } == true) return
+        cc.hi?.let { p.name = it.optString("name", p.name); p.plat = it.optString("plat", p.plat); p.version = it.optString("ver", p.version) }
+        // An answer to one message only (sent on a short connection).
+        if (!cc.once && !cc.theyOnce) { if (!attach(cc, p)) return }
+        if (cc.trusted && !cc.legacy) cc.send(Trust.open(cc))
+        opened(cc, p)
+    }
+
+    private fun attach(cc: ControlConn, p: Peer): Boolean {
+        val old = p.control
+        // Both sides may dial at once. Keep the link dialed by the lower id, unless the new one is a
+        // switched route (hotspot / Wi-Fi Direct), which always wins.
+        val newByLower = if (cc.outgoing) myId < p.id else p.id < myId
+        val oldByLower = old != null && (if (old.outgoing) myId < p.id else p.id < myId)
+        val newSwitched = Proto.routeOf(cc.remoteIp) != "router"
+        if (old != null && old !== cc && !old.isClosed && oldByLower && !newByLower && !newSwitched &&
+            Proto.routeOf(old.remoteIp) == Proto.routeOf(cc.remoteIp)) {
+            cc.close(); return false
+        }
+        p.control = cc
+        if (old != null && old !== cc) old.close()
+        cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it; if (Proto.routeOf(it) == "router") p.sharedAt = now() }
+        p.lastSeen = now()
+        publish()
+        History.changed(p)
+        return true
+    }
+
+    /** What an accepted device tells about itself. */
+    private fun onAbout(p: Peer, j: JSONObject) {
+        Prep.onCard(p, j.optJSONObject("card"))
+        j.optJSONObject("auto")?.let { p.auto = it }
+        // What "fastest" means: the pair agrees on the one set last (the golden rule).
+        if (j.optLong("fmAt") > FastMetric.at && j.optString("fm").isNotEmpty()) FastMetric.adopt(j.optString("fm"), j.optLong("fmAt"))
+        // The same device under an older ID (Velox reinstalled there): one entry, not two.
+        val hw = j.optString("hw")
+        if (hw.isNotEmpty()) {
+            val pr = ctx.prefs()
+            if (pr.getString("hw_${p.id}", "") != hw) pr.edit().putString("hw_${p.id}", hw).apply()
+            for (q in peerMap.values.toList()) if (q.id != p.id && q.control == null && pr.getString("hw_${q.id}", "") == hw) {
+                Dbg.log("devices", "${q.name} came back with a new ID (reinstalled): the old entry goes")
+                val old = pr.getString("rs_${q.id}", null)
+                if (old != null && !pr.contains("rs_${p.id}")) pr.edit().putString("rs_${p.id}", old).apply()
+                forget(q, quiet = true)
+            }
+        }
+    }
+
+    /** Accepted on both sides: what waited goes out now. Called whenever one side says so; does its work once. */
+    fun opened(cc: ControlConn, p: Peer) {
+        if (!cc.trusted) return
+        cc.about?.let { cc.about = null; onAbout(p, it) }
+        if (cc.gate != "open" || cc.once || cc.theyOnce || p.control !== cc || synchronized(cc) { cc.upDone.also { cc.upDone = true } }) return
+        // Now connected: send waiting messages and offer to continue interrupted transfers.
+        thread(isDaemon = true) {
+            Thread.sleep(500)
+            // A chat cleared here while the other device was away: it clears its copy now.
+            ctx.prefs().getString("clr_${p.id}", null)?.let { k ->
+                if (send(p, Proto.obj("t" to "clear_chat", "speeds" to (k == "speeds")))) ctx.prefs().edit().remove("clr_${p.id}").apply()
+            }
+            flushTexts(p); flushDeletes(p)
+            // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
+            try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
+            Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+            // Catch up: the test log first (in order), then notes, then the current route state.
+            while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, try { JSONObject(l) } catch (_: Exception) { Proto.obj("t" to "test_line", "text" to l) })) break; p.pendingLines.poll() }
+            while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
+            p.sentState = ""; publish()
+        }
+    }
+
     // ---------------- control dispatch ----------------
     fun onControl(cc: ControlConn, j: JSONObject) {
         val t = j.optString("t")
@@ -774,70 +911,36 @@ object Core {
             // This phone, talking to itself over an address that's its own (v0.2.4).
             if (j.optString("id") == myId) { Dbg.log("net", "that was this phone itself (${cc.remoteIp}): closed"); cc.close(); return }
             val p = peerFor(j.getString("id"))
-            p.name = j.optString("name", p.name)
-            p.plat = j.optString("plat", p.plat)
-            p.version = j.optString("ver", p.version)
-            Prep.onCard(p, j.optJSONObject("card"))
-            j.optJSONObject("auto")?.let { p.auto = it }
-            cc.peer = p
-            // The same device under an older ID (Velox reinstalled there): one entry, not two.
-            // What "fastest" means: the pair agrees on the one set last (the golden rule).
-            if (j.optLong("fmAt") > FastMetric.at && j.optString("fm").isNotEmpty()) FastMetric.adopt(j.optString("fm"), j.optLong("fmAt"))
-            val hw = j.optString("hw")
-            if (hw.isNotEmpty()) {
-                val pr = ctx.prefs()
-                if (pr.getString("hw_${p.id}", "") != hw) pr.edit().putString("hw_${p.id}", hw).apply()
-                for (q in peerMap.values.toList()) if (q.id != p.id && q.control == null && pr.getString("hw_${q.id}", "") == hw) {
-                    Dbg.log("devices", "${q.name} came back with a new ID (reinstalled): the old entry goes")
-                    val old = pr.getString("rs_${q.id}", null)
-                    if (old != null && !pr.contains("rs_${p.id}")) pr.edit().putString("rs_${p.id}", old).apply()
-                    forget(q, quiet = true)
-                }
+            cc.peer = p; cc.hi = j
+            val pub = Crypto.un64(j.optString("pub"))
+            if (pub.size == 64) {
+                // It says who it is; next it has to prove it (v0.2.4). Nothing else counts before that.
+                cc.theirPub = pub; cc.theirCommit = Crypto.un64(j.optString("cm")); cc.theyOnce = j.optBoolean("once")
+                cc.send(auth(cc)); return
             }
-            if (!j.optBoolean("once")) {
-                val old = p.control
-                // Both sides may dial at once. Keep the link dialed by the lower id, unless the new one is a
-                // switched route (hotspot / Wi-Fi Direct), which always wins.
-                val newByLower = if (cc.outgoing) myId < p.id else p.id < myId
-                val oldByLower = old != null && (if (old.outgoing) myId < p.id else p.id < myId)
-                val newSwitched = Proto.routeOf(cc.remoteIp) != "router"
-                if (old != null && old !== cc && !old.isClosed && oldByLower && !newByLower && !newSwitched &&
-                    Proto.routeOf(old.remoteIp) == Proto.routeOf(cc.remoteIp)) {
-                    cc.close(); return
-                }
-                p.control = cc
-                if (old != null && old !== cc) old.close()
-                cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it; if (Proto.routeOf(it) == "router") p.sharedAt = now() }
-                p.lastSeen = now()
-                publish()
-                History.changed(p)
-                // Now connected: send waiting messages and offer to continue interrupted transfers.
-                thread(isDaemon = true) {
-                    Thread.sleep(500)
-                    // A chat cleared here while the other device was away: it clears its copy now.
-                    ctx.prefs().getString("clr_${p.id}", null)?.let { k ->
-                        if (send(p, Proto.obj("t" to "clear_chat", "speeds" to (k == "speeds")))) ctx.prefs().edit().remove("clr_${p.id}").apply()
-                    }
-                    flushTexts(p); flushDeletes(p)
-                    // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
-                    try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
-                    Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
-                    // Catch up: the test log first (in order), then notes, then the current route state.
-                    while (true) { val l = p.pendingLines.peek() ?: break; if (!send(p, try { JSONObject(l) } catch (_: Exception) { Proto.obj("t" to "test_line", "text" to l) })) break; p.pendingLines.poll() }
-                    while (true) { val n = p.pendingNotes.poll() ?: break; send(p, Proto.obj("t" to "note", "text" to n, "late" to true)) }
-                    p.sentState = ""; publish()
-                }
-            }
+            cc.legacy = true; cc.theyOnce = j.optBoolean("once"); cc.gate = "open"; cc.about = j
+            greeted(cc, p)
             return
         }
+        if (t == "auth") {
+            val p = cc.peer ?: return
+            if (!proven(cc, j)) { Dbg.log("trust", "somebody at ${cc.remoteIp} says it's ${p.name} and can't prove it: closed"); cc.close(); return }
+            greeted(cc, p)
+            return
+        }
+        if (cc.met == null && !cc.legacy) return        // not proven yet: nothing counts
         val p = cc.peer ?: return
         p.lastSeen = now()
+        if (!cc.trusted && t !in Trust.FREE) { Trust.refused(cc, p, t); return }
         if (t != "ka" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
         // "This PC" in a reason means the device that says it.
         j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
             "ka" -> {}
+            "gate" -> Trust.onGate(cc, p, j)
+            "knock" -> Trust.onKnock(cc, p, j)
+            "qr" -> Trust.onQr(cc, p, j)
             // v0.2.0
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
@@ -964,8 +1067,16 @@ object Core {
     fun sendText(p: Peer, text: String) {
         val e = TextEvent(true, text)
         KeepAlive.touch(p)
-        if (!send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
+        Trust.start(p)
+        val open = p.control?.let { it.trusted && it.gate == "open" } ?: false
+        if (!open || !send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))) {
             e.pending = true
+            // It hasn't accepted this phone yet: it's asked, and the message goes when it has.
+            if (p.control != null) kotlin.concurrent.thread(isDaemon = true) {
+                var said = ""
+                if (!Trust.awaitOpen(p, "a message", { e.pending && p.events.value.contains(e) }) { s -> if (s != said) { said = s; p.add(InfoEvent(s)) } } && e.pending) p.add(InfoEvent("${p.name} said not now. The message waits here"))
+                else if (e.pending) flushTexts(p)
+            }
             // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
             // Bluetooth, which needs no link at all. A link of its own is only the last resort.
             if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) {

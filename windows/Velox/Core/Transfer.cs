@@ -381,6 +381,13 @@ public static class Sender
                 }
                 else if (!ev.Status.StartsWith("Connecting") || !p.BtNearby) { ev.Status = $"Waiting for {p.Name}"; if (!p.BtNearby) Beacon.EnsureBtOn(); }
             }
+            // A new device has to accept this PC first; the file waits, nothing is refused by silence (v0.2.4).
+            if (!Trust.AwaitOpen(p, ev.Title, () => !ev.Finished, say: s => ev.Status = s))
+            {
+                if (ev.Finished) return;
+                Fail(ev, $"{p.Name} said not now"); return;
+            }
+            if (p.Control == null) continue;
             if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;

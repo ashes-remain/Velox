@@ -140,7 +140,7 @@ public static class Mover
     {
         RouteSwitch.LastFail = "";
         long t0 = Proto.NowMs(); bool ok;
-        try { ok = RouteSwitch.SetUp(p, route, sending: true, quiet, h => { if (ev != null) ev.SetupRun = h; }); }
+        try { if (!Trust.AwaitOpen(p, "a faster link", ms: 120_000)) { RouteSwitch.LastFail = $"{p.Name} hasn't accepted this PC yet"; ok = false; } else ok = RouteSwitch.SetUp(p, route, sending: true, quiet, h => { if (ev != null) ev.SetupRun = h; }); }
         catch (Exception e) { RouteSwitch.LastFail = e.Message; ok = false; }
         finally { if (ev != null) ev.SetupRun = null; }
         if (ok) p.LinkMine = true;

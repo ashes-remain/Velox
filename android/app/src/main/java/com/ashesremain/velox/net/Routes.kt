@@ -39,7 +39,7 @@ object Routes {
     private var mgr: WifiP2pManager? = null
     private var ch: WifiP2pManager.Channel? = null
 
-    private fun rand(n: Int, chars: String) = (1..n).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+    private fun rand(n: Int, chars: String) = (1..n).map { chars[Crypto.rnd.nextInt(chars.length)] }.joinToString("")
 
     @Volatile var hosting = false
     @Volatile var joinedP2p = false
@@ -54,6 +54,9 @@ object Routes {
      * This phone's group name and password, the same every time: Android remembers a network the user approved by
      * its name, so a phone joining it as ordinary Wi-Fi is asked only once.
      */
+    /** A device was forgotten or blocked: it may know the old password, so there's a new one, under a new name (v0.2.4). */
+    fun newCreds() { Core.ctx.prefs().edit().remove("grp_name").remove("grp_pass").apply() }
+
     private fun myCreds(): Pair<String, String> {
         val pr = Core.ctx.prefs()
         var n = pr.getString("grp_name", null); var pw = pr.getString("grp_pass", null)
@@ -1197,7 +1200,7 @@ object RouteSwitch {
             p.routeFactory = Routes.reachVia(jn, ip) ?: return false
             p.activeRoute = "hotspot"
             val cc = ControlConn(Proto.connect(ip, Proto.KIND_CONTROL, null, p.routeFactory ?: jn.factory), outgoing = true)
-            cc.send(Core.hello())
+            cc.send(Core.hello(cc))
             kotlin.concurrent.thread(isDaemon = true) { cc.loop() }
             return true
         }
@@ -1277,7 +1280,7 @@ object RouteSwitch {
                 // Move the control connection onto the hotspot.
                 val c = Proto.connect(p.routeIp!!, Proto.KIND_CONTROL, null, p.routeFactory ?: jn.factory)
                 val cc = ControlConn(c, outgoing = true)
-                cc.send(Core.hello())
+                cc.send(Core.hello(cc))
                 kotlin.concurrent.thread(isDaemon = true) { cc.loop() }
             } else if (route == "direct") {
                 // The group is already up (p2p_create); the PC dials us on 192.168.49.1.

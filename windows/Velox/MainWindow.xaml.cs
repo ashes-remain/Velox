@@ -41,6 +41,7 @@ public partial class MainWindow : Window
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
         ShowOld(); Race.LogSecondWifi();
         SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
+        Trust.Asked += q => Ui.Run(() => VAsk.TrustAsk(this, q));
         Mover.WantTest += p => Ui.Run(() => { if (ReferenceEquals(_peer, p) && !_testing) StartTest(p, "all"); else Task.Run(() => Race.Run(p)); });
         VersionTag.Text = $"{Proto.Version} beta";
         SpeedLines.ItemsSource = _speed;
@@ -698,11 +699,12 @@ public partial class MainWindow : Window
     void OnRemoveDevice(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not Peer p) return;
-        var note = p.Online ? $"\n{p.Name} is online now, so it will show up again (as new)." : "";
-        if (MessageBox.Show(this, $"Remove {p.Name}?\nIts chat, transfer records and speed results on this PC are deleted.{note}",
-                "Velox", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (Trust.Blocked(p)) { if (VAsk.Show(this, $"Unblock {p.Name}?", "It may ask to connect again.", "Unblock", "Leave it blocked") == true) Trust.Unblock(p); return; }
+        // It may still know the password of this PC's hotspot: that one is Windows' own.
+        if (VAsk.Show(this, $"Forget {p.Name}?", "Its chat, transfer records and speed results on this PC are deleted, and it has to ask again before it can connect. " +
+                "It may still know this PC's hotspot password: Windows changes that one under Settings, Network & internet, Mobile hotspot.", "Keep it", "Forget this device") != false) return;
         if (ReferenceEquals(_peer, p)) { _peer = null; }
-        Node.Forget(p);
+        Trust.Forget(p);
     }
 
     void OnRemoveText(object sender, RoutedEventArgs e) => OnDeleteText(sender, e);

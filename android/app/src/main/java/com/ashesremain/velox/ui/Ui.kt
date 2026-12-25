@@ -158,6 +158,9 @@ fun VeloxUi(act: MainActivity) {
                 onYes = { leaving = null; Visit.pickNow.value = now() },
                 onNo = { leaving = null; leaveTo(p, to) }, onDismiss = { leaving = null })
         }
+        // A new device asks first, once (v0.2.4).
+        val tq by Trust.question.collectAsState()
+        tq?.let { q -> TrustAsk(q) }
         // Back on the home screen asks before quitting (Stop in the notification is the other way out).
         var askQuit by remember { mutableStateOf(false) }
         BackHandler(enabled = screen == Screen.Home && !setup) { askQuit = true }
@@ -218,6 +221,22 @@ fun VAsk(title: String, text: String, yes: String, no: String, onYes: () -> Unit
             Spacer(Modifier.height(4.dp))
             BigButton(yes, Yellow, Modifier.fillMaxWidth().height(50.dp), dark = true, onClick = onYes)
             BigButton(no, Surface2, Modifier.fillMaxWidth().height(48.dp), onClick = onNo)
+        }
+    }
+}
+
+/** "Sam's phone wants to connect", with the code to compare. Only its buttons close it. */
+@Composable
+fun TrustAsk(q: Trust.Question) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+        val sh = RoundedCornerShape(24.dp)
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(sh).background(Color(0xFF050101)).border(1.dp, EmberEdge.copy(alpha = 0.7f), sh).padding(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) { DeviceGlyph(q.p.plat, true); Spacer(Modifier.width(12.dp)); Text(q.title, color = TextHi, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+            Text(q.text, color = Cream, fontSize = 14.5.sp, lineHeight = 20.sp)
+            if (q.code.isNotEmpty()) Text(q.code, color = Yellow, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp))
+            BigButton(if (q.kind == "old") "Yes" else "Accept", Yellow, Modifier.fillMaxWidth().height(50.dp), dark = true) { Trust.tap(q, "yes") }
+            BigButton("Not now", Surface2, Modifier.fillMaxWidth().height(48.dp)) { Trust.tap(q, "no") }
+            Text("Block", color = Red, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(10.dp)).clickable { Trust.tap(q, "block") }.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
 }
@@ -557,15 +576,12 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
     val waits = Routes.waitingFor(p)
     // Long-press → Remove device (with a confirmation): its chat, records and results go.
     var askRemove by remember { mutableStateOf(false) }
-    if (askRemove) AlertDialog(
-        onDismissRequest = { askRemove = false },
-        containerColor = Surface1,
-        title = { Text("Remove ${p.name}?", color = TextHi) },
-        text = { Text("Its chat, transfer records and speed results on this phone are deleted." +
-            if (p.online) " ${p.name} is online now, so it will show up again (as new)." else "", color = TextLo) },
-        confirmButton = { TextButton(onClick = { askRemove = false; Core.forget(p) }) { Text("Remove", color = Red) } },
-        dismissButton = { TextButton(onClick = { askRemove = false }) { Text("Keep", color = Yellow) } }
-    )
+    val blocked = remember(p.id, Core.rev.collectAsState().value) { Trust.blocked(p) }
+    if (askRemove) {
+        if (blocked) VAsk("Unblock ${p.name}?", "It may ask to connect again.", "Unblock", "Leave it blocked", { askRemove = false; Trust.unblock(p) }, { askRemove = false }, { askRemove = false })
+        else VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect." +
+            if (p.plat == "windows") " It may still know the hotspot password of a PC: that one is changed in Windows." else "", "Keep it", "Forget this device", { askRemove = false }, { askRemove = false; Trust.forget(p) }, { askRemove = false })
+    }
     val here = p.online || p.btNearby
     val unseen = p.unread > 0 || p.unreadStopped
     // The transfer with this device fills its row from left to right, like the Windows taskbar during a copy.
@@ -604,7 +620,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
-                if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
+                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
                 else if (waits.isNotEmpty()) waits else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status

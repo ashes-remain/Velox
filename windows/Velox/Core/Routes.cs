@@ -1287,6 +1287,12 @@ public static class Race
 
     public static void Run(Peer p, List<string>? only, bool deep)
     {
+        // A new device has to accept this PC first (v0.2.4).
+        if (!Trust.IsOpen(p))
+        {
+            var said = "";
+            if (!Trust.AwaitOpen(p, "a speed test", ms: 180_000, say: s => { if (s != said) { said = s; Node.Say(s); } })) { Node.Say($"{p.Name} hasn't accepted this PC yet"); return; }
+        }
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
@@ -2503,6 +2509,13 @@ public static class RouteSwitch
         int no = Interlocked.Increment(ref _pickNo);
         p.PickMine = true;
         StopCurrent($"you picked {route} for {p.Name}");
+        if (route != "auto" && !Trust.IsOpen(p))
+        {
+            p.Switching = $"Waiting for {p.Name} to accept…"; Node.Publish();
+            bool yes = Trust.AwaitOpen(p, "a route change", () => Volatile.Read(ref _pickNo) == no, 120_000, s => { p.Switching = s; Node.Publish(); });
+            p.Switching = ""; Node.Publish();
+            if (!yes) { p.Add(new InfoItem($"{p.Name} hasn't accepted this PC yet")); return; }
+        }
         if (route is not ("router" or "auto")) Visit.Only(p);
         if (p.Plat == "windows") { PcPc.SetManual(p, route); return; }
         WaitingForWifi.TryRemove(p.Id, out _);

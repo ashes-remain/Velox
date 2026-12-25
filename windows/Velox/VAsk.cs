@@ -30,4 +30,36 @@ public static class VAsk
         w.ShowDialog();
         return answer;
     }
+
+    static Window? _trust;
+    /// <summary>"Sam's phone wants to connect" [Accept] [Not now] [Block], with the code to compare; null takes it away.</summary>
+    public static void TrustAsk(Window? owner, Velox.Core.Trust.Question? q)
+    {
+        try { _trust?.Close(); } catch { }
+        _trust = null; if (q == null) return;
+        var res = Application.Current.Resources;
+        var w = new Window
+        {
+            Title = q.Title, ShowInTaskbar = true, Topmost = true, WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, ShowActivated = false,
+            SizeToContent = SizeToContent.WidthAndHeight, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterScreen, FontFamily = new FontFamily("Segoe UI"),
+        };
+        var sp = new StackPanel { Width = 380 };
+        sp.Children.Add(new TextBlock { Text = q.Title, FontSize = 19, FontWeight = FontWeights.Bold, Foreground = (Brush)res["TextHi"], TextWrapping = TextWrapping.Wrap });
+        sp.Children.Add(new TextBlock { Text = q.Text, FontSize = 13.5, Foreground = (Brush)res["TextHi"], TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
+        if (q.Code.Length > 0) sp.Children.Add(new TextBlock { Text = q.Code, FontSize = 32, FontWeight = FontWeights.Bold, Foreground = (Brush)res["Yellow"], HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) });
+        void B(string label, string key, string style, double top)
+        {
+            var b = new Button { Content = label, Style = (Style)res[style], Margin = new Thickness(0, top, 0, 0), HorizontalAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 10, 12, 10) };
+            b.Click += (_, _) => Velox.Core.Trust.Tap(q, key);
+            sp.Children.Add(b);
+        }
+        B(q.Yes, "yes", "YellowBtn", 18); B("Not now", "no", "Btn", 8);
+        var block = new TextBlock { Text = "Block", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = (Brush)res["Red"], HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), Cursor = Cursors.Hand, Background = Brushes.Transparent, Padding = new Thickness(14, 2, 14, 2) };
+        block.MouseLeftButtonUp += (_, _) => Velox.Core.Trust.Tap(q, "block");
+        sp.Children.Add(block);
+        w.Content = new Border { Child = sp, Padding = new Thickness(24), CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Color.FromRgb(5, 1, 1)), BorderBrush = new SolidColorBrush(Color.FromArgb(0xB4, 0xFF, 0x8A, 0x5C)), BorderThickness = new Thickness(1) };
+        w.MouseLeftButtonDown += (_, _) => { try { w.DragMove(); } catch { } };
+        _trust = w; w.Show();
+        try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
+    }
 }

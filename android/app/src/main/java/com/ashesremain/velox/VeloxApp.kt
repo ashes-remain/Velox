@@ -105,6 +105,7 @@ class VeloxService : Service() {
         if (intent?.action == "cancel_all") { com.ashesremain.velox.net.Alerts.cancelAll(); return START_STICKY }
         if (intent?.action == "join_skip") { kotlin.concurrent.thread(isDaemon = true) { com.ashesremain.velox.net.Routes.skipJoin() }; return START_STICKY }
         if (intent?.action == "hold") com.ashesremain.velox.net.Dbg.log("service", "keeps the permission for shared files")     // the permission came with this start
+        if (intent?.action == "trust") { com.ashesremain.velox.net.Trust.tapById(intent.getStringExtra("qid") ?: "", intent.getStringExtra("key") ?: "no"); return START_STICKY }
         if (intent?.action == "repost") {
             // The service notification was swiped away (Android 14+ allows it): it comes straight back. Stop is the
             // only way to end Velox from here.

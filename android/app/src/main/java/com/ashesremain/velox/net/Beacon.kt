@@ -47,14 +47,21 @@ object Beacon {
     const val COMPANY_WIFI = 0xFFFE
     val SERVICE: UUID = UUID.fromString("7e1a0001-5643-4f58-9a1e-56454c4f5801")
     val CTRL: UUID = UUID.fromString("7e1a0002-5643-4f58-9a1e-56454c4f5801")
-    const val OP_HOTSPOT: Byte = 1   // "PC, start your hotspot for me"
-    const val OP_DIRECT: Byte = 2    // "Phone, create a Wi-Fi Direct group for me"
-    const val OP_JOIN_ME: Byte = 3   // PC → phone: "join my hotspot" (+ PC id[4]); the phone then does OP_HOTSPOT
-    const val OP_JOIN_CREDS: Byte = 4 // PC → phone: "join this hotspot" + PC id[4] + ssid \0 password
-    const val OP_SMART: Byte = 5     // phone → PC: "connect us" + phone id[4] + pref (0 best, 1 hotspot, 2 Wi-Fi Direct)
-    const val OP_END: Byte = 7       // "close the Wi-Fi Direct group you made for me"
+    /**
+     * v0.2.4: every talk is locked. A write is [PART][more][piece]; the pieces together are one of:
+     *   KEY1 + promise(32)                          the caller promises its keys without showing them
+     *   KEY2 + device key(64) throwaway(64) number(16) signature     …and shows them, after it has seen the other side's
+     *   BOX  + locked JSON                          a request ("n" counts up, so nothing can be played back)
+     * Reading gives the answer: ME + the same four things, BOX + locked JSON, or plain JSON for "who are you".
+     */
+    const val PART: Byte = 0x10
+    private const val KEY1: Byte = 1
+    private const val KEY2: Byte = 2
+    private const val BOX: Byte = 3
+    private const val ME = 0x91.toByte()
+    private const val BOXED = 0x92.toByte()
 
-    class Seen(val at: Long, val address: String, val plat: String, val routes: Int, val prefix: String, val name: String, val ssid: String)
+    class Seen(val at: Long, val address: String, val plat: String, val routes: Int, val prefix: String, val name: String, val ssid: String, val ver: Int = 2)
 
     /** Placeholder peer id -> real peer id, after a Bluetooth connect, so the open chat can follow. */
     val redirect = MutableStateFlow<Pair<String, String>?>(null)
@@ -65,7 +72,6 @@ object Beacon {
     private var gattServer: BluetoothGattServer? = null
     private var lastPayload: String = ""
     private val ssidByAddr = ConcurrentHashMap<String, String>()
-    private val responses = ConcurrentHashMap<String, ByteArray>()
     private val prepared = ConcurrentHashMap<String, java.io.ByteArrayOutputStream>()
     /** Addresses advertising the Velox GATT service (a PC's connectable advert), with the id prefix if it carries one. */
     private val svcAddrs = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -150,7 +156,7 @@ object Beacon {
         val key = "${Core.myName}|$routes|${wifiSsid()}|$low"
         if (key == lastPayload) return
         try { adv.stopAdvertising(advCallback) } catch (_: Exception) {}
-        val main = byteArrayOf(0x56, 0x58, 1, 1, routes.toByte()) + idBytes() + name
+        val main = byteArrayOf(0x56, 0x58, 2, 1, routes.toByte()) + idBytes() + name
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).addManufacturerData(COMPANY, main).build()
         val resp = AdvertiseData.Builder().setIncludeDeviceName(false)
             .addManufacturerData(COMPANY_WIFI, byteArrayOf(0x56, 0x57) + ssid).build()
@@ -203,7 +209,7 @@ object Beacon {
         rec.getManufacturerSpecificData(COMPANY_WIFI)?.let { w ->
             if (w.size >= 2 && w[0] == 0x56.toByte() && w[1] == 0x57.toByte()) ssidByAddr[addr] = String(w, 2, w.size - 2, Charsets.UTF_8)
         }
-        val seen = Seen(now(), addr, plat, routes, prefix, name, ssidByAddr[addr] ?: "")
+        val seen = Seen(now(), addr, plat, routes, prefix, name, ssidByAddr[addr] ?: "", m[2].toInt())
         val p = Core.peers.value.firstOrNull { it.id.replace("-", "").startsWith(prefix) && !it.id.startsWith("bt-") }
             ?: Core.peerFor("bt-$prefix").also { if (it.name == "Unknown") { it.name = name; it.plat = plat } }
         val was = p.btNearby
@@ -224,31 +230,94 @@ object Beacon {
     private fun peerByPrefix(prefix: String): Peer =
         Core.peers.value.firstOrNull { it.id.replace("-", "").startsWith(prefix) && !it.id.startsWith("bt-") } ?: Core.peerFor("bt-$prefix")
 
+    /** One caller, from its promise to its last request. */
+    private class Session {
+        val m = Meeting()
+        var promise = ByteArray(0)
+        val buf = java.io.ByteArrayOutputStream()
+        var met: Crypto.Met? = null; var pub = ByteArray(0)
+        var id = ""; var open = false; var n = 0
+        /** What a read gives; made once, so a long read in pieces stays one answer. */
+        @Volatile var out: ByteArray? = null
+        val texts = HashMap<String, Array<String?>>()
+        fun answer(j: JSONObject) { val k = met?.key ?: return; out = byteArrayOf(BOXED) + Crypto.seal(k, j.toString().toByteArray(), "answer") }
+    }
+    private val sessions = ConcurrentHashMap<String, Session>()
+    /** One after the other, in the order they came. */
+    private val work = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "velox-bt").apply { isDaemon = true } }
+
     private fun onRequest(device: BluetoothDevice, value: ByteArray) {
         if (value.isEmpty()) return
         val key = device.address
-        when (value[0]) {
-            OP_JOIN_ME -> if (value.size >= 5) {
-                val pc = peerByPrefix(hex(value.copyOfRange(1, 5)))
-                thread(isDaemon = true) { connectToPc(pc, 1) }
+        if (value[0] != PART) {
+            // An older Velox: its talk isn't locked, so it gets no password any more.
+            val old = Session(); old.out = Proto.obj("t" to "p2p_failed", "error" to "update Velox on this device to 0.2.4 or newer: older ones can't lock what goes over Bluetooth",
+                "reason" to "update Velox on this device to 0.2.4 or newer").toString().toByteArray()
+            sessions[key] = old; Dbg.log("bt", "an older Velox asked over Bluetooth: told to update"); return
+        }
+        if (value.size < 2) return
+        val fresh = value.size == 35 && value[2] == KEY1 && (sessions[key]?.buf?.size() ?: 0) == 0
+        val s = if (fresh) Session().also { sessions[key] = it } else sessions[key] ?: return
+        s.buf.write(value, 2, value.size - 2)
+        if (value[1] != 0.toByte()) { if (s.buf.size() > 16_000) sessions.remove(key); return }
+        val d = s.buf.toByteArray(); s.buf.reset()
+        work.execute { try { onPiece(key, s, d) } catch (e: Throwable) { Dbg.log("bt", e.toString()) } }
+    }
+
+    private fun onPiece(key: String, s: Session, d: ByteArray) {
+        when (d[0]) {
+            KEY1 -> {
+                s.promise = d.copyOfRange(1, 33)
+                val me = s.m.side
+                s.out = byteArrayOf(ME) + me.pub + me.eph + me.nonce + Keys.sign(Crypto.signed(me, s.promise))
             }
-            OP_JOIN_CREDS -> if (value.size >= 6) {
-                // The PC started its hotspot and sent its name and password: just join it.
-                val pc = peerByPrefix(hex(value.copyOfRange(1, 5)))
-                val rest = String(value, 5, value.size - 5, Charsets.UTF_8)
-                val ssid = rest.substringBefore('\u0000'); val pass = rest.substringAfter('\u0000', "")
-                thread(isDaemon = true) { joinPcHotspot(pc, ssid, pass, "192.168.137.1", "", "") }
+            KEY2 -> {
+                if (d.size < 146 || s.promise.size != 32) { sessions.remove(key); return }
+                val them = Crypto.Side(d.copyOfRange(1, 65), d.copyOfRange(65, 129), d.copyOfRange(129, 145))
+                if (!them.commit.contentEquals(s.promise) || !Crypto.verify(them.pub, Crypto.signed(them, s.m.side.commit), d.copyOfRange(145, d.size))) {
+                    Dbg.log("bt", "somebody couldn't prove who it is: ignored"); sessions.remove(key); return
+                }
+                s.pub = them.pub; s.met = Crypto.meet(s.m.side, s.m.eph, them)
+                s.answer(JSONObject().put("s", "ready"))
             }
-            OP_DIRECT -> {
-                responses[key] = """{"wait":true}""".toByteArray()
-                thread(isDaemon = true) {
-                    Routes.hostP2p(wpa2 = value.size > 1 && value[1] == 1.toByte()) { j ->
-                        if (j.optString("t") == "p2p_ready") { j.put("id", Core.myId); j.put("name", Core.myName) }
-                        responses[key] = j.toString().toByteArray()
-                    }
+            BOX -> {
+                val met = s.met ?: return
+                val j = JSONObject(String(Crypto.open(met.key, d.copyOfRange(1, d.size), "ask") ?: return))
+                if (j.optInt("n") <= s.n) return
+                s.n = j.optInt("n"); onAsk(s, j)
+            }
+        }
+    }
+
+    /** A locked request from a device that proved its key. */
+    private fun onAsk(s: Session, j: JSONObject) {
+        val op = j.optString("op")
+        if (op == "hi") {
+            s.id = j.optString("id"); if (s.id.isEmpty() || s.id == Core.myId) return
+            val a = Trust.overBluetooth(s.id, j.optString("name"), j.optString("plat"), s.pub, s.met!!.code) { x -> s.open = x == "open"; s.answer(JSONObject().put("s", x)) }
+            s.open = a == "open"; s.answer(JSONObject().put("s", a)); Core.publish()
+            return
+        }
+        if (!s.open) { s.answer(JSONObject().put("s", "no")); return }
+        val p = Core.peerFor(s.id)
+        when (op) {
+            // The PC started its hotspot and sent its name and password: just join it.
+            "join" -> { s.answer(JSONObject().put("s", "ok")); thread(isDaemon = true) { joinPcHotspot(p, j.optString("ssid"), j.optString("pass"), "192.168.137.1", "", "") } }
+            "direct" -> {
+                s.answer(JSONObject().put("wait", true))
+                thread(isDaemon = true) { Routes.hostP2p(wpa2 = j.optBoolean("wpa2")) { a -> if (a.optString("t") == "p2p_ready") { a.put("id", Core.myId); a.put("name", Core.myName) }; s.answer(a) } }
+            }
+            "end" -> thread(isDaemon = true) { Routes.removeP2p() }
+            // A message, in pieces.
+            "msg" -> {
+                val id = j.optString("id"); val of = j.optInt("of"); if (of !in 1..2000) return
+                val a = s.texts.getOrPut(id) { arrayOfNulls(of) }; val i = j.optInt("i"); if (i in a.indices) a[i] = j.optString("text")
+                if (a.all { it != null }) {
+                    s.texts.remove(id)
+                    if (p.events.value.none { it is TextEvent && it.id == id }) { p.add(TextEvent(false, a.joinToString(""), id = id)); Dbg.log("bt", "a message from ${p.name} came over Bluetooth") }
+                    s.answer(JSONObject().put("got", id))
                 }
             }
-            OP_END -> thread(isDaemon = true) { Routes.removeP2p() }
         }
     }
 
@@ -269,6 +338,10 @@ object Beacon {
                 onRequest(device, value)
             }
 
+            override fun onConnectionStateChange(device: BluetoothDevice, status: Int, newState: Int) {
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) { prepared.remove(device.address); sessions.remove(device.address) }
+            }
+
             override fun onExecuteWrite(device: BluetoothDevice, requestId: Int, execute: Boolean) {
                 try { gattServer?.sendResponse(device, requestId, 0, 0, null) } catch (_: Exception) {}
                 val buf = prepared.remove(device.address) ?: return
@@ -278,8 +351,8 @@ object Beacon {
             override fun onCharacteristicReadRequest(
                 device: BluetoothDevice, requestId: Int, offset: Int, characteristic: BluetoothGattCharacteristic
             ) {
-                val all = responses[device.address]
-                    ?: JSONObject().put("id", Core.myId).put("name", Core.myName).put("ssid", wifiSsid()).toString().toByteArray()
+                val all = sessions[device.address]?.out
+                    ?: JSONObject().put("id", Core.myId).put("name", Core.myName).put("v", 2).toString().toByteArray()
                 val part = if (offset < all.size) all.copyOfRange(offset, all.size) else ByteArray(0)
                 try { gattServer?.sendResponse(device, requestId, 0, offset, part) } catch (_: Exception) {}
             }
@@ -300,6 +373,10 @@ object Beacon {
         var gatt: BluetoothGatt? = null
         var ready = CompletableFuture<Boolean>()
         var op = CompletableFuture<ByteArray?>()
+        @Volatile var mtu = 23
+        /** 2: it locks its talk (v0.2.4). */
+        @Volatile var v = 2
+        @Volatile var who = ""
 
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED) { if (!g.requestMtu(247)) g.discoverServices() }
@@ -308,7 +385,7 @@ object Beacon {
                 op.completeExceptionally(IllegalStateException("Bluetooth link closed"))
             }
         }
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { g.discoverServices() }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { if (status == BluetoothGatt.GATT_SUCCESS) this.mtu = mtu; g.discoverServices() }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             if (g.getService(SERVICE)?.getCharacteristic(CTRL) != null) ready.complete(true)
             else ready.completeExceptionally(IllegalStateException("Velox service not found on that device"))
@@ -326,10 +403,15 @@ object Beacon {
             else { c.value = b; c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; gatt!!.writeCharacteristic(c) }
             op.get(10, TimeUnit.SECONDS)
         }
-        fun read(): String {
+        fun read(): ByteArray {
             op = CompletableFuture()
             gatt!!.readCharacteristic(ch())
-            return String(op.get(10, TimeUnit.SECONDS) ?: ByteArray(0), Charsets.UTF_8)
+            return op.get(10, TimeUnit.SECONDS) ?: ByteArray(0)
+        }
+        /** Any length, in pieces that fit one packet each. */
+        fun writeAll(b: ByteArray) {
+            val size = (mtu - 5).coerceIn(18, 240); var i = 0
+            while (i < b.size) { val n = minOf(size, b.size - i); write(byteArrayOf(PART, if (i + n < b.size) 1 else 0) + b.copyOfRange(i, i + n)); i += n }
         }
         fun close() { try { gatt?.disconnect(); gatt?.close() } catch (_: Exception) {} }
     }
@@ -353,12 +435,53 @@ object Beacon {
                 cl.gatt = cl.dev.connectGatt(ctx, false, cl, BluetoothDevice.TRANSPORT_LE)
                 cl.ready.get(12, TimeUnit.SECONDS)
                 // Check it's the right device: an idle read returns its id.
-                val who = try { JSONObject(cl.read()).optString("id").replace("-", "") } catch (_: Exception) { "" }
+                val who = try { JSONObject(String(cl.read())).also { if (it.has("id")) cl.v = it.optInt("v", 1) ; cl.who = it.optString("id") }.optString("id").replace("-", "") } catch (_: Exception) { "" }
                 if (who.isNotEmpty() && !who.startsWith(b.prefix)) { cl.close(); continue }
                 return cl
             } catch (e: Exception) { last = e; cl.close() }
         }
         throw IllegalStateException(if (last is java.util.concurrent.TimeoutException) "no answer over Bluetooth (is Velox open on ${p.name}?)" else last?.message ?: "could not connect over Bluetooth")
+    }
+
+    /** A locked talk with another device over Bluetooth, once both know who the other is and it has accepted this phone. */
+    class Talk internal constructor(private val cl: AutoCloseable, private val w: (ByteArray) -> Unit, private val r: () -> ByteArray, private val met: Crypto.Met, val p: Peer) : AutoCloseable {
+        private var n = 0
+        fun ask(j: JSONObject) { j.put("n", ++n); w(byteArrayOf(BOX) + Crypto.seal(met.key, j.toString().toByteArray(), "ask")) }
+        fun answer(): JSONObject? { val b = r(); return if (b.isEmpty() || b[0] != BOXED) null else Crypto.open(met.key, b.copyOfRange(1, b.size), "answer")?.let { JSONObject(String(it)) } }
+        override fun close() { try { cl.close() } catch (_: Exception) {} }
+    }
+
+    /** Calls [p] over Bluetooth, proves who this phone is, checks who it is there, and waits until it's accepted. */
+    private fun talk(p: Peer, what: String): Talk {
+        if (p.bt?.ver == 1) throw IllegalStateException("update Velox on ${p.name} to 0.2.4 or newer first: what goes over Bluetooth is locked now")
+        val cl = open(p)
+        try {
+            if (cl.v < 2) throw IllegalStateException("update Velox on ${p.name} to 0.2.4 or newer first: what goes over Bluetooth is locked now")
+            val m = Meeting(); val me = m.side
+            cl.writeAll(byteArrayOf(KEY1) + me.commit)
+            var b = ByteArray(0); val t0 = now()
+            while (now() - t0 < 8_000) { b = cl.read(); if (b.size > 145 && b[0] == ME) break; Thread.sleep(80) }
+            if (b.size <= 145 || b[0] != ME) throw IllegalStateException("${p.name} didn't answer over Bluetooth")
+            val them = Crypto.Side(b.copyOfRange(1, 65), b.copyOfRange(65, 129), b.copyOfRange(129, 145))
+            if (!Crypto.verify(them.pub, Crypto.signed(them, me.commit), b.copyOfRange(145, b.size))) throw IllegalStateException("${p.name} couldn't prove who it is")
+            cl.writeAll(byteArrayOf(KEY2) + me.pub + me.eph + me.nonce + Keys.sign(Crypto.signed(me, them.commit)))
+            val met = Crypto.meet(me, m.eph, them)
+            val id = cl.who.ifEmpty { throw IllegalStateException("${p.name} didn't say who it is") }
+            Trust.calling(id, p.name, them.pub)?.let { throw IllegalStateException(it) }
+            val real = Core.peerFor(id); real.name = p.name; real.plat = p.bt?.plat ?: p.plat; if (real !== p) real.bt = p.bt
+            val t = Talk({ cl.close() }, { cl.writeAll(it) }, { cl.read() }, met, real)
+            t.ask(JSONObject().put("op", "hi").put("id", Core.myId).put("name", Core.myName).put("plat", "android").put("what", what))
+            val end = now() + 180_000; var said = false
+            while (now() < end && !Budget.stopped) {
+                when (t.answer()?.optString("s")) {
+                    "open" -> return t
+                    "no" -> throw IllegalStateException("${p.name} said not now")
+                    "asked" -> { Budget.hold(); if (!said) { said = true; p.add(InfoEvent("Waiting for ${p.name} to accept · code ${met.code}")) } }
+                }
+                Thread.sleep(if (said) 700 else 120)
+            }
+            throw IllegalStateException("${p.name} didn't accept in time")
+        } catch (e: Throwable) { cl.close(); throw e }
     }
 
     /** Joins a PC hotspot (details from Bluetooth or a QR code) and connects to the PC over it. */
@@ -374,7 +497,7 @@ object Beacon {
             RouteSwitch.adopt(real, jn, ip)
             val c = Proto.connect(ip, Proto.KIND_CONTROL, null, jn.factory)
             val cc = ControlConn(c, outgoing = true)
-            cc.send(Core.hello())
+            cc.send(Core.hello(cc))
             thread(isDaemon = true) { cc.loop() }
             val ok = Core.awaitControl(real, 10_000)
             // The hello tells us the PC's real id: follow it if we only had a Bluetooth placeholder.
@@ -394,48 +517,57 @@ object Beacon {
      */
     fun connectToPc(p: Peer, pref: Int = 0) {
         p.add(InfoEvent(when (pref) { 1 -> "Asking ${p.name} over Bluetooth for its hotspot…"; 2 -> "Asking ${p.name} over Bluetooth for Wi-Fi Direct…"; else -> "Asking ${p.name} over Bluetooth to connect…" }))
-        var cl: Client? = null
         try {
-            cl = open(p)
-            cl.write(byteArrayOf(OP_SMART) + idBytes() + byteArrayOf(pref.toByte()))
-            var j = JSONObject()
-            val end = now() + 45_000
-            while (now() < end) {
-                j = try { JSONObject(cl.read()) } catch (_: Exception) { JSONObject().put("wait", true) }
-                if (!j.optBoolean("wait") && (j.has("ssid") || j.has("do") || j.has("error"))) break
-                Thread.sleep(1000)
+            val j = talk(p, "a connection").use { t ->
+                t.ask(JSONObject().put("op", "smart").put("pref", pref))
+                var a = JSONObject(); val end = now() + 45_000
+                while (now() < end) { a = t.answer() ?: JSONObject(); if (a.has("ssid") || a.has("do") || a.has("error")) break; Thread.sleep(500) }
+                a
             }
-            cl.close()
             if (j.optString("do") == "direct") { p.add(InfoEvent("${p.name} is setting up Wi-Fi Direct now…")); return }
             if (j.has("error")) throw IllegalStateException(j.optString("error"))
             if (!j.has("ssid")) throw IllegalStateException("the PC did not start its hotspot in time")
             joinPcHotspot(p, j.getString("ssid"), j.getString("pass"), j.optString("ip", "192.168.137.1"), j.optString("id"), j.optString("name"))
         } catch (e: Exception) {
-            cl?.close()
             p.add(InfoEvent("Bluetooth connect failed: ${e.message ?: e.toString()}"))
         }
     }
 
     /** Phone ↔ phone with no shared router: ask the other phone (over Bluetooth) to host a Wi-Fi Direct group. */
-    fun askPhoneGroup(p: Peer): JSONObject {
-        val cl = open(p)
-        try {
-            cl.write(byteArrayOf(OP_DIRECT))
-            val end = now() + 45_000
-            while (now() < end) {
-                val j = try { JSONObject(cl.read()) } catch (_: Exception) { JSONObject().put("wait", true) }
-                if (!j.optBoolean("wait") && j.has("t")) return j
-                Thread.sleep(1000)
-            }
-            throw IllegalStateException("${p.name} did not create a group in time")
-        } finally { cl.close() }
+    fun askPhoneGroup(p: Peer): JSONObject = talk(p, "a connection").use { t ->
+        t.ask(JSONObject().put("op", "direct"))
+        val end = now() + 45_000
+        while (now() < end) { t.answer()?.takeIf { it.has("t") }?.let { return it }; Thread.sleep(500) }
+        throw IllegalStateException("${p.name} did not create a group in time")
     }
 
-    /** Waiting messages over Bluetooth, locked (v0.2.4). False: it didn't work. */
-    fun sendMessages(p: Peer): Boolean = false
+    /** About 1200 characters each, and never through the middle of an emoji. */
+    private fun pieces(s: String): List<String> {
+        val l = ArrayList<String>(); var i = 0
+        while (i < s.length) { var n = minOf(1200, s.length - i); if (i + n < s.length && s[i + n - 1].isHighSurrogate()) n--; l += s.substring(i, i + n); i += n }
+        return l.ifEmpty { listOf("") }
+    }
+
+    /** Waiting messages over Bluetooth, locked (v0.2.4): no link is made for a message. False: it didn't work. */
+    fun sendMessages(p: Peer): Boolean {
+        val all = p.events.value.filterIsInstance<TextEvent>().filter { it.mine && it.pending }; if (all.isEmpty()) return true
+        return try {
+            val t0 = now()
+            talk(p, "a message").use { t ->
+                for (e in all) {
+                    val parts = pieces(e.text)
+                    parts.forEachIndexed { i, s -> t.ask(JSONObject().put("op", "msg").put("id", e.id).put("i", i).put("of", parts.size).put("text", s)) }
+                    val end = now() + 10_000; var got = false
+                    while (now() < end && !got) { got = t.answer()?.optString("got") == e.id; if (!got) Thread.sleep(150) }
+                    check(got) { "no word that it arrived" }
+                    e.pending = false; Core.tick.value = now()
+                }
+            }
+            History.changed(p); Dbg.log("bt", "${all.size} message${if (all.size == 1) "" else "s"} to ${p.name} over Bluetooth in ${SpeedState.fmt((now() - t0) / 1000.0)} s")
+            true
+        } catch (e: Exception) { Dbg.log("bt", "messages to ${p.name} over Bluetooth: ${e.message}"); false }
+    }
 
     /** Tells the other phone (over Bluetooth) to close the group it made for us. */
-    fun endPhoneGroup(p: Peer) {
-        try { val cl = open(p); try { cl.write(byteArrayOf(OP_END)) } finally { cl.close() } } catch (_: Exception) {}
-    }
+    fun endPhoneGroup(p: Peer) { try { talk(p, "closing the link").use { it.ask(JSONObject().put("op", "end")) } } catch (_: Exception) {} }
 }

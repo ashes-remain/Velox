@@ -758,4 +758,4 @@ public static class Fmt
     };
 }
 
-public sealed record BeaconSeen(long At, ulong Address, string Plat, int Routes, string Prefix, string Name, string Ssid);
+public sealed record BeaconSeen(long At, ulong Address, string Plat, int Routes, string Prefix, string Name, string Ssid, int Ver = 2);

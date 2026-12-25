@@ -61,6 +61,21 @@ object Alerts {
         })
     }
 
+    private const val ID_TRUST = 19
+    /** "Sam's phone wants to connect": needs an answer, so it comes with sound, unless Velox is on screen (v0.2.4). */
+    fun trustAsk(q: Trust.Question) {
+        if (foreground) return
+        try {
+            val b = NotificationCompat.Builder(ctx, CH_ASK).setSmallIcon(R.drawable.ic_stat_velox)
+                .setContentTitle(q.title + if (q.code.isNotEmpty()) " · ${q.code}" else "").setContentText(q.text).setStyle(NotificationCompat.BigTextStyle().bigText(q.text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_CALL).setAutoCancel(true).setColor(YELLOW).setContentIntent(openIntent(q.p))
+            for ((i, x) in listOf("yes" to (if (q.kind == "old") "Yes" else "Accept"), "no" to "Not now", "block" to "Block").withIndex())
+                b.addAction(0, x.second, PendingIntent.getService(ctx, 50 + i, Intent(ctx, VeloxService::class.java).setAction("trust").putExtra("qid", q.id).putExtra("key", x.first), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            nm().notify("trust", ID_TRUST, b.build())
+        } catch (_: SecurityException) {} catch (e: Exception) { Dbg.log("alerts", e.message ?: "") }
+    }
+    fun trustDone() { try { nm().cancel("trust", ID_TRUST) } catch (_: Exception) {} }
+
     /** "Continue sending …?" after an interruption: needs an answer too. */
     fun resumeAsk(p: Peer, text: String) {
         if (looking(p)) return

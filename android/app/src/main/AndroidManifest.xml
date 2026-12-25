@@ -43,6 +43,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
+        android:allowBackup="false"
         android:name=".VeloxApp"
         android:label="Velox"
         android:icon="@mipmap/ic_launcher"

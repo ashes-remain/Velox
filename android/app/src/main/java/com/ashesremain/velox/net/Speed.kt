@@ -527,6 +527,17 @@ object SpeedState {
 
     fun startTest(p: Peer, route: String) {
         if (running.value) return
+        // A new device has to accept this phone first (v0.2.4).
+        if (p.control != null && p.control?.gate != "open") {
+            peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
+            thread(isDaemon = true) {
+                var said = ""
+                val ok = Trust.awaitOpen(p, "a speed test", { running.value }, 180_000) { if (it != said) { said = it; line(it, mirror = false) } }
+                running.value = false
+                if (ok) startTest(p, route) else line("${p.name} hasn't accepted this phone yet", mirror = false)
+            }
+            return
+        }
         peer = p
         startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
         if (route == "router" && p.plat == "windows") { runFull(p); return }
