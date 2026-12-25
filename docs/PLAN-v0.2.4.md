@@ -153,7 +153,7 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
 - Lines from before the update have no ID: device names and addresses in the text are used, the rest stays.
 - A 0.2.3 device doesn't know "with" and sends everything: said in the text.
 - **The top of the chat gets two buttons and ⋮ (user, 25 Dec 04:42-04:43): Auto · speed meter · ⋮.** The bin moves into ⋮, and the logs button he first asked for as well. Phone and PC.
-  - ⋮ from top to bottom: "Logs" with a small notepad (a sheet with lines, like Windows' Notepad) and its four choices directly below, not in a second menu (two taps, as with a button of its own) · "Always use Wi-Fi Direct with this PC" (only once it was answered, section 20) · "Forget this device" (section 10) · last, in red, the bin: "Clear chat", which asks as today.
+  - ⋮ from top to bottom: "Logs" with a small notepad (a sheet with lines, like Windows' Notepad) and its four choices directly below, not in a second menu (two taps, as with a button of its own) · "Ask before Dell AIO goes offline", a switch, with that PC's name (user, 04:46, about "Always use Wi-Fi Direct here": "Is it for that device or for what? I don't understand"). [Always] in the offer turns it off, here it's turned on again; shown only once [Always] was tapped (section 20) · "Forget this device" (section 10) · last, in red, the bin: "Clear chat", which asks as today.
   - The speed test's panel keeps its log menu.
   - Black glass with an ember edge, like every menu (section 16).
   - Before the public release only the Logs part goes, into Settings (LATER.md).
