@@ -383,6 +383,10 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 - Under 50 MB/s on the router: Wi-Fi Direct is tried either way. Free → by itself, the file is the measurement, back if it's slower. Costs the internet → an offer that says "probably", never a promised number.
 - 50 MB/s or more: only if the guess saves the 2 (or 5) minutes. No guess at all → stay.
 - Every file writes the real speed down, so a pair has no history only once.
+- **Who decides (user, 03:40: "which one of them is going to make the jump?"): no vote.** Both cards are on both devices, so both work out the same number. The device that sends the file decides: it sees the speed and knows what's left. The other one only says what a switch would cost it (its internet, a tap), and that decides between "by itself" and "offer".
+- The lower number wins: Dell 66 and a phone with 36 → 36. Router at 14: go. Router at 45: stay, although it's under 50, because the guess isn't faster.
+- **A low number can be the other partner's fault:** a phone tested only with a slow tablet looks slow itself. So a device's own number counts as its limit only from two different partners on; before that the 60 % guess is used if it's higher.
+- The number is the usual speed with its best partner (not one lucky peak), kept per direction (sending, receiving) and role (hosting, joining). With a PC the phone always hosts and the PC joins.
 
 **Going home first, in detail:**
 - For: the hotspot needs it (the PC shares the router's internet, and the phone has to be reachable to get name and password); it's the proven cause of section 19's bug; and if the new link fails, the file is already on safe ground. Cost: 1.1 and 1.2 s for the Dell on 25 Dec, about 3 s until the phone answers.
