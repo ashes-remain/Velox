@@ -392,12 +392,17 @@ public static class Sender
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;
             Offering[xfer] = 0;
-            Node.Send(p, (JsonObject)offer.DeepClone());
-            reply = Node.Await(xfer, tcs, 30_000) ?? Proto.Obj(("t", "timeout"));
+            // The answer can only come over the connection it was asked on. A new one is there (the link broke, a device came
+            // home)? Then it's asked again at once, not after the 30 s are over (v0.2.4: seen as 18 s of nothing).
+            var on = p.Control; bool went = Node.Send(p, (JsonObject)offer.DeepClone()), moved = !went;
+            for (long until = Proto.NowMs() + (went ? 30_000 : 600); !tcs.Task.IsCompleted && Proto.NowMs() < until && !ev.Finished;)
+                if (!tcs.Task.Wait(400) && p.Control is { } c2 && !ReferenceEquals(c2, on)) { moved = true; break; }
+            Node.Pending.TryRemove(xfer, out _); reply = tcs.Task.IsCompletedSuccessfully ? tcs.Task.Result : Proto.Obj(("t", moved ? "moved" : "timeout"));
             Offering.TryRemove(xfer, out _);
             if (ev.Finished) { p.OfferOutstanding = false; return; }
             var t = Proto.S(reply, "t");
             if (t == "accept") break;
+            if (t == "moved") continue;
             if (t == "already")
             {
                 p.OfferOutstanding = false;

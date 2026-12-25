@@ -1,0 +1,101 @@
+# Velox 0.2.5: plan
+
+**Status:** notes only, nothing is built until the owner says "build".
+
+## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
+Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
+- **The list of devices opening isn't leaving.** The link stays as it is until a device is chosen.
+- **Closing the list without sending:** back in the same chat, link untouched.
+- **The same device:** no disconnecting, no reconnecting. The file goes straight over the open link.
+- **Another device, then Send:** that is leaving. The old link closes, home to the router, then the new device. If a file is still running with the old device, it finishes first and the new one starts over the router.
+
+**What 0.2.4 does (read in the code, not tried on devices):** the first three are right on both. The fourth isn't:
+- Send to another device first shows "Leave …? [Send another file] [Disconnect]", although choosing the device already was the answer. `Visit.only` closes the old link anyway, whatever is tapped, and "Send another file" would open the picker of the chat that was just closed.
+- Fix: coming from "Send to", go to the new chat without the question. Phone: `SendTo(onSent)` → `leaveTo` instead of `go` (Ui.kt). PC: the `open` callback of `SendToWindow` (right-click and "Send it…") → `Visit.Left(from)` and select, without `Visit.Asks`.
+- Check with it: a route picked in the chat without a link yet, then Share → close the list: the chat is drawn again and `Visit.entered` puts the pick back to Auto. It must not count as a new visit.
+- Check with it: Android throws Velox's screen away while the file manager is in front (`screen` is only `remember`ed): Velox then opens on the home screen with the link still up and no chat it belongs to.
+
+**Decided (owner, 25 Dec 13:52: "The one with the open connection right now has the priority"):** the device with an open fast link stands first in the "Send to" list, already chosen, with "Connected · Wi-Fi Direct" (or Hotspot) under its name. No fast link open: the device whose chat is open. Neither: the list as now, nothing chosen. Only the yellow button sends, and tapping another device changes the choice. The same on the phone and the PC.
+
+## 2. Send to several devices at once (owner's idea, 25 Dec 13:53; was "v0.3" in LATER.md)
+In "Send to" (phone and PC) every device gets a tick box, and there's "Select all".
+- **Two or more ticked: everything goes over the router** (owner). The route rows disappear, one line says "All of them go over the router". One ticked: as now, with its routes.
+
+Already there: each device has its own queue and its own sending thread, on both sides, so files to different devices run side by side. Not tried with several real devices yet.
+
+To do besides the boxes:
+- These files are pinned to the router: Auto's look after 5 s, the offers, the "slow router" line and kept routes don't touch them, and the devices' own picks aren't changed by it.
+- No link over Bluetooth for them (`autoConnect`): that would set up a fast link with one of them in the middle.
+- A fast link that's open closes first, as in section 1; with a file on its way it closes after that file.
+- Streams are shared out (8 for one device today), so five devices don't mean 40 streams.
+
+Proposed details:
+- "Select all" ticks the devices that are on the router now. Offline ones can be ticked by hand and get the file when they're back. One that's only near over Bluetooth says "not on the router" and isn't ticked by it.
+- After Send with several devices: the home screen, where each device's row shows its own progress, instead of one of the chats.
+- All start together. The router's speed is shared between them, so a slow device takes air from the others.
+
+**Agreed (owner, 25 Dec 13:55): in small steps, like encryption.** The router is the only case for now; first see how it works, then decide about other routes, "if that's even possible".
+- **Step 1 (0.2.5):** tick boxes, Select all, router only. Try it with 2 devices, then with all of them; write down the speed of each and of all together, and whether any file stops.
+- **Step 2 (only if step 1 holds):** what step 1 showed: sharing out streams, the order, a slow device among fast ones.
+- **Step 3 (open, maybe never):** one hotspot or one Wi-Fi Direct group with several devices in it. Possible in principle: a hotspot takes several devices (Windows' own up to 8), a Wi-Fi Direct group can too, but how many differs per phone. Against it: Velox's links are built for a pair today (one link, one visit, one pick), every device has to join and some need a tap, some lose their internet, and all share the host's Wi-Fi. Worth it mainly where there's no router or a slow one.
+
+## 3. MUST FIX: Android 9 and 10 can't update from inside Velox (P30 Pro, 25 Dec 14:51)
+"Couldn't download it (it isn't signed with Velox's own key)" for the genuine 0.2.4. The published 0.2.2, 0.2.3 and 0.2.4 all have the same certificate (SHA-256 939362b9…).
+- **Cause (proven on virtual phones):** asked about an app *file* with `GET_SIGNING_CERTIFICATES` only, Android 9 and 10 give back nothing (`signingInfo=null`). Android 13 answers. Android 11 couldn't be checked. Velox took "no answer" for "wrong key".
+- **Fix:** ask with `GET_SIGNING_CERTIFICATES | GET_SIGNATURES`: the right certificate came back on 9, 10 and 13. `Logs.wrongWith` (one line), and `certs` falls back to `signatures`.
+- **Wording:** no answer and a wrong key are two things. "Couldn't download it" is wrong too: it was downloaded and matched GitHub's checksum. Say what failed, and offer [Open the page].
+- **Corrected by the log of 25 Dec 14:53:** a Velox another phone *sends* works. The file is opened from the chat by hand, and nothing checks it there: the P30 Pro got it at 14:53:47 and started as 0.2.4 at 14:54:33. Only "Update now" and "Get it from …" run into the check.
+- 0.2.3 **and 0.2.4** have it: Android 9/10 phones get 0.2.5 from another phone or in the browser.
+- Add to the run-through: "Update now" on a virtual Android 10.
+
+## 4. The Bluetooth mark on the home screen (user, 25 Dec 14:58)
+"Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
+Bluetooth itself worked: with the Red Magic on another router, a message reached the P30 Pro over Bluetooth in 7.9 s, 5 s of them waiting for the tap on Accept.
+**DECIDED (user, 25 Dec 15:01): the mark goes next to the green dot, not beside the badge.** Two places, two meanings:
+- **At the device's picture: how it can be reached** (refined by the user, 15:03). Green dot = reachable over a network (router or an open link). Small blue Bluetooth sign = its beacon is heard. Both = both. **Only the beacon: only the blue sign, in the dot's place, no green.** Neither: offline, as now. It's the Bluetooth shape, not a plain blue dot, so nobody has to know what blue means. No text.
+- **The badge on the right: what is in use.** Router, Wi-Fi Direct or Hotspot while connected. "Bluetooth" stands there only while Bluetooth really is the route: the two talk over it and nothing else connects them (messages going over Bluetooth).
+- Only a beacon heard, no connection: the blue sign alone, **no badge** (today the green dot and the Bluetooth badge show there). The line "Bluetooth · tap to connect" stays.
+- The badge appears with the first message over Bluetooth and goes when a real route connects, or a minute after the last one.
+- The sign must not flicker: with a connection the scan is on low power, so it stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
+- It stays under "Online now" (it can be reached), and "Send to" says "Bluetooth" there, not "Online · Bluetooth".
+- The same in "Send to" and in the PC's list, which shows a row of all ways today.
+
+## 5. Seen in the same log
+- **New devices: passed on real phones.** Forgotten and accepted twice, once over the router (14:55:06) and once over Bluetooth with the two on different networks (14:56:24). First real proof of the locked Bluetooth talk between Android 16 and Android 10.
+- **Late line:** the P30 Pro shows "Eyad RM11: Waiting for P30 Pro to accept · code 307 702" at 14:56:57, 28 s after it accepted. The Red Magic's own waiting line is mirrored to the other device when the two connect. Fix: that line isn't mirrored.
+
+## 6. MUST: "Both logs: last hour" (user, 25 Dec 15:15: "This is very important")
+Today "last hour" exists only as "All logs" (every line, every connected device). Wanted: only the two of this chat, both devices, last hour.
+**DECIDED (user, 15:19): it takes the place of "Both logs: new since last time", in both menus** (the chat's ⋮ and the speed test's), on phone and PC. "That last time does not function properly … 1 hour of logs is not too much."
+- The four entries: **Both logs: last hour**, Both logs: everything, All logs: last hour, All logs: last 12 hours. With no chat open only the two "All logs".
+- "New since last time" goes completely: the kind `new`, the stored moment (`lm_<id>`, `markNow`/`MarkNow`). An older Velox that asks for `new` gets the last hour.
+- It keeps the hour whole after a test that was already running, leaves out lines about other devices and says how many.
+- `log_req` gets the kind `hour2`. An older Velox doesn't know it and would send everything: ask it for `hour` instead.
+
+## 7. The Wi-Fi lock is held too long (user, 25 Dec 15:15: 13 minutes with no file)
+- **Why:** since v0.2.0 the Wi-Fi locks are on while Velox is **on screen**, while a fast link is open, or while it works, plus 30 s. Not the beacon and not the connection checks. The log says the reason ("Wi-Fi locks on: on screen"). The CPU lock is right already: only for work.
+- **What it costs:** Wi-Fi's power saving is off meanwhile. How much is unknown: "Velox's share" counts checks, beacon and CPU, not this lock.
+- It also makes Android search for networks less often, which already got in the way of joining hotspots and of coming home (v0.2.3 section 13, v0.2.4).
+- **Proposed:** being on screen is no reason any more. On with the offer of a file (before the first byte), a test, a setup; off 30 s after. An open fast link with nothing running: keep it on for now (it ends with its chat anyway), look at it separately.
+- **Check:** the first seconds of a file and small files must not get slower, and a device must not look offline while Velox is on screen. The hourly battery line, on battery, with Velox on screen and nothing sent, before and after.
+- **Confirmed by the P30 Pro's log (14:54:33-15:08:06):** locks on at 14:54:33 "the self-check", which was over after 4 s; no "locks off" line in all 13 min, files 0 min, screen off 0 min, no link open. So Velox on screen kept it. Velox's estimate for that time: 2.3 mAh, without the lock; the phone went from 80 % to 79 % with the screen on.
+- **The log hid it:** the reason is written only when the lock goes on. It stayed on, so the change from "the self-check" to "on screen" was never said. Fix: a line when the reason changes, and the battery line says for what ("Wi-Fi lock 13 min: 13 on screen, 0 for work").
+
+## 8. A cleaner top of the home screen (user, 25 Dec 15:19)
+- **The name alone, bigger:** "Ready as" goes, the phone's name grows from 12.5 to about 18 sp, bold, with the dot and the pen.
+- **One line under it:** Wi-Fi type, band and the beacon together ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on") instead of two. If something is wrong (Wi-Fi off, Bluetooth off, beacon waiting), that part stays yellow and may take a second line: it must not be cut off.
+- **"Scan with Velox on the other phone (Home ▸ Scan)" goes down,** just above the bar with Scan code, My code and Settings. All messages about codes stand there.
+- Found with it: that line is a leftover. It belongs to "My code" and stays on the home screen after the code is closed, when there's nothing to scan any more (`QrPair.closeMine` doesn't clear `myStatus`). So: under the code while it's open, gone when it closes. Down there only what's still true ("That isn't a Velox code"), for a few seconds.
+- **"Online now" moves up** by what gets free.
+- The PC's own corner ("Ready to receive") the same way: the name, one line under it.
+- Seen while drawing it: with nobody online, "Online now" and the lines under it slip to the middle (the list is only as wide as its widest line). Fix: the list takes the full width.
+
+## 9. The background: the fire V is back, and it stays (user, 25 Dec 15:21)
+"We need to stay put on our background. We have to determine it. … And don't forget the blur."
+- **What happened:** 0.1.25 had this picture (the V in flames with the arrows and the file), blurred and darkened. 0.2.0 replaced it with the plain Ghost V, 0.2.1 redrew that as vector art. 0.2.4 changed nothing (Glass.kt is the same file as in 0.2.3).
+- **Decided: his picture, blurred, on home and in chats, and it isn't changed again unless he asks.** The black glass cards stay as they are and show it through them.
+- **PICKED (user, 15:28): B, "looks fantastic", with the V further down:** soft blur (9 px at 800 wide) on pure black, home 50 %, chat 34 %. Rejected: A as in 0.1.25 (brownish black), C light blur.
+- **Where the V stands:** its tip just above the bottom bar with Scan code, My code and Settings (13 px of 860 above it in the drawing), counted from the bar and not from the screen, so it fits every phone. Above it the picture fades into black, no edge. Up to three devices stay clear of the V; with five its lower half still shows.
+- The same place in chats, so it doesn't jump when a chat opens; the taller bar there covers the tip. It doesn't move with the keyboard.
+- Build: one picture from the original (1189 × 2576), blurred once at the size of the screen, brightness set when drawn; the small blurred copy for the glass cards is made from it as now. `GhostArt` goes from the phone.
+- Wide screens (S9 Ultra on its side, the PC): the picture is upright, so it needs its own place there, the V on the right as now. He called the PC's look "really cool, keep it" on 23 Dec: ask before the PC changes.
