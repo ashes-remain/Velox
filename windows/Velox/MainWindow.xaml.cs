@@ -28,6 +28,7 @@ public partial class MainWindow : Window
             JoinBar.Visibility = id != null ? Visibility.Visible : Visibility.Collapsed;
             if (id != null) JoinText.Text = $"Waiting for {who ?? "the phone"} to join {Velox.Core.JoinWait.Ssid}";
             CoverJoin(id != null, who);
+            if (id == null && StatusText.Text.StartsWith("Waiting for ")) StatusText.Visibility = Visibility.Collapsed;      // over: nothing stays standing there
         });
         SetupAlerts();
         Velox.Core.Logs.CheckUpdate();

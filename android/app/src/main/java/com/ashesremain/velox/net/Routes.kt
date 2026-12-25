@@ -935,7 +935,7 @@ object Routes {
             other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", false).apply() }
             manualJoin.value = ssid to pass; askedByHand += ssid
             Dbg.log("join", "asking you to join $ssid after ${secs()} s ($why); it stays until you're on it, or Cancel")
-            if (SpeedState.running.value) SpeedState.line("Join $ssid to test this route (waiting for you, no countdown)")
+            if (SpeedState.running.value) SpeedState.line("Join $ssid to test this route (waiting for you)")
             // Over another app: the Wi-Fi settings, if Velox may show them there. In Velox, the message has its button.
             if (!Alerts.visible && canOverlay() && screenOn()) openWifi()
             Alerts.askToJoin(ssid, pc)
@@ -1057,7 +1057,7 @@ object Routes {
         rjAt = now(); rjHb = hb; rjWid = wid
         if (remoteJoin.value == p.id to ssid) return
         remoteJoin.value = p.id to ssid
-        SpeedState.line("Waiting for ${p.name} to join $ssid… (no countdown)")
+        SpeedState.line("Waiting for ${p.name} to join $ssid…")
         // Our side of the test waits too: its clock is held while the other device's message is open. Without a sign of
         // life the line goes by itself: 10 s while connected, 45 s while the phone is between networks (v0.2.3).
         kotlin.concurrent.thread(isDaemon = true) {

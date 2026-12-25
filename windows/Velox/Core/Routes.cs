@@ -2776,7 +2776,7 @@ public static class JoinWait
         Interlocked.Exchange(ref _at, Proto.NowMs()); _hb = hb; _wid = wid;
         if (PeerId == p.Id && Ssid == ssid) return;
         PeerId = p.Id; Ssid = ssid; Changed?.Invoke();
-        Node.Say($"Waiting for {p.Name} to join {ssid}… (no countdown)");
+        Node.Say($"Waiting for {p.Name} to join {ssid}…");
         // Without a sign of life the line goes by itself: 10 s while connected, 45 s while the phone changes networks.
         Task.Run(() =>
         {
