@@ -2,6 +2,11 @@
 
 The single source for v0.2.4. Started 24 Dec 2026 while testing v0.2.3-beta. **Status:** notes only, nothing is built until the owner says "build". Rhythm agreed 24 Dec, 07:16: one build a day, two at most, tested through the day in between.
 
+**DECIDED (user, 25 Dec 06:15): one big build, everything in it, not two.** One build a day, so the day is for testing and not for installing. Not started until he says "build".
+- Built in steps, each its own commit and compiled by itself, so a fault can be traced to its step: 1 the stuck file, letting go of the hotspot, coming home, clean start (22 A, B, 23) · 2 the other MUST points · 3 leaving the chat, picks, kept route (23) · 4 Auto in four steps (20) and shorter tests (21) · 5 new devices, keys (10) · 6 menus, logs, looks, the small things.
+- Before it's published: the cut-link test of 22 A and a whole visit (enter, small file, big file, leave, home) in the cloud run-through.
+- The test list follows the same order, the most important first.
+
 **Order (user, 25 Dec 02:52): the faults found with the OnePlus and the realme come first (sections 14 and 15, the MUST points).** Before all of them: the two faults of the first real file P30 Pro → A15 (end of section 22, A and B). They can hit any pair.
 
 ## 1. First things on 0.2.3 (user, 24 Dec 07:19)
