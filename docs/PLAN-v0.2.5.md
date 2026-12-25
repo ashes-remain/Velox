@@ -121,9 +121,25 @@ He wanted to give Velox to a phone that doesn't have it (24 Dec) and couldn't fi
 - **His decision:** in the bottom bar, between My code and Settings, with a share arrow: Scan code · My code · **Share Velox** · Settings. It opens the same window as today. The card in Settings goes.
 - **The label says "Share Velox", never only "Share"** (my advice): with "Share" alone people would tap it to send a file.
 - **All four icons yellow** (user, 16:40: "fetch the same theme with yellow icons"); the labels stay white. Today only Scan code is yellow.
-- Drawn and sent with two signs, waiting for his pick: **1** a curved arrow (my advice, his words and like the arrows in the logo), **2** Android's share sign (three dots).
+- **PICKED (25 Dec 16:49): 2**, Android's share sign (three dots), "to match the whole Android thing".
 - Four labels fit on a normal phone. On a small one (320 dp) with large text "Share Velox" takes two lines: centre them (in the drawing they stand to the left).
 - PC: it's in "Pair with QR" ▸ "Phone doesn't have Velox? Get the app", one tap from the start. Stays there unless he says otherwise.
+
+## 13. The line under the name: signs instead of words (user, 25 Dec 16:49)
+Replaces the line in section 8 ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on").
+- The Wi-Fi sign in yellow, then the numbers in yellow: "6 · 5 GHz" (an old Wi-Fi without a number: only the band).
+- The Bluetooth sign alone: blue = the beacon is on, grey = off (his words). My addition, drawn that way: off is also **crossed out**, so it doesn't hang on the colour alone. The same for Wi-Fi off: crossed out, no numbers. This grey is his own exception to "no grey".
+- A tap on a sign that's off opens the way to turn it on, and says why if something else is wrong (a missing permission, the phone can't send a beacon). Without that, a grey sign wouldn't tell the reason.
+- The PC's corner the same; a cable gets its own sign.
+
+## 14. A speed test counts like a file (user, 25 Dec 16:49: "during a test, nothing breaks, right?")
+He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks` / `left` / `only` (phone and PC) only look at files (`Mover.liveWith`). Read in the code, not tried on devices:
+- **All routes, or one route tested from a clean start:** leaving is fine. The start closes the old link, so `linkMine` is off and leaving closes nothing.
+- **MUST FIX: "Current link" on a fast link Velox opened** (after a file, or a pick): leaving asks "This closes Wi-Fi Direct …", and Disconnect cuts the test. On either device, the helping one too (`route_close` is only ignored where the test runs).
+- **MUST FIX: the helping device sends a file to a third device** during the test: `only()` checks only a test running on this device, not one it's helping with (`SpeedState.remote`, `Race.RemoteWith`).
+- **If the test ends with the chat closed,** a winner that stays open waits for the 5 minutes of quiet.
+- **Rule:** leaving during a test asks nothing; it goes on, with the line "The test goes on. The link closes when it's done." After it, with the chat still closed, the link closes and both go back to the router. The same on both devices. A file for another device waits until the test is over.
+- **The device's row on the home screen** says it already, on both devices: "Speed test · nearly done", and the row fills. Now "Running a speed test · …", without the route badge meanwhile (there's no room for both). It must hold while the routes change: today it disappears after 30 s without a line from the other device.
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
