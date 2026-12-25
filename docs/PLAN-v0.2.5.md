@@ -116,5 +116,12 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 ## 11. The ⋮ of longer messages is missing (seen while drawing section 10)
 A message that wraps to a second line shows no ⋮: the text takes the whole width and pushes it out (`SelectionContainer(Modifier.weight …)` in the message's row, Ui.kt). Short ones have it. Seen in the drawing with the real screen code. Fix: the weight on a box around the text, so 30 dp always stay for the ⋮ (tried in the drawing: works).
 
+## 12. Share Velox comes up to the home screen (user, 25 Dec 16:38)
+He wanted to give Velox to a phone that doesn't have it (24 Dec) and couldn't find the way. It never went away (since v0.1.21), but it's buried: Settings, far down, below "Lab".
+- **His decision:** in the bottom bar, between My code and Settings, with a share arrow: Scan code · My code · **Share Velox** · Settings. It opens the same window as today. The card in Settings goes.
+- **The label says "Share Velox", never only "Share"** (my advice): with "Share" alone people would tap it to send a file.
+- Check that four labels fit on a narrow phone and with large text.
+- PC: it's in "Pair with QR" ▸ "Phone doesn't have Velox? Get the app", one tap from the start. Stays there unless he says otherwise.
+
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
