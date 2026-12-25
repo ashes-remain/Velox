@@ -407,7 +407,8 @@ object Sender {
         ev.how = howText(p, ev.route)
         Hop.log(p)
         // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
-        if (p.manualRoute != null && p.manualRoute != ev.route && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
+        // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
+        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
         else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${Proto.routeLabel(ev.route)}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)

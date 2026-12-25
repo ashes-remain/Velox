@@ -74,25 +74,45 @@ public static class Settings
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox");
     static readonly string FilePath = Path.Combine(Dir, "settings.json");
     static JsonObject _j = new();
+    static readonly object L = new();
 
+    /// <summary>
+    /// This PC's key and the accepted devices live in here (v0.2.4), so it's never half written: first a new file, then it
+    /// takes the old one's place, which stays beside it as a spare.
+    /// </summary>
     public static void Load()
     {
-        try { if (File.Exists(FilePath)) _j = JsonNode.Parse(File.ReadAllText(FilePath))!.AsObject(); } catch { _j = new(); }
+        lock (L)
+            foreach (var f in new[] { FilePath, FilePath + ".bak" })
+                try { if (File.Exists(f)) { _j = JsonNode.Parse(File.ReadAllText(f))!.AsObject(); return; } } catch { _j = new(); }
     }
-    static void Save() { try { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, _j.ToJsonString()); } catch { } }
-    public static string Get(string k, string def = "") => Proto.S(_j, k, def);
-    public static int GetInt(string k, int def = 0) => Proto.I(_j, k, def);
-    public static void Set(string k, string v) { _j[k] = v; Save(); }
-    public static void SetInt(string k, int v) { _j[k] = v; Save(); }
-    public static bool GetBool(string k, bool def) => _j[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : def;
-    public static void SetBool(string k, bool v) { _j[k] = v; Save(); }
+    static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir); var tmp = FilePath + ".new";
+            using (var s = new FileStream(tmp, FileMode.Create, FileAccess.Write)) { s.Write(System.Text.Encoding.UTF8.GetBytes(_j.ToJsonString())); s.Flush(true); }
+            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", true); else File.Move(tmp, FilePath);
+        }
+        catch { try { File.WriteAllText(FilePath, _j.ToJsonString()); } catch { } }
+    }
+    public static string Get(string k, string def = "") { lock (L) return Proto.S(_j, k, def); }
+    public static int GetInt(string k, int def = 0) { lock (L) return Proto.I(_j, k, def); }
+    public static void Set(string k, string v) { lock (L) { _j[k] = v; Save(); } }
+    public static void SetInt(string k, int v) { lock (L) { _j[k] = v; Save(); } }
+    public static bool GetBool(string k, bool def) { lock (L) return _j[k] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : def; }
+    public static void SetBool(string k, bool v) { lock (L) { _j[k] = v; Save(); } }
+    public static List<string> Keys(string start) { lock (L) return _j.Select(kv => kv.Key).Where(k => k.StartsWith(start)).ToList(); }
     public static string DataDir => Dir;
     public static void RemoveWhere(Func<string, bool> f)
     {
+        lock (L)
+        {
         var keys = _j.Select(kv => kv.Key).Where(f).ToList();
         if (keys.Count == 0) return;
         foreach (var k in keys) _j.Remove(k);
         Save();
+        }
     }
 }
 
@@ -179,6 +199,7 @@ public static class Node
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         History.Load();
         Resume.Load();
+        try { EndOldPicks(); } catch (Exception e) { Dbg.Log("start", e.Message); }
         try { Trust.AtStart(); } catch (Exception e) { Dbg.Log("trust", e.Message); }
         Publish();
         Bg(ServerLoop, "server");
@@ -613,11 +634,30 @@ public static class Node
         return false;
     }
 
+    /// <summary>
+    /// A pick lives as long as its visit (v0.2.4). It's written down while it's there, so a Velox that was killed knows at the
+    /// next start that it ended: Auto from then on, on both devices, and the partner can't hand the old pick back.
+    /// </summary>
+    static readonly ConcurrentDictionary<string, byte> PicksNoted = new();
+    static void NotePick(Peer p)
+    {
+        bool on = p.ManualRoute != null && !p.Id.StartsWith("bt-");
+        if (on && PicksNoted.TryAdd(p.Id, 0)) Settings.Set("pick_" + p.Id, "1");
+        else if (!on && PicksNoted.TryRemove(p.Id, out _)) Settings.RemoveWhere(k => k == "pick_" + p.Id);
+    }
+    static void EndOldPicks()
+    {
+        foreach (var k in Settings.Keys("pick_"))
+            if (PeerMap.TryGetValue(k[5..], out var p)) { Interlocked.Exchange(ref p.ManualAt, Proto.NowMs()); Dbg.Log("start", $"cleaned up from last time: the route picked for {p.Name}"); }
+        Settings.RemoveWhere(k => k.StartsWith("pick_"));
+    }
+
     /// <summary>Tells each connected device the pair's route state when it changed.</summary>
     static void ShareStates()
     {
         foreach (var p in PeerMap.Values)
         {
+            NotePick(p);
             var cc = p.Control;
             if (cc is not { Trusted: true }) continue;
             var st = $"{p.ActiveRoute}|{p.ManualRoute}|{p.LinkHow}|{p.LinkFreq}";
@@ -641,7 +681,7 @@ public static class Node
             var m = Proto.S(j, "manual");
             string? manual = m.Length > 0 ? m : null;
             if (manual != p.ManualRoute) { p.PickMine = false; p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
-            p.SentManual = manual;
+            p.SentManual = manual; NotePick(p);
         }
         if (Proto.I(j, "freq") > 0 && p.ActiveRoute == null) p.LinkFreq = Proto.I(j, "freq");
         p.SentState = $"{p.ActiveRoute}|{p.ManualRoute}|{p.LinkHow}|{p.LinkFreq}";
