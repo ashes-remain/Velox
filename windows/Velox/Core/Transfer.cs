@@ -276,6 +276,9 @@ public static class Sender
         if (ActiveOut.TryGetValue(xfer, out var ev)) Interlocked.Exchange(ref ev.Confirmed, done);
     }
 
+    /// <summary>Offered, and no answer yet (v0.2.4): told to the other device when it asks whether the file still comes.</summary>
+    static readonly ConcurrentDictionary<string, byte> Offering = new();
+    public static string State(string xfer) => Offering.ContainsKey(xfer) ? "offering" : ActiveOut.ContainsKey(xfer) ? "sending" : "waiting";
     public static bool IsBusy(string xfer) => ActiveOut.ContainsKey(xfer) || Jobs.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
     /// <summary>Connects by itself when the phone is only nearby over Bluetooth (hotspot first, per your rule).</summary>
@@ -351,7 +354,7 @@ public static class Sender
         }
         var offer = Proto.Obj(("t", "offer"), ("xfer", xfer), ("files", arr), ("streams", streams), ("chunk", chunk), ("resume", job.ResumeChunk > 0), ("title", ev.Title));
 
-        JsonObject reply;
+        JsonObject reply; int silent = 0;
         while (true)
         {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
@@ -371,8 +374,10 @@ public static class Sender
             if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;
+            Offering[xfer] = 0;
             Node.Send(p, (JsonObject)offer.DeepClone());
             reply = Node.Await(xfer, tcs, 30_000) ?? Proto.Obj(("t", "timeout"));
+            Offering.TryRemove(xfer, out _);
             if (ev.Finished) { p.OfferOutstanding = false; return; }
             var t = Proto.S(reply, "t");
             if (t == "accept") break;
@@ -389,7 +394,18 @@ public static class Sender
             }
             // The card says why it's waiting (v0.2.0).
             if (t == "wait") { var why = Proto.S(reply, "why"); ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer"); Thread.Sleep(2000); continue; }
-            if (t == "timeout") { ev.Status = "Waiting for the link…"; Thread.Sleep(2000); continue; }
+            if (t == "timeout")
+            {
+                ev.Status = "Waiting for the link…"; Thread.Sleep(2000);
+                // Offered twice into silence although the link stands (v0.2.4): the link is made new, once.
+                if (++silent == 2 && p.Control != null)
+                {
+                    Dbg.Log("xfer", $"{p.Name} didn't answer two offers for {ev.Title}: starting again from the router");
+                    if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.Control?.Close();
+                    RouteSwitch.Home(p, "after two silent offers");
+                }
+                continue;
+            }
             p.OfferOutstanding = false;
             Fail(ev, Proto.S(reply, "reason", "Declined"));
             return;
@@ -650,6 +666,8 @@ public sealed class Incoming
     /// <summary>1 once data arrived: the clock starts at the first byte, not at the offer (route setup isn't transfer time).</summary>
     public int GotData;
     public long SetupMs;
+    /// <summary>The connections this try runs over: closed with it, so none of them writes into the next one (v0.2.4).</summary>
+    public readonly ConcurrentDictionary<Conn, byte> Conns = new();
 }
 
 public static class Receiver
@@ -696,6 +714,7 @@ public static class Receiver
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
+        foreach (var c in inc.Conns.Keys) try { c.Dispose(); } catch { }
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
@@ -740,7 +759,10 @@ public static class Receiver
     public static void OnOffer(Peer p, ControlConn cc, JsonObject j)
     {
         var xfer = Proto.S(j, "xfer");
-        if (Active.ContainsKey(xfer)) return;
+        // Offered again (v0.2.4): the sender has given up on the try this PC still waits for (its "link broke" got lost).
+        // What's here is kept, and this offer is the one that counts. Before, both waited for each other for ever.
+        bool again = Active.TryGetValue(xfer, out var oldTry);
+        if (again) Hold(oldTry!, $"{p.Name} offers it again");
         if (Node.ActiveBulk > 0 || (p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
             var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
@@ -756,7 +778,8 @@ public static class Receiver
             string? firstName = null;
             var names = ((JsonArray)j["files"]!).Select(n => n!.AsObject()).Where(o => !Proto.B(o, "dir")).Select(o => Proto.S(o, "path").Replace('\\', '/')).ToList();
             // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
-            var rec = Proto.B(j, "resume") ? Resume.InRecord(xfer) : null;
+            var rec = Proto.B(j, "resume") || again ? Resume.InRecord(xfer) : null;
+            if (rec != null && !Proto.B(j, "resume") && Proto.I(rec, "chunk", 0) != Proto.I(j, "chunk", -1)) rec = null;
             var haveJ = new JsonObject();
             if (rec != null)
             {
@@ -885,6 +908,8 @@ public static class Receiver
     public static void HandleData(Conn c, JsonObject pre)
     {
         if (!Active.TryGetValue(Proto.S(pre, "xfer"), out var inc)) { c.Dispose(); return; }
+        inc.Conns[c] = 0;
+        if (Volatile.Read(ref inc.Finished) == 1) { c.Dispose(); return; }
         var buf = new byte[Math.Max(inc.Chunk, 1 << 20)];
         var hdr = new byte[20];
         // The route actually used (a switch can happen after the offer).
@@ -1024,6 +1049,7 @@ public static class Receiver
                 bool asked = Node.Send(p, Proto.Obj(("t", "xfer_alive"), ("xfer", inc.Xfer)));
                 var a = asked ? Node.Await("alive:" + inc.Xfer, t, 6000) : null;
                 if (!asked) Node.Pending.TryRemove("alive:" + inc.Xfer, out _);
+                if (a != null && Proto.S(a, "state") == "offering") { Hold(inc, $"{p.Name} is offering it again"); return; }
                 if (a != null && Proto.B(a, "alive")) { Dbg.Log("xfer", $"{p.Name} still has it: waiting on"); since = Proto.NowMs(); continue; }
                 if (a == null) { Hold(inc, $"{p.Name} didn't answer"); return; }
                 Dbg.Log("xfer", $"{p.Name} {(a == null ? "didn't answer" : "no longer has it")}: stopping (the record stays to continue later)");

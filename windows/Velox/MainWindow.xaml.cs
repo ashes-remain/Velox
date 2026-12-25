@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         Firewall.Changed += () => Dispatcher.BeginInvoke(ShowFirewall);
         ShowFirewall();
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
-        Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } });
+        Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } Wlan.Guard(); });
         PeerList.ItemsSource = Node.Peers;
         PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));

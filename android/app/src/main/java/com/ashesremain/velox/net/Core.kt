@@ -183,6 +183,8 @@ class Peer(val id: String) {
     val addrs = ConcurrentHashMap<String, String>()
     val seen = ConcurrentHashMap<String, Long>()
     @Volatile var lastSeen = 0L
+    /** When the two last were connected over a router (v0.2.4): that's home for this pair. */
+    @Volatile var sharedAt = 0L
     @Volatile var control: ControlConn? = null
     @Volatile var offerOutstanding = false
     @Volatile var dialing = false
@@ -392,8 +394,12 @@ object Core {
             }, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         } catch (_: Exception) {}
         thread(name = "velox-server", isDaemon = true) { serverLoop() }
-        thread(name = "velox-disc-rx", isDaemon = true) { discoveryRx() }
-        thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
+        // A clean start (v0.2.4): what an earlier Velox left open is closed before any device is looked for.
+        thread(name = "velox-clean-start", isDaemon = true) {
+            try { Routes.cleanStart() } catch (e: Throwable) { Dbg.log("start", "cleaning up: $e") }
+            thread(name = "velox-disc-rx", isDaemon = true) { discoveryRx() }
+            thread(name = "velox-disc-tx", isDaemon = true) { discoveryTx() }
+        }
         thread(name = "velox-tick", isDaemon = true) {
             var n = 0
             while (true) {
@@ -657,7 +663,9 @@ object Core {
             if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && j.optString("plat") == "android"
                 && !Routes.hosting && !Routes.joinedP2p) {
                 Proto.learn(ip, "direct")
-                p.routeIp = ip; p.routeFactory = null; p.activeRoute = "direct"; p.linkHow = "external"
+                // Joined as ordinary Wi-Fi, it needs that network's own sockets: without them Android sends everything
+                // out over mobile data (seen 25 Dec).
+                p.routeIp = ip; p.routeFactory = Routes.factoryOf(mine); p.activeRoute = "direct"; p.linkHow = "external"
                 p.add(InfoEvent("Found an open Wi-Fi Direct link with ${p.name}; using it"))
                 publish()
             }
@@ -672,6 +680,7 @@ object Core {
     }
 
     fun dial(p: Peer, ip: String) {
+        if (Routes.isMine(ip)) { Dbg.log("net", "$ip is this phone's own address: not calling ${p.name} there"); if (p.routeIp == ip) { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }; return }
         p.dialing = true
         thread(isDaemon = true) {
             try {
@@ -766,6 +775,8 @@ object Core {
     fun onControl(cc: ControlConn, j: JSONObject) {
         val t = j.optString("t")
         if (t == "hello") {
+            // This phone, talking to itself over an address that's its own (v0.2.4).
+            if (j.optString("id") == myId) { Dbg.log("net", "that was this phone itself (${cc.remoteIp}): closed"); cc.close(); return }
             val p = peerFor(j.getString("id"))
             p.name = j.optString("name", p.name)
             p.plat = j.optString("plat", p.plat)
@@ -799,7 +810,7 @@ object Core {
                 }
                 p.control = cc
                 if (old != null && old !== cc) old.close()
-                cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it }
+                cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it; if (Proto.routeOf(it) == "router") p.sharedAt = now() }
                 p.lastSeen = now()
                 publish()
                 History.changed(p)
@@ -841,7 +852,7 @@ object Core {
             "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"))
             "test_end" -> if (firstTime(j)) SpeedState.remoteEnded(p)
             "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip() }
-            "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer)))
+            "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer), "state" to Sender.state(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name, j.optBoolean("again"))
             "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }

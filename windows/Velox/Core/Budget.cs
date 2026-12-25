@@ -31,6 +31,8 @@ public static class Budget
 
     public static bool Stopped => R?.Stopped == true;
     public static bool Active => R != null;
+    /// <summary>Any setup or test at all is running (a forgotten one stops counting 30 s after its end).</summary>
+    public static bool AnyActive => Runs.Keys.Any(r => !r.Done && !r.Stopped && Proto.NowMs() < Interlocked.Read(ref r.End) + 30_000);
 
     public static void Start(long ms) { var r = new RunState(Proto.NowMs() + ms); Cur.Value = r; Runs[r] = 0; }
     public static void Finish() { if (Cur.Value is { } r) { r.Done = true; r.Cleanups.Clear(); Runs.TryRemove(r, out _); } Cur.Value = null; }

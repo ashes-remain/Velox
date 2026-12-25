@@ -559,6 +559,8 @@ public sealed class Peer : Notify
     public long LastSeen;
     /// <summary>When the control connection was last lost (or the peer first seen).</summary>
     public long LostAt = Proto.NowMs();
+    /// <summary>When the two last were connected over a router (v0.2.4): that's home for this pair.</summary>
+    public long SharedAt;
     public volatile BeaconSeen? Bt;
     public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
     public volatile ControlConn? Control;

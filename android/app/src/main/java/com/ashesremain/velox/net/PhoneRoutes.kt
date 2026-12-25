@@ -130,12 +130,7 @@ object PhoneSwitch {
         return theirs.takeIf { t -> mine.any { Proto.net(it) == Proto.net(t) } }
     }
 
-    private fun ownRouterIps(): List<String> = try {
-        java.net.NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback && !it.name.startsWith("rmnet") && !it.name.startsWith("ccmni") && !it.name.startsWith("p2p") }
-            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>()
-            .mapNotNull { it.hostAddress }.filter { Proto.routeOf(it) == "router" }
-    } catch (_: Exception) { emptyList() }
+    private fun ownRouterIps(): List<String> = Home.addresses()
 
     /**
      * Both phones really are on the same router: decided from the router itself (their address on our router's
@@ -277,7 +272,9 @@ object PhoneSwitch {
         busy()
         try {
             if (p.activeRoute == "direct" && only == null) { if (Core.reachable(p)) return true; p.routeIp = null; p.activeRoute = null }
+            // Every change of route goes home first (v0.2.4): the old link closes, both are back on the router, then the new one.
             if (p.activeRoute != null) deactivate(p, say = false)
+            Home.await(); Home.both(p, "before Wi-Fi Direct")
             if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("Wi-Fi Direct between phones needs Android 10 or newer")
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // v0.2.0: any working connection can set it up (not only "both on the same Wi-Fi").
@@ -339,12 +336,13 @@ object PhoneSwitch {
     /** The group we joined as ordinary Wi-Fi (the second way), while it carries a Wi-Fi Direct route. */
     @Volatile private var groupWifi: Pair<Peer, Routes.Joined>? = null
     private fun leaveGroupWifi() { val g = groupWifi; groupWifi = null; g?.second?.leave?.invoke() }
+    fun dropGroupWifi() = leaveGroupWifi()
 
     /** Android dropped a network Velox joined. */
     fun groupLost(n: android.net.Network) {
         val (p, jn) = groupWifi ?: return
         if (jn.network != n) return
-        groupWifi = null
+        groupWifi = null; jn.leave()
         if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.lostAt = 0; p.add(InfoEvent("The Wi-Fi Direct link ended")); Core.publish() }
     }
 
@@ -462,7 +460,7 @@ object PhoneSwitch {
 
     /** The other phone closed its group (or left ours): out of it on this side too, however we were in it. */
     fun onGroupEnd(p: Peer) {
-        if (Routes.joinedP2p || groupWifi?.first === p) deactivateQuietly(p) else Routes.removeP2p()
+        if (Routes.joinedP2p || groupWifi?.first === p) deactivateQuietly(p) else { if (p.linkHow == "us_group") Thread.sleep(900); Routes.removeP2p() }
         if (Proto.routeOf(p.routeIp) == "direct") { p.routeIp = null; p.routeFactory = null }
         if (p.activeRoute == "direct") p.activeRoute = null
         Core.publish()
@@ -497,6 +495,7 @@ object PhoneSwitch {
         try {
             if (p.activeRoute == "hotspot" && onlyHost == null) { if (Core.reachable(p)) return true; PhoneHotspot.end(p) }
             if (p.activeRoute != null) deactivate(p, say = false)
+            Home.await(); Home.both(p, "before the hotspot")
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // Any working connection can set it up (v0.2.0); the router is only needed when there's no other.
             // After a leg that changed networks the phones need a while to find each other again: 20 s (v0.2.3; was 6).
@@ -585,6 +584,8 @@ object PhoneSwitch {
                     Core.publish(); return
                 }
                 val sent = Core.sendAny(p, Proto.obj("t" to "p2p_end"))
+                // The one who joined leaves first, then the host closes (v0.2.4): a phone whose network is pulled away finds home badly.
+                if (sent && p.linkHow == "us_group") Thread.sleep(900)
                 if (groupWifi != null) leaveGroupWifi()
                 if (Routes.joinedP2p) Routes.leaveP2p() else if (Routes.hosting) Routes.removeP2p()
                 if (!sent && p.btNearby) thread(isDaemon = true) { Beacon.endPhoneGroup(p) }
@@ -632,12 +633,16 @@ object PhoneSwitch {
         thread(isDaemon = true, name = "route-watch") {
             try {
                 var n = 0; var misses = 0
+                var bytes = -1L; var movedAt = now()
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
-                    if (Core.activeBulk.get() > 0 || p.queue.isNotEmpty() || SpeedState.running.value) { busy(); KeepAlive.touch(p); misses = 0; continue }
+                    val files = Mover.liveWith(p)
+                    val sum = files.sumOf { it.done.get() }
+                    if (sum != bytes) { bytes = sum; movedAt = now() }
+                    if (files.isNotEmpty()) KeepAlive.touch(p)          // a file on its way, or waiting to go on, holds the link
+                    if (SpeedState.running.value || (Core.activeBulk.get() > 0 || p.queue.isNotEmpty()) && now() - movedAt < 30_000) { busy(); KeepAlive.touch(p); misses = 0; continue }
                     // Closed 5 min after the last file or message (v0.2.3: one rule for every link).
                     if (KeepAlive.check(p) { deactivate(p, say = false) }) break
-                    if (p.manualRoute != null) { misses = 0; continue }
                     // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
                     // Every 10 s it's checked: if it really died, both phones go back to the router together.
                     if (++n % 10 != 0) continue
@@ -771,7 +776,7 @@ object PhoneSwitch {
             "router" -> {
                 // Never refused (v0.2.3): the pick is kept, whatever fast link there is closes, and both fall back on their own Wi-Fi.
                 p.manualRoute = "router"; Core.publish()
-                if (p.activeRoute != null) Mover.around(p, "the router") { deactivate(p, say = false) }
+                if (p.activeRoute != null) Mover.around(p, "the router") { deactivate(p, say = false); Home.await(); Home.both(p, "Router picked") }
                 p.add(InfoEvent(if (viaRouter(p) || Core.awaitControl(p, 5_000)) "Route: Router (chosen)" else "Route: Router (chosen). It's used as soon as both phones are on the same Wi-Fi"))
             }
             "direct", "hotspot" -> {
@@ -1297,9 +1302,10 @@ object PhoneHotspot {
 
     /** Closes the hotspot link with [p] (either role). */
     fun end(p: Peer, tell: Boolean = true) {
-        if (tell) Core.sendAny(p, Proto.obj("t" to "lohs_end"))
+        val sent = tell && Core.sendAny(p, Proto.obj("t" to "lohs_end"))
         if (joined != null) leaveJoined(p)
-        if (hosting || hostingGroup) stopHosting()
+        // The other phone leaves first, then this one closes its hotspot (v0.2.4).
+        if (hosting || hostingGroup) { if (sent || !tell) Thread.sleep(900); stopHosting() }
         if (p.activeRoute == "hotspot") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
         p.control?.let { if (Proto.routeOf(it.remoteIp) == "hotspot") it.close() }
         Proto.forget("hotspot")
@@ -1312,6 +1318,7 @@ object PhoneHotspot {
     fun lost() {
         val p = joinedPeer ?: return
         if (p.activeRoute == "hotspot") { p.routeIp = null; p.activeRoute = null; p.add(InfoEvent("The hotspot link ended")); Core.publish() }
-        joined = null; joinedPeer = null; p.routeFactory = null
+        val jn = joined; joined = null; joinedPeer = null; p.routeFactory = null
+        jn?.leave()     // v0.2.4: without this Android went on looking for the closed hotspot, and never went home
     }
 }

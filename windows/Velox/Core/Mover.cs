@@ -77,6 +77,10 @@ public static class Mover
     static bool Beside(Peer p, string route) => p.Plat == "windows" ? p.Cable || Lan.HasCable() : !CostsInternet(p, route);
 
     static bool Live(TransferItem ev) => !ev.Finished && !ev.Cancelled;
+    /// <summary>Files on their way with [p], or waiting to go on (v0.2.4: they hold the link; a paused one doesn't).</summary>
+    public static List<TransferItem> LiveWith(Peer p) => Ui.Get(() => p.Events.OfType<TransferItem>().Where(e => Live(e) && !(e.Paused && e.Moving.Length == 0)).ToList(), new List<TransferItem>());
+    /// <summary>What the file goes on over right now, and only what's true (v0.2.4).</summary>
+    static string Over(Peer p) => p.Control == null ? "waiting for the connection" : p.Route == "router" ? "sending over the router" : $"sending over {Proto.RouteLabel(p.Route)}";
 
     /// <summary>Called before a job's data flows.</summary>
     public static void Begin(Peer p, OutgoingJob job, long left)
@@ -166,7 +170,7 @@ public static class Mover
         }
         if (!Live(ev)) return;
         Node.AwaitControl(p, 10_000);
-        Note(p, ev, $"{label} didn't work ({why}) · sending over {(p.Route == "router" ? "the router" : Proto.RouteLabel(p.Route))}", "again:" + pick);
+        Note(p, ev, $"{label} didn't work ({why}) · {Over(p)}", "again:" + pick);
     }
 
     static void Auto(Peer p, OutgoingJob job)
@@ -202,7 +206,7 @@ public static class Mover
         Sender.Move(p, ev, label, route);
         for (long until = Proto.NowMs() + 40_000; Live(ev) && Proto.NowMs() < until && !(ev.Route == route && ev.StartMs > 0 && !ev.Paused);) Thread.Sleep(200);
         if (!Live(ev)) { Note(p, ev, ""); return; }
-        if (ev.Route != route) { Note(p, ev, prefix + $"{label} didn't carry the file · sending over the router", "again:" + route); return; }
+        if (ev.Route != route) { Note(p, ev, prefix + $"{label} didn't carry the file · {Over(p)}", "again:" + route); return; }
         for (int i = 0; i < 13; i++) { Thread.Sleep(1000); if (!Live(ev)) return; }
         double v = Pace.Avg(ev, 10_000);
         string Mb(double x) => Fmt.N(x / 8);
@@ -238,7 +242,8 @@ public static class Mover
     {
         var evs = Ui.Get(() => p.Events.OfType<TransferItem>().Where(e => Live(e) && e.StartMs > 0 && !e.Paused).ToList(), new List<TransferItem>());
         foreach (var e in evs) Sender.UserPause(p, e, true, moving: label);
-        for (long until = Proto.NowMs() + 12_000; evs.Any(e => Live(e) && !Sender.IsParked(e.Xfer) && !Receiver.IsParked(e.Xfer)) && Proto.NowMs() < until;) Thread.Sleep(200);
+        // A file that hasn't moved for 10 s can't stop cleanly: nothing to wait for (v0.2.4).
+        for (long until = Proto.NowMs() + (evs.Count > 0 && evs.All(e => Pace.Avg(e, 10_000) <= 0) ? 1_500 : 12_000); evs.Any(e => Live(e) && !Sender.IsParked(e.Xfer) && !Receiver.IsParked(e.Xfer)) && Proto.NowMs() < until;) Thread.Sleep(200);
         try { change(); }
         finally
         {
@@ -280,7 +285,7 @@ public static class Mover
         var label = Proto.RouteLabel(route); double before = Pace.Avg(ev, 10_000); bool ok = false;
         Note(p, ev, $"Moving to {label}…");
         Around(p, label, () => ok = Setup(p, route, false, ev));
-        if (!ok) { Note(p, ev, $"{label} didn't work ({Why()}) · sending over the router", "again:" + route); return; }
+        if (!ok) { Note(p, ev, $"{label} didn't work ({Why()}) · {Over(p)}", "again:" + route); return; }
         for (int i = 0; i < 14; i++) { Thread.Sleep(1000); if (!Live(ev)) return; }
         Note(p, ev, $"Moved to {label} · {Fmt.N(before / 8)} → {Fmt.N(Pace.Avg(ev, 10_000) / 8)} MB/s", "back");
     }

@@ -73,6 +73,14 @@ object Mover {
     fun costsInternet(p: Peer, route: String): Boolean = if (p.plat == "windows") route == "direct" && !p.cable else false
 
     private fun live(ev: TransferEvent) = !ev.finished && !ev.cancelled
+    /** Files on their way with [p], or waiting to go on (v0.2.4: they hold the link; a paused one doesn't). */
+    fun liveWith(p: Peer) = p.events.value.filterIsInstance<TransferEvent>().filter { live(it) && !(it.paused && it.moving.isEmpty()) }
+    /** What the file goes on over right now, and only what's true (v0.2.4). */
+    private fun over(p: Peer) = when {
+        p.control == null -> "waiting for the connection"
+        p.route == "router" -> "sending over the router"
+        else -> "sending over ${Proto.routeLabel(p.route)}"
+    }
 
     /**
      * Called before a job's data flows. True: go ahead with what there is (a fast link is up, or the router carries it
@@ -162,7 +170,7 @@ object Mover {
         }
         if (!live(ev)) return
         Core.awaitControl(p, 10_000)
-        note(p, ev, "$label didn't work ($reason) · sending over ${if (p.route == "router") "the router" else Proto.routeLabel(p.route)}", "again:$pick")
+        note(p, ev, "$label didn't work ($reason) · ${over(p)}", "again:$pick")
     }
 
     /** Auto: over the router first; a faster link next to it when that's worth it, costs nobody the internet and needs no tap. */
@@ -201,7 +209,7 @@ object Mover {
         val until = now() + 40_000
         while (live(ev) && now() < until && !(ev.route == route && ev.startMs > 0 && !ev.paused)) Thread.sleep(200)
         if (!live(ev)) { note(p, ev, ""); return }
-        if (ev.route != route) { note(p, ev, prefix + "$label didn't carry the file · sending over the router", "again:$route"); return }
+        if (ev.route != route) { note(p, ev, prefix + "$label didn't carry the file · ${over(p)}", "again:$route"); return }
         for (i in 0 until 13) { Thread.sleep(1000); if (!live(ev)) return }
         val v = Pace.avg(ev, 10_000)
         fun mb(x: Double) = SpeedState.fmt(x / 8)
@@ -233,7 +241,8 @@ object Mover {
     fun around(p: Peer, label: String, change: () -> Unit) {
         val evs = p.events.value.filterIsInstance<TransferEvent>().filter { live(it) && it.startMs > 0 && !it.paused }
         for (e in evs) Sender.userPause(p, e, true, moving = label)
-        val until = now() + 12_000
+        // A file that hasn't moved for 10 s can't stop cleanly: nothing to wait for (v0.2.4).
+        val until = now() + if (evs.isNotEmpty() && evs.all { Pace.avg(it, 10_000) <= 0.0 }) 1_500 else 12_000
         while (evs.any { live(it) && !Sender.isParked(it.xfer) && !Receiver.isParked(it.xfer) } && now() < until) Thread.sleep(200)
         try { change() } finally {
             Core.awaitControl(p, 20_000)
@@ -265,7 +274,7 @@ object Mover {
             var ok = false
             note(p, ev, "Moving to $label…")
             around(p, label) { ok = setup(p, route, quiet = false, ev) }
-            if (!ok) { note(p, ev, "$label didn't work (${PhoneSwitch.lastFail.ifEmpty { "it didn't come up" }}) · sending over the router", "again:$route"); return }
+            if (!ok) { note(p, ev, "$label didn't work (${PhoneSwitch.lastFail.ifEmpty { "it didn't come up" }}) · ${over(p)}", "again:$route"); return }
             for (i in 0 until 14) { Thread.sleep(1000); if (!live(ev)) return }
             note(p, ev, "Moved to $label · ${SpeedState.fmt(before / 8)} → ${SpeedState.fmt(Pace.avg(ev, 10_000) / 8)} MB/s", "back")
         } finally { busy -= ev.xfer }

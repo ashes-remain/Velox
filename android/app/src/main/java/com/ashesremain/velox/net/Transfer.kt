@@ -93,6 +93,9 @@ class SaveError(msg: String) : Exception(msg)
 // ============================== SENDING ==============================
 object Sender {
     private val active = ConcurrentHashMap<String, TransferEvent>()
+    /** Offered, and no answer yet (v0.2.4): the other device is told so when it asks whether the file still comes. */
+    private val offering = ConcurrentHashMap.newKeySet<String>()
+    fun state(xfer: String) = if (xfer in offering) "offering" else if (active.containsKey(xfer)) "sending" else "waiting"
     private val jobs = ConcurrentHashMap<String, Pair<Peer, OutgoingJob>>()
     /**
      * Paused jobs. Pausing stops the data streams cleanly (nothing idles, nothing can time out), keeps the resume
@@ -216,6 +219,9 @@ object Sender {
 
     /** Connects on its own when the device is only nearby over Bluetooth (PC: hotspot first; phone: Wi-Fi Direct). */
     fun autoConnect(p: Peer) {
+        // Home first (v0.2.4): a phone on its way back to the router isn't pulled onto another link.
+        Home.await()
+        if (Home.expected(p) && Home.both(p, "before a new link over Bluetooth")) return
         if (p.control != null || !p.btNearby) return
         if (p.plat == "windows") Beacon.connectToPc(p, 0) else PhoneSwitch.activate(p)
     }
@@ -278,6 +284,7 @@ object Sender {
         // Offer / wait loop
         var reply: JSONObject
         var radiosAsked = false
+        var silent = 0
         while (true) {
             // Not connected: wait (until cancelled), connecting over Bluetooth by ourselves when we can.
             var tried = false
@@ -300,8 +307,9 @@ object Sender {
             val f = CompletableFuture<JSONObject>()
             Core.pending[xfer] = f
             p.offerOutstanding = true
+            offering += xfer
             Core.send(p, offer)
-            reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") }
+            reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") } finally { offering -= xfer }
             Core.pending.remove(xfer)
             if (ev.finished) { p.offerOutstanding = false; return }
             when (reply.optString("t")) {
@@ -317,7 +325,17 @@ object Sender {
                 }
                 // The sender's card says why it's waiting.
                 "wait" -> { ev.status = "Waiting: ${reply.optString("why").ifEmpty { "${p.name} is busy with another transfer" }}"; Thread.sleep(2000) }
-                "timeout" -> { ev.status = "Waiting for the link…"; Thread.sleep(2000) }
+                "timeout" -> {
+                    ev.status = "Waiting for the link…"; Thread.sleep(2000)
+                    // Offered twice into silence although the link stands (v0.2.4): the link is made new, once.
+                    if (++silent == 2 && p.control != null) {
+                        Dbg.log("xfer", "${p.name} didn't answer two offers for ${ev.title}: starting again from the router")
+                        if (p.activeRoute != null && p.plat == "android") PhoneSwitch.deactivate(p, say = false)
+                        else if (p.activeRoute != null) Core.sendAny(p, Proto.obj("t" to "route_close"))
+                        else p.control?.close()
+                        Home.both(p, "after two silent offers")
+                    }
+                }
                 else -> { p.offerOutstanding = false; fail(ev, reply.optString("reason", "Declined")); return }
             }
         }
@@ -567,6 +585,8 @@ class Incoming(
     val datesFailed = AtomicInteger(0)
     val pendingFiles = AtomicInteger(files.values.count { it.size > 0 })
     val scan = ConcurrentLinkedQueue<String>()
+    /** The connections this attempt runs over: closed with it, so none of them writes into the next one (v0.2.4). */
+    val conns: MutableSet<Proto.Conn> = ConcurrentHashMap.newKeySet()
     /** The clock starts at the first byte, not at the offer (setting up a route isn't transfer time). */
     val gotData = AtomicBoolean(false)
     @Volatile var setupMs = 0L
@@ -606,6 +626,7 @@ object Receiver {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
+        for (c in inc.conns) try { c.close() } catch (_: Exception) {}
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
@@ -642,7 +663,9 @@ object Receiver {
 
     fun onOffer(p: Peer, cc: ControlConn, j: JSONObject) {
         val xfer = j.getString("xfer")
-        incoming[xfer]?.let { return }
+        // Offered again (v0.2.4): the sender has given up on the try this device still waits for (its "link broke" got
+        // lost). What's here is kept, and this offer is the one that counts. Before, both waited for each other for ever.
+        val again = incoming[xfer]?.also { hold(it, "${p.name} offers it again") } != null
         // Swiped away while something ran: it finishes that and quits; nothing new comes in (v0.2.2).
         if (Core.closing) { cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Velox on ${Core.myName} is closing")); return }
         Quiet.touch()
@@ -661,7 +684,7 @@ object Receiver {
             var total = 0L
             var count = 0
             // Continuing an interrupted transfer: reuse the kept half-files and say which pieces are here.
-            val rec = if (j.optBoolean("resume")) Resume.inRecord(xfer) else null
+            val rec = if (j.optBoolean("resume") || again) Resume.inRecord(xfer)?.takeIf { j.optBoolean("resume") || it.optInt("chunk") == j.optInt("chunk") } else null
             val haveJ = JSONObject()
             if (rec != null) {
                 val chunk = rec.optInt("chunk", 8 shl 20).toLong()
@@ -787,6 +810,7 @@ object Receiver {
                 val asked = Core.send(p, Proto.obj("t" to "xfer_alive", "xfer" to inc.xfer))
                 val a = if (asked) try { f.get(6, TimeUnit.SECONDS) } catch (_: Exception) { null } else null
                 Core.pending.remove("alive:${inc.xfer}")
+                if (a?.optString("state") == "offering") { hold(inc, "${p.name} is offering it again"); return }
                 if (a?.optBoolean("alive") == true) { Dbg.log("xfer", "${p.name} still has it: waiting on"); since = now(); continue }
                 if (a == null) { hold(inc, "${p.name} didn't answer"); return }
                 Dbg.log("xfer", "${p.name} ${if (a == null) "didn't answer" else "no longer has it"}: stopping (the record stays to continue later)")
@@ -808,6 +832,8 @@ object Receiver {
         val inc = incoming[pre.optString("xfer")] ?: run { c.close(); return }
         // The route actually used (a switch can happen after the offer): the pair's shared state first.
         c.socket.inetAddress?.hostAddress?.let { inc.ev.route = if (it == inc.peer.routeIp) inc.peer.route else Routes.realRoute(Proto.routeOf(it), inc.peer.plat) }
+        inc.conns += c
+        if (inc.finished.get()) { c.close(); return }
         val buf = ByteArray(maxOf(inc.chunk, 1 shl 20))
         val crc = CRC32()
         try {
@@ -830,6 +856,7 @@ object Receiver {
                 val t1 = System.nanoTime()
                 crc.reset(); crc.update(buf, 0, len)
                 if (crc.value != sum) throw IllegalStateException("checksum mismatch")
+                if (inc.finished.get()) throw java.io.IOException("this try is over")
                 val f = inc.files[idx.toInt()] ?: throw IllegalStateException("unknown file $idx")
                 val ch = f.raf!!.channel
                 // Written in 256 KB slices, for the same reason as reading (the hidden copy stays small).

@@ -618,6 +618,7 @@ public static class Node
         var t = Proto.S(j, "t");
         if (t == "hello")
         {
+            if (Proto.S(j, "id") == MyId) { Dbg.Log("pc", $"that was this PC itself ({cc.C.RemoteIp}): closed"); cc.Close(); return; }
             var p0 = PeerFor(Proto.S(j, "id"));
             p0.Name = Proto.S(j, "name", p0.Name);
             p0.Plat = Proto.S(j, "plat", p0.Plat);
@@ -655,7 +656,7 @@ public static class Node
                 p0.Control = cc;
                 if (old != null && !ReferenceEquals(old, cc)) old.Close();
                 var rip = cc.C.RemoteIp;
-                if (rip.Length > 0) p0.Addrs[Proto.RouteOf(rip)] = rip;
+                if (rip.Length > 0) { p0.Addrs[Proto.RouteOf(rip)] = rip; if (Proto.RouteOf(rip) == "router") Interlocked.Exchange(ref p0.SharedAt, Proto.NowMs()); }
                 // Back on this PC's hotspot, maybe with another address (it moved its Wi-Fi onto it): send there.
                 if (p0.ActiveRoute == "hotspot" && rip.StartsWith("192.168.137.")) p0.RouteIp = rip;
                 // Now connected: send waiting messages and offer to continue interrupted transfers.
@@ -711,7 +712,7 @@ public static class Node
             case "pchs_left": Bg(() => PcPc.OnLeft(p), "pchs-left"); break;
             case "pchs_host": Bg(() => PcPc.OnHost(p, j), "pchs-host"); break;
             case "pchs_hosted": Complete("pchh:" + p.Id); break;
-            case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))))); break;
+            case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))), ("state", Sender.State(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;
             case "xfer_note":

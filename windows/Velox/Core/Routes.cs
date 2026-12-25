@@ -216,6 +216,7 @@ public static class Wlan
     public static bool Join(string ssid, string pass)
     {
         var prof = ProfileName(ssid);
+        if (Current() is { } was && !IsGroupProfile(was.Profile)) _away = true;
         Owned.Add(prof, ssid);
         var xml = ProfileXml(prof, ssid, pass);
         var why = "";
@@ -340,6 +341,70 @@ public static class Wlan
         return asked;
     }
 
+    /// <summary>What the Wi-Fi card is doing: 1 connected, 4 nothing, 5-8 connecting (-1: unknown).</summary>
+    static int CardState() => WithWlan((h, ifs) =>
+    {
+        var g = ifs[0]; IntPtr d = IntPtr.Zero;
+        try { return WlanQueryInterface(h, ref g, 6, IntPtr.Zero, out _, out d, IntPtr.Zero) == 0 ? Marshal.ReadInt32(d) : -1; }
+        finally { if (d != IntPtr.Zero) WlanFreeMemory(d); }
+    }, -1);
+
+    /// <summary>Velox took this PC off its Wi-Fi (it joined a phone's group or another PC's hotspot) and hasn't brought it back.</summary>
+    static volatile bool _away;
+
+    /// <summary>
+    /// Back on the home Wi-Fi, and checked (v0.2.4). Windows is asked again after 2.5 s only if its card is doing nothing:
+    /// the first request sometimes has no effect at all, and waiting 10 s for it cost 12.7 s (24 Dec).
+    /// </summary>
+    public static bool GoHome(string? profile = null)
+    {
+        var home = !string.IsNullOrEmpty(profile) && !IsGroupProfile(profile) ? profile : Settings.Get("home_wifi");
+        if (string.IsNullOrEmpty(home)) { _away = false; return false; }
+        long t0 = Proto.NowMs(), asked = 0; int n = 0;
+        while (Proto.NowMs() - t0 < 30_000)
+        {
+            if (Current()?.Profile == home)
+            {
+                Lan.Clear(); _away = false;
+                Dbg.Log("home", $"back on {home} after {(Proto.NowMs() - t0) / 1000.0:0.0} s{(n > 1 ? $" (asked {n} times)" : "")}");
+                return true;
+            }
+            int st = CardState();
+            if (n == 0 || Proto.NowMs() - asked > (st is 4 or -1 ? 2_500 : 10_000))
+            {
+                if (n > 0) Dbg.Log("home", $"Windows isn't on {home} yet (card state {st}): asking again");
+                Reconnect(home); asked = Proto.NowMs(); n++;
+            }
+            Thread.Sleep(250);
+        }
+        Dbg.Log("home", $"still not on {home} after 30 s");
+        return false;
+    }
+
+    /// <summary>
+    /// The net underneath (v0.2.4): Velox took this PC off its Wi-Fi, no link is open or being made for 10 s, and it's on
+    /// nothing at all: it goes home, whatever went wrong before.
+    /// </summary>
+    public static void Guard() => Node.Bg(() =>
+    {
+        int idle = 0;
+        while (true)
+        {
+            Thread.Sleep(1000);
+            try
+            {
+                if (!_away || Hotspot.RadioOff() || Race.Running || Budget.AnyActive || Node.AllPeers().Any(p => p.ActiveRoute != null)) { idle = 0; continue; }
+                if (Current() is { } c && !IsGroupProfile(c.Profile)) { _away = false; idle = 0; continue; }
+                if (++idle < 10) continue;
+                idle = 0;
+                Dbg.Log("home", "this PC is on no network and no link is open: going home");
+                foreach (var (prof, _) in Owned.All()) if (DeleteProfile(prof)) Owned.Remove(prof);
+                GoHome();
+            }
+            catch (Exception e) { Dbg.Log("home", e.Message); }
+        }
+    }, "home-guard");
+
     public static void Leave(string ssid, string? restoreProfile) => Leave(ssid, restoreProfile, true);
 
     public static void Leave(string ssid, string? restoreProfile, bool rejoin)
@@ -350,18 +415,8 @@ public static class Wlan
         Lan.Clear();
         var home = !string.IsNullOrEmpty(restoreProfile) && !IsGroupProfile(restoreProfile) ? restoreProfile : Lan.HasCable() ? "" : Settings.Get("home_wifi");
         if (string.IsNullOrEmpty(home)) return;
-        // Reconnect, check, and try again if Windows didn't go back by itself.
-        for (int attempt = 0; attempt < 3; attempt++)
-        {
-            Reconnect(home);
-            var end = Proto.NowMs() + 10_000;
-            while (Proto.NowMs() < end)
-            {
-                if (Current()?.Profile == home) { Lan.Clear(); Node.Say($"Back on {home}"); return; }
-                Thread.Sleep(300);
-            }
-        }
-        Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
+        if (GoHome(home)) Node.Say($"Back on {home}");
+        else Node.Say($"Could not reconnect to {home}; Windows may reconnect by itself.");
     }
 
     /// <summary>
@@ -2034,7 +2089,9 @@ public static class RouteSwitch
             lock (Lock)
             {
                 if (p.ActiveRoute == route) return true;
-                if (p.ActiveRoute != null) Deactivate(p, rejoinHome: false, quiet: true);
+                // Every change of route goes home first (v0.2.4): the old link closes, both are back on the router, then the new
+                // one. Without that this PC once stood there with no network and no phone to talk to (25 Dec).
+                if (p.ActiveRoute != null) { Step = "going back to the router first"; Deactivate(p, rejoinHome: true, quiet: true); Home(p, $"before {Race.Label(route)}"); }
                 // Right after a drop the connection over the cable or router is often a few seconds from coming back.
                 if (p.Control == null && (HasRouter(p) || Lan.HasCable())) { Step = "waiting for the connection to the phone"; Node.AwaitControl(p, Budget.Cap(3000)); }
                 if (p.Control != null)
@@ -2052,6 +2109,29 @@ public static class RouteSwitch
     static volatile bool _quiet;
 
     public static bool HasRouterNow(Peer p) => HasRouter(p);
+
+    /// <summary>
+    /// Both home (v0.2.4): the phone is reached over the router again. True at once when it already is; false after
+    /// [ms], or at once when the two haven't shared a router lately. Checked, never assumed.
+    /// </summary>
+    public static bool Home(Peer p, string why, int ms = 10_000)
+    {
+        bool Via() => p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "router";
+        if (Via()) return true;
+        if (!p.Addrs.TryGetValue("router", out var rip) || Proto.NowMs() - Math.Max(Interlocked.Read(ref p.SharedAt), p.Seen.GetValueOrDefault("router")) > 15 * 60_000) return false;
+        long t0 = Proto.NowMs();
+        while (Proto.NowMs() - t0 < ms && !Budget.Stopped)
+        {
+            if (Via()) { Dbg.Log("home", $"both on the router again after {(Proto.NowMs() - t0) / 1000.0:0.0} s ({why})"); return true; }
+            var net = Proto.Net(rip);
+            var on = Lan.All().Any(a => a.Net == net);
+            if (!on && Proto.NowMs() - t0 > 4000 && Lan.All().Any()) break;      // this PC is on another network
+            if (on && !p.Dialing) Node.Dial(p, rip);
+            Budget.Hold(); Thread.Sleep(400); Lan.Clear();
+        }
+        Dbg.Log("home", $"{p.Name} isn't reachable over the router after {(Proto.NowMs() - t0) / 1000} s ({why})");
+        return false;
+    }
 
     /// <summary>Wi-Fi is back on: a chosen route that's waiting for it (after a Skip with no cable) carries on.</summary>
     public static void OnRadioOn()
@@ -2354,12 +2434,16 @@ public static class RouteSwitch
     /// <summary>Goes back to the router after about 15 s with nothing to send (5 min for Bluetooth links).</summary>
     static void Watch(Peer p) => Node.Bg(() =>
     {
-        int noControl = 0;
+        int noControl = 0; long bytes = -1, movedAt = Proto.NowMs();
         while (p.ActiveRoute != null)
         {
             Thread.Sleep(500);
+            var files = Mover.LiveWith(p);
+            long sum = files.Sum(e => Interlocked.Read(ref e.Done));
+            if (sum != bytes) { bytes = sum; movedAt = Proto.NowMs(); }
+            if (files.Count > 0) Touch(p);          // a file on its way, or waiting to go on, holds the link
             bool idle = Volatile.Read(ref Node.ActiveBulk) == 0 && p.Queue.Count == 0;
-            if (!idle) { Busy(p); continue; }
+            if (!idle && Proto.NowMs() - movedAt < 30_000) { Busy(p); continue; }
             // Closed 5 minutes after the last file or message. Checked every 10 s, and at once when the connection over
             // it breaks or this PC's Wi-Fi is switched off.
             if (Race.Running) continue;
@@ -2388,9 +2472,9 @@ public static class RouteSwitch
             }
             if (p.ManualRoute == was)
             {
-                // Your chosen route dropped: straight back to it (no stop on the home Wi-Fi in between), with the
-                // card from the first second. If it can't come back, the next transfer asks you.
-                Deactivate(p, rejoinHome: false, quiet: true);
+                // Your chosen route dropped: home first, then back to it, with the card from the first second. If it can't come back, the next transfer asks you.
+                Deactivate(p, rejoinHome: true, quiet: true);
+                Home(p, $"{Race.Label(was)} dropped");
                 if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting") && p.ManualRoute == was)
                     Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next file tries it again and goes over the router if it can't.");
                 return;
@@ -2434,6 +2518,8 @@ public static class RouteSwitch
                     else Node.Send(p, Proto.Obj(("t", "note"), ("text", $"Go back to your own Wi-Fi: another device is still on {Node.MyName}'s hotspot, so it stays on")));
                     if (p.Control != null && Proto.RouteOf(p.Control.C.RemoteIp) == "hotspot") p.Control.Close();
                 });
+            // Picked by hand: this PC itself has to be on it (v0.2.4).
+            if (!Lan.HasCable() && Wlan.HasWifi() && !Hotspot.RadioOff() && Wlan.Current() == null) Wlan.GoHome();
             Say(p, "Route: Router (chosen)");
             Node.Publish();
             return;
@@ -2552,7 +2638,8 @@ public static class RouteSwitch
             p.Closing = true;
             Dbg.Log("route", $"closing the {Race.Label(r)} link with {p.Name}{(rejoinHome ? "" : " (a new one follows)")}");
             Node.SendAny(p, Proto.Obj(("t", "route_down")));
-            if (rejoinHome) Thread.Sleep(500);
+            // The phone leaves first, then this PC closes (v0.2.4).
+            if (rejoinHome) Thread.Sleep(r == "hotspot" ? 1000 : 500);
             p.ActiveRoute = null; p.Closing = false; Interlocked.Exchange(ref p.HoldUntil, 0); p.RouteIp = null; p.LinkHow = ""; p.LinkFreq = 0;
             if (r == "hotspot") Hotspot.StopAsync().GetAwaiter().GetResult();
             else if (r == "direct" && _ssid != null) { Wlan.Leave(_ssid, rejoinHome && !Hotspot.RadioOff() ? _restore : null, rejoinHome && !Hotspot.RadioOff()); if (rejoinHome) Hotspot.RestoreRadio(); }

@@ -123,6 +123,9 @@ object Routes {
         try {
             if (joinedP2p) leaveP2p()
             if (PhoneHotspot.hosting) PhoneHotspot.stopHost()
+            // On another phone's group as ordinary Wi-Fi: two hosts would share 192.168.49.1 (seen: this phone called itself).
+            if (Core.peers.value.none { it.activeRoute != null }) PhoneSwitch.dropGroupWifi()
+            if (wifiNets().any { it.ip.startsWith("192.168.49.") }) { Home.await(); if (wifiNets().any { it.ip.startsWith("192.168.49.") }) { fail("${Core.myName} is on another phone's group"); return } }
             // Android needs a moment after a join or group was cancelled: straight away it answers "internal error"
             // and the group lands on another channel (149 instead of 36: the radio then hops, 3× slower).
             val since = now() - lastP2pEnd
@@ -310,6 +313,26 @@ object Routes {
             .flatMap { ni -> ni.inetAddresses.toList().filterIsInstance<java.net.Inet4Address>().mapNotNull { a -> a.hostAddress?.let { ni.name to it } } }
     } catch (_: Exception) { emptyList() }
 
+    fun isMine(ip: String) = v4s().any { it.second == ip }
+
+    /** The sockets of the Wi-Fi network that holds this phone's address [mine] (a group joined as ordinary Wi-Fi), else null. */
+    fun factoryOf(mine: String): SocketFactory? = wifiNets().firstOrNull { it.ip == mine }?.net?.socketFactory
+
+    /**
+     * At every start (v0.2.4): a Wi-Fi Direct group of Velox's own (they all start with "DIRECT-vx-") that's still open
+     * from before a crash is closed. One the user made in Android's settings stays.
+     */
+    fun cleanStart() {
+        if (Build.VERSION.SDK_INT < 29) return
+        val (m, c) = ensure()
+        val g = groupInfo(m, c) ?: return
+        val name = g.networkName ?: ""
+        if (!name.startsWith("DIRECT-vx-")) return
+        Dbg.log("start", "cleaning up from last time: Wi-Fi Direct (${if (g.isGroupOwner) "hosted here" else "joined"}, $name)")
+        p2pBusy = true
+        try { removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() }
+    }
+
     /** This phone's own Wi-Fi Direct address, if it has one (any network, not only 192.168.49.x). */
     fun p2pIp(): String? {
         val all = v4s()
@@ -460,7 +483,7 @@ object Routes {
 
     // ---------------- joining a network as ordinary Wi-Fi ----------------
     /** A network joined as ordinary Wi-Fi: sockets bound to it, and the host's address (its gateway). */
-    class Joined(val factory: SocketFactory, val network: Network? = null, val gateway: String? = null, val myIp: String? = null, val leave: () -> Unit) {
+    class Joined(val factory: SocketFactory, @Volatile var network: Network? = null, val gateway: String? = null, val myIp: String? = null, val leave: () -> Unit) {
         /** Joined next to the phone's own Wi-Fi (Android's in-memory join): the phone may still be on its router too. */
         @Volatile var inMemory = false
         /** The channel this link is on (MHz), 0 if Android doesn't say. */
@@ -709,7 +732,37 @@ object Routes {
         val got = CompletableFuture<Network>()
         @Volatile var refused = false
         @Volatile var cb: ConnectivityManager.NetworkCallback? = null
-        fun leave() { val c = cb; cb = null; if (c != null) try { (Core.ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(c) } catch (_: Exception) {} }
+        /** The network it's on now: Android sometimes swaps it for a new one to the same hotspot (v0.2.4). */
+        @Volatile var net: Network? = null
+        @Volatile var lostAt = 0L
+        @Volatile var joined: Joined? = null
+        val factory = object : SocketFactory() {
+            override fun createSocket(): java.net.Socket {
+                val until = now() + 10_000; var said = false
+                while (true) {
+                    val n = net
+                    try { return (n ?: throw java.io.IOException("not on $ssid any more")).socketFactory.createSocket() }
+                    catch (e: java.io.IOException) {
+                        if (cb == null || now() >= until) throw e
+                        if (!said) { said = true; Dbg.log("join", "$ssid: ${e.message}; waiting for the network Android has now") }
+                        Thread.sleep(300)
+                    }
+                }
+            }
+            private fun to(h: java.net.InetAddress, port: Int) = createSocket().also { it.connect(java.net.InetSocketAddress(h, port)) }
+            override fun createSocket(host: String, port: Int) = to(java.net.InetAddress.getByName(host), port)
+            override fun createSocket(host: String, port: Int, l: java.net.InetAddress?, lp: Int) = to(java.net.InetAddress.getByName(host), port)
+            override fun createSocket(host: java.net.InetAddress, port: Int) = to(host, port)
+            override fun createSocket(host: java.net.InetAddress, port: Int, l: java.net.InetAddress?, lp: Int) = to(host, port)
+        }
+        /** Lets go of the network. Android keeps looking for it as long as Velox asks for it, and never goes home (v0.2.4). */
+        fun leave() {
+            val c = cb; cb = null
+            if (c != null) {
+                try { (Core.ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(c) } catch (_: Exception) {}
+                if (joined != null) { Dbg.log("home", "let go of $ssid"); Home.comeBack() }
+            }
+        }
     }
 
     @android.annotation.TargetApi(29)
@@ -727,9 +780,25 @@ object Routes {
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(sb.build()).build()
         val a = Ask(ssid)
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { a.got.complete(network) }
+            override fun onAvailable(network: Network) {
+                val old = a.net
+                a.net = network; a.lostAt = 0L; a.joined?.network = network
+                if (old != null && old != network) Dbg.log("join", "Android swapped the network behind $ssid ($old → $network): going on with the new one")
+                a.got.complete(network)
+            }
             override fun onUnavailable() { a.refused = true }
-            override fun onLost(network: Network) { RouteSwitch.lost(); PhoneHotspot.lost(); PhoneSwitch.groupLost(network) }
+            // Gone: a new one often follows within a second. Not after 3 s: the link is over, and Velox lets go of it.
+            override fun onLost(network: Network) {
+                if (a.net != network) return
+                val at = now(); a.lostAt = at
+                kotlin.concurrent.thread(isDaemon = true, name = "velox-lost-net") {
+                    Thread.sleep(3000)
+                    if (a.lostAt != at || a.cb == null) return@thread
+                    Dbg.log("join", "$ssid is gone")
+                    RouteSwitch.lost(); PhoneHotspot.lost(); PhoneSwitch.groupLost(network)
+                    a.leave()
+                }
+            }
         }
         a.cb = cb
         cm().requestNetwork(req, cb)
@@ -746,7 +815,7 @@ object Routes {
         Dbg.log("join", "joined ${a.ssid}: us $my, host $gw")
         // Android remembers the approval from now on: next time it joins without asking.
         Core.ctx.prefs().edit().putBoolean("hs_ok_${a.ssid}", true).apply()
-        return Joined(net.socketFactory, net, gw, my) { a.leave() }.also { it.inMemory = true }
+        return Joined(a.factory, a.net ?: net, gw, my) { a.leave() }.also { it.inMemory = true; a.joined = it }
     }
 
     /** Velox made this network (its own names), so the phone can't have an old password for it. */
@@ -966,6 +1035,7 @@ object Routes {
             while (now() < until && !Budget.stopped && wifiNets().isEmpty()) Thread.sleep(300)
             alreadyOn(ssid, pc)?.let { return it }
         }
+        Home.leaving()
         val before = wifiNets().map { Proto.net(it.ip) }.toSet()
         if (Build.VERSION.SDK_INT < 29) try { return joinOldWay(ssid, pass, before) }
             catch (e: Exception) { if (Budget.stopped) throw e; Dbg.log("join", "Android 9 or older: ${e.message}") }
