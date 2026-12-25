@@ -837,7 +837,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             DeviceGlyph(p.plat, p.online)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+                Text(p.name, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 Text(
                     // Plain words: the route in use, and whether it's your pick or Auto's.
                     if (p.switching.isNotEmpty()) p.switching
@@ -1309,7 +1309,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                 else if (!e.finished && (e.startMs > 0 || e.paused)) SmallAction(if (e.paused) "Resume" else "Pause", if (e.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause) {
                     val on = !e.paused; Thread { Sender.userPause(p, e, on) }.start()
                 } else if (canResume) SmallAction("Resume", Icons.Filled.PlayArrow) { Thread { Sender.userPause(p, e, false) }.start() }
-                if (waiting && e.mine) SmallAction("Retry", Icons.Filled.Bluetooth) { e.wantRetry = true }
+                if (waiting && e.mine && !e.status.contains("to accept")) SmallAction("Retry", Icons.Filled.Bluetooth) { e.wantRetry = true }
             }
         }
     }
