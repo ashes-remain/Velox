@@ -507,6 +507,21 @@ Counted over every log he sent:
 - **Passed:** All routes in 2 min 3 s. Wi-Fi Direct both ways at the first try (3.5 s), the hotspot joined by Velox's own request in 7.3 s, no hopping, every round steady within 2 MB/s.
 - **The A15 is the limit (about 36), not the P30 Pro (67 with the Dell).** The realme, also a small Wi-Fi 5 device, gave the same 33-36. It fits section 20: the lower of the two bests, and about 60 % of a 54 MB/s link.
 - "Fastest route: Hotspot" again by noise: 39.6 against 36.5 is under 15 %. With the new rule: about the same, Wi-Fi Direct is taken.
-- **MUST: the P30 Pro didn't get back on the router after the hotspot.** 05:18:56 its Wi-Fi went away, and up to the end of the log at 05:19:17 no network came up. So "P30 Pro hosts" was "not tried (the devices weren't connected yet)", after 20 s of waiting, and the A15's log is missing. After the Dell's hotspot it had needed 1.5 s. Home first (section 20) has to be checked, not hoped for: not back after 5 s → let go of every request of Velox's own once more; after 10 s → one line with a button to Android's Wi-Fi list. To find out: did it come back by itself later?
+- **MUST: the P30 Pro didn't get back on the router after the hotspot.** 05:18:56 its Wi-Fi went away, and up to the end of the log at 05:19:17 no network came up. So "P30 Pro hosts" was "not tried (the devices weren't connected yet)", after 20 s of waiting, and the A15's log is missing. After the Dell's hotspot it had needed 1.5 s. Home first (section 20) has to be checked, not hoped for: not back after 5 s → let go of every request of Velox's own once more; after 10 s → one line with a button to Android's Wi-Fi list. **It never came back by itself (user, 05:27, both logs): 73 s without any Wi-Fi, until he connected it by hand at 05:20:09.** Android looks for known networks less and less often while a phone is without one, so Velox asks for a fresh scan at 0, 5 and 10 s: Android joins a known network when it sees it in the list. (Likely, not proven.)
 - The router result says "direct" (TDLS), but the P30 Pro has no TDLS ("this phone doesn't support it", 03:11:57), and 10 MB/s doesn't look like it either. "direct" only when both sides can do it.
 - The A15's own check says "keeps Wi-Fi while hosting", and it did stay reachable while it hosted. So "drops its Wi-Fi while hosting" (0.1.x) isn't true for it any more, at least with a Wi-Fi Direct group.
+
+### What followed (user, 05:27: "It's a mess", both logs 05:19-05:21)
+| Time | What happened |
+|---|---|
+| 05:18:56 | the P30 Pro leaves the A15's hotspot and is without Wi-Fi |
+| 05:19:44 | a message (the log) to the Red Magic: no router, so Velox asks over Bluetooth and makes a Wi-Fi Direct link (4.4 s) |
+| 05:20:09 | the user puts the P30 Pro on the router by hand |
+| 05:20:09-05:21:15 | nothing changes: still "Wi-Fi Direct", though both are on the router |
+| 05:21:21 | back on the router, 5 s after he picked Router |
+
+- The message arrived, and Wi-Fi Direct was the only way at that moment. The faults are before it and after it:
+- **MUST: a link made only because there was no router ends when the router is back.** Both on the same router and nothing running → close it after 3 s, back to the router, by itself, the status with it. Today it waits for 5 idle minutes, like a link somebody wanted. A running file finishes first; a route picked by hand stays.
+- **MUST: a message is no reason to change routes (user: "it's only going to change when we pick a file, not when we just try to send something").** `Core.sendText` calls `autoConnect`, which makes a full link. New: if Velox itself took a device off its Wi-Fi, wait for it to come home first (10 s at most). Still no router → the message goes over **Bluetooth**, which connects the two anyway, without any link; a long log of 30 KB takes a few seconds there. It needs the keys of section 10, or it would travel unprotected; without them in time, today's way stays as the last resort.
+- **To look at: "beacon on 0 min" in both battery lines of the P30 Pro (03:11-05:11),** 59 min on every other phone. So others may not see it over Bluetooth, which fits the Dell's "VOG-L29 isn't connected" (03:15:30). A failed start is only shown in Settings, never logged (`onStartFailure`). Log it, with the reason, and try again.
+- He sent "everything" because "latest test" stops where the test stops. Right: what came after was the important part. "New since last time" (section 8) covers it.
