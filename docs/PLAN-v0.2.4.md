@@ -377,6 +377,10 @@ Today (0.2.3): under 200 MB the router; the router at 40 MB/s or more is "fast e
 
 **Open:** the offer remembers the answer: [Always] [Only this file] [Keep its internet]? (asked 03:21 and 03:26)
 
+**Under 30 MB/s on the router: no guessing (user, 03:43: "the Wi-Fi direct can never get any slower than that, unless that device or the connection itself is broken somehow").**
+- Router under 30 → Wi-Fi Direct, with or without a history: by itself if nobody loses the internet, else an offer. 30 to 50 → the rules with history or guess. 50 and more → the time saved.
+- One condition: both devices can do 5 GHz. On 2.4 GHz the links in the logs did 5-10 MB/s. If the link lands on 2.4 GHz all the same, or on another channel than the router's (hopping, 22.8 MB/s seen once over a hotspot), the check after about 10 s sends it back.
+
 **Without a history (user, 03:34: "What if there isn't a history? ... how much faster? That depends."). Proposed, not agreed yet:**
 - **A device brings its own best with it.** Every device keeps the best speed it ever reached per route and direction, with anyone, and says it in its card. The guess for a new pair is the lower of the two bests. Seen on 23-25 Dec over Wi-Fi Direct: the Dell reached 66.3 MB/s with the Red Magic, 66.3 with the OnePlus and 66.9 with the P30 Pro. Three phones, one number: the Dell's own ceiling.
 - No best yet (a fresh install): about 60 % of the fastest link the weaker device's Wi-Fi can do. Measured share in the logs: P30 Pro / Dell 60 %, realme 65 %, Red Magic / S9 80 %. Not the link to the router: that's often far lower (P30 Pro: 32 MB/s to the router, 108 direct).
