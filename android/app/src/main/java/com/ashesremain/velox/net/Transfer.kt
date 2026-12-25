@@ -321,12 +321,21 @@ object Sender {
             Core.pending[xfer] = f
             p.offerOutstanding = true
             offering += xfer
-            Core.send(p, offer)
-            reply = try { f.get(30, TimeUnit.SECONDS) } catch (e: Exception) { Proto.obj("t" to "timeout") } finally { offering -= xfer }
+            // The answer can only come over the connection it was asked on. A new one is there (the link broke, the phone came
+            // home)? Then it's asked again at once, not after the 30 s are over (v0.2.4: seen as 18 s of nothing).
+            val on = p.control; val went = Core.send(p, offer); val until = now() + if (went) 30_000 else 600
+            var got: JSONObject? = null; var moved = !went
+            while (got == null && now() < until && !ev.finished) {
+                got = try { f.get(400, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
+                if (got == null && p.control != null && p.control !== on) { moved = true; break }
+            }
+            reply = got ?: Proto.obj("t" to if (moved) "moved" else "timeout")
+            offering -= xfer
             Core.pending.remove(xfer)
             if (ev.finished) { p.offerOutstanding = false; return }
             when (reply.optString("t")) {
                 "accept" -> break
+                "moved" -> continue
                 "already" -> {
                     p.offerOutstanding = false
                     Resume.deleteOut(xfer)
