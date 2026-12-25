@@ -459,3 +459,7 @@ Counted over every log he sent:
 - A second round only where it decides something: two routes within 15 %, or the router within 15 % of 30 or 50 MB/s.
 - The direct link (TDLS) with a PC isn't tried again (10 s) once that card has answered "no direct link"; asked again after a new driver.
 - Expected: P30 Pro-Dell about 1 min instead of 1.5; two phones that both host about half.
+- **Test against real files (user, 04:21: "that 101 megabytes, I've never seen that in real file transfer").** P30 Pro → Dell 66.9 / 66.3 · Dell → P30 Pro 64.2 / 61.5 · OnePlus → Dell 65.0 / 58.1 · P30 Pro → Dell over the hotspot 50.9 / 52.5 · Red Magic → OnePlus 83.2 / 89.4 (other day, older version). So the tests are close, but the 101 (OnePlus → Red Magic) is the middle of one round at 126 and one at 75, and no real file went that way yet. Fastest real file in the logs: 7.82 GB at 87.9 MB/s, 108 for a while.
+  - **A real file's speed counts more than a test's:** from 1 GB on it replaces the test's number for that direction and host.
+  - Two rounds further apart than 25 %: the result says "about", and the lower one counts for Auto.
+- **4 streams:** in 33 tests with several counts, 4 were tried in 3 and won once by a hair (46.9 against 44.9 with 16). 6 were never tried. Nothing to gain; 4 stays for 2.4 GHz only.
