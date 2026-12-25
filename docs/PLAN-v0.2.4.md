@@ -160,6 +160,7 @@ The phone's full-screen message: "It worked flawlessly. I loved it so, so much."
   - The speed test's panel keeps its log menu.
   - Black glass with an ember edge, like every menu (section 16).
   - Before the public release only the Logs part goes, into Settings (LATER.md).
+- **"Both logs: new since last time" (user, 25 Dec 04:59: "every time I need to get you the logs, like you go through everything from the start. Isn't that too much?"). Proposed in place of "latest test":** every copy marks where it ended, per pair and on both devices; the next one starts there (at the start of the test or file that was running). It has the latest test and the files after it. In the P30 Pro log about 290 of 1,245 lines were new. Lost a copy? "Everything" still has it all. Nothing is ever deleted for this.
 
 ## 9. The battery in the logs (user, 24 Dec 08:20: "how am I going to send you the battery consumption?")
 **Already there since 0.2.2:** one `[battery]` line for every full hour on the phone, and a daily total. All hours so far are 0.2.2 on the Red Magic, screen mostly on, during tests: Velox about 6.0 of 307 mAh, 8.1 of 294, 17.8 of 456, 2.4 of 357 = roughly 1 to 4 % of what the phone used. Not measured yet: a night of doing nothing on 0.2.3.
