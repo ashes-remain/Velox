@@ -105,10 +105,12 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - Seen on the tablet's sharper scale: a thin dark line at the bottom of some glass cards (the blurred copy ends one pixel too early, `Modifier.glass`). Fix with it.
 - **Resolution (user, 15:37: "feel free to increase the resolution … 4K to 8K … just keep the design intact").** Not needed for the background: it's blurred, and measured on the S9 Ultra's and a 4K monitor's size the small prepared picture and the full one look the same. 8K would take 133 MB of memory instead of 8. No AI enlarging: it would redraw the design. Save it at the best quality and with a little noise, so the dark glow shows no steps. The file that arrived here is 1189 × 2576; his original, if it's larger, is worth keeping for sharp places (banner, store pictures).
 
+- **New pictures from him (25 Dec 15:47, made with Muse), replacing the first photo:** wide 4096x1890 for landscape, tall 1890x4096 for portrait. Same V in both, on pure black. Blur, strength and place stay as decided above. To do when preparing them: the wide one has a straight cut on the left at x 1246 (a glowing dot is sliced); fade it out. He wants an opinion first, then the drawing.
+
 ## 10. Cleaner glass (user, 25 Dec 15:40: "why does it look frosted? … the effect is not very smooth")
 - **Why:** since v0.2.1 the phone lays a fine grain over every glass card (`Wall.grain`, 35 %), on purpose, like frosted glass. On a sharp screen it looks like dirt, and it turns black glass slightly grey. The backdrop is also only 1/8 of the screen's size and enlarged roughly. The PC has no grain.
 - **Fix:** no grain. The backdrop at 1/4 size, blurred more softly, enlarged smoothly. The dark line at the bottom of some cards goes with it (section 9).
-- **Waiting for his pick** (picture sent, real screens): **B clean**, only soft colour behind the text (my advice) · **C clear**, the shapes of the fire show through a little.
+- **PICKED (25 Dec 15:47): C clear**, the fire shows through a little, with the chat bubbles **a little darker** so an arrow behind them doesn't disturb the text. Keep the see-through effect, only toned down. Exact strength: next drawing.
 - Home rows, bubbles, file cards and the speed panel all use the same glass, so all change together.
 
 ## 11. The ⋮ of longer messages is missing (seen while drawing section 10)
