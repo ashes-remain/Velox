@@ -1,0 +1,31 @@
+install Performing Streamed Install
+Success
+
+the emulator hung: Wait
+shot 0_home | QR says: -
+tap Settings [(900, 2263)]
+shot 1_settings | QR says: -
+swipes down in Settings to reach it: 1
+shot 2_share_row | QR says: -
+tap Share Velox [(199, 1529), (540, 1777)]
+shot 3_dialog | QR says: http://10.0.2.16:47701/velox.apk
+/velox.apk 200 application/vnd.android.package-archive attachment; filename="Velox-0.2.4.apk" 11684742
+the same file as the release: True
+/ 200 text/html; charset=utf-8 None 499
+page ok: True
+tap No shared Wi-Fi [(567, 1625)]
+shot 4_hotspot | QR says: -
+tap Next: download []
+tap Share via [(597, 1439)]
+shot 6_share_via | QR says: -
+log: 13:45:19.628 [prep] Hotspot: band and Wi-Fi: later · checked later (keeps your internet safe)
+13:46:04.998 [apk] a phone is downloading Velox 0.2.4 (127.0.0.1)
+13:46:07.193 [lohs] failed: Android refused (code 2)
+
+uninstall Success
+
+install the copy that came from the phone: Performing Streamed Install
+Success
+
+shot 7_copy_runs | QR says: -
+running: 6591
