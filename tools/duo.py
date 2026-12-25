@@ -64,26 +64,21 @@ try:
     step("small file, first contact"); n = len(a.log()); a.share(4, "small.bin"); a.shot("2"); a.tap("Beta"); a.shot("2b"); a.tap("Send", True); time.sleep(6); b.shot("3"); a.shot("3"); b.tap("Accept", True, 12); r = a.waitlog(r"Sent 1 file.*small.bin", 90, n); say("small:", r); a.shot("4"); b.shot("4")
     def send(name, mb, route, sec):
         n = len(a.log()); a.share(mb, name); a.tap("Beta"); a.tap(route, True) if route != "Auto" else a.tap("Auto", True); time.sleep(1); p = a.find("Send over") or a.find("Send", True); say("button", p); a.su(f"input tap {p[0]} {p[1]}"); return n
-    step("Wi-Fi Direct picked, 60 MB"); n = send("big.bin", 60, "Wi-Fi Direct", 0); time.sleep(12); a.shot("6"); say("big:", a.waitlog(r"Sent 1 file.*big.bin", 200, n)); time.sleep(3); a.shot("7"); b.shot("7")
-    step("leaving the chat asks"); n = len(a.log()); a.su("input keyevent 4"); time.sleep(3); a.shot("8"); a.tap("Disconnect", True); time.sleep(1); a.shot("9"); say("closed:", a.waitlog(r"closing .*", 20, n)); time.sleep(8); a.shot("10"); b.shot("10"); say("group addresses left:", a.su("ip -4 addr").count("192.168.49."), b.su("ip -4 addr").count("192.168.49."))
-    step("a second visit: Auto, 40 MB"); n = send("auto.bin", 40, "Auto", 0); time.sleep(12); a.shot("11"); say("auto:", a.waitlog(r"Sent 1 file.*auto.bin", 200, n)); say(re.findall(r"\[auto\].*", a.log()[n:])[:3]); a.shot("12")
-    step("cut in the middle, 80 MB"); n = send("cut.bin", 80, "Wi-Fi Direct", 0); say("up:", a.waitlog(r"Now on Wi-Fi Direct.*", 60, n)); time.sleep(8); b.su("svc wifi disable"); time.sleep(6); a.shot("13"); b.su("svc wifi enable"); say("cut:", a.waitlog(r"Sent 1 file.*cut.bin", 240, n)); a.shot("14"); b.shot("14")
-    step("killed with a pick, started again"); n = len(a.log()); a.su(f"am force-stop {P}"); time.sleep(3); a.su(f"am start -n {P}/.MainActivity"); time.sleep(15); say(a.waitlog(r".*from last time.*", 5, n)); a.tap("Beta"); time.sleep(2); a.shot("15"); b.shot("15"); say("route on a:", "Auto" if a.find("Auto") else "NOT Auto")
-    step("a message while the other one has no Wi-Fi"); b.su("svc wifi disable"); time.sleep(12); n = len(a.log()); a.tap("Message"); a.su("input text hello_over_bluetooth"); time.sleep(1); a.shot("16"); w = a.find("hello_over"); a.su(f"input tap 1010 {w[1] if w else 2200}"); say("bt:", a.waitlog(r"\[bt\].*message.*", 60, n)); time.sleep(3); a.shot("17"); b.su("svc wifi enable"); time.sleep(15); b.shot("17"); a.su("input keyevent 4"); time.sleep(1); a.su("input keyevent 4"); time.sleep(2)
-    step("speed test, all routes"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(3); a.find("Speed test") or a.tap("Beta"); n = len(a.log()); a.tap("Speed test", True); time.sleep(3); a.shot("20"); a.tap("Test", True) or a.tap("Start"); r = None; k = 0
-    for _ in range(30):
-        r = a.waitlog(r"Race finished.*|Done:.*|Fastest.*", 6, n)
-        if r: break
+    def dialogs(k):
         for d in (a, b):
-            if d.find("Skip hotspot"): d.shot(f"21_{k}"); k += 1; d.tap("Skip hotspot")
-            elif d.find("Device to use") or d.find("wants to use a temporary"): d.shot(f"21s_{k}"); k += 1; d.tap("DIRECT-") or d.tap("AndroidShare"); d.tap("Connect", True)
-            elif d.find("Something came up"): d.tap("OK", True)
-    say("test:", r); time.sleep(5); a.shot("22"); b.shot("22"); say(re.findall(r"\[test\].*MB/s.*", a.log()[n:])[-12:]); a.su("input keyevent 4"); time.sleep(1); a.shot("23")
+            x = d.ui()
+            def hit(t):
+                m = re.search(r'text="' + t + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+                if m: d.shot(f"q{k}"); d.su(f"input tap {(int(m[1]) + int(m[3])) // 2} {(int(m[2]) + int(m[4])) // 2}"); say(d.n, "tapped", t); time.sleep(1.5)
+                return bool(m)
+            hit("Skip hotspot") or hit("Something came up") and hit("OK") or ("temporary" in x or "Device to use" in x) and (hit("DIRECT-") or hit("AndroidShare") or hit("Connect"))
+    step("speed test, all routes"); time.sleep(3); n = len(a.log()); a.tap("Speed test", True); time.sleep(3); a.shot("20"); a.tap("Test", True); t1 = time.time(); r = None; k = 0
+    while time.time() - t1 < 420:
+        k += 1; dialogs(k); x = a.log()[n:]
+        if re.search(r"Race finished|Done:|test ended|\] result|fastest", x): r = "ended"; break
+    say("test:", r, round(time.time() - t1), "s"); time.sleep(6); a.shot("22"); b.shot("22"); print(a.log()[n:][:9000]); a.su("input keyevent 4"); time.sleep(1); a.shot("23")
     step("Hotspot picked, 60 MB"); n = send("hs.bin", 60, "Hotspot", 0)
-    for _ in range(12):
-        time.sleep(3)
-        for d in (a, b):
-            if d.find("Device to use") or d.find("wants to use a temporary"): d.shot("18s"); d.tap("DIRECT-") or d.tap("AndroidShare"); d.tap("Connect", True)
+    for k in range(50, 58): dialogs(k); time.sleep(1)
     a.shot("18"); b.shot("18"); say("hotspot:", a.waitlog(r"Sent 1 file.*hs.bin", 150, n)); time.sleep(2); a.shot("19")
 except Exception:
     import traceback; traceback.print_exc()
