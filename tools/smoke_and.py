@@ -4,7 +4,7 @@ P = "com.ashesremain.velox"
 def sh(*a, check=False): return subprocess.run(["adb", *a], capture_output=True, text=True, check=check).stdout
 def su(c): return sh("shell", c)
 os.makedirs("shots", exist_ok=True)
-sh("root"); time.sleep(3); sh("wait-for-device")
+sh("root"); time.sleep(3); sh("wait-for-device"); su("settings put global hide_error_dialogs 1"); time.sleep(20)
 apk = [f for f in os.listdir("apk") if f.endswith(".apk")][0]
 print(sh("install", "-r", "-g", "apk/" + apk))
 su(f"appops set {P} MANAGE_EXTERNAL_STORAGE allow"); su(f"dumpsys deviceidle whitelist +{P}")
@@ -24,12 +24,15 @@ su(f"chown -R {uid}:{uid} {d}/files {d}/shared_prefs; restorecon -R {d}")
 def shot(n):
     with open(f"shots/and_{n}.png", "wb") as o: o.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
     print("shot", n)
-def find(t):
+def find(t, exact=False):
     su("uiautomator dump /sdcard/u.xml"); x = su("cat /sdcard/u.xml")
-    m = re.search(r'text="[^"]*' + re.escape(t) + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+    if "isn't responding" in x or "isn&apos;t responding" in x:
+        w = re.search(r'text="Wait"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); print("emulator hung, Wait"); su(f"input tap {(int(w[1]) + int(w[3])) // 2} {(int(w[2]) + int(w[4])) // 2}"); time.sleep(3); return find(t, exact)
+    q = "" if exact else r'[^"]*'
+    m = re.search(r'text="' + q + re.escape(t) + q + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
     return ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2) if m else None
-def tap(t):
-    p = find(t); print("tap", t, p)
+def tap(t, exact=False):
+    p = find(t, exact); print("tap", t, p)
     if p: su(f"input tap {p[0]} {p[1]}")
 def dots(name):
     w, h = map(int, re.search(r"(\d+)x(\d+)", su("wm size")).groups()); su(f"input tap {int(w * .945)} {int(h * .073)}"); time.sleep(2); shot(name)
@@ -65,7 +68,7 @@ try:
         time.sleep(5)
     time.sleep(3); shot("26_done"); print("arrived:", [(x["ok"], x["bytes"], x["offers"]) for x in pc.x.values()])
     print("== Auto, 260 MB"); pc.mbps = 30
-    share(260, "movie2.bin"); tap("Zeta PC"); time.sleep(1); tap("Auto"); time.sleep(1); tap("Send"); time.sleep(8); shot("27_auto"); time.sleep(15); shot("28_auto_done"); print("arrived:", [(x["ok"], x["bytes"], x["offers"]) for x in pc.x.values()])
+    share(260, "movie2.bin"); tap("Zeta PC"); time.sleep(1); tap("Auto"); time.sleep(1); tap("Send", True); time.sleep(8); shot("27_auto"); time.sleep(15); shot("28_auto_done"); print("arrived:", [(x["ok"], x["bytes"], x["offers"]) for x in pc.x.values()])
 except Exception:
     import traceback; traceback.print_exc(); shot("error2")
 # Quit (what the Quit button sends), then an old notification button: Velox must stay away.
