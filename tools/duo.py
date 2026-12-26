@@ -90,7 +90,7 @@ try:
         say("link:", bool(re.search(pat, a.log()[n:]))); net49(1); t = time.time(); time.sleep(12); a.shot(name + "1"); b.shot(name + "1"); time.sleep(back); net49(0)
         say("sent:", a.waitlog(r"Sent 1 file.*", 420, n)); same([name]); a.shot(name + "2")
         print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|send|auto|mover|p2p|home|pace)\]", l))[:7000])
-    big("g_after.bin", "after", 20); big("g_before.bin", "before", 25)
+    big("g_before.bin", "before", 25); big("g_after.bin", "after", 20); big("g_third.bin", "after", 1)
     print("---- b"); print("\n".join(l for l in b.log().split("\n") if re.search(r"\[(xfer|send|home)\]", l))[-3000:])
 except Exception:
     import traceback; traceback.print_exc()
