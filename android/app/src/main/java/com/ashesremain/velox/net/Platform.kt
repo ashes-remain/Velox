@@ -181,6 +181,7 @@ object Platform {
             o.put("freq", i.frequency)
             o.put("band", band(i.frequency))
             if (Build.VERSION.SDK_INT >= 29) { o.put("rxMbps", i.rxLinkSpeedMbps); o.put("txMbps", i.txLinkSpeedMbps) }
+            if (Build.VERSION.SDK_INT >= 30) o.put("maxMbps", maxOf(i.maxSupportedTxLinkSpeedMbps, i.maxSupportedRxLinkSpeedMbps))
             if (Build.VERSION.SDK_INT >= 30) o.put("standard", when (i.wifiStandard) {
                 4 -> "Wi-Fi 4"; 5 -> "Wi-Fi 5"; 6 -> "Wi-Fi 6"; 8 -> "Wi-Fi 7"; else -> "Legacy"
             })

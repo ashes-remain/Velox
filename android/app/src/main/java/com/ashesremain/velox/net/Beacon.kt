@@ -294,6 +294,7 @@ object Beacon {
         val op = j.optString("op")
         if (op == "hi") {
             s.id = j.optString("id"); if (s.id.isEmpty() || s.id == Core.myId) return
+            if (j.optBoolean("forgot")) Trust.dropped(s.id)
             val a = Trust.overBluetooth(s.id, j.optString("name"), j.optString("plat"), s.pub, s.met!!.code) { x -> s.open = x == "open"; s.answer(JSONObject().put("s", x)) }
             s.open = a == "open"; s.answer(JSONObject().put("s", a)); Core.publish()
             return
@@ -469,14 +470,15 @@ object Beacon {
             cl.writeAll(byteArrayOf(KEY2) + me.pub + me.eph + me.nonce + Keys.sign(Crypto.signed(me, them.commit)))
             val met = Crypto.meet(me, m.eph, them)
             val id = cl.who.ifEmpty { throw IllegalStateException("${p.name} didn't say who it is") }
+            val owes = Trust.owes(id)
             Trust.calling(id, p.name, them.pub)?.let { throw IllegalStateException(it) }
             val real = Core.peerFor(id); real.name = p.name; real.plat = p.bt?.plat ?: p.plat; if (real !== p) real.bt = p.bt
             val t = Talk({ cl.close() }, { cl.writeAll(it) }, { cl.read() }, met, real)
-            t.ask(JSONObject().put("op", "hi").put("id", Core.myId).put("name", Core.myName).put("plat", "android").put("what", what))
+            t.ask(JSONObject().put("op", "hi").put("id", Core.myId).put("name", Core.myName).put("plat", "android").put("what", what).also { if (owes) it.put("forgot", true) })
             val end = now() + 180_000; var said = false
             while (now() < end && !Budget.stopped) {
                 when (t.answer()?.optString("s")) {
-                    "open" -> return t
+                    "open" -> { Trust.paid(id); return t }
                     "no" -> throw IllegalStateException("${p.name} said not now")
                     "asked" -> { Budget.hold(); if (!said) { said = true; p.add(InfoEvent("Waiting for ${p.name} to accept · code ${met.code}", remote = true)) } }
                 }

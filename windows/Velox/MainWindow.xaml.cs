@@ -165,6 +165,9 @@ public partial class MainWindow : Window
         public System.Windows.Media.Brush PillBg { get; init; } = null!;
         public System.Windows.Media.Brush PillFg { get; init; } = null!;
         public bool IsWinner { get; init; }
+        public string WinText { get; init; } = "FASTEST";
+        /// <summary>A clear winner in Velox's yellow; Auto's choice on a tie quieter, in its route's colour.</summary>
+        public Brush WinColor { get; init; } = Brushes.Transparent;
         public bool ShowCheck { get; init; }
         public string StateText { get; init; } = "";
         public double Fade { get; init; } = 1;
@@ -266,7 +269,7 @@ public partial class MainWindow : Window
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
-        string winner = "", same = "";
+        string winner = "", same = "", pick = "";
         if (!live)
         {
             var ranked = nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0))
@@ -276,7 +279,14 @@ public partial class MainWindow : Window
                 // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
                 double S(int i) => FastMetric.Score(ranked[i].Value.up, ranked[i].Value.down);
                 if (S(0) >= S(1) * Auto.Equal) winner = ranked[0].Key;
-                else same = $"{Race.LabelFor(p, ranked[0].Key)} and {Race.LabelFor(p, ranked[1].Key)}: about the same";
+                else
+                {
+                    // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
+                    var rs = new System.Text.Json.Nodes.JsonArray();
+                    foreach (var x in ranked) rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("out", x.Value.up), ("in", x.Value.down)));
+                    var v = Auto.Verdict(p, rs); pick = v.winner;
+                    same = v.line.Length > 0 ? v.line : $"About the same. Auto takes {Race.LabelFor(p, pick)}";
+                }
             }
         }
         string pcName = Node.MyName, phone = p.Name;
@@ -300,7 +310,7 @@ public partial class MainWindow : Window
             {
                 Route = route, Name = Race.LabelFor(p, route), Icon = Icons[route], Color = col,
                 PillBg = win ? col : RouteColors.TintOf(route), PillFg = win ? RouteColors.Dark : col,
-                IsWinner = win, ShowCheck = live && n.state == "done",
+                IsWinner = win || route == pick, WinText = win ? "FASTEST" : "AUTO'S PICK", WinColor = win ? RouteColors.Yellow : col, ShowCheck = live && n.state == "done",
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
                 Fade = live && n.state == "next" ? 0.45 : 1,
                 Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
@@ -795,6 +805,7 @@ public partial class MainWindow : Window
     void ForgetDevice(Peer p)
     {
         if (Trust.Blocked(p)) { if (VAsk.Show(this, $"Unblock {p.Name}?", "It may ask to connect again.", "Unblock", "Leave it blocked") == true) Trust.Unblock(p); return; }
+        if (!Trust.Something(p)) return;
         // It may still know the password of this PC's hotspot: that one is Windows' own.
         if (VAsk.Show(this, $"Forget {p.Name}?", "Its chat, transfer records and speed results on this PC are deleted, and it has to ask again before it can connect. " +
                 "It may still know this PC's hotspot password: Windows changes that one under Settings, Network & internet, Mobile hotspot.", "Keep it", "Forget this device") != false) return;
@@ -1174,7 +1185,7 @@ public partial class MainWindow : Window
         if (p.ActiveRoute != null && p.Route != "router" && !p.Events.OfType<TransferItem>().Any(x => x.IsMoving))
         {
             bool wired = Lan.All().Any(a => a.Wired);
-            LinkBarText.Text = (p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. " : $"On {Race.Label(p.ActiveRoute ?? "direct")}. ") + (p.LinkMine ? "It closes when you leave this chat" : $"It closes when {p.Name} leaves this chat");
+            LinkBarText.Text = (p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. " : $"On {Race.Label(p.ActiveRoute ?? "direct")}. ") + "It closes when you leave this chat";
             LinkBar.Visibility = Visibility.Visible;
         }
         else LinkBar.Visibility = Visibility.Collapsed;
@@ -1263,7 +1274,7 @@ public partial class MainWindow : Window
         cm.Items.Add(prefs);
         var forget = new MenuItem { Header = "Forget this device" };
         forget.Click += (_, _) => ForgetDevice(p);
-        cm.Items.Add(forget);
+        if (Trust.Something(p)) cm.Items.Add(forget);
         cm.Items.Add(new Separator());
         var bin = new StackPanel { Orientation = Orientation.Horizontal };
         bin.Children.Add(new TextBlock { Text = "\uE74D", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 14, Foreground = R("Red"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });

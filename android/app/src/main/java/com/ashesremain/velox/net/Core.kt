@@ -343,6 +343,8 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     @Volatile var knocked = false
     @Volatile var about: JSONObject? = null
     @Volatile var upDone = false
+    /** Told that it was forgotten here, and it hasn't answered yet (v0.2.5.1): what it says about this phone is old. */
+    @Volatile var owing = false
     val refusedSaid: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** A Wi-Fi password never goes out in the open: it's locked with this connection's key. */
@@ -389,8 +391,16 @@ object Core {
     } catch (_: Exception) { "" }
 
     /** Removes a device from this phone: its chat, records and route results. If it comes back, it shows up as new. */
-    fun forget(q: Peer, quiet: Boolean = false) {
-        peerMap.remove(q.id)
+    /** Goes up when a device's entry was replaced: a chat that's open takes the new one (v0.2.5.1). */
+    val swaps = MutableStateFlow(0)
+
+    /** [keep]: a device that's still here stays in the list, as one that was never met. */
+    fun forget(q: Peer, quiet: Boolean = false, keep: Boolean = false) {
+        // The new entry takes the old one's place in one step: nobody can be left holding a device that's gone (seen 26 Dec).
+        if (keep && (q.online || q.btNearby)) peerMap[q.id] = Peer(q.id).also { n ->
+            n.name = q.name; n.plat = q.plat; n.bt = q.bt; n.lastSeen = q.lastSeen; n.addrs.putAll(q.addrs); n.seen.putAll(q.seen); n.lostAt = 0
+        } else peerMap.remove(q.id, q)
+        swaps.value++
         try { q.control?.close() } catch (_: Exception) {}
         try { History.clear(q) } catch (_: Exception) {}
         val pr = ctx.prefs()
@@ -644,8 +654,8 @@ object Core {
                     cc.loop()
                 }
                 Proto.KIND_DATA -> Receiver.handleData(c, Proto.readFrame(c.inp))
-                Proto.KIND_SINK -> Speed.serveSink(c, Proto.readFrame(c.inp))
-                Proto.KIND_SOURCE -> Speed.serveSource(c, Proto.readFrame(c.inp))
+                Proto.KIND_SINK -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) Speed.serveSink(c, it) else c.close() }
+                Proto.KIND_SOURCE -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) Speed.serveSource(c, it) else c.close() }
                 else -> c.close()
             }
         } catch (e: Exception) {
@@ -913,6 +923,7 @@ object Core {
         Dbg.with(p)          // everything this connection does is about that device
         Trust.judge(cc, p)
         if (cc.isClosed) return
+        Trust.settle(cc, p)
         // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
         if (cc.fake && p.control?.let { it.trusted && !it.isClosed } == true) return
         cc.hi?.let { p.name = it.optString("name", p.name); p.plat = it.optString("plat", p.plat); p.version = it.optString("ver", p.version) }
@@ -1026,6 +1037,8 @@ object Core {
             "gate" -> Trust.onGate(cc, p, j)
             "knock" -> Trust.onKnock(cc, p, j)
             "qr" -> Trust.onQr(cc, p, j)
+            "forgot" -> Trust.onForgot(cc, p)
+            "forgot_a" -> Trust.onForgotAnswer(cc, p)
             // v0.2.0
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }

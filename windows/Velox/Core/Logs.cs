@@ -85,7 +85,7 @@ public static class Logs
     static string Theirs(Peer p, string kind, int wait = 20_000)
     {
         if (p.Control == null && !Node.AwaitControl(p, wait)) return $"({p.Name} isn't connected)";
-        if (!Trust.IsOpen(p)) return $"({p.Name} hasn't accepted this PC yet)";
+        if (!Trust.IsOpen(p)) return p.Control is { Trusted: false } ? $"({p.Name} isn't accepted on this PC: send it something first)" : $"({p.Name} hasn't accepted this PC yet)";
         var t = Node.Expect("log:" + p.Id);
         if (!Node.Send(p, Proto.Obj(("t", "log_req"), ("kind", kind), ("save", false)))) { Node.Pending.TryRemove("log:" + p.Id, out _); return $"({p.Name} isn't connected)"; }
         var r = Node.Await("log:" + p.Id, t, 12_000);
@@ -301,7 +301,7 @@ public static class Logs
         {
             var me = Environment.ProcessPath ?? "";
             return Directory.GetFiles(Files.ReceiveRoot, "Velox-*").Where(f => !f.Equals(me, StringComparison.OrdinalIgnoreCase))
-                .Where(f => System.Text.RegularExpressions.Regex.Match(Path.GetFileName(f), @"^Velox-(\d+\.\d+\.\d+)[^\\]*-win-x64( \(\d+\))?\.exe$") is { Success: true } m && NewerThan(Proto.Version, m.Groups[1].Value)).ToList();
+                .Where(f => System.Text.RegularExpressions.Regex.Match(Path.GetFileName(f), @"^Velox-(\d+(?:\.\d+)+)[^\\]*-win-x64( \(\d+\))?\.exe$") is { Success: true } m && NewerThan(Proto.Version, m.Groups[1].Value)).ToList();
         }
         catch { return new(); }
     }

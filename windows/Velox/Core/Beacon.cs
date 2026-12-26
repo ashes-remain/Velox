@@ -383,6 +383,7 @@ public static class Beacon
         if (op == "hi")
         {
             s.Id = Proto.S(j, "id"); if (s.Id.Length == 0 || s.Id == Node.MyId) return;
+            if (Proto.B(j, "forgot")) Trust.Dropped(s.Id);
             var a = Trust.OverBluetooth(s.Id, Proto.S(j, "name"), Proto.S(j, "plat"), s.Pub, s.Met!.Code, x => { s.Open = x == "open"; s.Answer(Proto.Obj(("s", x))); });
             s.Open = a == "open"; s.Answer(Proto.Obj(("s", a))); Node.Publish();
             return;
@@ -494,14 +495,16 @@ public static class Beacon
             if (!Crypto.Verify(them.Pub, Crypto.Signed(them, me.Commit), a[145..])) throw new IOException($"{p.Name} couldn't prove who it is");
             l.Write(Crypto.Join(new[] { Key2 }, me.All, Keys.Sign(Crypto.Signed(me, them.Commit))));
             l.Met = Crypto.Meet(me, m.Eph, them);
+            bool owes = Trust.Owes(id);
             if (Trust.Calling(id, p.Name, them.Pub) is { } wrong) throw new IOException(wrong);
             l.P = Node.PeerFor(id); l.P.Name = p.Name; l.P.Plat = b.Plat; if (!ReferenceEquals(l.P, p)) l.P.Bt = p.Bt;
-            l.Ask(Proto.Obj(("op", "hi"), ("id", Node.MyId), ("name", Node.MyName), ("plat", "windows"), ("what", what)));
+            var hi = Proto.Obj(("op", "hi"), ("id", Node.MyId), ("name", Node.MyName), ("plat", "windows"), ("what", what)); if (owes) hi["forgot"] = true;
+            l.Ask(hi);
             bool said = false;
             for (long until = Proto.NowMs() + 180_000; Proto.NowMs() < until && !Budget.Stopped; Thread.Sleep(said ? 700 : 120))
                 switch (Proto.S(l.Answer() ?? new(), "s"))
                 {
-                    case "open": return l;
+                    case "open": Trust.Paid(id); return l;
                     case "no": throw new IOException($"{p.Name} said not now");
                     case "asked": Budget.Hold(); if (!said) { said = true; p.Add(new InfoItem($"Waiting for {p.Name} to accept · code {l.Met.Code}", true)); } break;
                 }

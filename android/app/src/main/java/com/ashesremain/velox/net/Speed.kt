@@ -81,10 +81,22 @@ object Speed {
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
         Dbg.log("test", "$label: measured on $ip")
-        val r = measureRaw(ip, route, deep, label, factory, peerId)
-        val link = Platform.linkInfo().optInt("linkMbps")
+        // Android's link speed goes up and down by a third within a minute: the best one while it was measured counts
+        // (v0.2.5.1; seen 26 Dec: 93 MB/s thrown out because it said 76 a second later, 92 and 102 before).
+        val link = java.util.concurrent.atomic.AtomicInteger(linkNow()); val on = java.util.concurrent.atomic.AtomicBoolean(true)
+        thread(isDaemon = true, name = "velox-linkspeed") { while (on.get()) { Thread.sleep(500); link.updateAndGet { maxOf(it, linkNow()) } } }
+        val r = try { measureRaw(ip, route, deep, label, factory, peerId) } finally { on.set(false) }
+        return checked(r, link.updateAndGet { maxOf(it, linkNow()) }, route, label, peerId)
+    }
+    private fun linkNow() = Platform.linkInfo().let { maxOf(it.optInt("linkMbps"), it.optInt("rxMbps"), it.optInt("txMbps")) }
+
+    /** Straight between the two phones (TDLS) the link to the router says nothing: only what this phone's Wi-Fi can do at most. */
+    fun ceiling(link: Int, straight: Boolean, max: Int) = maxOf(link * 1.2, if (straight) (if (max > 0) max else 2400).toDouble() else 0.0)
+
+    private fun checked(r: Triple<Double, Double, Int>, link: Int, route: String, label: String, peerId: String): Triple<Double, Double, Int> {
         val top = maxOf(r.first, r.second)
-        if (link > 0 && top > link * 1.2 && route != "direct" && route != "hotspot" || top > 4000.0) {
+        val straight = route == "router" && Tdls.supported() && Core.allPeers().any { it.id == peerId && it.plat == "android" }
+        if (link > 0 && top > ceiling(link, straight, Platform.linkInfo().optInt("maxMbps")) && route != "direct" && route != "hotspot" || top > 4000.0) {
             thrownOut = if (route != "direct" && route != "hotspot" && link > 0) "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s on a ${SpeedState.fmt(link / 8.0)} MB/s link)"
                 else "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s; over 500 MB/s isn't possible here)"
             SpeedState.line("$label: $thrownOut")
@@ -216,7 +228,7 @@ object Speed {
             thread(isDaemon = true) {
                 var w = 0L; var t0 = 0L
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run), factory, 3000)
+                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run, "from" to Core.myId), factory, 3000)
                     synchronized(socks) { socks += c.socket }
                     try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
                     t0 = System.nanoTime()
@@ -261,7 +273,7 @@ object Speed {
         val ts = (0 until streams).map {
             thread(isDaemon = true) {
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs), factory, 3000)
+                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs, "from" to Core.myId), factory, 3000)
                     synchronized(socks) { socks += c.socket }
                     c.socket.soTimeout = 4_000
                     val buf = ByteArray(1 shl 20)
@@ -297,7 +309,7 @@ object Speed {
         val samples = (0 until 3).mapNotNull {
             try {
                 val t0 = System.nanoTime()
-                val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to 1), factory, 2000)
+                val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to 1, "from" to Core.myId), factory, 2000)
                 val t1 = System.nanoTime(); c.close(); (t1 - t0) / 1e6
             } catch (_: Exception) { null }
         }
@@ -528,16 +540,21 @@ object SpeedState {
         line("Stopped.")
     }
 
-    fun startTest(p: Peer, route: String) {
+    fun startTest(p: Peer, route: String, ready: Boolean = false) {
         if (running.value) return
-        // A new device has to accept this phone first (v0.2.4).
-        if (p.control != null && p.control?.gate != "open") {
+        // Connected, and accepted on both sides (v0.2.5.1): then it starts, never before.
+        if (!ready && (p.control == null || !Trust.isOpen(p))) {
             peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
             thread(isDaemon = true) {
                 var said = ""
-                val ok = Trust.awaitOpen(p, "a speed test", { running.value }, 180_000) { if (it != said) { said = it; line(it, mirror = false) } }
+                if (p.control == null && p.online) { line("Connecting to ${p.name}…", mirror = false); Core.awaitControl(p, 8_000) }
+                val there = p.control != null
+                val ok = if (there) Trust.awaitOpen(p, "a speed test", { running.value }, 180_000) { if (it != said) { said = it; line(it, mirror = false) } } else p.btHeard || p.plat == "windows"
+                val stopped = !running.value
                 running.value = false
-                if (ok) startTest(p, route) else line("${p.name} hasn't accepted this phone yet", mirror = false)
+                if (stopped) return@thread
+                if (ok) startTest(p, route, ready = true)
+                else line(if (there) "${p.name} hasn't accepted this phone yet: the test didn't start" else "${p.name} can't be reached. Is Velox open on it?", mirror = false)
             }
             return
         }

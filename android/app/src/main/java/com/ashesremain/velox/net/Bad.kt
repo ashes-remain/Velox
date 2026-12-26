@@ -16,7 +16,7 @@ object Bad {
 
     /** Not the route's fault: it was never really tried. */
     fun unfair(p: Peer, why: String): Boolean = Outcome.byUser(why) || why.isEmpty() ||
-        listOf("tap", "weren't connected", "couldn't be asked", "no answer)", "no connection", "not reachable", "busy", "Wi-Fi is off", "another setup", "off the router", "accepted", "isn't running", "stopped").any { why.contains(it) } ||
+        listOf("tap", "weren't connected", "isn't accepted", "couldn't be asked", "no answer)", "no connection", "not reachable", "busy", "Wi-Fi is off", "another setup", "off the router", "accepted", "isn't running", "stopped").any { why.contains(it) } ||
         p.control == null || now() - p.lostAt < 10_000 || now() - Platform.wifiUpAt < 10_000
 
     /** It was tried and didn't work: 10 minutes, and an hour when it happens again right after. */
