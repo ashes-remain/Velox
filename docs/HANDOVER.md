@@ -40,7 +40,7 @@ Not in this public file. It's in `HOW-EYAD-DECIDES.md` in the pack `Velox-logs.z
 ## 5. The devices
 | Name | What | Worth knowing |
 |---|---|---|
-| Eyad RM11 | Redmagic 11 Pro, Android 16, Wi-Fi 6 | hosts Wi-Fi Direct well, but can't *join* another phone's group with Wi-Fi Direct: it joins as normal Wi-Fi with a tap. Hosting on channel 36 sometimes fails twice ("internal error") and lands on 149, slower |
+| Eyad RM11 | Redmagic 11 Pro, Android 16, Wi-Fi 6 | hosts Wi-Fi Direct well, but mostly fails to *join* another phone's group with Wi-Fi Direct (4 times it worked, see BUGS-v0.2.5.1 section 11): then it joins as normal Wi-Fi with a tap. Hosting on channel 36 sometimes fails twice ("internal error") and lands on 149, slower |
 | Dr. Eyad's Tab S9 Ultra | Android 16, Wi-Fi 6 | hosts and joins everything; keeps its Wi-Fi |
 | P30 Pro | Android 10, Wi-Fi 5, no TDLS | loses its Wi-Fi with a hotspot, comes home slowly (up to 20 s), sometimes to another network |
 | SuperX | Windows 11 | its hotspot SuperX_HS is saved on the phones: leave that alone |

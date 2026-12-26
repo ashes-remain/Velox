@@ -74,6 +74,26 @@ Test 30: Wi-Fi Direct won with 57.3 / 38.7, **with the S9 hosting**, which costs
 - "expected 61.6 MB/s, guess": after Forget all results are gone, so it's the lower of what the two did with others. Right as designed, but a guess across places; a test's record of this pair would have said 41.
 - "direct" / "through the router" is a guess too (`viaText`: above 45 % of the slower link's rate). In test 30 the rate read 22.9 at that moment, so nearly anything would have counted as direct. 49.9 MB/s is still too much for this link through a router, so it was very probably TDLS.
 
+# Third log of the night: Red Magic and S9 Ultra again (Test 31, 02:48)
+goold2's Auto reconnect was off on the Red Magic: this time it came home to its own router in 4.6 s. All three routes at full speed: router 104 / 82.6 (direct), Wi-Fi Direct 88.8 / 92.2 with the Red Magic hosting, 106 / 82.2 with the S9 hosting, hotspot 73.1 / 83.1. "About the same: Auto takes Router": right. Two hours earlier the same two did 41-57: the Red Magic's link to the router read 15-30 MB/s then and 76.5 now, so that was distance, not Velox.
+**Correction to section 9:** the leftover link doesn't happen every time. Here the Red Magic had left the S9's group (02:50:17) before it hosted, and its own group came up.
+
+## 11. The Red Magic doesn't get into the S9's group by Wi-Fi Direct (every test: 14 s, then a tap)
+- Only a test started by hand tries it (`enterGroup`: `!connectBroken() || handTest()`). For files Auto lets the Red Magic host, no tap, no 14 s. So no file hangs on it.
+- **New: it's not a "can't".** In all old logs it got in four times: S9 (21 Dec, 08:54 and 10:01), OnePlus 15 (25 Dec 01:23:57, 0.3 s), realme Pad mini (25 Dec 01:41:22, 1.2 s). For the last two the failed try stands right before, with the same group:
+  | | Android's list of networks | result |
+  |---|---|---|
+  | OnePlus 01:20:47 | 110 s old when it had failed, group not in it | never joined, 14 s |
+  | OnePlus 01:23:57 | the group had been seen 36 s before | in after 0.3 s |
+  | realme 01:40:23 | 166 s old, group not in it | never joined, 14 s |
+  | realme 01:41:21 | it had been on that very group 6 s before | in after 1.2 s |
+  | S9 02:05, 02:09, 02:49 | 153, 250 and 71 s old, group not in it | never joined, 14 s |
+- **So probably:** the Red Magic only gets in when Android has seen the group a moment ago. Not proven: few cases, and its own Wi-Fi had also just changed in both good ones. "Android says 0 / -1" (Milo's clue) is the group's security type: 0 = WPA2, -1 = not told by Samsung. OnePlus's group offered WPA2 and WPA3 together and it got in all the same, so that isn't it.
+- **To try:** the joining phone searches first (one scan, at most 5 s) and connects as soon as the group is in the list. If it isn't in the group after 5 s: joined as Wi-Fi, as today. Costs nothing if the guess is wrong, and the test gets 9 s shorter.
+
+## 12. The hotspot step between two phones asks for taps it doesn't need (Milo)
+The Red Magic left the S9's group, joined the same one again by hand (10.5 s), and the number was then taken from before. Between two phones the hotspot *is* the other phone's Wi-Fi Direct group. **Fix:** a host whose group was already measured isn't joined again: the result is taken over at once. Only a host whose Wi-Fi Direct didn't work is tried as a hotspot. Saves about a minute and two taps in this test.
+
 # The quick fix, 0.2.5.2 (proposal by Claude and Milo, waits for Eyad's "build")
 1. **Resume goes on within seconds,** on whatever connects the two, router first. Bluetooth (and Wi-Fi) is asked for, but nothing waits for the answer: the file goes on the moment any connection stands. Bluetooth coming on late never interrupts or re-routes a file that's moving (Milo). Checked on two virtual phones with Bluetooth off: pause, change the route, resume, again and again; the PC's code is looked at for the same wait. A file paused by hand stays paused, and no route change waits for it or blames the route.
 2. **Pause, resume and "Reconnecting" stand in the log,** with who pressed it and on which device.
@@ -98,4 +118,6 @@ Test 30: Wi-Fi Direct won with 57.3 / 38.7, **with the S9 hosting**, which costs
    - Never over a running file. No sound, no notification, nothing waits for it (point 1): everything works without Bluetooth over the router or a code. Phone and PC.
 8. **Home is the router it came from,** not any Wi-Fi (section 8). *Added after the log of 02:18, waits for Eyad's OK, with 9.*
 9. **A test closes each link before the next step, and its winner is what Auto really uses** (sections 9 and 10).
+10. **Search first, then join** a phone's Wi-Fi Direct group; 5 s instead of 14 (section 11). *Waits for Eyad's OK, with 11.*
+11. **No second join in the hotspot step** of a test between two phones (section 12).
 Everything else here goes into 0.2.6.
