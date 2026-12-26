@@ -28,9 +28,12 @@
 
 **Also: "Not back on Outlet-plus_5G yet" was wrong at 03:49.** The phone had been back for 11 minutes. The line is only taken away while Velox is still watching (60 s), later never (`Home.stuck`). Fix: it goes the moment the phone is on a router.
 
-**The P30 Pro's way home, seen again (03:53:26-03:55:03, back only after he helped).** On 0.2.3 it came home from the same Dell hotspot in 1.5 s, twice; from another phone's group it already didn't on 0.2.3 (05:18, 05:36). New in 0.2.4: Velox starts its own search 0.5 s after letting go. That may get in the way of Android's own. Not proven. Try first: leave Android alone for the first 15 s.
+**The P30 Pro's way home: sometimes.** On 0.2.4 it didn't come back from the Dell's hotspot at 03:53 (97 s, by hand), and did at 04:11, in 1.3 s, with the same code. So Velox's own search 0.5 s after letting go (new in 0.2.4) isn't the whole reason, if it is one at all. On 0.2.3: twice in 1.5 s from the Dell's hotspot, but not from another phone's group (05:18, 05:36). Still worth trying: leave Android alone for the first 15 s. The real safety is the rule above: no file waits for it.
 
-**The Dell's hotspot fell to 2.4 GHz (8.7 MB/s; 51 on 25 Dec).** Windows said "WiFiDeviceOff" when asked for 5 GHz, 3 s after the PC had come home. Ask for 5 GHz once more after a few seconds before taking "any".
+**The Dell's hotspot fell to 2.4 GHz, both times on 0.2.4 (03:52 and 04:10: 7-9 MB/s instead of 50).** Windows said "WiFiDeviceOff" to 5 GHz, 3 s after the PC had come home from Wi-Fi Direct. Velox already asks a second time after 2.5 s, and that part is the same as in 0.2.3, where it worked after Wi-Fi Direct (25 Dec 03:01, 03:12). Fix: wait until the card is really ready and keep asking for 5 GHz for up to 15 s before taking "any".
+**And it's remembered wrongly (MUST):** one such "no" counts as "5 GHz failed on this PC", and for 7 days every hotspot outside a test starts on 2.4 GHz (`Failed5Lately`). "WiFiDeviceOff" means not ready, not "can't": it must never be remembered, and what's stored now is wiped at the update.
+
+**To watch: files slower than the test, P30 Pro → Dell over Wi-Fi Direct.** Test 40 and 57 MB/s, file 32.7 and 39.1. On 0.2.3 the night before: test 66.9, file 66.3. Could be the air tonight. Compare again before building.
 
 **Passed the same night, P30 Pro → Dell on Auto:** asked at once ("Dell AIO has no internet while it's on"), "Only this file", 9.8 → 34 MB/s, back on the router after leaving the chat in 1.6 s. The new-device question worked on the PC.
 
@@ -188,6 +191,7 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - **A file that changed roads shows it (my addition, drawn):** the first part of the bar yellow, the rest violet, "via Router, then Wi-Fi Direct". Needs a new small list on the transfer: where each route began (saved with the chat, sent along so both devices show the same). Older cards have one route, so one colour.
 - **Stopped or failed (user, 17:09): the part that got there keeps its route's colour, only the rest is red,** "because that's the one that did not make it". The word "Stopped" or "Failed" is red too; the line with the speed keeps the route's colour. After Resume the red goes, and the bar goes on in the colour of the route it goes on with. In the row on the home screen the same. Waiting, nothing moved yet: no colour. Paused: the route's colour, dimmed. The update's bar isn't a route: it stays yellow.
 - The same three colours in every log, on both devices.
+- **The lines under each route in the PC's speed test (user, 26 Dec 04:16: "still showing all in white").** Found: they have one fixed pale colour in `MainWindow.xaml` (`Lines`, `TextLo`); only the full log below and the "What happened" window know the routes, in the old colours. All of them take the colours from one place (`RouteColors`), the speed numbers stay white, a line about a problem stays red. The phone's test lines are checked the same way.
 
 ## 17. FASTEST burns (user, 25 Dec 17:02: "some sort of fire glowing out of the word")
 - Drawn with real app code and filmed: heat rises from the letters, cools and flickers; the word itself stays still, light yellow with a thin dark edge, so it stays readable. The film is the approved kind of look, once he says so.
