@@ -132,7 +132,7 @@ Replaces the line in section 8 ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on").
 - The Bluetooth sign alone: blue = the beacon is on, grey = off (his words). My addition, drawn that way: off is also **crossed out**, so it doesn't hang on the colour alone. The same for Wi-Fi off: crossed out, no numbers. This grey is his own exception to "no grey".
 - A tap on a sign that's off opens the way to turn it on, and says why if something else is wrong (a missing permission, the phone can't send a beacon). Without that, a grey sign wouldn't tell the reason.
 - The PC's corner the same; a cable gets its own sign.
-- **Added (user, 27 Dec 01:36):** while Bluetooth is off, "Velox works better with Bluetooth" stands under the signs, small and yellow, until it's on again (built in 0.2.5.2, point 7, and kept in the new look).
+- **Added (user, 27 Dec 01:36):** while Bluetooth is off, "Velox works better with Bluetooth" stands under the signs in glowing yellow letters until it's on again (built in 0.2.5.2, point 7, and kept in the new look).
 
 ## 0.2.5/15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
 Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
