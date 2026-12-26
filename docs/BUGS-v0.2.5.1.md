@@ -1,0 +1,45 @@
+# Found in v0.2.5.1 (night of 26-27 Dec, first real devices)
+Three logs from Eyad (00:41, 00:43, 00:44): Red Magic, Galaxy A15, Dell AIO. Read by Milo first, then by Claude, checked in the code. **Nothing is built.**
+
+**Works:** forgetting (Red Magic with the Dell, A15 with the Red Magic: known on both sides at once, the question comes, the test runs). The tie between the two phones names a route. Every phone-to-phone route 38-43 MB/s.
+
+## 1. The phone was on the Dell's hotspot, and Velox didn't see it (A15, 00:41:14-00:41:23)
+- `Brain.quietRecheck` started its Wi-Fi Direct check in the middle of the join. It only looks at `busyNow()`; the file had broken off a second before, so Velox looked free. It also reads the channel of whatever Wi-Fi the phone is on: it took the hotspot's 149 for the router's. The same happened on the Red Magic (00:29:44, 157), without harm.
+- `Routes.alreadyOn(ssid, pc = true)` first looks for 192.168.137.x, then falls through to the rule for phones: "the first network without internet". That was the check's own group, 192.168.49.1. A moment later the group was gone, so binding to it gave EPERM, and Velox said "the PC doesn't answer".
+- **Fix:** no self-check while a route is being set up, a file waits or the phone isn't on its router; for a PC only a 192.168.137.x address counts. Channels 149 and 157 saved by these checks are thrown away.
+
+## 2. The router crawls while the PC's hotspot is up (A15 to Dell, 00:39:40-00:41:20)
+The Dell has one radio: router on 36, its hotspot on 149/153. Same file, same router:
+| | MB/s |
+|---|---|
+| hotspot up (00:39:50, 00:40:00, 00:40:49, 00:41:20) | 4.0-4.8 |
+| hotspot closed (00:41:00, 00:41:10) | 7.5, then 12 |
+| in the test, nothing else on | 14.9 |
+
+So every try to reach the hotspot costs the running file about two thirds of its speed, and Auto tries up to three times. The phone's own scanning may be part of it.
+**Fix:** with a PC whose hotspot is on another channel: one try, about 15 s at most, then closed and left alone for this file.
+Not known: why the phone didn't see the hotspot for 20 s in the first try, when it took under 3 s in the test and in the third try.
+
+## 3. A picked route makes the file stand still
+Red Magic to Dell: about 22 s (picked 00:29:22, moving again 00:29:46). A15 to Red Magic: about 15 s (00:36:12-00:36:28). The old link closes first, then the new one is set up, with a tap in between; nothing moves meanwhile. The speed on the card leaves these gaps out (1.81 GB "in 41.4 s", really 72 s).
+**Fix:** the router carries the file until the new link is there. Breaks rule 2 of the handover today.
+
+## 4. The hotspot's number is too low towards the PC
+Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file still ran at 25 in its first 10 s. The test counts 3 s each way.
+**Fix:** on a link with two channels go on measuring until it stops climbing (10 s at most). A real file of 1 GB or more already replaces a test's number (`Auto.note`); a later, lower test must not push it out again for 7 days.
+
+## 5. The screen and Auto say different things
+- A15 and Dell: "Best: Wi-Fi Direct", then Auto goes to the hotspot. Auto was right by its rule (nobody loses internet); the screen never says so. The card needs "Auto's pick" there too, with the reason.
+- A15 and Red Magic: "about the same: Auto takes Router", then the file sets up Wi-Fi Direct anyway (rule of 26 Dec for big files between phones). **Fix:** a router known to be within 15 % keeps the file.
+- **Eyad's wish (00:51): with a PC, the hotspot comes right after the router,** because nobody loses the internet. Proposal: router, then hotspot by itself, and Wi-Fi Direct only as a question, when it's about twice as fast as the hotspot or the hotspot didn't work.
+
+## 6. Smaller
+- "Outlet-plus_5G isn't passing anything" (00:38:32) came while the phone was still on its way home from the hotspot. Only say it after 10 s on the router.
+- The PC's copy of the phone's test lines has the two directions swapped (00:38:33).
+- The PC says its hotspot is on channel 36; the phone sees 157. Take the phone's word.
+- Old addresses (192.168.49.1) are still called after the link is gone.
+- "the phone is asking you to join" stands in the PC's log three times a second.
+- The header of the log shows the phone's mobile-network address: leave it out.
+
+## Missing
+At 00:42:38 the A15 joined the Dell's hotspot after all. That part, about 1.2 GB of the file, is in none of the three logs. It decides whether the hotspot really was slower than its test (22.5).

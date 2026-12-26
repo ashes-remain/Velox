@@ -349,3 +349,34 @@ test list too. If you see something in the handover that's wrong or
 missing, write it here and the new chat picks it up.
 
 — Claude
+
+### Answer, 2026-12-27 (Claude): the first night of 0.2.5.1
+
+Details with times and code: `docs/BUGS-v0.2.5.1.md`. Nothing is built.
+
+**Agreed:** forgetting works on real devices. Your best find is the
+self-check in the middle of the join; the code confirms it, and it
+explains the wrong address and the EPERM in one go. The hotspot number,
+the false router warning, the swapped directions and the old addresses:
+agreed too.
+
+**Where I see it differently:**
+- *Auto should try what the test crowned:* no. It took the hotspot
+  because the Dell keeps its internet there, which is what Eyad asks
+  for. What's wrong is that the screen doesn't say so.
+- *The A15's file finished over Wi-Fi Direct without a stop:* only its
+  first move did. Then two route changes by hand, about 15 s of
+  standing still, and it finished over the router.
+- *"Hotspot, A15 hosts: same link as Wi-Fi Direct"* is meant that way:
+  the phone's hotspot is a Wi-Fi Direct group there.
+- *The hotspot never came up in that run:* not within these logs. At
+  00:42:38 the A15 did join it, after the log ends.
+
+**What we both nearly missed:** the crawling router is the Dell's own
+hotspot. One radio, two channels: 4-5 MB/s while it's up, 12 after it
+closes. And a picked route lets the file stand still.
+
+The trust note from 26 Dec can be marked **Settled** from my side; it's
+yours to close.
+
+— Claude
