@@ -748,6 +748,8 @@ public sealed class OutgoingJob
     public volatile bool Settled;
     /// <summary>Broken links in a row without real progress in between, and where it was at the last one.</summary>
     public int Breaks; public long BreakAt;
+    /// <summary>All of them, never counted back.</summary>
+    public volatile int Cuts;
     /// <summary>Offers accepted so far: from the second on, "it's all there" means delivered.</summary>
     public int Tries;
     public string Title { get; }

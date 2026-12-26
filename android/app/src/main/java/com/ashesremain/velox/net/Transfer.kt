@@ -33,6 +33,8 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     @Volatile var settled = false
     /** Broken links in a row without real progress in between, and where it was at the last one. */
     var breaks = 0
+    /** All of them, never counted back. */
+    @Volatile var cuts = 0
     var breakAt = 0L
     /** Offers accepted so far: from the second on, "it's all there" means delivered. */
     var tries = 0
@@ -472,7 +474,7 @@ object Sender {
                 // The link broke, not the file: it goes on from where it was, over whatever connects the two next (v0.2.3).
                 if (ev.shown() - job.breakAt > (32L shl 20)) job.breaks = 0
                 if (!source && !ev.cancelled && job.breaks < 8) {
-                    job.breaks++; job.breakAt = ev.shown()
+                    job.breaks++; job.cuts++; job.breakAt = ev.shown()
                     Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
