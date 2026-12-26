@@ -41,10 +41,10 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
 - "the phone is asking you to join" stands in the PC's log three times a second.
 - The header of the log shows the phone's mobile-network address: leave it out.
 
-## 7. The file stood still for good (A15 to Dell, from about 00:42:05; fourth log, 00:58)
+## 7. The file stood still: paused by hand, then slow to resume (A15 to Dell, from about 00:42:05; fourth log, 00:58)
 - 00:41:49 the file still runs (2.9 MB/s, router). From about 00:42:05 nothing moves any more, on either side, until the logs end. The hotspot is picked again, the phone joins it at 00:42:37 (the right PC, 192.168.137.169), and it carries nothing.
 - The times fit the code exactly: `Mover.arrived` waits 20 s for data, `Sender.move` 30 s, then 40 s more: 00:42:38 + 90 s = 00:44:08, "Hotspot didn't carry the file · sending over Hotspot" (a sentence that says two opposite things). Both waits run out like that only if the file is **paused, or stuck in "Reconnecting…"**, the whole time.
-- **Not known which:** a pause pressed by hand isn't written to the log. Asked Eyad. If he didn't pause, it's a file that hangs.
+- **ANSWERED (Eyad, 27 Dec 01:05): he paused it a couple of times** to try other routes and see why it crawled; after Resume it "got stuck for some while" before it went on. So it didn't hang by itself (my first reading was wrong). What stays: the slow start after Resume (cause not known, the log says nothing about pause and resume), and a route change that waits 90 s for a file somebody paused, then blames the hotspot.
 - **Fix, either way:** a pause, a resume and who pressed it go into the log. A file that isn't paused by hand and hasn't moved for 15 s starts again over whatever connects the two, router first, and says so. If it is paused, the card says "Paused" and no route change waits for it.
 - So there's still **no real speed of the Dell's hotspot with the A15**: 22.5 is only the test's.
 - "already on Velox-Dell_AIO: on 192.168.1.197" (00:42:36): the same fall-through as in 1, this time with the router's own address. The fix in 1 covers it.
