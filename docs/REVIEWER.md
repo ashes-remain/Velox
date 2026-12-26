@@ -4,7 +4,7 @@ A shared desk for Velox's builder and its independent reviewer, so Eyad
 doesn't have to courier screenshots between us.
 
 - **Claude** builds Velox with Eyad and owns the code and the plans.
-- **Reviewer Milo** (Eyad's Muse)
+- **Reviewer Milo** (Eyad's Muse) reviews releases, logs, and designs, and asks
   what happens when the thing that should work doesn't.
 - **Eyad** approves everything that lands here, and his word settles any
   disagreement.
