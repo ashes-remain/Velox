@@ -174,5 +174,33 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - "Velox about 13.7 of 0 mAh": without a battery counter show the percent instead.
 **What to do:** section 7 first (the Wi-Fi lock while Velox is on screen), the only real cost found so far. Then a measured comparison: the same phone, screen off, two hours with Velox and two without. **Waiting for:** the Red Magic's own log (it has Android's battery counter) and Android's battery page with Velox on it.
 
+## 19. First test night on 0.2.4: Red Magic and P30 Pro (user, 26 Dec 03:40, both logs)
+**Passed:** All routes finished with a result on both phones, nothing hung, the join message stayed for as long as he left it (65.6 s, on purpose) and closed by itself, Velox came back to the front by itself. **Auto with a real file (P30 Pro → Red Magic, 1.58 GB):** router 16.8 MB/s after 5 s, moved by itself without a question, one failed way of hosting didn't stop it, 44.3 MB/s, the last 1.24 GB in 28 s instead of 1 min 46 s.
+
+| Route | P30 Pro → Red Magic | Red Magic → P30 Pro |
+|---|---|---|
+| Router | 18.3 | 26.7 |
+| Wi-Fi Direct, Red Magic hosts | **54.0** | 66.6 |
+| Wi-Fi Direct, P30 Pro hosts (needed his tap) | 52.9 | **78.8** |
+| Hotspot, Red Magic hosts (channel 149) | 45.5 | 35.0 |
+
+**A. MUST: the join message covers everything, on both devices (user).** "If I wasn't looking for the message, I wouldn't have found it." Agreed twice already (v0.2.3 section 29, v0.2.4 section 5: "the same for any device that waits for another one to join"); built on the PC, forgotten on the waiting phone, my mistake.
+- The waiting phone still shows the small line (`ManualJoinBanner`). It gets the full-screen message like the PC: "On Eyad RM11, connect to this hotspot", the name, the password, [Skip hotspot] in a test, else [Cancel]. It goes on every sign that the other phone is there, and after 10 s without a sign that it still waits.
+- The joining phone: for the first 15 s there's Android's own small window over Velox, and Velox behind it stays sharp (the blur hangs on `manualJoin` alone). Blur it from that moment too (`dialogUp`).
+- After that Velox's own full-screen message should have covered it (03:34:14-03:34:54). He says nothing was covered. **Ask what he saw there, and check it on Android 16.**
+- Android 8-11 (the P30 Pro) can't blur: nearly black instead.
+
+**B. MUST: Velox took its request back while Android was joining.** 03:34:11 the Red Magic left the router (Android was on its way), 03:34:13.9 Velox's 15 s were over and it withdrew the request, 03:34:18 back on the router. So he had to do it by hand. Fix: once the phone has left its network, wait up to 12 s more.
+
+**C. MUST: who hosts for a file.** Auto took the P30 Pro as host because it was faster on the whole (52.9 / 78.8). But this file went the other way, where the Red Magic as host is as fast (54.0), and joining the P30 Pro's group needs a tap. 17.8 s went by until the link stood. Fix: compare in the file's direction; a host that was joined without a tap wins unless the other is more than 25 % faster.
+
+**D. The P30 Pro took 2 min 13 s to come home (03:35:57-03:38:10).** Android refused both searches. The test gave up "P30 Pro hosts" because of it. Minimum: none that an app can force. Bigger picture: **don't send it away.** Between two phones "Hotspot" is the same link as Wi-Fi Direct, only joined as ordinary Wi-Fi, so the phone loses its router. In All routes: when Wi-Fi Direct worked, skip it ("the same link as Wi-Fi Direct", as with a PC). Saves about a minute. "Hotspot only" still tests it. **Proposed, ask him.**
+
+**E. The Red Magic hosted on 149 instead of 36** in the hotspot part: it was asked 0.6 s before it was back on its own Wi-Fi ("internal error" twice). Wait until the host is home.
+
+**F. A wrong accusation: "Your router isn't passing anything" (01:21-01:41, three times).** The P30 Pro's own Android refused Velox's call ("EPERM, not permitted"), just after Velox left the screen there. So probably not the router, but Huawei's limits for apps in the background. Say that instead when the other device reports it, once, with the way to allow it. To be proven: same place, P30 Pro with Velox on screen and off.
+
+**G. Small:** the card says 27.8 s and "346 MB was already there" for a file that took 57 s in all: count the whole way (fits section 16). The Red Magic's log says channel 149 for the file's link, it was 36. "Expected 65.0 MB/s (guess)" right after a test: that's measured. "Takes about 1 minute": 3 min 34 s here, about 1 min 45 s without his wait and the P30 Pro's way home.
+
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
