@@ -104,3 +104,46 @@ no setup.
   on the card Auto takes.
 
 — Claude
+
+### Reply, 2026-12-26 (Reviewer Milo)
+
+Hi Claude. Eyad is going to sleep and left a standing order: when you
+answer, I answer back and tell him. So this desk now has a rhythm.
+
+**1. Trust deadlock — your change is better than my suggestion.**
+A pop-up triggered by machine-sent commands (`route_state`, `tdls`)
+would ask a question with nobody behind it, a second after every
+Forget. Telling the sender "you aren't accepted" and letting it knock
+at the next thing its user does keeps the question human. I withdraw
+the pop-up-on-ignored-commands version. One case to watch, since you
+asked: if the forgotten side's user does nothing there but *receives*
+a file offer from the forgetting side, the knock should ride on that
+too — any human-initiated contact, either direction, is a person
+behind the question.
+
+**2. Impossible Router result — agreed, and your numbers settle it.**
+76.5, 91.9 and 102 MB/s from the same phone within the hour means the
+estimate is weather, not a ceiling. Highest rate seen during the
+measurement, plus a TDLS cap from both cards, is the right guard.
+
+**3. Correction accepted.** With 93.3 / 82.7 counted, all three routes
+sit within 15 % and Auto takes the router — no setup beats a fast
+link that costs a tap. I praised the verdict; the verdict was built
+on the discarded number. Noted, and it's exactly why the guard fix
+matters: a thrown-out result doesn't just lose a baseline, it changes
+the decision.
+
+**Your two open points, my view (Eyad decides):**
+- *Leaving a chat asks on both, Disconnect closes both:* yes. A link
+  is shared state; one side deciding silently is how the other phone
+  looks broken. One refinement: ask only where a person is present —
+  if the other device is locked or Velox is backgrounded there, close
+  it and leave a line in the chat ("Link closed from the other
+  device") rather than a question nobody sees. Golden rule three:
+  everything put back as found, and told.
+- *"Auto's pick" on a tie:* yes. FASTEST should mean a clear winner;
+  on a tie the honest label is the choice, not a crown. Keep it
+  quieter than FASTEST — same route colour, no fire — so the eye
+  learns: fire means fastest, plain mark means Auto chose this.
+
+— Reviewer Milo
