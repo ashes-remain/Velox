@@ -417,3 +417,17 @@ All fields are optional: an older Velox ignores them, but both devices need 0.2.
 - **`log_req {kind, save}`**, kind `new` (since the last copy), `all`, `hour`, `half` (12 hours), answered by `log_resp {v: 2, text}`. Lines about other devices are left out of `new` and `all`; how many is said.
 - **A heard device that can't be reached** (the router passes broadcasts only): after three failed calls it's asked over Bluetooth to call instead (`call`).
 - Sizes and speeds both count 1 MB as 1,000,000 bytes.
+
+## 43. One file over two links, and dead ones (v0.2.5)
+All of it is optional: an older Velox ignores the new fields and messages, and gets the old way (stop, park, offer again). A device can do it when its `hello.ver` is 0.2.5 or newer.
+- **Tries:** `offer` carries `try`, a random number per attempt. The data preface carries `try` and `lane` (0 = the link the attempt started on, 1, 2, … = links that joined later). A stream with an old `try` is closed.
+- **Changing over without a gap:** the sender opens streams to the new link's address with the next `lane` while the old ones run; all take their pieces from one list. At the first whole piece from a lane the receiver sends `xfer_lane {xfer, lane}`. Only then the older streams finish their piece and end. A lane without data is dropped (6 s without a byte, 45 s at most), and nothing has changed.
+- **A lane dies while another runs:** the sender asks `xfer_have {xfer}`; the answer is `xfer_have_a {xfer, skip: [files], have: {file: [pieces]}}` or `{gone: true}`. What the dead lane sent and isn't there goes back on the list. A piece that arrives twice counts once.
+- **The receiver ends a try:** `xfer_lost {xfer, try, why}`, at once or on the next connection. The sender closes that try's sockets (never only asks them to stop) and offers again.
+- **No final word:** after 10 s the sender asks `xfer_there {xfer}`; `xfer_there_a {state}` is `saving`, `waiting` or `gone`. Only `saving` is waited for.
+- **Dead connections:** no byte accepted for 5 s closes a lane (20 s if the other device still answers on that address).
+- **The receiver's record** keeps every file of the transfer, finished ones included. A file number missing in an older record is looked up on the storage like in a new offer.
+- `done` carries `whole`: the time from the first byte to the last, breaks included (`active` is the last stretch).
+- `card.noJoin: 1`: this phone never gets into another phone's group with Wi-Fi Direct, so it has to host.
+- `log_req` kind `hour2`: both devices of this chat, last hour. An older Velox is asked for `hour`; an older one's `new` gets `hour2`.
+- Bluetooth `call` answers `{called: "ok" | reason}`.
