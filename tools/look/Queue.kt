@@ -27,7 +27,7 @@ class QOrder { val list = androidx.compose.runtime.mutableStateListOf<QF>(); val
         else if (dy > 0 && dn != null && can(dn) && dy > (h[dn.name] ?: 0) / 2f) { list.add(i + 1, list.removeAt(i)); dy -= h[dn.name] ?: 0 } }
     fun drop() { held = null; dy = 0f } }
 class QF(val name: String, val size: String, val st: String, val pct: Float = 0f)
-object QPrev { var order = QOrder(); var look = "A"; var files = listOf<QF>(); var mine = true; var wide = false; var open = -1; var head = "5 files · 6.20 GB · Sending"; var total = .52f; var line = "52% · 44.3 MB/s · about 1 min left" }
+object QPrev { var grab = ""; var order = QOrder(); var look = "A"; var files = listOf<QF>(); var mine = true; var wide = false; var open = -1; var head = "5 files · 6.20 GB · Sending"; var total = .52f; var line = "52% · 44.3 MB/s · about 1 min left" }
 private val V = Color(0xFFA07AFF); private val Bad = Color(0xFFFF8F80)
 
 @Composable private fun Sign(f: QF, s: Dp = 18.dp) = when (f.st) {
@@ -98,7 +98,7 @@ private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 10
                         val a = if (w) 135.dp else 87.dp; val b = if (w) 80.dp else 66.dp
                         @Composable fun B(t: String, i: ImageVector, c: Color, n: Dp) { Row(Modifier.width(n).height(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x1AFFFFFF)), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = c, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text(t, color = c, fontSize = 12.sp, letterSpacing = .1.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) } }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { when (f.st) {
-                            "done" -> B("Open", Icons.Filled.OpenInNew, TextHi, a + b + 6.dp)
+                            "done" -> { B("Open", Icons.Filled.OpenInNew, TextHi, a + b - 40.dp); Box(Modifier.width(40.dp).height(34.dp).clip(RoundedCornerShape(10.dp)).background(if (QPrev.grab == f.name) Yellow else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) { Icon(Icons.Filled.OpenWith, "Drag it to any place", tint = if (QPrev.grab == f.name) Color(0xFF1A0E06) else TextHi, modifier = Modifier.size(19.dp)) } }
                             "skipped" -> B("Retry", Icons.Filled.Refresh, Yellow, a + b + 6.dp)
                             else -> { if (f.st == "paused") { B("Resume", Icons.Filled.PlayArrow, Yellow, a) } else { B(if (w) "Pause this one" else "Pause", Icons.Filled.Pause, TextHi, a) }; B(if (w) "Skip it" else "Skip", Icons.Filled.SkipNext, TextHi, b) } } } } } }
                 "P1", "P2" -> for (f in fs) { val live = f.st in listOf("now", "next", "paused"); val side = QPrev.look == "P1"
@@ -126,4 +126,14 @@ private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 10
             }
         }
     }
+}
+
+/** Preview only: a file on its way out of Velox into a folder of the PC. */
+@Composable fun DragOutScene() = Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF0B1B33), Color(0xFF16365F), Color(0xFF0A1526))))) {
+    Box(Modifier.padding(18.dp).width(668.dp).fillMaxHeight().clip(RoundedCornerShape(12.dp)).background(Color(0xFF050101)).border(1.dp, EmberEdge.copy(alpha = .5f), RoundedCornerShape(12.dp))) { Column(Modifier.padding(14.dp)) { Row(verticalAlignment = Alignment.CenterVertically) { Text("Velox", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 15.sp); Spacer(Modifier.width(10.dp)); Text("P30 Pro", color = TextLo, fontSize = 13.sp) }; Spacer(Modifier.height(12.dp)); QueueCard() } }
+    Column(Modifier.align(Alignment.TopEnd).padding(top = 60.dp, end = 26.dp).width(330.dp).height(330.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF202020)).border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(10.dp))) {
+        Row(Modifier.fillMaxWidth().background(Color(0xFF2B2B2B)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Folder, null, tint = Color(0xFFFFC84A), modifier = Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Family videos", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f)); Icon(Icons.Filled.Close, null, tint = Color.White, modifier = Modifier.size(15.dp)) }
+        for ((n, i) in listOf("2024" to Icons.Filled.Folder, "2025" to Icons.Filled.Folder, "Graduation.mp4" to Icons.Filled.Movie)) Row(Modifier.padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = if (i == Icons.Filled.Folder) Color(0xFFFFC84A) else Color(0xFF9FC7FF), modifier = Modifier.size(19.dp)); Spacer(Modifier.width(10.dp)); Text(n, color = Color(0xFFEDEDED), fontSize = 13.sp) } }
+    Row(Modifier.align(Alignment.TopEnd).padding(top = 262.dp, end = 96.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xF21A0D08)).border(1.dp, Yellow, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Filled.Movie, null, tint = Yellow, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(9.dp)); Column { Text("Beach.mp4", color = TextHi, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold); Text("Copy to Family videos", color = TextLo, fontSize = 11.5.sp) } }
+    Icon(Icons.Filled.NearMe, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(top = 304.dp, end = 82.dp).size(26.dp).graphicsLayer { scaleX = -1f })
 }

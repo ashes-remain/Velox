@@ -119,5 +119,9 @@ class Shots {
         for (s in listOf(3f, 9f, 25f)) { val n = (170 / s).toInt() + 4; g("City tour.mp4", false, -s, n); g("City tour.mp4", false, s, n); g("City tour.mp4", true, -s, n); g("City tour.mp4", true, s, n) }
         g("Birthday.mp4", false, -25f, 30); g("Birthday.mp4", false, 25f, 30); g("Beach.mp4", true, 25f, 20)
         File("/tmp/shots/dragmore.txt").writeText(out.toString()) }
+    val two = listOf(QF("Beach.mp4", "", "done"), QF("Sunset.mp4", "", "done"), QF("Wedding video, full version 4K.mp4", "", "now", .62f), QF("Drone footage.mov", "", "paused", .3f), QF("Birthday.mp4", "", "next"), QF("Old backup.zip", "", "skipped"))
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h850dp-xxhdpi") fun moveAll() { fin("tmp"); r.runOnUiThread { QPrev.order.list.clear(); QPrev.order.list.addAll(two) }; r.waitForIdle(); shot("q_Mphone") }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w1100dp-h620dp-land-xhdpi") fun movePc() { setCtx(); QPrev.wide = true; QPrev.look = "F"; QPrev.grab = "Beach.mp4"; QPrev.head = "6 files · 7.30 GB · Receiving"; QPrev.total = .44f; QPrev.line = "44% · 44.3 MB/s · about 1 min 30 s left"; QPrev.order = QOrder(); QPrev.order.list.addAll(two); QPrev.mine = false
+        r.setContent { DragOutScene() }; shot("q_Mpc"); QPrev.wide = false; QPrev.grab = ""; QPrev.mine = true }
     data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
 }
