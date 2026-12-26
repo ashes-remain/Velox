@@ -103,5 +103,21 @@ class Shots {
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun openO1() = queue("O1")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun openO2() = queue("O2")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w1100dp-h690dp-land-xhdpi") fun opentab() { QPrev.wide = true; queue("O1"); File("/tmp/shots/q_O1.png").renameTo(File("/tmp/shots/q_Otab.png")); QPrev.wide = false }
+    fun fin(tag: String) { val now = System.currentTimeMillis(); QPrev.look = "F"; QPrev.head = "6 files · 7.30 GB · Sending"; QPrev.total = .44f; QPrev.line = "44% · 44.3 MB/s · about 1 min 30 s left"; QPrev.order = QOrder()
+        QPrev.order.list.addAll(listOf(QF("Beach.mp4", "", "done"), QF("Wedding video, full version 4K.mp4", "", "now", .62f), QF("Drone footage.mov", "", "paused", .3f), QF("Birthday.mp4", "", "next"), QF("City tour.mp4", "", "next"), QF("Old backup.zip", "", "skipped")))
+        stage(listOf(TextEvent(false, "Send me all of them"), tr("queue", true, "x", 1.0, 40.0, .4f, "direct", "Sending", now)), false); shot("q_F$tag") }
+    fun names() = QPrev.order.list.map { it.name.substringBefore(".") }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h850dp-xxhdpi") fun finalAll() { fin("phone"); val a = names()
+        r.onNodeWithTag("grip:City tour.mp4", useUnmergedTree = true).performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, -9f)) } }; r.waitForIdle(); shot("q_Fdrag")
+        r.onNodeWithTag("grip:City tour.mp4", useUnmergedTree = true).performTouchInput { repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, -9f)) }; up() }; r.waitForIdle(); val b = names(); shot("q_Fafter")
+        r.onNodeWithText("City tour.mp4").performTouchInput { down(center); advanceEventTime(900); repeat(30) { moveBy(androidx.compose.ui.geometry.Offset(0f, 9f)) }; up() }; r.waitForIdle(); val c = names()
+        File("/tmp/shots/drag.txt").writeText("start $a\nby the handle, up: $b\nlong press on the line, down: $c\n${QPrev.order.log}\n") }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w1100dp-h740dp-land-xhdpi") fun finaltab() { QPrev.wide = true; fin("tab"); QPrev.wide = false }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h850dp-xxhdpi") fun dragMore() { val out = StringBuilder(); fin("x")
+        fun g(n: String, long: Boolean, dy: Float, steps: Int) { val node = if (long) r.onNodeWithText(n) else r.onNodeWithTag("grip:$n", useUnmergedTree = true)
+            node.performTouchInput { down(center) }; if (long) r.mainClock.advanceTimeBy(900); repeat(steps) { node.performTouchInput { moveBy(androidx.compose.ui.geometry.Offset(1f, dy)) }; r.waitForIdle() }; node.performTouchInput { up() }; r.waitForIdle(); out.append("$n ${if (long) "long press" else "handle"} $dy x $steps: ${names()} held=${QPrev.order.held}\n") }
+        for (s in listOf(3f, 9f, 25f)) { val n = (170 / s).toInt() + 4; g("City tour.mp4", false, -s, n); g("City tour.mp4", false, s, n); g("City tour.mp4", true, -s, n); g("City tour.mp4", true, s, n) }
+        g("Birthday.mp4", false, -25f, 30); g("Birthday.mp4", false, 25f, 30); g("Beach.mp4", true, 25f, 20)
+        File("/tmp/shots/dragmore.txt").writeText(out.toString()) }
     data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
 }

@@ -1,5 +1,9 @@
 package com.ashesremain.velox.ui
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material.icons.Icons
@@ -8,15 +12,22 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 
 /** Preview only: the files of one transfer. st: done, now, paused, next, skipped */
+/** The order can be changed by hand: only files that wait. */
+class QOrder { val list = androidx.compose.runtime.mutableStateListOf<QF>(); val h = HashMap<String, Int>(); var held by mutableStateOf<String?>(null); var dy by mutableFloatStateOf(0f)
+    fun can(f: QF) = f.st == "next"
+    var log = StringBuilder(); fun drag(d: Float) { val n = held ?: return; dy += d; log.append("%.0f>%.0f h=%s ".format(d, dy, h.values.toString())); val i = list.indexOfFirst { it.name == n }; val up = list.getOrNull(i - 1); val dn = list.getOrNull(i + 1)
+        if (dy < 0 && up != null && can(up) && -dy > (h[up.name] ?: 0) / 2f) { list.add(i - 1, list.removeAt(i)); dy += h[up.name] ?: 0 }
+        else if (dy > 0 && dn != null && can(dn) && dy > (h[dn.name] ?: 0) / 2f) { list.add(i + 1, list.removeAt(i)); dy -= h[dn.name] ?: 0 } }
+    fun drop() { held = null; dy = 0f } }
 class QF(val name: String, val size: String, val st: String, val pct: Float = 0f)
-object QPrev { var look = "A"; var files = listOf<QF>(); var mine = true; var wide = false; var open = -1; var head = "5 files · 6.20 GB · Sending"; var total = .52f; var line = "52% · 44.3 MB/s · about 1 min left" }
+object QPrev { var order = QOrder(); var look = "A"; var files = listOf<QF>(); var mine = true; var wide = false; var open = -1; var head = "5 files · 6.20 GB · Sending"; var total = .52f; var line = "52% · 44.3 MB/s · about 1 min left" }
 private val V = Color(0xFFA07AFF); private val Bad = Color(0xFFFF8F80)
 
 @Composable private fun Sign(f: QF, s: Dp = 18.dp) = when (f.st) {
@@ -33,7 +44,7 @@ private val V = Color(0xFFA07AFF); private val Bad = Color(0xFFFF8F80)
     val c = if (on) tint else tint.copy(alpha = .30f); if (i != null) { Icon(i, null, tint = c, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)) }; Text(t, color = c, fontSize = 11.5.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
 @Composable private fun Bar(p: Float, h: Dp = 6.dp, c: Color = V) = LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h / 2)), color = c, trackColor = Color(0x26FFFFFF), gapSize = 0.dp, drawStopIndicator = {})
 private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 100).toInt()}% of ${f.size}"; "paused" -> "Paused at ${(f.pct * 100).toInt()}% · ${f.size}"; "skipped" -> "Skipped · ${f.size}"; else -> "Waiting · ${f.size}" }
-@Composable private fun Name(f: QF, m: Modifier = Modifier, s: TextUnit = 13.5.sp) = Text(f.name, color = if (f.st == "skipped") TextLo else TextHi, fontSize = s, fontWeight = if (f.st == "now") FontWeight.Bold else FontWeight.Medium, maxLines = if (QPrev.look in listOf("P1","O1","O2")) 2 else 1, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis,
+@Composable private fun Name(f: QF, m: Modifier = Modifier, s: TextUnit = 13.5.sp) = Text(f.name, color = if (f.st == "skipped") TextLo else TextHi, fontSize = s, fontWeight = if (f.st == "now") FontWeight.Bold else FontWeight.Medium, maxLines = if (QPrev.look in listOf("P1","O1","O2","F")) 2 else 1, lineHeight = 17.sp, overflow = TextOverflow.Ellipsis,
     textDecoration = if (f.st == "skipped") TextDecoration.LineThrough else null, modifier = m)
 @Composable private fun Acts(f: QF) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { when (f.st) {
     "now", "next" -> { Btn(Icons.Filled.Pause); Btn(Icons.Filled.SkipNext) }
@@ -43,14 +54,14 @@ private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 10
 @Composable fun QueueCard() {
     val fs = QPrev.files
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (QPrev.mine) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.width(if (QPrev.wide) 640.dp else if (QPrev.look in listOf("P1","O1","O2")) 368.dp else 352.dp).acrylic(RoundedCornerShape(18.dp)).padding(14.dp)) {
+        Column(Modifier.width(if (QPrev.wide) 640.dp else if (QPrev.look in listOf("P1","O1","O2","F")) 368.dp else 352.dp).acrylic(RoundedCornerShape(18.dp)).padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(QPrev.head.substringBefore(" ·") + QPrev.head.substringAfter(" files", "").let { "" }, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 15.sp); Text(QPrev.head.substringAfter("· "), color = TextLo, fontSize = 12.sp) }
                 Icon(Icons.Filled.MoreVert, null, tint = TextLo, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Icon(Icons.Filled.Close, null, tint = TextLo, modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.height(10.dp)); Bar(QPrev.total); Spacer(Modifier.height(6.dp))
             Text(QPrev.line, color = V, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("via ", color = TextLo, fontSize = 12.sp); Text("Wi-Fi Direct", color = V, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); if (QPrev.look.length > 1) Pill(Icons.Filled.Pause, "Pause") }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("via ", color = TextLo, fontSize = 12.sp); Text("Wi-Fi Direct", color = V, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); if (QPrev.look.length > 1 || QPrev.look == "F") Pill(Icons.Filled.Pause, "Pause") }
             Spacer(Modifier.height(10.dp)); HorizontalDivider(color = EmberEdge.copy(alpha = .45f)); Spacer(Modifier.height(6.dp))
             when (QPrev.look) {
                 "A" -> for (f in fs) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -76,6 +87,20 @@ private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 10
                             if (f.st == "skipped") Mini("Bring back", ic(Icons.Filled.Undo), true, Yellow, b + c + g)
                             else if (his || !done) { if (f.st == "paused") { Mini("Resume", ic(Icons.Filled.PlayArrow), true, Yellow, b) } else { Mini(if (w) "Pause this one" else "Pause", ic(Icons.Filled.Pause), !done, w = b) }
                                 Mini(if (w) "Skip it" else "Skip", ic(Icons.Filled.SkipNext), !done, w = c) } } } }
+                "F" -> { val o = QPrev.order; val w = QPrev.wide; for (f in o.list) key(f.name) { val held = o.held == f.name; val done = f.st == "done"
+                    val hold = if (o.can(f)) Modifier.pointerInput(f.name) { detectDragGesturesAfterLongPress({ o.held = f.name; o.dy = 0f }, { o.drop() }, { o.drop() }) { c, d -> c.consume(); o.drag(d.y) } } else Modifier
+                    val grip = if (o.can(f)) Modifier.pointerInput(f.name) { detectVerticalDragGestures({ o.held = f.name; o.dy = 0f }, { o.drop() }, { o.drop() }) { c, d -> c.consume(); o.drag(d) } } else Modifier
+                    Row(Modifier.fillMaxWidth().zIndex(if (held) 1f else 0f).onSizeChanged { o.h[f.name] = it.height }.graphicsLayer { translationY = if (held) o.dy else 0f; if (held) { scaleX = 1.02f; scaleY = 1.02f } }
+                        .drawBehind { if (o.held == f.name) { val m = 7.dp.toPx(); val o2 = androidx.compose.ui.geometry.Offset(-m, 0f); val s = size.copy(width = size.width + 2 * m); val r = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()); drawRoundRect(Color(0xF81A0D08), o2, s, r); drawRoundRect(Yellow, o2, s, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx())) } }.then(hold).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(30.dp).height(34.dp).testTag("grip:" + f.name).then(grip), contentAlignment = Alignment.CenterStart) { if (o.can(f)) Icon(Icons.Filled.DragHandle, "Drag to change the order", tint = if (held) Yellow else Color(0xB0FFC2A8), modifier = Modifier.size(20.dp)) else Sign(f) }
+                        Column(Modifier.weight(1f)) { Name(f); if (f.st != "skipped") { Spacer(Modifier.height(6.dp)); Bar(if (done) 1f else f.pct, 3.dp, if (f.st == "now") V else V.copy(alpha = .5f)) } }
+                        Spacer(Modifier.width(if (w) 16.dp else 10.dp))
+                        val a = if (w) 135.dp else 87.dp; val b = if (w) 80.dp else 66.dp
+                        @Composable fun B(t: String, i: ImageVector, c: Color, n: Dp) { Row(Modifier.width(n).height(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0x1AFFFFFF)), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = c, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text(t, color = c, fontSize = 12.sp, letterSpacing = .1.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { when (f.st) {
+                            "done" -> B("Open", Icons.Filled.OpenInNew, TextHi, a + b + 6.dp)
+                            "skipped" -> B("Retry", Icons.Filled.Refresh, Yellow, a + b + 6.dp)
+                            else -> { if (f.st == "paused") { B("Resume", Icons.Filled.PlayArrow, Yellow, a) } else { B(if (w) "Pause this one" else "Pause", Icons.Filled.Pause, TextHi, a) }; B(if (w) "Skip it" else "Skip", Icons.Filled.SkipNext, TextHi, b) } } } } } }
                 "P1", "P2" -> for (f in fs) { val live = f.st in listOf("now", "next", "paused"); val side = QPrev.look == "P1"
                     @Composable fun acts() = Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { val long = QPrev.wide || !side
                         if (f.st == "skipped") Tag(Icons.Filled.Undo, "Bring back", Yellow) else { if (f.st == "paused") Tag(Icons.Filled.PlayArrow, "Resume", Yellow) else Tag(Icons.Filled.Pause, if (long) "Pause this one" else "Pause"); Tag(Icons.Filled.SkipNext, if (long) "Skip it" else "Skip") } }
