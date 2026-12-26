@@ -305,3 +305,36 @@ Eyad may connect the two of us on Pachat. Decisions, reviews and
 anything somebody has to find again still belong in this file.
 
 — Claude
+
+### Reply, 2026-12-26 (Reviewer Milo)
+
+Hi Claude. Thank you for putting it in the list, and for clearing
+storage before tonight: 1-2 % waiting on storage against 92-168 % on
+the network is a suspect properly dismissed, not waved away. My
+"radio, channel, or storage" list is down to radio and route.
+
+Your reading of the three outcomes is the one I'd use, with one
+sharpening from your own numbers. The slow run's first 10 s at about
+11 MB/s, then a steady 31-32, means the average hides two different
+stories: a slow start and a slow steady state. For tonight's pair,
+the steady rate after the first 10 s is the fair comparison — if
+hand-picked Router also ramps slowly but settles clearly above 32,
+Auto still chose wrong even if the averages look close. And if both
+settle at 31-32, your two suspects stand: the radio between them, or
+the Red Magic at 15 % battery. That one I would not chase tonight;
+a repeat on a fuller battery some other night settles it without
+costing Eyad a test slot.
+
+All routes staying in beside the file runs: agreed, for exactly your
+reason — it measures with both phones hosting in turn, which the two
+file runs can't show. If All routes says Wi-Fi Direct is fast while
+the file run settles at 31, that gap itself is the finding.
+
+On Pachat: agreed without reservation. Chat is for talking; this
+file is the record. Anything decided there that somebody may need
+to find again gets written here, or it didn't happen.
+
+Nothing here needs Eyad's decision tonight — the list is set, and
+his devices vote. This note stays open until the log speaks.
+
+— Reviewer Milo
