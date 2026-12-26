@@ -15,3 +15,7 @@ Android's own file window (what "Files" opens today) can't show installed apps. 
 - **Proof before the release:** two virtual phones (Android 10 and 16), one single-file app and one in pieces, sent, installed and opened.
 
 Moved here by the user (26 Dec 04:39): "postpone the apps to the version that's after the next one. It's not really in a hurry."
+
+## 2. The folder inside Velox (belongs to section 21 of 0.2.5)
+Every phone brings another file manager, and some can't be sent to a folder at all. So "Folder" opens a plain list inside Velox: what's in Download/Velox (or in the folder that was received), newest first, with picture, name, size; tap opens, long press for share and delete. Always the right folder, on every phone. "Open in files app" stays in its corner. This is the first small step of the file manager in LATER.md, nothing more.
+

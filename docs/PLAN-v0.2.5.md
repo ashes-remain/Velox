@@ -287,3 +287,12 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - Lines that begin with the route's name lose it under that route's own heading ("measured: …" instead of "Router · measured: …"): shorter, more fits.
 
 **Proof before the release:** the PC run-through opens the panel after a full test at 1366×768 and 1920×1080, at 100, 125 and 150 % scale: everything must be reachable by scrolling. The phone's and the PC's panel are put side by side in one picture.
+
+## 21. The Folder button opens the wrong place (user, 26 Dec 04:48, Red Magic; small, "if not in the next version, the version after it")
+"It tries to open the Android file manager, but not on the same folder at all. It shows like downloads, and … Files by Google shows a weird folder." The three files themselves arrived and play.
+
+**Read in the code (`Platform.showFolder`):** it asks for the right folder twice, and when both are refused it opens plain "Downloads" without a word. Most likely the refusal is our own doing: the request carries "let the other app read this" (`FLAG_GRANT_READ_URI_PERMISSION`), for a folder address Velox isn't allowed to pass on; Android answers that with a `SecurityException`, which is swallowed. Not proven yet: nothing about it is in the log.
+- **Fix (small, 0.2.5 if the rest is done):** without that flag, to Android's own Files app by name first (`com.google.android.documentsui`, `com.android.documentsui`), as it's the one that understands such an address; then whatever app takes it. Every try and refusal gets a log line.
+- If none can: say so ("Your files app can't open folders directly. It's in Download › Velox"), never open a wrong folder silently.
+- **Check first:** virtual phones with Android 10, 14 and 16; then the Red Magic and the P30 Pro (Huawei has its own file manager).
+
