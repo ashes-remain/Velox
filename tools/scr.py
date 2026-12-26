@@ -37,7 +37,7 @@ a.send({"t": "join_wait", "ssid": "DIRECT-vx-ABCD", "on": True, "hb": True, "wid
 su("input keyevent 4"); time.sleep(2); shot("4_chat")
 su("input swipe 500 700 500 1700 300"); time.sleep(1); shot("5_dots")
 su("input swipe 500 1700 500 300 200"); time.sleep(1)
-tap("Folder", tries=2) or tap("Show in folder", False); time.sleep(6); shot("6_folder"); print("in front:", re.findall(r"(?:mResumedActivity|topResumedActivity)[^\n]*", su("dumpsys activity activities"))[:2])
+tap("Folder", last=False, tries=2); time.sleep(6); shot("6_folder"); print("in front:", re.findall(r"(?:mResumedActivity|topResumedActivity)[^\n]*", su("dumpsys activity activities"))[:2])
 su(f"am start -n {P}/.MainActivity"); time.sleep(3)
 tap("More", last=False); time.sleep(1); shot("7_menu"); su("input keyevent 4"); time.sleep(1)
 su("content call --uri content://media --method scan_volume --arg external_primary"); i = re.search(r"_id=(\d+)", su("content query --uri content://media/external/file --projection _id:_display_name | grep Movie"))
