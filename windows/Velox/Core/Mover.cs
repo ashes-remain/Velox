@@ -415,8 +415,8 @@ public static class Mover
         long t0 = Proto.NowMs(), left0 = Math.Max(0, ev.Total - ev.Shown);
         if (byItself && was > 0) Note(p, ev, $"On {label}");
         // It broke meanwhile: that says nothing about its speed, and the file is already going on by itself (v0.2.5).
-        int br = job.Breaks; bool Broke() => job.Breaks != br || ev.Route != route || p.ActiveRoute != route || !Flows();
-        for (int i = 0; i < 13; i++) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, before, label); return; } if (job.Breaks != br) return; }
+        int br = job.Cuts; bool Broke() => job.Cuts != br || ev.Route != route || p.ActiveRoute != route || !Flows();
+        for (int i = 0; i < 13; i++) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, before, label); return; } if (job.Cuts != br) return; }
         if (Broke()) return;
         double v = Pace.Avg(ev, 10_000);
         var line = prefix + (before > 0 ? $"Moved to {label} · {Auto.Mb(before)} → {Auto.Mb(v)} MB/s" : $"On {label} · {Auto.Mb(v)} MB/s");
@@ -436,7 +436,7 @@ public static class Mover
             if (p.ManualRoute != null) return;
             if (ev.DiskSlow) { low = 0; continue; }
             low = Pace.Avg(ev, 5000) * 1.25 < before ? low + 1 : 0;
-            if (job.Breaks != br) return;
+            if (job.Cuts != br) return;
             if (low >= 15 && !Broke() && RouterThere(p)) { Back(p, ev, route, $"Back on the router: {label} got slower than the router was ({Auto.Mb(Pace.Avg(ev, 5000))} against {Auto.Mb(before)} MB/s)"); return; }
         }
         if (!Live(ev)) Gain(ev, left0, t0, before, label);

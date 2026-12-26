@@ -425,7 +425,7 @@ All of it is optional: an older Velox ignores the new fields and messages, and g
 - **A lane dies while another runs:** the sender asks `xfer_have {xfer}`; the answer is `xfer_have_a {xfer, skip: [files], have: {file: [pieces]}}` or `{gone: true}`. What the dead lane sent and isn't there goes back on the list. A piece that arrives twice counts once.
 - **The receiver ends a try:** `xfer_lost {xfer, try, why}`, at once or on the next connection. The sender closes that try's sockets (never only asks them to stop) and offers again.
 - **No final word:** after 10 s the sender asks `xfer_there {xfer}`; `xfer_there_a {state}` is `saving`, `waiting` or `gone`. Only `saving` is waited for.
-- **Dead connections:** no byte accepted for 5 s closes a lane (20 s if the other device still answers on that address).
+- **Dead connections:** no byte accepted for 5 s closes a lane (20 s if it has already carried pieces and the other device still answers on that address). At the end of a file, when everything is sent, 8 s without a new `progress` closes it.
 - **The receiver's record** keeps every file of the transfer, finished ones included. A file number missing in an older record is looked up on the storage like in a new offer.
 - `done` carries `whole`: the time from the first byte to the last, breaks included (`active` is the last stretch).
 - `card.noJoin: 1`: this phone never gets into another phone's group with Wi-Fi Direct, so it has to host.
