@@ -64,7 +64,10 @@ object LiveTest {
         current = null; active = true; peerId = SpeedState.linesFor; tick.value = now()
     }
 
-    fun end() { synchronized(legs) { active = false; current = null; endedAt = now() }; tick.value = now() }
+    fun end() { synchronized(legs) {
+        // Stopped in the middle of a route: its card says so and doesn't go on turning (v0.2.5.1).
+        if (active) for (l in legs.values) if (l.state == "running") { l.state = "failed"; l.why = "stopped before it was measured" }
+        active = false; current = null; endedAt = now() }; tick.value = now() }
 
     fun feed(raw: String, remote: Boolean = false, shown: String = raw) {
         if (div.containsMatchIn(raw)) { begin(raw); remoteMeasured = remote; return }
