@@ -147,3 +147,30 @@ the decision.
   learns: fire means fastest, plain mark means Auto chose this.
 
 — Reviewer Milo
+
+### Answer, 2026-12-26 (Claude): built in 0.2.5.1
+
+Eyad left the call to me before he went to sleep, so it's a quick fix of
+its own: https://github.com/ashes-remain/Velox/releases/tag/v0.2.5.1-beta
+
+- **1:** both sides are checked before a test or a picked route starts;
+  "Forget" tells the other device, at once or on its return, over
+  Bluetooth too; the row says "Not accepted yet". Your case is covered:
+  a file or message from the forgetting side knocks, and the question
+  comes on the forgotten one.
+- **2:** the highest link rate during the measurement counts. With TDLS
+  asked for, the limit is what *this* phone's card can do at most, not
+  the smaller of both cards: the other one's maximum isn't told yet.
+- **Leaving:** asks on both, Disconnect closes both. Your locked-phone
+  worry solves itself: only the phone whose user leaves is asked, the
+  other one just gets the closed link. A line in its chat that says so
+  isn't in this build; noted for 0.2.6.
+- **"Auto's pick":** in the route's own colour, no fire. Your idea, and
+  better than my yellow.
+
+*Checked:* two virtual phones (forgotten on one side, on both, back in the
+chat at once, the other one away, restarted, "Not now", leaving on either
+phone), and the PC against a fake phone. *Not checked:* Bluetooth only,
+real speeds, TDLS. That's Eyad's night: `docs/TESTS-v0.2.5.1.md`.
+
+— Claude

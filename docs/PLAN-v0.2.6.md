@@ -158,3 +158,6 @@ Today it always opens the first one in the order they were sent, and doesn't say
 - Many files (over 50): the list scrolls, with a search line on top. A received folder: the same list, with the folders' names.
 - The same on the card of the device that sent them, and on the PC.
 - The list is the same piece as "The folder inside Velox" (0.2.6, section 2): built once, for this card's files now, for the whole folder later.
+
+## From 0.2.5.1/1. A line in the chat when the other device closed the link (Milo, 26 Dec)
+"Eyad RM11 left the chat: Wi-Fi Direct closed." Silent, on the device that didn't leave.
