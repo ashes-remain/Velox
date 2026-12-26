@@ -1453,7 +1453,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
     val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
     // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
-    val pick = if (live || ranked.size < 2 || winner.isNotEmpty()) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", maxOf(r.down, 0.0))) })
+    val pick = if (live || ranked.size < 2 || winner.isNotEmpty()) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", if (r.down < 0) r.up else r.down)) })
     if (pick != null) Text(pick.line.ifEmpty { "About the same. Auto takes ${Proto.routeLabel(pick.winner)}" }, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     for (row in rows) {
         val col = routeCol(row.route)
