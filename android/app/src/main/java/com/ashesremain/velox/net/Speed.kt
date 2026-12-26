@@ -393,12 +393,16 @@ object SpeedState {
     }
 
     /** The device a test runs with right now (here or on the other device), or null. */
-    fun testingWith(): String? = if (running.value) peer?.id else remote.value?.takeIf { now() - remoteAt < 30_000 }
+    fun testingWith(): String? = if (running.value) peer?.id else remote.value?.takeIf { remoteOn() }
+    /** The other device's test still runs: until its end is heard, or its own estimate is over by a minute (v0.2.5: not only 30 s). */
+    fun remoteOn() = remote.value != null && now() < maxOf(remoteAt + 30_000, if (etaAt > 0) etaAt + 60_000 else 0L)
 
     fun line(s: String, mirror: Boolean = true) {
-        keep(s); Dbg.log("test", s)
+        val o = (if (running.value) peer else helping)?.name ?: "the other device"
+        val w = LiveTest.named(s, Core.myName, o)
+        keep(w); Dbg.log("test", w)
         Budget.progress()
-        LiveTest.feed(s)
+        LiveTest.feed(s, shown = w)
         val p = peer
         if (mirror && p != null && running.value) Core.mirrorLine(p, s)
         // Helping a PC's test (its hotspot leg): the PC sees each step, so its test waits while things happen.
@@ -426,10 +430,11 @@ object SpeedState {
             if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList(); stamped.value = emptyList() }
             remoteAt = now(); linesFor = p.id
         }
-        val t = if (prefix && running.value) "${p.name}: $s" else s
-        keep(t); Dbg.log("test", "${p.name}: $s")
+        val w = LiveTest.named(s, p.name, Core.myName)
+        val t = if (prefix && running.value) "${p.name}: $w" else w
+        keep(t); Dbg.log("test", "${p.name}: $w")
         Budget.progress()
-        LiveTest.feed(s, remote = !running.value)
+        LiveTest.feed(s, remote = !running.value, shown = w)
     }
 
     /** Stop pressed on the card of a test the other device runs. */
@@ -537,6 +542,7 @@ object SpeedState {
             return
         }
         peer = p
+        Auto.place()        // where this test is: it may end off the router (v0.2.5)
         startedAt = now(); limitSecs = (LIMIT_MS / 1000).toInt()
         race.value = null; result.value = null; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
         limitSecs = 0

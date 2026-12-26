@@ -133,17 +133,20 @@ class VeloxService : Service() {
                 // v0.2.1: the CPU lock only for real work (a transfer, a test, a setup), never just for being on screen
                 // or for an idle open link; taken for 10 minutes at a time and renewed, so a missed release can't run
                 // for hours. The Wi-Fi locks follow work, an open fast link, or Velox on screen. The log says why.
-                var wifiHeld = false; var cpuWhy: String? = null; var idleSince = 0L; var cpuAt = 0L; var heldSince = 0L; var hourly = 0L
+                var wifiHeld = false; var cpuWhy: String? = null; var idleSince = 0L; var cpuAt = 0L; var heldSince = 0L; var hourly = 0L; var wifiWhy = ""
                 val log = { m: String -> com.ashesremain.velox.net.Dbg.log("quiet", m) }
                 while (true) {
                     try {
                         val why = com.ashesremain.velox.net.Quiet.reason()
                         val searching = com.ashesremain.velox.net.WifiLocks.off
                         if (searching && wifiHeld) wifiHeld = false      // already released by the search itself
-                        val wantWifi = !searching && (why != null || com.ashesremain.velox.net.Quiet.busy() || Alerts.foreground)
+                        val wantWifi = !searching && (why != null || com.ashesremain.velox.net.Quiet.busy())      // not for being on screen any more (v0.2.5)
+                        val now = why ?: "a fast link is open"
+                        com.ashesremain.velox.net.WifiLocks.work = why != null
                         val t = System.currentTimeMillis()
                         if (wantWifi) idleSince = 0L else if (idleSince == 0L) idleSince = t
-                        if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; com.ashesremain.velox.net.WifiLocks.held = true; log("Wi-Fi locks on: " + (why ?: if (Alerts.foreground) "on screen" else "a fast link is open")) }
+                        if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; com.ashesremain.velox.net.WifiLocks.held = true; wifiWhy = now; log("Wi-Fi locks on: $now") }
+                        else if (wantWifi && wifiHeld && now != wifiWhy) { wifiWhy = now; log("Wi-Fi locks stay on: $now") }
                         else if (!wantWifi && wifiHeld && t - idleSince > 30_000) {
                             com.ashesremain.velox.net.WifiLocks.held = false
                             try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}

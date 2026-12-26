@@ -30,11 +30,13 @@ import com.ashesremain.velox.net.*
  * it, each with its last speed in this direction. The yellow button names the route and is the only thing that sends.
  */
 @Composable
-fun SendTo(sh: ShareIn.Shared, onSent: (Peer) -> Unit, onClose: () -> Unit) {
+fun SendTo(sh: ShareIn.Shared, chat: String?, onSent: (Peer) -> Unit, onClose: () -> Unit) {
     val peers by Core.peers.collectAsState()
     Core.tick.collectAsState().value
-    var dev by remember(sh) { mutableStateOf<String?>(null) }
-    var route by remember(sh) { mutableStateOf("auto") }
+    // The device with an open fast link stands first and is chosen, else the one whose chat is open (v0.2.5).
+    val first = remember(sh) { Core.peers.value.let { l -> l.firstOrNull { it.activeRoute != null } ?: l.firstOrNull { it.id == chat && (it.online || it.btNearby) } } }
+    var dev by remember(sh) { mutableStateOf(first?.id) }
+    var route by remember(sh) { mutableStateOf(first?.manualRoute ?: "auto") }
     val text = sh.text.isNotEmpty()
     val p = peers.firstOrNull { it.id == dev }
     Column(Modifier.fillMaxSize().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 640.dp).padding(horizontal = 16.dp)) {
@@ -51,7 +53,7 @@ fun SendTo(sh: ShareIn.Shared, onSent: (Peer) -> Unit, onClose: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 10.dp)) {
             if (peers.isEmpty()) item { Text("No devices yet. Open Velox on the other device.", color = Cream, fontSize = 14.sp, modifier = Modifier.padding(6.dp)) }
-            items(peers.sortedBy { !(it.online || it.btNearby) }, key = { it.id }) { d ->
+            items(peers.sortedBy { if (it.id == first?.id) 0 else if (it.online || it.btNearby) 1 else 2 }, key = { it.id }) { d ->
                 val sel = d.id == dev; val here = d.online || d.btNearby
                 val shape = RoundedCornerShape(16.dp)
                 Column(Modifier.fillMaxWidth().glass(shape, mine = false, dim = !here).then(if (sel) Modifier.border(1.5.dp, Yellow, shape) else Modifier)) {
@@ -60,7 +62,7 @@ fun SendTo(sh: ShareIn.Shared, onSent: (Peer) -> Unit, onClose: () -> Unit) {
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(d.name, color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (d.online) "Online" else if (d.btNearby) "Online · Bluetooth" else "Last seen ${ago(d.lastSeen)} · ${if (text) "it waits" else "the files wait"} until it's back",
+                            Text(if (d.activeRoute != null) "Connected · ${Proto.routeLabel(d.activeRoute!!)}" else if (d.online) "Online" else if (d.btNearby) "Online · Bluetooth" else "Last seen ${ago(d.lastSeen)} · ${if (text) "it waits" else "the files wait"} until it's back",
                                 color = if (here) Green else TextLo, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

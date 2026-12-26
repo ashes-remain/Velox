@@ -118,7 +118,7 @@ object Routes {
         return try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
     }
 
-    fun hostP2p(p: Peer, wpa2: Boolean = false) = hostP2p(wpa2) { Core.send(p, it) }
+    fun hostP2p(p: Peer, wpa2: Boolean = false) = hostP2p(wpa2) { if (it.optInt("freq") > 0) p.linkFreq = it.optInt("freq"); Core.send(p, it) }
 
     /** Android 16+: this phone can say which security its group has. "" means Android decides (WPA2 and WPA3 together on new phones). */
     private fun canChooseSecurity(): Boolean = Build.VERSION.SDK_INT >= 36 && try { ensure().first.isPccModeSupported } catch (_: Throwable) { false }
@@ -138,7 +138,13 @@ object Routes {
             if (PhoneHotspot.hosting) PhoneHotspot.stopHost()
             // On another phone's group as ordinary Wi-Fi: two hosts would share 192.168.49.1 (seen: this phone called itself).
             if (Core.peers.value.none { it.activeRoute != null }) PhoneSwitch.dropGroupWifi()
-            if (wifiNets().any { it.ip.startsWith("192.168.49.") }) { Home.await(); if (wifiNets().any { it.ip.startsWith("192.168.49.") }) { fail("${Core.myName} is on another phone's group"); return } }
+            // (192.168.49.1 is this phone's own group, still open: that's no other phone's, seen 26 Dec.)
+            fun onOther() = wifiNets().any { it.ip.startsWith("192.168.49.") && it.ip != "192.168.49.1" }
+            if (onOther()) { Home.await(); if (onOther()) { fail("${Core.myName} is on another phone's group"); return } }
+            // On the way back to the router: the group goes on the router's channel only when the phone is there (v0.2.5; seen
+            // 26 Dec: asked 0.6 s too early, and the hotspot landed on 149, at half the speed).
+            if (Home.going) Home.await(8_000)
+            else if (!Home.onRouter() && SpeedState.testingWith() != null && now() - Platform.wifiDownAt < 10_000) { val u = now() + 6_000; while (!Home.onRouter() && now() < u && !Budget.stopped) Thread.sleep(200); if (Home.onRouter()) Budget.sleep(1500) }
             // Android needs a moment after a join or group was cancelled: straight away it answers "internal error"
             // and the group lands on another channel (149 instead of 36: the radio then hops, 3× slower).
             val since = now() - lastP2pEnd
@@ -237,6 +243,7 @@ object Routes {
                 if (routerCh > 0 && (asked > 0 || freq == routerCh)) Prep.sawGroup(routerCh, freq)
                 if (Build.VERSION.SDK_INT >= 36) Dbg.log("p2p", "group security: ${if (wpa2) "WPA2 only asked for" else "Android's choice"} · Android says ${try { g.securityType } catch (_: Throwable) { "?" }}")
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
+                nets[g.networkName] = g.passphrase ?: ""
                 val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked, "sec" to if (canChooseSecurity() && !wpa2) "mix" else "wpa2")
                 mine = j
                 // Does this phone keep its router while it hosts? Asked of Android's own state, not of the hotspot check.
@@ -256,10 +263,16 @@ object Routes {
     private fun watchIdle(m: WifiP2pManager, c: WifiP2pManager.Channel) {
         if (idleWatch?.isAlive == true) return
         idleWatch = kotlin.concurrent.thread(isDaemon = true) {
-            var idleSince = now()
+            var idleSince = now(); var lonely = 0
             while (hosting) {
                 Thread.sleep(5000)
                 val g = groupInfo(m, c) ?: break
+                // Used as a link, and nobody is on it any more, and its goodbye never came (v0.2.5: it stayed open for minutes).
+                val on = Core.peers.value.filter { it.plat != "windows" && it.activeRoute != null && it.linkHow != "external" }
+                if (on.isNotEmpty() && g.clientList.isEmpty() && Core.activeBulk.get() == 0 && !SpeedState.running.value && !Budget.anyActive() && on.none { q -> q.control?.remoteIp?.let { Proto.routeOf(it) != "router" } == true } && on.none { Core.reachable(it, 500) }) {
+                    if (++lonely >= 2) { Dbg.log("p2p", "nobody is on this phone's group any more: closing it"); for (q in on) { q.routeIp = null; q.routeFactory = null; q.activeRoute = null }; PhoneHotspot.stopHosting(); removeP2p(); Core.publish(); break }
+                    continue
+                } else lonely = 0
                 // "In use" counts any device on it, including a PC that joined as ordinary Wi-Fi (Android doesn't list
                 // those as group members): a device we route to, the other side saying it's on Wi-Fi Direct, or a
                 // connection from the group's network.
@@ -468,13 +481,15 @@ object Routes {
     private fun noteConnectError() {
         val pr = Core.ctx.prefs()
         val old = pr.getString("p2pc_err", "") ?: ""
-        val n = if (old.startsWith(Prep.stamp() + "#")) (old.substringAfterLast('#').toIntOrNull() ?: 0) + 1 else 1
+        val n = if (sameAndroid(old)) (old.substringAfterLast('#').toIntOrNull() ?: 0) + 1 else 1
         pr.edit().putString("p2pc_err", Prep.stamp() + "#" + n).apply()
-        if (n == 2) Dbg.log("p2p", "Wi-Fi Direct connect failed twice: this phone joins groups as Wi-Fi from now on (tried again after an update)")
+        if (n == 2) { Dbg.log("p2p", "Wi-Fi Direct connect failed twice: this phone joins groups as Wi-Fi from now on, and hosts first (tried again in a test, and after an Android update)"); Prep.announce() }
     }
+    /** A new Velox changes nothing about what Android can do (v0.2.5): only a new Android starts the count again. */
+    private fun sameAndroid(old: String) = old.contains('#') && old.substringBeforeLast('#').substringAfter('|') == Prep.stamp().substringAfter('|')
     fun connectBroken(): Boolean {
         val old = Core.ctx.prefs().getString("p2pc_err", "") ?: ""
-        return old.startsWith(Prep.stamp() + "#") && (old.substringAfterLast('#').toIntOrNull() ?: 0) >= 2
+        return sameAndroid(old) && (old.substringAfterLast('#').toIntOrNull() ?: 0) >= 2
     }
 
     /** When this phone last cancelled a join or removed a group (Android needs a moment after that). */
@@ -704,6 +719,14 @@ object Routes {
         }
     }
 
+    /** Android's small Wi-Fi window over Velox (Android 10 and newer), to get back on [name]. Not there on a phone: the line's button does it. */
+    fun wifiPanel(name: String) {
+        if (Build.VERSION.SDK_INT < 29) return
+        val i = android.content.Intent(android.provider.Settings.Panel.ACTION_WIFI).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { Core.ctx.startActivity(i); Dbg.log("home", "opened Android's small Wi-Fi window: one tap on ${name.ifEmpty { "the router" }} brings this phone back") }
+        catch (e: Exception) { Dbg.log("home", "this phone has no small Wi-Fi window (${e.javaClass.simpleName})") }
+    }
+
     /** Back in Velox while the join message waits: only then does it show its one line of help. */
     fun onAppResumed() { if (manualJoin.value != null) cameBack = true }
     @Volatile private var cameBack = false
@@ -770,6 +793,11 @@ object Routes {
     fun waitingForUser() = manualJoin.value != null || remoteJoin.value != null || dialogUp
     /** Android's own "Connect to …?" is on screen (Velox's screen is paused behind it). */
     @Volatile private var dialogUp = false
+        set(v) { field = v; asking.value = v }
+    /** Android's own join window is over Velox: everything behind it goes out of focus (v0.2.5). */
+    val asking = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** The networks this phone made: name and password, for the message while the other device joins by hand. */
+    val nets = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** One in-memory join asked of Android, with no time limit: it answers when the phone is on it, or when it's refused. */
     private class Ask(val ssid: String) {
@@ -922,6 +950,7 @@ object Routes {
         var asks = 0; var refusedAt = 0L
         var quietLeft = if (quietJoin.get() == true) 20_000L else if (canAsk && Alerts.foreground) (if (Build.VERSION.SDK_INT == 29) 10_000L else 5_000L) else 0L      // Android 10 needs 7-8 s to get there by itself
         var dialogMs = 0L
+        var leftAt = 0L         // the phone has left its network: Android is on its way in, and isn't disturbed for 12 s (v0.2.5)
         var last = now(); var popup = false; var lastNote = ""
         var seen: android.net.wifi.ScanResult? = null; var seenSaid = false
         val scans = ArrayDeque(listOf(0L, 5_000L, 15_000L, 30_000L)); var age0 = listAge(wm)
@@ -957,7 +986,9 @@ object Routes {
                 val t = now(); val dt = t - last; last = t
                 // Android's own question is over Velox (Velox still shows behind it): the quiet seconds stand still, 15 s at most.
                 dialogUp = !popup && ask != null && !ask!!.refused && !Alerts.foreground && Alerts.visible && !approved(ssid)
-                if (dialogUp) { dialogMs += dt; wait.start(); patient?.invoke() } else if (!popup) quietLeft -= dt
+                if (leftAt == 0L && ask != null && !ask!!.refused && before.isNotEmpty() && wifiNets().none { Proto.net(it.ip) in before }) { leftAt = t; Dbg.log("join", "Android has left the old network after ${secs()} s: waiting for it to arrive") }
+                val arriving = leftAt > 0 && t - leftAt < 12_000 && ask?.refused != true
+                if (dialogUp) { dialogMs += dt; wait.start(); patient?.invoke() } else if (!popup && !arriving) quietLeft -= dt
 
                 // Our own scans: at once, then at 5, 15 and 30 s (Android allows four in two minutes).
                 if (scans.isNotEmpty() && t - t0 >= scans.first()) {
@@ -978,7 +1009,7 @@ object Routes {
                     try { ask = startAsk(ssid, pass, seen); asks++; refusedAt = 0L } catch (e: Exception) { Dbg.log("join", "Android can't be asked: ${e.message}"); asks = 99; quietLeft = 0 }
                     last = now()
                 }
-                if (!popup) when {
+                if (!popup && !arriving) when {
                     !Alerts.visible -> showPopup(if (asks == 0) "Velox isn't on screen" else "you left Velox")
                     dialogMs >= (if (seen != null) 15_000 else 10_000) -> { ask?.leave(); ask = null; asks = maxOf(asks, 1); refusedAt = t; showPopup("Android's question found nothing in ${dialogMs / 1000} s") }
                     quietLeft <= 0 && !dialogUp -> showPopup(if (canAsk) "it didn't work by itself" else "Android can't be asked here")

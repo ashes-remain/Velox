@@ -5,7 +5,7 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 ## Slipped through (postponed once, then missing from the later plans). The owner went through them on 24 Dec: all stay here
 - **PC speed panel as a checklist**, one card per route like on the phone (v0.2.0, section 3).
 - **IPv6 address for Wi-Fi Direct** instead of waiting for one to be handed out (v0.2.0, section 2). Android has an official call for it from Android 14 on, not 13. It wouldn't have fixed the RM11's failures: there the group was never formed (PLAN-v0.2.3, section 32). Decide after v0.2.3's log shows how long the address really takes.
-- **Send to several devices at once** (SPEC, v0.3).
+- **Send to several devices at once** (SPEC, v0.3): moved to PLAN-v0.2.5.md, section 2.
 - **"Send with Velox" in Windows 11's first right-click menu.** It needs a signed package and a helper DLL, so it comes with the signing. No installer is needed for it: Velox can register the package itself. The way WinRAR has done it since 6.10. The certificate is the hard part: a self-made one is refused on other people's PCs, one from a certificate company costs about $300-500 a year, Microsoft's cheap signing service takes individuals from the USA and Canada only (Microsoft's page, 24 Dec 2026), and the Microsoft Store signs for free. Look for a free certificate for open-source projects first. The simple version is in v0.2.3 (section 32).
 - **Pop-up for files that already exist: skip or replace** (SPEC). Today: the same file is skipped, a different one with the same name is kept next to it as "name (2)". Nothing is overwritten.
 

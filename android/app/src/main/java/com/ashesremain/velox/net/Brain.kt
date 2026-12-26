@@ -205,6 +205,8 @@ object Prep {
         val keeps = if (prefs().contains("hs_keeps")) (if (prefs().getBoolean("hs_keeps", false)) 1 else 0) else -1
         return JSONObject().put("prep", state).put("rf", rf).put("dRouter", canHostOnRouter(rf)).put("dFreq", prefs().getInt("cd_any", 0))
             .put("hsBand", hsBand()).put("tdls", if (Tdls.supported()) 1 else 0).put("keeps", keeps).put("p2pKeeps", prefs().getInt("p2p_keeps", -1)).put("sdk", Build.VERSION.SDK_INT)
+            // This phone never gets into another phone's group with Wi-Fi Direct: it has to be the host (v0.2.5).
+            .put("noJoin", if (Routes.connectBroken()) 1 else 0)
     }
 
     fun announce() {
@@ -289,6 +291,26 @@ object Hosts {
     /** A setup with [host] hosting worked: its band; failures start again from zero. */
     fun up(p: Peer, route: String, host: String, freq: Int) = put(p, route, host) {
         if (freq > 0) it.put("band", freq); it.put("fails", 0); it.put("at", now())
+        // How the other one got in: 1 with Wi-Fi Direct (no tap, both keep their router), 2 as ordinary Wi-Fi.
+        if (route == "direct") it.put("how", if (p.linkHow.endsWith("_group")) 2 else 1)
+        Bad.works(p, route)
+    }
+    /** With [host] hosting, somebody has to tap, or leaves the router: that one comes last (v0.2.5). It isn't a failure. */
+    fun needsTap(p: Peer, route: String, host: String) { put(p, route, host) { if (it.optInt("how") != 1) it.put("how", 2) }; Dbg.log("route", "${label(route)} with ${name(p, host)} hosting needs a tap: the other way round first from now on") }
+    /** This setup is for a file going this way (true: from here). Null: for both ways. */
+    val toward = object : InheritableThreadLocal<Boolean?>() { override fun initialValue(): Boolean? = null }
+    /** 1: joined without a tap there, 2: not, 0: not known. */
+    private fun how(p: Peer, h: String): Int {
+        // Who never gets in as a guest has to be the host.
+        if (h == "us" && p.card?.optInt("noJoin") == 1 || h == "them" && Routes.connectBroken()) return 2
+        return rec(p, "direct", h)?.optInt("how") ?: 0
+    }
+    /** How fast [h] as the host is for what's to be done: in the file's direction, else both ways together. */
+    private fun fit(p: Peer, route: String, h: String): Double {
+        val out = toward.get() ?: return speed(p, route, h)
+        if (!usable(p, route, h)) return 0.0
+        val r = rec(p, route, h) ?: return 0.0
+        return if (now() - r.optLong("at") > 30 * 86_400_000L) 0.0 else r.optDouble(if (out) "lastFwd" else "lastBack", 0.0).takeIf { it > 0 } ?: r.optDouble(if (out) "fwd" else "back", 0.0)
     }
 
     fun failed(p: Peer, route: String, host: String) {
@@ -334,7 +356,8 @@ object Hosts {
         }
     }
 
-    private fun usable(p: Peer, route: String, h: String) = (rec(p, route, h)?.optInt("fails", 0) ?: 0) < 2
+    /** Failed twice in a row: not counted on for an hour (v0.2.5: it was until the next success). */
+    private fun usable(p: Peer, route: String, h: String) = rec(p, route, h)?.let { it.optInt("fails", 0) < 2 || now() - it.optLong("failAt") > 3_600_000L } ?: true
     fun band(p: Peer, route: String, h: String) = if (usable(p, route, h)) rec(p, route, h)?.optInt("band", 0) ?: 0 else 0
     fun speed(p: Peer, route: String, h: String): Double {
         if (!usable(p, route, h)) return 0.0
@@ -355,9 +378,9 @@ object Hosts {
                 mine == 1 && theirs != 1 -> { first = "us"; why = "this phone can host on the router's channel ${chanOf(rf)}" + if (theirs == 0) ", ${p.name} can't" else "" }
                 theirs == 1 && mine != 1 -> { first = "them"; why = "${p.name} can host on the router's channel ${chanOf(rf)}" + if (mine == 0) ", this phone can't" else "" }
                 mine == 1 && theirs == 1 -> {
-                    val su = speed(p, route, "us"); val st = speed(p, route, "them")
+                    val su = fit(p, route, "us"); val st = fit(p, route, "them")
                     first = if (su > st) "us" else "them"
-                    why = "both can host on the router's channel" + if (su > 0 || st > 0) "; ${name(p, first)} was faster" else ""
+                    why = "both can host on the router's channel" + if (su > 0 || st > 0) "; ${name(p, first)} was faster" + (when (toward.get()) { true -> " from here"; false -> " to here"; null -> "" }) else ""
                 }
             }
         } else {
@@ -374,8 +397,15 @@ object Hosts {
             }
         }
         if (first == null) { first = "them"; why = "no record yet: the first try checks its band" }
-        // One failure in a row from the recorded host: the other device hosts this time (the record stays).
-        if ((rec(p, route, first)?.optInt("fails", 0) ?: 0) == 1) {
+        // The host that's joined without a tap goes first (v0.2.5), unless you're there to tap and the other one is much faster.
+        if (route == "direct") {
+            val o = other(first); val hf = how(p, first); val ho = how(p, o)
+            if (hf == 2 && ho != 2 && (Routes.quietJoin.get() == true || fit(p, route, first) < fit(p, route, o) * 1.25 || fit(p, route, o) <= 0)) {
+                why = "with ${name(p, first)} hosting ${if (first == "us") p.name else "this phone"} would need a tap or leave the router"; first = o
+            }
+        }
+        // One failure in a row from the recorded host, in the last 10 minutes: the other device hosts this time.
+        if (rec(p, route, first)?.let { it.optInt("fails", 0) == 1 && now() - it.optLong("failAt") < 600_000L } == true && how(p, other(first)) != 2) {
             why = "${name(p, first)} failed to host last time, so ${name(p, other(first))} hosts this time"
             first = other(first)
         }
@@ -633,7 +663,19 @@ object Battery {
     private const val MA_AWAKE = 50.0        // while Velox keeps the CPU awake
     private var from = 0L; private var last = 0L
     private var checks0 = 0; private var beaconMs = 0L; private var awake0 = 0L; private var offMs = 0L
-    private var fileMs = 0L; private var lockMs = 0L
+    private var fileMs = 0L; private var lockMs = 0L; private var linkMs = 0L
+    /** How things stood at the last look: the time since then belongs to that, not to what woke the phone up (v0.2.5). */
+    private class Was(val beacon: Boolean, val screen: Boolean, val files: Boolean, val lock: Boolean, val work: Boolean)
+    private var was: Was? = null
+    private fun look(screen: Boolean = Routes.screenOn()) = Was(Beacon.running(), screen, Core.activeBulk.get() > 0, WifiLocks.held, WifiLocks.work)
+
+    /** Android says when the screen goes on or off: that's a look too. */
+    fun start() {
+        val f = android.content.IntentFilter().apply { addAction(android.content.Intent.ACTION_SCREEN_ON); addAction(android.content.Intent.ACTION_SCREEN_OFF) }
+        try { Core.ctx.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) { val on = i.action == android.content.Intent.ACTION_SCREEN_ON; thread(isDaemon = true) { try { tick(on) } catch (_: Throwable) {} } }
+        }, f) } catch (e: Exception) { Dbg.log("battery", "screen messages: ${e.message}") }
+    }
     private var charge0 = 0; private var pct0 = 0; private var charged = false
 
     private fun day(t: Long = now()) = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(t))
@@ -643,20 +685,21 @@ object Battery {
     private fun charging() = try { bm().isCharging } catch (_: Exception) { false }
 
     private fun begin() {
-        from = now(); last = from; checks0 = checks.get(); beaconMs = 0; awake0 = Quiet.awakeToday(); offMs = 0; fileMs = 0; lockMs = 0
+        from = now(); last = from; checks0 = checks.get(); beaconMs = 0; awake0 = Quiet.awakeToday(); offMs = 0; fileMs = 0; lockMs = 0; linkMs = 0
         charge0 = charge(); pct0 = pct(); charged = charging()
     }
 
     /** Called every few seconds from the quiet loop (the time between two calls counts, also when the phone slept). */
-    fun tick() {
-        val t = now()
-        if (from == 0L) { begin(); return }
-        val dt = (t - last).coerceIn(0L, 3_600_000L); last = t
-        if (Beacon.running()) beaconMs += dt
-        if (!Routes.screenOn()) offMs += dt
+    @Synchronized fun tick(screen: Boolean = Routes.screenOn()) {
+        val t = now(); val b = look(screen)
+        if (from == 0L) { begin(); was = b; return }
+        val dt = (t - last).coerceIn(0L, 24 * 3_600_000L); last = t
+        val w = was ?: b; was = b
+        if (w.beacon) beaconMs += dt
+        if (!w.screen) offMs += dt
         if (charging()) charged = true
-        if (Core.activeBulk.get() > 0) fileMs += dt
-        if (WifiLocks.held) lockMs += dt
+        if (w.files) fileMs += dt
+        if (w.lock) { lockMs += dt; if (!w.work) linkMs += dt }
         if (t - from >= 3_600_000L) { hour(); begin() }
     }
 
@@ -673,7 +716,7 @@ object Battery {
             else -> "phone went from $pct0 % to $p1 % (no battery counter on this phone)"
         }
         val mins = (now() - from) / 60_000
-        Dbg.log("battery", "last ${if (mins in 58..65) "hour" else "$mins min"}: $n checks, beacon on ${beaconMs / 60_000} min, CPU awake ${awake / 60_000} min · files ${fileMs / 60_000} min, Wi-Fi lock ${lockMs / 60_000} min · Velox's share about ${"%.1f".format(mine)} mAh (estimate, without files) · $phone · screen off ${offMs / 60_000} min")
+        Dbg.log("battery", "last ${if (mins in 58..65) "hour" else "$mins min"}: $n checks, beacon on ${beaconMs / 60_000} min, CPU awake ${awake / 60_000} min · files ${fileMs / 60_000} min, Wi-Fi lock ${lockMs / 60_000} min${if (lockMs >= 60_000) " (${(lockMs - linkMs) / 60_000} for work, ${linkMs / 60_000} for an open link)" else ""} · Velox's share about ${"%.1f".format(mine)} mAh (estimate, without files) · $phone · screen off ${offMs / 60_000} min")
         val pr = prefs(); val d = day(from); val k = "bat_$d"
         if (!pr.contains(k)) {
             // A new day: yesterday's total goes in the log, and older ones are dropped.
@@ -691,7 +734,7 @@ object Battery {
     fun table(l: List<String>): String {
         val rows = l.filter { it.contains("[battery] last ") }.map { Dbg.plain(it).replace(" [battery] last ", "  ") }; if (rows.isEmpty()) return ""
         fun sum(re: String) = rows.filter { !it.contains("charging") }.sumOf { Regex(re).find(it)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull() ?: 0.0 }
-        return "\nBattery, hour by hour:\n" + rows.joinToString("\n") + "\nNot charging: Velox about ${"%.1f".format(sum("share about ([0-9.,]+) mAh"))} of ${"%.0f".format(sum("phone used ([0-9]+) mAh"))} mAh (estimate, without files)\n"
+        return "\nBattery, hour by hour:\n" + rows.joinToString("\n") + "\nNot charging: Velox about ${"%.1f".format(sum("share about ([0-9.,]+) mAh"))} mAh" + (sum("phone used ([0-9]+) mAh").let { u -> if (u > 0) " of ${"%.0f".format(u)} mAh" else (sum("went from ([0-9]+) %") - sum("% to ([0-9]+) %")).let { d -> " (the phone went down ${"%.0f".format(d)} %; it has no counter)" } }) + ", estimate, without files\n"
     }
     private fun load(k: String) = try { JSONObject(prefs().getString(k, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
     private fun text(k: String): String {
@@ -712,6 +755,8 @@ object WifiLocks {
     @Volatile var release: (() -> Unit)? = null
     /** The service holds them right now. */
     @Volatile var held = false
+    /** …for work (not just for an open link). */
+    @Volatile var work = false
     private val searching = java.util.concurrent.atomic.AtomicInteger()
     /** Someone is looking for a network: no Wi-Fi lock now (it makes Android scan less while Velox is on screen). */
     val off get() = searching.get() > 0
@@ -755,7 +800,7 @@ object Quiet {
     fun awakeToday(): Long { val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date()); return Core.ctx.prefs().getLong("awake_$day", 0L) }
 
     fun start() = thread(isDaemon = true, name = "velox-quiet") {
-        var n = 0
+        var n = 0; Battery.start()
         while (true) {
             Thread.sleep(3000)
             try {
