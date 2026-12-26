@@ -422,7 +422,7 @@ public partial class MainWindow : Window
         else if (_leaving && ReferenceEquals(_peer, next)) return;
         _peer = next;
         if (_peer != null) Visit.Entered(_peer);
-        if (_peer == null) { Visit.OpenId = ""; ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; return; }
+        if (_peer == null) { Visit.OpenId = ""; ChatPanel.Visibility = Visibility.Collapsed; EmptyText.Visibility = Visibility.Visible; RefreshBars(); return; }
         ChatPanel.Visibility = Visibility.Visible; EmptyText.Visibility = Visibility.Collapsed;
         PeerName.Text = _peer.Name;
         PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
