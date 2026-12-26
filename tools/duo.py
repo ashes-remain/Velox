@@ -62,24 +62,46 @@ try:
     ipb = re.search(r"inet (10\.\S+|192\.\S+)/\d+.*wlan0", b.su("ip -4 addr show wlan0")); say("b's wlan0:", ipb and ipb[1]); say("ping a → b:", a.su(f"ping -c 2 -W 2 {ipb[1]}" if ipb else "echo no ip").strip()[-160:])
     a.setup(); b.setup(); say("a sees b:", a.waitlog(r"heard Beta.*|.*Beta.*", 60)); time.sleep(15); a.shot("1"); b.shot("1"); say("listed:", a.find("Beta"), b.find("Alpha"))
     step("small file, first contact"); n = len(a.log()); a.share(4, "small.bin"); a.shot("2"); a.tap("Beta"); a.shot("2b"); a.tap("Send", True); time.sleep(6); b.shot("3"); a.shot("3"); b.tap("Accept", True, 12); r = a.waitlog(r"Sent 1 file.*small.bin", 90, n); say("small:", r); a.shot("4"); b.shot("4")
-    def send(name, mb, route, sec):
-        n = len(a.log()); a.share(mb, name); a.tap("Beta"); a.tap(route, True) if route != "Auto" else a.tap("Auto", True); time.sleep(1); p = a.find("Send over") or a.find("Send", True); say("button", p); a.su(f"input tap {p[0]} {p[1]}"); return n
-    def dialogs(k):
-        for d in (a, b):
-            x = d.ui()
-            def hit(t):
-                m = re.search(r'text="' + t + r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
-                if m: d.shot(f"q{k}"); d.su(f"input tap {(int(m[1]) + int(m[3])) // 2} {(int(m[2]) + int(m[4])) // 2}"); say(d.n, "tapped", t); time.sleep(1.5)
-                return bool(m)
-            hit("Skip hotspot") or hit("Something came up") and hit("OK") or ("temporary" in x or "Device to use" in x) and (hit("DIRECT-") or hit("AndroidShare") or hit("Connect"))
-    step("speed test, all routes"); time.sleep(3); n = len(a.log()); a.tap("Speed test", True); time.sleep(3); a.shot("20"); a.tap("Test", True); t1 = time.time(); r = None; k = 0
-    while time.time() - t1 < 420:
-        k += 1; dialogs(k); x = a.log()[n:]
-        if re.search(r"Race finished|Done:|test ended|\] result|fastest", x): r = "ended"; break
-    say("test:", r, round(time.time() - t1), "s"); time.sleep(6); a.shot("22"); b.shot("22"); print(a.log()[n:][:9000]); a.su("input keyevent 4"); time.sleep(1); a.shot("23")
-    step("Hotspot picked, 60 MB"); n = send("hs.bin", 60, "Hotspot", 0)
-    for k in range(50, 58): dialogs(k); time.sleep(1)
-    a.shot("18"); b.shot("18"); say("hotspot:", a.waitlog(r"Sent 1 file.*hs.bin", 150, n)); time.sleep(2); a.shot("19")
+    D = "/sdcard/Download/Velox"
+    def make(d, name, mb): d.su(f"mkdir -p /sdcard/T; dd if=/dev/urandom of=/sdcard/T/{name} bs=1m count={mb}; touch -t 202612010101 /sdcard/T/{name}", t=300)
+    def go(names): n = len(a.log()); a.su(f"am start -n {P}/.MainActivity --es vx 'Beta|" + ";".join("/sdcard/T/" + x for x in names) + "'"); return n
+    def same(names):
+        ok = True
+        for x in names:
+            m1 = a.su(f"md5sum /sdcard/T/{x}", t=300).split(" ")[0]; m2 = b.su(f"md5sum {D}/{x}", t=300).split(" ")[0]
+            if m1 != m2 or not m1: ok = False; say("  DIFFERENT", x, m1, m2)
+        say("compared", len(names), "files:", "ALL THE SAME" if ok else "NOT THE SAME"); return ok
+    def pct(n):
+        x = a.ui(); m = re.findall(r'(\d+) ?%', x); return int(m[-1]) if m else -1
+    def until(p, sec):
+        end = time.time() + sec
+        while time.time() < end:
+            v = pct(0)
+            if v >= p: return v
+            time.sleep(1)
+        return -1
+    def drop(d, on, ifc): d.su(f"iptables -{'I' if on else 'D'} INPUT -i {ifc} -p tcp -j DROP; iptables -{'I' if on else 'D'} OUTPUT -o {ifc} -p tcp -j DROP")
+    step("five files, one there already, cut three times")
+    N = ["f1.bin", "f2.bin", "f3.bin", "f4.bin", "f5.bin"]; Z = [30, 6, 25, 8, 35]
+    for x, z in zip(N, Z): make(a, x, z)
+    n = go(["f4.bin"]); say("first one:", a.waitlog(r"Sent 1 file.*", 90, n)); time.sleep(3)
+    n = go(N); say("at", until(20, 90), "%: force stop on a"); a.su(f"am force-stop {P}"); time.sleep(5); b.shot("f1"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(4); a.shot("f1b")
+    say("at", until(45, 150), "%: b's Wi-Fi off 10 s"); b.su("svc wifi disable"); time.sleep(10); a.shot("f2"); b.su("svc wifi enable")
+    say("at", until(70, 240), "%: b hears nothing for 20 s"); drop(b, 1, "wlan0"); time.sleep(20); a.shot("f3"); drop(b, 0, "wlan0"); t = time.time()
+    say("five:", a.waitlog(r"Sent 5 files.*", 240, n), "after", round(time.time() - t), "s"); time.sleep(3); a.shot("f4"); b.shot("f4"); same(N)
+    print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|send|sync|bt|home|route)\]", l))[:7000])
+    step("210 MB on Auto: both at once, the new link cut after the change-over"); make(a, "big.bin", 210); n = go(["big.bin"])
+    for q in range(60):
+        r = re.search(r"carries test.*without a stop.*", a.log()[n:])
+        if r: break
+        time.sleep(1)
+    say("changed over:", r and r.group(0)); time.sleep(15); a.shot("g1"); b.shot("g1"); say("cut the group"); 
+    for i in ("p2p-wlan0-0", "p2p-wlan0-1", "p2p-wlan0-2", "p2p-wlan0-3"): drop(b, 1, i)
+    drop(b, 1, "p2p+"); time.sleep(25); a.shot("g2")
+    for i in ("p2p-wlan0-0", "p2p-wlan0-1", "p2p-wlan0-2", "p2p-wlan0-3"): drop(b, 0, i)
+    drop(b, 0, "p2p+"); say("big:", a.waitlog(r"Sent 1 file.*", 400, n)); same(["big.bin"]); a.shot("g3"); b.shot("g3")
+    print("\n".join(l for l in a.log()[n:].split("\n") if not re.search(r"\[(battery)\]", l))[:9000])
+    step("a second big one: a fail must not block it"); make(a, "big2.bin", 205); n = go(["big2.bin"]); say("big2:", a.waitlog(r"Sent 1 file.*", 400, n)); same(["big2.bin"]); print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|auto|route|p2p|home)\]", l))[:5000])
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):

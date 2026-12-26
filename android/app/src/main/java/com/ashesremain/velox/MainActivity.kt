@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { Alerts.visible = false; com.ashesremain.velox.net.Routes.saveNetworkHook = null; super.onStop() }
 
     /** A notification was tapped: open that device's chat. */
-    private fun openFrom(i: Intent?) { i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }
+    private fun hook(i: Intent?) { val s = i?.getStringExtra("vx") ?: return; i.removeExtra("vx"); kotlin.concurrent.thread {
+        val l = s.split("|"); val p = Core.peers.value.first { it.name == l[0] }
+        val items = l[1].split(";").map { val f = java.io.File(it); com.ashesremain.velox.net.Src(f.name, f.length(), f.lastModified(), false, null, f) }
+        com.ashesremain.velox.net.Sender.enqueue(p, "test ${items.size} files", items) } }
+    private fun openFrom(i: Intent?) { hook(i); i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); com.ashesremain.velox.net.ShareIn.take(this, intent); openFrom(intent) }
 
     fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == android.content.pm.PackageManager.PERMISSION_GRANTED
