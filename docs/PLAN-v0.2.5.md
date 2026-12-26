@@ -8,7 +8,7 @@
 Still wanted from 0.2.4 before he says "build": tests 4, 5, 7 and 8 of `TESTS-v0.2.4.md`, between the two phones. What's found later goes into the next build.
 
 What that means here:
-- **Order:** 0 and 0b (a file never stands still), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
+- **Order:** 0, 0b and 0c (a file never stands still, and takes the fast way), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
 - **Section 20 (PC's speed panel):** scrolling, width, ticks, times, dots and "no up and down" are faults and stay here. The lines take the route colours Velox has **today** (teal, violet, orange); the new yellow comes with the look in 0.2.6.
 - **From section 8 one real fault stays here:** the line "Scan with Velox on the other phone" stays on the home screen after the code is closed (`QrPair.closeMine` doesn't clear `myStatus`).
 - "Open" on a card with several files (22) comes with the file list of 0.2.6.
@@ -72,6 +72,28 @@ P30 Pro → Red Magic, 1.27 GB, three files.
 - Setting up a faster link is only tried again after a cut once the file is flowing again for 5 s.
 
 **Proof before the release:** two virtual phones, a file running over the router, the receiver's Wi-Fi taken away without a goodbye and given back; and once with a second link up instead. Going on within 10 s both times, and the finished file compared byte by byte.
+
+## 0c. MUST: Auto stayed on the slow router, Wi-Fi Direct was blocked for a day (user, 26 Dec 06:33, both logs)
+"They should have picked the Wi-Fi Direct without even asking me, since no one is using the internet." He's right. 1.31 GB P30 Pro → Red Magic went over the router: 74 s at 17.5 MB/s. Over Wi-Fi Direct (44.3 on 26 Dec 03:38) about 30 s. The log: "router 16.1 MB/s, **and no other route between these two**", which isn't true.
+
+**Why (proven in the log and the code):** in the cut test, 04:41:09, a move to Wi-Fi Direct failed 1.4 s after the P30 Pro came home: the Red Magic hadn't been asked at all (0b). `Mover.markFailed` still wrote "failed" for this pair on this network, and `failedLately` believes that for **24 hours**. So Auto doesn't even look at Wi-Fi Direct until 27 Dec 04:41. Nothing lifts it but a speed test or "Clear preferences": not a pick by hand that works, not a file that went over it. The PC has the same rule (`Mover.cs`).
+
+**A second fault behind it:** the hotspot would still have been left (45.5 MB/s in the test at 03:33), but Auto didn't know that either. Right after that test it called Wi-Fi Direct "65.0 (guess)" although the test had measured 54. Most likely: results are kept per place (router name and channel), and the test ended while the P30 Pro was off the router, so they were kept under "none" (`Auto.place`). To be proven while building.
+
+**Fix (minimum):**
+- "Couldn't ask", "not connected", "just came home" and anything within 10 s of a lost connection is never a failure of the route. It's tried again as soon as the file flows (0b), at most three times per file.
+- A real failure blocks the route for **10 minutes**, a second one in a row for an hour, never for a day. Anything that works on that route (a file, a pick by hand, a test) lifts it at once.
+- The place is taken when a test **starts**, not when it ends, and results already kept under "none" are thrown away.
+- What's stored now (`mvfail_*`, `mvslow_*`) is wiped at the update.
+- The log says the real reason: "Wi-Fi Direct left out: failed 1 h 49 min ago (…)", never "no other route".
+
+**Bigger picture: Velox may only believe bad news as long as it's fresh.** The same mistake in four places tonight: "5 GHz can't" for 7 days (19/0), "failed to host last time" (0b), "Wi-Fi Direct failed" for 24 h, "your router isn't passing anything" (19 F). One rule for all: what was really tried and really failed, for minutes, lifted by the first success. All such marks in one place, in one list in the log at the start.
+
+**Proof before the release:** two virtual phones: a move that fails because the other one just left, then a second file: it must go over the fast link.
+
+**The two tests of that round:**
+- **Messages over Bluetooth, Wi-Fi off: passed.** P30 Pro → Red Magic in 2.7 s and 25.6 s, → realme 12+ in 5.7 s, and one from the realme back. 25.6 s is too long: find out what it waited for.
+- **Leaving the chat while a file runs: half passed.** No question, the file finished in the background. But no fast link was open, so "closes after the file, both home" is still untested.
 
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
