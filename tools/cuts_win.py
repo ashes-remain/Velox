@@ -178,4 +178,4 @@ try:
     ph.cut(("127.0.0.3",)); fin("dies"); say("  offers", ph.last["offers"])
 except Exception:
     import traceback; traceback.print_exc(); BAD.append("the test itself"); shot("9_error")
-l = log(); print("\n".join(x for x in l.split("\n") if "progress" not in x and any(k in x for k in ("[xfer]", "[send", "[hook]", "[crash", "rror", "[net]", "[home]", "[trust]")))[-12000:]); print("BAD:", BAD); os._exit(0)
+l = log(); print("\n".join(x for x in l.split("\n") if "progress" not in x and any(k in x for k in ("[xfer]", "[send", "[hook]", "[crash", "rror", "[net]", "[home]", "[trust]")))[-26000:]); print("BAD:", BAD, flush=True); sys.stdout.flush(); os._exit(0)
