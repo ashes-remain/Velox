@@ -59,7 +59,7 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
 4. **A picked route doesn't stop the file:** the router carries it until the new link is there. A PC's hotspot on another channel gets one try (sections 2 and 3).
 5. **With a PC: router, then the hotspot by itself, Wi-Fi Direct only as a question** (section 5), and the test's card says which one Auto takes.
 6. **Log files say what they are, in their name** (Eyad, 27 Dec 01:11: "this is urgent": between which devices, when it was taken, what it contains). Today: `velox-logs-20261227-004455.txt`.
-   - `Velox 2026-12-27 00.44 Eyad RM11 + Galaxy A15 - 1 test, 1 file - 0.2.5.1.txt`: date and time it was taken, both devices with their own names, what's in it, the version (both, if they differ).
+   - **DECIDED (Eyad, 01:12): the time comes first, then the two devices; Velox only at the very end.** `00.44 27 Dec - Eyad RM11 + Galaxy A15 - 1 test, 1 file - Velox 0.2.5.1.txt`: the time and day it was taken, both devices with their own names, what's in it, the version (both, if they differ). The year stands in the file's first line.
    - What's in it, counted from the lines: tests, files, and what went wrong: "2 tests, 3 files, 1 broke off". Velox's own logs and updates aren't counted as files. Nothing in it: "no tests or files".
    - "All logs" (more than two devices): "Eyad RM11 + 2 others". The log of one test: "Test 11, All routes".
    - Only characters every system takes (no colon, slash, quotes); long device names are cut at 20 characters, so the end isn't lost. If a name exists already: " (2)".
