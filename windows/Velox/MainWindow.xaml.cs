@@ -205,8 +205,8 @@ public partial class MainWindow : Window
     }
     void OnLatest(object sender, RoutedEventArgs e) { _follow = true; PanelScroll.ScrollToEnd(); }
 
-    /// <summary>The speed panel: 320 wide, up to 380 where there's room, less in a narrow window.</summary>
-    void FitSpeed() => SpeedCol.Width = new GridLength(Math.Clamp(ActualWidth * 0.27, ActualWidth < 900 ? 260 : 320, 380));
+    /// <summary>The speed panel: 320 wide, up to 380 where there's room, less in a window under 1000.</summary>
+    void FitSpeed() => SpeedCol.Width = new GridLength(Math.Clamp(ActualWidth * 0.27, ActualWidth < 1000 ? 260 : 320, 380));
 
     static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.N(v)} MB/s";
 
