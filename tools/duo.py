@@ -107,11 +107,11 @@ try:
         home(d); row = d.find(other); d.su(f"input tap {row[0]} {row[1]}"); time.sleep(5); menu(d); d.tap("Forget this device", True); q = d.find("Forget this device", True)
         if not q: say(d.n, "no question"); d.shot("noq"); return
         d.su(f"(input tap {q[0]} {q[1]} &); sleep {gap}; input tap {row[0]} {row[1]}; wait"); say(d.n, "forgot", other, "and back in after", gap)
-    for no, gap in enumerate((0.15, 0.3, 0.45)):
-        step(f"S2.{no}: forgotten on both, back in the chat after {gap} s"); fresh(); forget(b, "Alpha"); n0 = len(a.log()); forget2(a, "Beta", gap); time.sleep(20); a.shot(f"s2{no}chat")
-        inchat = bool(a.find("Speed test", True)); say("in the chat:", inchat)
-        if inchat: test(a, f"s2{no}", b)
-        tail(a, n0, 700)
+    step("ONE: both accept each other first (a test from a, accepted on b)")
+    r = a.find("Beta"); a.su(f"input tap {r[0]} {r[1]}"); time.sleep(4); test(a, "one0", b); a.tap("Stop", True, 1); time.sleep(8)
+    step("TWO: forgotten on a only, 15 s of nothing, then a test from a"); fresh(); n0 = len(a.log()); forget(a, "Beta"); time.sleep(15); r = a.find("Beta"); a.su(f"input tap {r[0]} {r[1]}"); time.sleep(5); a.shot("two_chat"); test(a, "two", b); tail(a, n0, 2500)
+    a.tap("Stop", True, 1); time.sleep(5)
+    step("THREE: Velox started again on a, nothing forgotten since, a test again"); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(20); n0 = len(a.log()); r = a.find("Beta"); a.su(f"input tap {r[0]} {r[1]}"); time.sleep(5); test(a, "three", b); tail(a, n0, 2500)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
