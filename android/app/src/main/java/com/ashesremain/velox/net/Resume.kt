@@ -136,6 +136,9 @@ object Resume {
             if (j.optString("peer") != p.id) continue
             val x = j.optString("xfer")
             if (Sender.isBusy(x) || !offered.add(x)) continue
+            // The other device may still be holding it and go on by itself: no question that nobody has to answer (v0.2.5).
+            Thread.sleep(2_500)
+            if (Sender.isBusy(x) || read(f) == null || p.control == null) { if (p.control == null) offered.remove(x); continue }
             val ev = ResumeEvent(x, j.optString("title")).apply { text = "Continue sending ${j.optString("title")} to ${p.name}?" }
             p.add(ev); Alerts.resumeAsk(p, ev.text)
             Core.send(p, Proto.obj("t" to "resume_offer", "xfer" to x, "title" to j.optString("title"), "total" to j.optLong("total")))

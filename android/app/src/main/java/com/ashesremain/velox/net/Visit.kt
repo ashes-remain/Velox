@@ -32,6 +32,9 @@ object Visit {
 
     /** A chat is opened: the visit starts on the kept route, or on Auto. */
     fun entered(p: Peer) {
+        // Drawn again (a share list in between, the screen turned): the same visit goes on (v0.2.5).
+        if (inside == p.id) return
+        inside = p.id
         val k = kept(p); p.stayPicked = false
         if (p.activeRoute == null && p.manualRoute != k && Mover.liveWith(p).isEmpty()) { p.manualRoute = k; Core.publish() }
     }
@@ -47,9 +50,12 @@ object Visit {
         Core.publish()
     }
 
+    /** The device whose chat this visit is in, until it's left. Kept outside the screen: Android may throw that away meanwhile. */
+    @Volatile var inside: String? = null
+
     // ---------------- leaving ----------------
     /** Leaving this chat closes a fast link this phone made, and no file is on its way: that's asked first. */
-    fun asks(p: Peer): Boolean = p.activeRoute != null && p.linkMine && p.linkHow != "external" && Mover.liveWith(p).isEmpty()
+    fun asks(p: Peer): Boolean = SpeedState.testingWith() != p.id && p.activeRoute != null && p.linkMine && p.linkHow != "external" && Mover.liveWith(p).isEmpty()
 
     /** The question's words. */
     fun question(p: Peer): String {
@@ -60,6 +66,17 @@ object Visit {
 
     /** This chat was left. Returns a line to show when a file goes on without it. */
     fun left(p: Peer): String? {
+        if (inside == p.id) inside = null
+        // A speed test counts like a file (v0.2.5): it goes on, and what it leaves open closes after it.
+        if (SpeedState.testingWith() == p.id) {
+            val here = SpeedState.running.value
+            thread(isDaemon = true, name = "velox-leaving-test") {
+                while (SpeedState.testingWith() == p.id || Mover.liveWith(p).isNotEmpty()) Thread.sleep(700)
+                Thread.sleep(2_500)          // the winner may still be coming up
+                if (Alerts.openChat != p.id && SpeedState.testingWith() == null && Mover.liveWith(p).isEmpty()) { if (here && p.linkHow != "external" && p.activeRoute != null) p.linkMine = true; close(p) }
+            }
+            return "The test goes on. The link closes when it's done."
+        }
         val files = Mover.liveWith(p)
         if (files.isEmpty()) { thread(isDaemon = true, name = "velox-leaving") { close(p) }; return null }
         if (p.activeRoute == null && p.manualRoute == kept(p)) return null
@@ -97,7 +114,7 @@ object Visit {
      * unless a file is still running over it. Then [p]'s goes over the router meanwhile.
      */
     fun only(p: Peer) {
-        for (q in Core.peers.value) if (q !== p && q.activeRoute != null && q.linkHow != "external" && Mover.liveWith(q).isEmpty() && !SpeedState.running.value) {
+        for (q in Core.peers.value) if (q !== p && q.activeRoute != null && q.linkHow != "external" && Mover.liveWith(q).isEmpty() && SpeedState.testingWith() == null) {
             Dbg.log("visit", "${p.name} is next: closing ${Proto.routeLabel(q.activeRoute ?: "")} with ${q.name} first")
             close(q.also { it.linkMine = true })
         }

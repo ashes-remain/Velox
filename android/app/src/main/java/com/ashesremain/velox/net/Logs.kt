@@ -22,7 +22,7 @@ object Logs {
     const val DIVIDER = "━━━━━━"
 
     /** The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed test, on phone and PC. */
-    val KINDS = listOf("new" to "Both logs: new since last time", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
+    val KINDS = listOf("hour2" to "Both logs: last hour", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
 
     /**
      * This phone's part. With [p]: only lines about the two (and about this phone itself); lines with other devices are
@@ -31,7 +31,7 @@ object Logs {
     fun part(kind: String, p: Peer?): String {
         try { Battery.sofar() } catch (_: Throwable) {}
         val all = Dbg.all(); val t = now()
-        var from = when (kind) { "new" -> Core.ctx.prefs().getLong("lm_${p?.id}", 0); "hour" -> t - 3_600_000L; "half" -> t - 12 * 3_600_000L; else -> 0L }
+        var from = when (kind) { "hour", "hour2" -> t - 3_600_000L; "half" -> t - 12 * 3_600_000L; else -> 0L }
         var l = all
         if (from > 0) {
             // A test that was running at that moment is taken from its beginning.
@@ -39,7 +39,7 @@ object Logs {
             l = all.filter { it.at >= from }
         }
         // The last hour is this version's only: what an older one wrote says nothing about it.
-        if (kind == "hour") l.indexOfLast { it.text.contains("──── Updated from") }.let { if (it > 0) l = l.drop(it) }
+        if (kind == "hour" || kind == "hour2") l.indexOfLast { it.text.contains("──── Updated from") }.let { if (it > 0) l = l.drop(it) }
         val out = StringBuilder("===== ${Core.myName} =====\n${Dbg.head()}\n")
         var left = HashMap<String, Int>()
         if (p != null) {
@@ -58,12 +58,9 @@ object Logs {
         out.append("\n")
         val i = l.indexOfLast { it.text.contains("$DIVIDER Test ") }
         for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text))).append(if (n == i) " (newest)\n" else "\n")
-        if (l.isEmpty()) out.append("(nothing new since then)\n")
+        if (l.isEmpty()) out.append("(nothing in that time)\n")
         return out.toString()
     }
-    /** The next "new since last time" with [p] starts here. */
-    fun markNow(p: Peer) = Core.ctx.prefs().edit().putLong("lm_${p.id}", if (SpeedState.testingWith() == p.id) SpeedState.startedAt - 2_000 else now()).apply()
-
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
     private fun tag(l: String): String {
         val t = when (LiveTest.routeOf(l)) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
@@ -114,17 +111,17 @@ object Logs {
 
     /** One entry of the menu. "Both": this phone and [p]. "All": this phone and every device that's connected. */
     fun collect(kind: String, p: Peer?): File? {
-        val both = kind == "new" || kind == "all"
+        val both = kind == "hour2" || kind == "all"
         val sb = StringBuilder(part(kind, if (both) p else null))
-        if (both && p != null) { sb.append("\n").append(theirs(p, kind).let { if (it.startsWith("(")) "===== ${p.name} =====\n$it\n" else it }); markNow(p) }
+        if (both && p != null) { sb.append("\n").append(theirs(p, if (kind == "hour2" && !p.lanes) "hour" else kind).let { if (it.startsWith("(")) "===== ${p.name} =====\n$it\n" else it }) }
         else for (q in Core.peers.value.filter { it.control != null || it === p }) sb.append("\n").append(theirs(q, kind, 5_000).let { if (it.startsWith("(")) "===== ${q.name} =====\n$it\n" else it })
         return save(sb.toString())
     }
     /** The other device asks for this phone's part. */
     fun answer(cc: ControlConn, p: Peer, j: org.json.JSONObject) {
-        val kind = j.optString("kind").ifEmpty { "all" }
-        cc.send(Proto.obj("t" to "log_resp", "v" to 2, "text" to part(kind, if (kind == "new" || kind == "all") p else null)))
-        if (kind == "new" || kind == "all") markNow(p)
+        // "new" is an older Velox's "new since last time": it gets the last hour (v0.2.5).
+        val kind = j.optString("kind").ifEmpty { "all" }.let { if (it == "new") "hour2" else it }
+        cc.send(Proto.obj("t" to "log_resp", "v" to 2, "text" to part(kind, if (kind == "hour2" || kind == "all") p else null)))
         Dbg.log("logs", "sent this phone's log to ${p.name} ($kind)")
     }
 
@@ -165,6 +162,8 @@ object Logs {
     val percent = MutableStateFlow(-1)
     /** Android doesn't let Velox install apps yet. */
     val blocked = MutableStateFlow(false)
+    /** The update from here didn't work: the page with the file is offered. */
+    val failed = MutableStateFlow(false)
     @Volatile private var cancelled = false
     @Volatile private var openWhenBack = false
     fun cancelUpdate() { cancelled = true }
@@ -172,17 +171,20 @@ object Logs {
 
     private fun certs(pi: android.content.pm.PackageInfo?): Set<String> = try {
         @Suppress("DEPRECATION")
-        (if (android.os.Build.VERSION.SDK_INT >= 28) pi?.signingInfo?.apkContentsSigners else pi?.signatures)?.map { it.toCharsString() }?.toSet() ?: emptySet()
+        ((if (android.os.Build.VERSION.SDK_INT >= 28) pi?.signingInfo?.apkContentsSigners else null)?.takeIf { it.isNotEmpty() } ?: pi?.signatures)?.map { it.toCharsString() }?.toSet() ?: emptySet()
     } catch (_: Exception) { emptySet() }
 
     /** Is [f] really a newer Velox, signed with Velox's own key? The reason if not (v0.2.3: looked at before the installer opens). */
     fun wrongWith(f: File): String? {
         val pm = Core.ctx.packageManager
-        @Suppress("DEPRECATION") val fl = if (android.os.Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES else android.content.pm.PackageManager.GET_SIGNATURES
+        @Suppress("DEPRECATION") val fl = if (android.os.Build.VERSION.SDK_INT >= 28) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES or android.content.pm.PackageManager.GET_SIGNATURES else android.content.pm.PackageManager.GET_SIGNATURES
         val a = try { pm.getPackageArchiveInfo(f.path, fl) } catch (_: Exception) { null } ?: return "it isn't a complete app file"
         if (a.packageName != Core.ctx.packageName) return "it's another app (${a.packageName})"
         val mine = certs(try { pm.getPackageInfo(Core.ctx.packageName, fl) } catch (_: Exception) { null }); val its = certs(a)
-        if (its.isEmpty() || mine.isEmpty() || its != mine) return "it isn't signed with Velox's own key"
+        // Android 9 and 10 say nothing about a file when asked for the new kind only (v0.2.5). No answer isn't a wrong key:
+        // Android's own installer compares the keys once more, and never replaces Velox with somebody else's.
+        if (its.isEmpty() || mine.isEmpty()) Dbg.log("update", "Android doesn't say who signed ${f.name}: its installer checks it")
+        else if (its != mine) return "it isn't signed with Velox's own key"
         if (!newerThan(a.versionName?.substringBefore("-") ?: "0", Proto.VERSION)) return "it's version ${a.versionName}, not newer than this one"
         return null
     }
@@ -208,7 +210,7 @@ object Logs {
         val url = apkUrl ?: run { openReleasesPage(ctx); return }
         ready?.takeIf { it.exists() }?.let { install(ctx, it); return }
         if (percent.value >= 0) return
-        cancelled = false; percent.value = 0; updating.value = "Checking…"
+        cancelled = false; percent.value = 0; updating.value = "Checking…"; failed.value = false
         kotlin.concurrent.thread(isDaemon = true) {
             try {
                 val name = url.substringAfterLast('/'); val tag = url.substringBeforeLast('/').substringAfterLast('/')
@@ -242,13 +244,13 @@ object Logs {
                         Dbg.log("update", "the file wasn't right: once more from the start")
                     }
                     f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it")
-                    wrongWith(f)?.let { w -> f.delete(); throw IllegalStateException(w) }
+                    wrongWith(f)?.let { w -> f.delete(); Dbg.log("update", "$name was downloaded, but $w"); updating.value = "Downloaded, but not installed: $w."; failed.value = true; return@thread }
                     Dbg.log("update", "$name is here and right")
                 }
                 ready = f
                 install(ctx, f)
             } catch (_: java.util.concurrent.CancellationException) { updating.value = ""; Dbg.log("update", "stopped by you (it goes on from there next time)") }
-            catch (e: Exception) { Dbg.log("update", "update: ${e.message}"); updating.value = "Couldn't download it (${e.message}). Tap Update now to try again." }
+            catch (e: Exception) { Dbg.log("update", "update: ${e.message}"); updating.value = "Couldn't download it (${e.message}). Tap Update now to try again."; failed.value = true }
             finally { percent.value = -1 }
         }
     }

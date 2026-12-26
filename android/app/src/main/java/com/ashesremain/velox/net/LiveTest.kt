@@ -45,7 +45,17 @@ object LiveTest {
     }
 
     /** A line as people see it: no stream counts (the debug log keeps them). Null: not shown. */
-    fun clean(s: String): String? = if (s.contains("on average:") || s.contains("streams: up")) null else streams.replace(s, "")
+    fun clean(s: String): String? = if (s.contains("on average:") || s.contains("streams: ")) null else streams.replace(s, "")
+
+    private val updown = Regex("up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
+    /**
+     * No "up" and "down" on any screen or in any log (v0.2.5): the devices' names instead. [a]: the device that measures.
+     * What travels between the devices stays as it was, since both read their numbers out of it.
+     */
+    fun named(s: String, a: String, b: String) = updown.replace(s) { "$a → $b ${it.groupValues[1]} MB/s · back ${it.groupValues[2]} MB/s" }
+        .replace("measuring upload, then download", "measuring $a → $b, then back")
+    /** Under a route's own heading its name isn't said again. */
+    fun under(l: String) = l.replace(Regex("^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )"), "").replaceFirstChar { it.uppercase() }
 
     /** Only the routes this test runs (its first line names them). */
     fun begin(what: String = "") = synchronized(legs) {
@@ -56,7 +66,7 @@ object LiveTest {
 
     fun end() { synchronized(legs) { active = false; current = null; endedAt = now() }; tick.value = now() }
 
-    fun feed(raw: String, remote: Boolean = false) {
+    fun feed(raw: String, remote: Boolean = false, shown: String = raw) {
         if (div.containsMatchIn(raw)) { begin(raw); remoteMeasured = remote; return }
         if (!active) return
         synchronized(legs) {
@@ -72,7 +82,8 @@ object LiveTest {
             if (raw.startsWith("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:") || raw.startsWith("Done in ")) {
                 active = false; current = null; endedAt = now(); tick.value = now(); return
             }
-            val c = clean(raw) ?: return
+            if (clean(raw) == null) return
+            val c = clean(shown) ?: return
             val k = current ?: routeOf(c)
             legs[k]?.let { l -> l.lines += c; while (l.lines.size > 6) l.lines.removeAt(0) }
             tick.value = now()

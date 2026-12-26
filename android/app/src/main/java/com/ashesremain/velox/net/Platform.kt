@@ -18,6 +18,8 @@ import kotlin.math.abs
 object Platform {
     /** When this phone's Wi-Fi (the router) last came up: a link that just reconnected needs ~15 s before measuring. */
     @Volatile var wifiUpAt = 0L
+    /** When a Wi-Fi network last went away. */
+    @Volatile var wifiDownAt = 0L
 
     fun watchWifi() {
         try {
@@ -32,9 +34,10 @@ object Platform {
                         val ip = lp?.linkAddresses?.mapNotNull { it.address as? java.net.Inet4Address }?.firstOrNull()?.hostAddress ?: "no address yet"
                         val side = Proto.routeOf(ip) != "router"
                         Dbg.log("wifi", "a Wi-Fi network came up: " + (if (side) "a link of Velox's" else Beacon.wifiSsid().ifEmpty { "name hidden by Android" }) + " · $ip" + PhoneSwitch.bandText(linkInfo().optInt("freq")).let { if (it.isEmpty() || side) "" else " · $it" })
+                        if (!side) { Home.arrived(); Auto.place() }
                         Core.announceNow("a Wi-Fi network came up"); Core.publish() }
                 }
-                override fun onLost(network: android.net.Network) { Core.announceNow("a Wi-Fi network went away"); Core.publish() }
+                override fun onLost(network: android.net.Network) { wifiDownAt = System.currentTimeMillis(); Core.announceNow("a Wi-Fi network went away"); Core.publish() }
             })
         } catch (e: Exception) { Dbg.log("wifi", "watch: ${e.message}") }
     }
@@ -153,19 +156,19 @@ object Platform {
         val f = File(path)
         val dir = if (f.isDirectory) f else f.parentFile ?: receiveRoot()
         val root = Environment.getExternalStorageDirectory().absolutePath
-        val tries = mutableListOf<android.content.Intent>()
-        if (dir.absolutePath.startsWith(root)) {
-            val rel = dir.absolutePath.removePrefix(root).trimStart('/')
-            val doc = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
-            tries += android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(doc, DocumentsContract.Document.MIME_TYPE_DIR)
-            tries += android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(doc, "vnd.android.document/directory")
-        }
-        tries += android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
-        for (i in tries) try {
-            ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val where = "Your files app can't open folders directly. It's in " + dir.absolutePath.removePrefix(root).trimStart('/').split('/').joinToString(" › ")
+        if (!dir.absolutePath.startsWith(root)) return where
+        val rel = dir.absolutePath.removePrefix(root).trimStart('/')
+        val doc = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
+        // Without "let it read this" (v0.2.5): Velox can't pass that on for a folder, and Android refused the whole request for it.
+        // Android's own Files app first: it's the one that understands such an address.
+        val apps = listOf("com.google.android.documentsui", "com.android.documentsui", null)
+        for (type in listOf(DocumentsContract.Document.MIME_TYPE_DIR, "vnd.android.document/directory")) for (a in apps) try {
+            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(doc, type).setPackage(a).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            Dbg.log("files", "folder $rel opened in ${a ?: "the app Android chose"}")
             return null
-        } catch (_: Exception) {}
-        return "Open your Files app: Download/Velox"
+        } catch (e: Exception) { Dbg.log("files", "folder $rel, ${a ?: "any app"} ($type): ${e.javaClass.simpleName}") }
+        return where        // never another folder without a word
     }
 
     fun linkInfo(): JSONObject {

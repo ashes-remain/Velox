@@ -309,7 +309,7 @@ object Beacon {
             }
             "end" -> thread(isDaemon = true) { Routes.removeP2p() }
             // It hears this phone but can't reach it: this phone calls instead.
-            "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) } }
+            "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) { w -> s.answer(JSONObject().put("called", w.ifEmpty { "ok" })) } } }
             // A message, in pieces.
             "msg" -> {
                 val id = j.optString("id"); val of = j.optInt("of"); if (of !in 1..2000) return
@@ -478,7 +478,7 @@ object Beacon {
                 when (t.answer()?.optString("s")) {
                     "open" -> return t
                     "no" -> throw IllegalStateException("${p.name} said not now")
-                    "asked" -> { Budget.hold(); if (!said) { said = true; p.add(InfoEvent("Waiting for ${p.name} to accept · code ${met.code}")) } }
+                    "asked" -> { Budget.hold(); if (!said) { said = true; p.add(InfoEvent("Waiting for ${p.name} to accept · code ${met.code}", remote = true)) } }
                 }
                 Thread.sleep(if (said) 700 else 120)
             }
@@ -571,7 +571,15 @@ object Beacon {
     }
 
     /** "I hear you, but I can't reach you: call me at [ip]." */
-    fun askToCall(p: Peer, ip: String) { try { talk(p, "calling back").use { it.ask(JSONObject().put("op", "call").put("ip", ip)); Thread.sleep(500) } } catch (e: Exception) { Dbg.log("bt", "asking ${p.name} to call: ${e.message}") } }
+    fun askToCall(p: Peer, ip: String): String = try {
+        talk(p, "calling back").use { t ->
+            t.ask(JSONObject().put("op", "call").put("ip", ip))
+            // It says what came of it (v0.2.5): its own Android may have refused.
+            val end = now() + 6_000; var w = ""
+            while (now() < end && w.isEmpty() && p.control == null) { w = t.answer()?.optString("called") ?: ""; if (w.isEmpty()) Thread.sleep(300) }
+            if (w.isNotEmpty()) Dbg.log("bt", "${p.name} called: $w"); w
+        }
+    } catch (e: Exception) { Dbg.log("bt", "asking ${p.name} to call: ${e.message}"); "" }
 
     /** Tells the other phone (over Bluetooth) to close the group it made for us. */
     fun endPhoneGroup(p: Peer) { try { talk(p, "closing the link").use { it.ask(JSONObject().put("op", "end")) } } catch (_: Exception) {} }

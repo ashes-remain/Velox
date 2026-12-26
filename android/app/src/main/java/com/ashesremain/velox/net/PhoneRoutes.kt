@@ -231,6 +231,9 @@ object PhoneSwitch {
         return !(w == p.id && Core.myId > p.id)   // both started at once with each other: the higher id gives way
     }
 
+    /** A link is being set up right now, here or with this phone's help. */
+    fun settingUp() = setupWith != null || Budget.anyActive()
+
     /** One setup per phone at a time (v0.2.4): two at once made two groups, and the file fell to 0 MB/s (25 Dec). */
     private val setupLock = java.util.concurrent.locks.ReentrantLock()
     @Volatile private var curRun: Any? = null
@@ -297,13 +300,13 @@ object PhoneSwitch {
      * forces one host (a deep test measures each). With no record, the group's band is checked the moment it opens:
      * 2.4 GHz → the other phone tries once and the better band stays.
      */
-    fun activate(p: Peer, only: String? = null): Boolean = setup(p) {
+    fun activate(p: Peer, only: String? = null, home: Boolean = true): Boolean = setup(p) {
         busy()
         try {
             if (p.activeRoute == "direct" && only == null) { if (Core.reachable(p)) return true; p.routeIp = null; p.activeRoute = null }
             // Every change of route goes home first (v0.2.4): the old link closes, both are back on the router, then the new one.
             if (p.activeRoute != null) deactivate(p, say = false)
-            Home.await(); Home.both(p, "before Wi-Fi Direct")
+            if (home) { Home.await(5_000); Home.both(p, "before Wi-Fi Direct", 5_000) }
             if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("Wi-Fi Direct between phones needs Android 10 or newer")
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // v0.2.0: any working connection can set it up (not only "both on the same Wi-Fi").
@@ -321,7 +324,8 @@ object PhoneSwitch {
             } catch (e: Exception) {
                 why = e.message ?: e.toString(); Dbg.log("route", "direct, ${Hosts.name(p, plan)} hosting, failed: $why")
                 // Skipped or stopped by you: not a failure of the route (v0.2.2).
-                if (!Outcome.byUser(why) && !Budget.stopped) { if (why.contains("couldn't host")) justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
+                if (why.contains("your tap") || why.contains("off the router")) Hosts.needsTap(p, "direct", plan)
+                else if (!Outcome.byUser(why) && !Budget.stopped && !Bad.unfair(p, why)) { if (why.contains("couldn't host")) justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
                 false
             }
             for ((i, plan) in plans.withIndex()) {
@@ -399,6 +403,8 @@ object PhoneSwitch {
             if (SpeedState.running.value) SpeedState.line("Wi-Fi Direct connect didn't work (${e.message}): joining the group as Wi-Fi…")
             else p.add(InfoEvent("Wi-Fi Direct connect didn't work (${e.message}); joining the group as Wi-Fi…"))
         } else Dbg.log("p2p", "this phone's Wi-Fi Direct connect fails: joining $ssid as Wi-Fi right away")
+        // By itself, Velox never takes a phone off the router for this (v0.2.5): the file is running over it.
+        if (Routes.quietJoin.get() == true && Home.onRouter()) throw IllegalStateException("that would take ${Core.myName} off the router")
         Budget.atLeast(20_000)
         // As ordinary Wi-Fi the group has to speak plain WPA2 (v0.2.4): the Red Magic never got into one that offers WPA2
         // and WPA3 together (Android 16+). The host opens it again that way; if it can't, it's tried as it is.
@@ -413,8 +419,11 @@ object PhoneSwitch {
 
     /** They host, we join with Wi-Fi Direct connect (or as Wi-Fi). */
     private fun directThem(p: Peer): Boolean {
+        // Just home, or just cut off: nobody to ask yet. That says nothing about who can host (v0.2.5).
+        if (p.control == null && !Core.awaitControl(p, minOf(10_000L, Budget.left()))) throw IllegalStateException("the devices weren't connected yet")
         p.add(InfoEvent("Asking ${p.name} to host Wi-Fi Direct…"))
         val creds = ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create"), 15_000)
+        if (creds == null && p.control == null) throw IllegalStateException("${p.name} couldn't be asked: the connection was just gone")
         if (creds?.optString("t") != "p2p_ready") throw IllegalStateException("${p.name} couldn't host (${creds?.optString("reason") ?: "no answer"})")
         p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
         val (gip, my, jn) = try { enterGroup(p, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq"), creds.optString("sec")) { ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create", "wpa2" to true), 20_000) } }
@@ -442,6 +451,7 @@ object PhoneSwitch {
         val mine = f.getNow(null) ?: Budget.await(f, 12_000)
         if (mine?.optString("t") != "p2p_ready") throw IllegalStateException("this phone couldn't host (${mine?.optString("reason") ?: "no group"})")
         Budget.onStop { Routes.removeP2p() }
+        if (p.control == null && !Core.awaitControl(p, minOf(10_000L, Budget.left()))) { Routes.removeP2p(); throw IllegalStateException("the devices weren't connected yet") }
         // The other phone gets our remaining time minus a margin, so it always answers (joined or not) before we
         // give up; we keep the group open until it does.
         // v0.2.1: the joiner waits up to ~34 s (connect + at least 20 s for an address): the group stays open longer.
@@ -460,7 +470,7 @@ object PhoneSwitch {
 
     /** No shared router: ask over Bluetooth for a group and join it (Wi-Fi Direct connect, else as Wi-Fi). */
     private fun activateOverBt(p: Peer): Boolean {
-        if (!p.btNearby) throw IllegalStateException("not reachable (no shared Wi-Fi, not seen over Bluetooth)")
+        if (!p.btHeard) throw IllegalStateException("not reachable (no shared Wi-Fi, not heard over Bluetooth)")
         p.add(InfoEvent("Asking ${p.name} over Bluetooth to create a Wi-Fi Direct group…"))
         val creds = Beacon.askPhoneGroup(p)
         if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
@@ -536,6 +546,14 @@ object PhoneSwitch {
             if (p.activeRoute == "hotspot" && onlyHost == null) { if (Core.reachable(p)) return true; PhoneHotspot.end(p) }
             if (p.activeRoute != null) deactivate(p, say = false)
             Home.await(); Home.both(p, "before the hotspot")
+            // In a test the way home isn't on the clock (v0.2.5): the last part was given up while the phone was still looking for its router.
+            if (handTest() && p.control == null) {
+                val until = now() + 120_000; var said = false
+                while (p.control == null && now() < until && !Budget.stopped) {
+                    if (!said) { said = true; SpeedState.line(if (Home.onRouter()) "Waiting for ${p.name} to be back on its Wi-Fi…" else "Waiting for ${Core.myName} to be back on its Wi-Fi…") }
+                    Budget.hold(); Core.awaitControl(p, 1_000)
+                }
+            }
             if (!Radios.wifiOn() && !Radios.needWifi(30_000, "the connection with ${p.name}")) throw IllegalStateException("${Core.myName}'s Wi-Fi is off (it wasn't turned on in 30 s)")
             // Any working connection can set it up (v0.2.0); the router is only needed when there's no other.
             // After a leg that changed networks the phones need a while to find each other again: 20 s (v0.2.3; was 6).
@@ -615,6 +633,7 @@ object PhoneSwitch {
     }
 
     fun deactivate(p: Peer, say: Boolean = true) {
+        if (p.plat == "android" && Home.onRouter() && (p.linkHow == "us_group" || p.activeRoute == "hotspot" && p.linkHow.startsWith("us"))) p.awayAt = now()
         when (p.activeRoute) {
             "hotspot" -> {
                 PhoneHotspot.end(p)
@@ -712,12 +731,12 @@ object PhoneSwitch {
      * Sets [route] up next to a running transfer (v0.2.3). [quiet]: only if nobody has to tap anything, here or there.
      * [run]: gets the handle to stop it with (Skip on the card).
      */
-    fun setUp(p: Peer, route: String, quiet: Boolean, run: (Any?) -> Unit): Boolean {
+    fun setUp(p: Peer, route: String, quiet: Boolean, out: Boolean? = null, run: (Any?) -> Unit): Boolean {
         if (p.activeRoute == route && Core.reachable(p)) return true
         Budget.start(60_000); run(Budget.handle())
-        Routes.quietJoin.set(quiet)
+        Routes.quietJoin.set(quiet); Hosts.toward.set(out)
         try { return if (route == "direct") activate(p) else activateHotspot(p) }
-        finally { Routes.quietJoin.set(false); Budget.finish() }
+        finally { Routes.quietJoin.set(false); Hosts.toward.set(null); Budget.finish() }
     }
 
     /** Runs the whole test here (as the Test button does) and waits for it to end. */
@@ -743,7 +762,7 @@ object PhoneSwitch {
 
     /** A test runs here or on the other device: routes stay as they are until it ends. */
     fun testBusy(p: Peer): Boolean {
-        val busy = SpeedState.running.value || (SpeedState.remote.value != null && now() - SpeedState.remoteAt < 30_000)
+        val busy = SpeedState.testingWith() != null
         if (busy) p.add(InfoEvent("A speed test is running: change the route when it ends"))
         return busy
     }
@@ -1227,6 +1246,7 @@ object PhoneHotspot {
         if (ssid.isEmpty()) { stopLohs(); failed("no hotspot name from Android"); return }
         if (ip.isNotEmpty()) Proto.learn(ip, "hotspot")
         SpeedState.line("Local hotspot $ssid open${if (ip.isNotEmpty()) " at $ip" else ""}")
+        Routes.nets[ssid] = pass
         out(Proto.obj("t" to "lohs_ready", "ssid" to ssid, "pass" to pass, "ip" to ip, "kind" to "lohs"))
         // Safety: close it if nobody uses it.
         val res = r

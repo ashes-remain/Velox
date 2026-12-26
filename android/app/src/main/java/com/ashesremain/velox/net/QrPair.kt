@@ -87,13 +87,16 @@ object QrPair {
     } catch (_: Exception) { "" }
 
     /** Builds this phone's code: hosts a Wi-Fi Direct group so a phone without a shared Wi-Fi can join. */
+    @Volatile private var showing = false
     fun showMine() {
+        showing = true
         myCode.value = null
         myStatus.value = "Creating a Wi-Fi Direct group…"
         token = Crypto.random(9).joinToString("") { "%02x".format(it) }
         val base = "velox://pair?v=1&id=" + Uri.encode(Core.myId) + "&n=" + Uri.encode(Core.myName) + "&pl=android&ips=" + Uri.encode(routerIps()) + mine()
         if (android.os.Build.VERSION.SDK_INT < 29) { myCode.value = base; myStatus.value = "Works on the same Wi-Fi (Wi-Fi Direct pairing needs Android 10+)"; return }
         kotlin.concurrent.thread(isDaemon = true) { Routes.hostP2p { j: JSONObject ->
+            if (!showing) { if (j.optString("t") == "p2p_ready" && Core.peers.value.none { it.activeRoute != null }) Routes.removeP2p(); return@hostP2p }
             if (j.optString("t") == "p2p_ready") {
                 myCode.value = base + "&ds=" + Uri.encode(j.optString("ssid")) + "&dp=" + Uri.encode(j.optString("pass")) + "&gw=" + j.optString("ip", "192.168.49.1") + "&df=" + j.optInt("freq")
                 myStatus.value = "Scan with Velox on the other phone (Home ▸ Scan)"
@@ -106,6 +109,7 @@ object QrPair {
 
     /** Closing the code: drop the group if nobody joined it. */
     fun closeMine() {
+        showing = false; myStatus.value = ""        // the line about it goes with it (v0.2.5)
         myCode.value = null; thread(isDaemon = true) { val t = token; Thread.sleep(30_000); if (token == t) token = "" }
         if (Core.peers.value.none { it.activeRoute != null || (it.control != null && Proto.routeOf(it.control?.remoteIp) == "direct") })
             kotlin.concurrent.thread(isDaemon = true) { Routes.removeP2p() }
