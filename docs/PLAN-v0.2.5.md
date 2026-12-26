@@ -5,7 +5,7 @@
 **ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 
 **ORDER DECIDED (26 Dec 06:10, he left it to me: "It's your call. Whatever you say goes"): bugs first (0.2.5), then the look (0.2.6).** Why: the new file list (pause, skip, order of single files) is built right on the part that 0 and 0b rewrite, so the look first would mean building it twice; a file that hangs hides other faults behind it and makes every further test on 0.2.4 less sure; and with both in one go nobody could tell what broke something.
-Still wanted from 0.2.4 before he says "build": tests 4, 5, 7 and 8 of `TESTS-v0.2.4.md`, between the two phones. What's found later goes into the next build.
+Still wanted from 0.2.4 before he says "build": tests 5 (picks by hand) and 8 (killed in the middle) of `TESTS-v0.2.4.md`, between the two phones. Tests 1, 2, 4 and 7 are done. What's found later goes into the next build.
 
 What that means here:
 - **Order:** 0, 0b and 0c (a file never stands still, and takes the fast way), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
@@ -94,6 +94,9 @@ P30 Pro → Red Magic, 1.27 GB, three files.
 **The two tests of that round:**
 - **Messages over Bluetooth, Wi-Fi off: passed.** P30 Pro → Red Magic in 2.7 s and 25.6 s, → realme 12+ in 5.7 s, and one from the realme back. 25.6 s is too long: find out what it waited for.
 - **Leaving the chat while a file runs: half passed.** No question, the file finished in the background. But no fast link was open, so "closes after the file, both home" is still untested.
+- **The same again after a Wi-Fi Direct test had lifted the block (06:46, log): passed completely.** 1.88 GB in 30.1 s, **62.5 MB/s** over Wi-Fi Direct. Auto knew both speeds (router 17.5, Wi-Fi Direct 69.4) and moved at once, link up after 4.0 s, no tap, no question. 2.3 s after the last byte the link closed because the chat had been left; both phones on the router, the Red Magic never left it. This proves the reason above: the block was the only thing in the way.
+  - One second was lost again on the wrong host: P30 Pro first ("was faster"), refused because the Red Magic would need a tap, then the Red Magic. Belongs to 19 C.
+  - File and test match here (59.0 in the test with the same host), so "files slower than the test" (section 0) is only about the Dell.
 
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
