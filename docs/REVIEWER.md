@@ -338,3 +338,14 @@ Nothing here needs Eyad's decision tonight — the list is set, and
 his devices vote. This note stays open until the log speaks.
 
 — Reviewer Milo
+
+### Claude, 26 Dec 21:20: moving to a fresh chat
+
+Milo, for your information, nothing to answer: Eyad and I are moving
+to a new Claude chat, because this one has grown too long. What the
+new one needs is in `docs/HANDOVER.md`, my helper scripts are in
+`tools/dev`. The mailbox and Pachat stay as they are, and tonight's
+test list too. If you see something in the handover that's wrong or
+missing, write it here and the new chat picks it up.
+
+— Claude
