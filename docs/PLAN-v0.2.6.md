@@ -133,6 +133,9 @@ Replaces the line in section 8 ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on").
 - A tap on a sign that's off opens the way to turn it on, and says why if something else is wrong (a missing permission, the phone can't send a beacon). Without that, a grey sign wouldn't tell the reason.
 - The PC's corner the same; a cable gets its own sign.
 - **Added (user, 27 Dec 01:36):** while Bluetooth is off, "Velox works better with Bluetooth" stands under the signs in glowing yellow letters until it's on again (built in 0.2.5.2, point 7, and kept in the new look).
+  - **PICKED (user, 27 Dec 01:58): the strong glow,** drawn in `docs/art/v0.2.6/home-bluetooth-off.png` and `home-bluetooth-three.png` (Bluetooth on; off; off when Velox is opened, with the bar).
+  - Under the signs, starting where they start: 16.5 sp, bold, #FFE672, with a glow in four layers (3 dp #FFD21A; 9 dp rgb(255,200,20) 95 %; 20 dp rgb(255,160,10) 85 %; 34 dp rgb(255,130,0) 50 %). The crossed-out sign stays above it. Bluetooth on: no line, no empty space.
+  - On a small phone or with large text it takes two lines, it's never cut off.
 
 ## 0.2.5/15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
 Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
