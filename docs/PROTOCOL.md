@@ -431,3 +431,13 @@ All of it is optional: an older Velox ignores the new fields and messages, and g
 - `card.noJoin: 1`: this phone never gets into another phone's group with Wi-Fi Direct, so it has to host.
 - `log_req` kind `hour2`: both devices of this chat, last hour. An older Velox is asked for `hour`; an older one's `new` gets `hour2`.
 - Bluetooth `call` answers `{called: "ok" | reason}`.
+
+## 44. Both sides know when one forgets (v0.2.5.1)
+- **`forgot`** (no fields): "this device doesn't accept you any more". Sent on the connection where both keys were proven, before "Forget" closes it, or first thing on the next connection when the other device was away. Only to 0.2.5.1 or newer.
+- The one that gets it drops its own acceptance (the chat stays), closes a fast link between the two, and answers **`forgot_a`**. A connection with a wrong key can't do that: it's answered and changes nothing.
+- Until `forgot_a` comes, `gate open` from that device is old news and ignored. After it, both start as if they had never met: `knock`, question, `gate`.
+- Both messages are allowed from devices that aren't accepted.
+- **Bluetooth:** the locked `hi` carries `forgot: true` in the same case.
+- **Accepted on both sides** means: this device accepts the other one, and the other one said `gate open`. Tests and picked routes need both. Files and messages always asked for both.
+- **Test data** (connection kinds 3 and 4) carries `from`, the asking device's ID; the connection is closed when that device isn't accepted. An older Velox sends no `from`: it's allowed while at least one accepted device runs an older Velox. This keeps strangers from filling the line; it's no proof of who asks (the ID isn't signed there).
+- **Leaving the chat** (changes section 42): on either device it asks and closes the link, not only on the one that made it.
