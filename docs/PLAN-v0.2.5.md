@@ -127,13 +127,22 @@ P30 Pro → Red Magic, 1.27 GB, three files.
 - **The question only when it's worth it (my addition):** compared with the way the file is on *then*, with the switch counted in. The rule that exists already fits: above 50 MB/s only when it saves 2 minutes or more. Between these two phones that's from about 30 GB on. For tonight's 2.16 GB: router about 2 min, Wi-Fi Direct about 39 s, hotspot about 36 s.
 - Picked by hand still wins, always.
 
-**Phone to phone, big file: Wi-Fi Direct from the first byte (user, 26 Dec 07:13).** "9 times out of 10, it should be transferred right away via Wi-Fi Direct. It shouldn't even wait for those 5 seconds." Agreed; the 5 s of looking at the router first (`Mover.look`/`watch5`) go away for this case.
+**Phone to phone, big file: Wi-Fi Direct from the first second (user, 26 Dec 07:13).** "9 times out of 10, it should be transferred right away via Wi-Fi Direct. It shouldn't even wait for those 5 seconds." Agreed; the 5 s of looking at the router first (`Mover.look`/`watch5`) go away for this case.
 - **When:** both are phones, 200 MB or more, both keep their own Wi-Fi with Wi-Fi Direct (nobody loses the internet), route on Auto. A PC on a cable counts as a phone. Nothing has to be known about the two beforehand.
-- **How:** Wi-Fi Direct is set up at once and the file waits for it, 5 s at most (`Mover.first` does this already when both speeds are known). Not ready: it starts over the router and moves when the link is there. In the log so far, whenever a phone got in, it took 0.3-3.5 s in 12 of 13 cases, 10.3 s once.
+- **How (changed 07:16; he stopped the first version, in which the file waited up to 5 s: "the file is not going to move at all", rightly; proposed to him, to be confirmed):** the file starts over the router **at once**, and Wi-Fi Direct is set up at the same moment, not after 5 s of measuring. Neither waits for the other. If Wi-Fi Direct fails, the file hasn't lost anything; it's tried again after 10 s, three times per file at most.
+- **Setting it up never takes a phone off the router** while the file runs (0b): only the real Wi-Fi Direct way, never "joining as Wi-Fi".
+- **The change-over without a gap.** Today a move means: stop, park, offer again, start. That stood still for 5.0 s on 26 Dec 03:38:34-39. New: the streams over the new link open while the old ones still run, all take their pieces from the same list, and only when data flows on the new link do the old ones finish their piece and end. No pause, no new offer.
+  - The receiver already takes any connection that names the transfer (`handleData`), and the number of streams can already be changed on the way (`xfer_streams`). What's missing: errors per link instead of one for all; a piece whose link dies goes back on the list; a piece that arrives twice counts once.
+  - The new link has to prove itself: no data on it within 5 s, or an error: it's dropped and the router goes on as if nothing had happened.
+  - An older Velox on the other side: the old way of moving.
+  - It also helps 0b: a dead link no longer stops the file, only its own streams.
+- **What it's worth (2 GB, router 17.5, Wi-Fi Direct 62, link up after 3 s):** 0.2.4 about 44 s; waiting for the link 35 s, but 5 s of nothing when it fails; both at once 34 s, and nothing lost when it fails.
+- In the log so far, whenever a phone got into the group it took 0.3-3.5 s in 12 of 13 cases, 10.3 s once.
 - **The host decides whether it's quick.** All four "never in the group after 14 s" were the Red Magic joining somebody else's group. So the host that worked before, without a tap, goes first (19 C). Without that this rule isn't worth much.
 - **The exceptions:** a router measured here at 50 MB/s or more in the last 7 days (not only the last hour) and not clearly slower than Wi-Fi Direct; Wi-Fi Direct really failed in the last 10 minutes (0c); measured slower than the router here.
 - **What the measurements say:** of four phone pairs three are 2-3 times faster over Wi-Fi Direct (P30 Pro and Red Magic 18-27 → 53-79; Red Magic and realme Pad mini 14-17 → 32-36; P30 Pro and another phone 10-12 → 35-37). One isn't: Red Magic and OnePlus 15, router 77, Wi-Fi Direct 57-80, about the same or a bit slower. Guessing wrong there costs a few seconds, once: after the first file or test Velox knows it.
-- **The bigger gain:** a file that starts on the right link never has to move. Moving in the middle is where every broken file of this night began (0, 0b, 0d).
+- **Moving in the middle is where the broken files of this night began (0b, 0d).** So the change-over without a gap comes after 0d and 0b, and gets its own proof: two virtual phones, the new link cut before, during and after the change-over, every file compared byte by byte.
+- **Phone to phone and PC are two separate sets of rules (user, 07:16):** between phones nobody loses the internet, so nothing is asked. A PC on Wi-Fi keeps its question.
 
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
