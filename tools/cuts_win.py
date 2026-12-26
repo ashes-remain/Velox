@@ -155,7 +155,7 @@ try:
     for i, z in enumerate((40, 6, 30, 8, 45)):
         G[f"s{i}.bin"] = rnd.randbytes(int(z * C) + 911 * i); open(os.path.join(src, f"s{i}.bin"), "wb").write(G[f"s{i}.bin"])
     def give(tag):
-        ph.last = None; subprocess.run([exe] + [os.path.join(src, n) for n in G]); time.sleep(5); shot(f"2_{tag}_sendto"); say("  device:", press("Fake phone")); time.sleep(1); w = ua.WindowControl(searchDepth=1, Name="Send with Velox"); w.ButtonControl(Name="Send").Click(simulateMove=False); end = time.time() + 20
+        ph.last = None; subprocess.run([exe] + [os.path.join(src, n) for n in G]); time.sleep(5); shot(f"2_{tag}_sendto"); w = ua.WindowControl(searchDepth=1, Name="Send with Velox"); d = w.TextControl(Name="Fake phone"); b0 = w.ButtonControl(Name="Send"); say("  chosen already:", b0.Exists(2)); (None if b0.Exists(0.2) else d.Click(simulateMove=False)); time.sleep(1); w.ButtonControl(Name="Send").Click(simulateMove=False); end = time.time() + 20
         while ph.last is None and time.time() < end: time.sleep(0.1)
     def upto(mb, sec=60):
         end = time.time() + sec
