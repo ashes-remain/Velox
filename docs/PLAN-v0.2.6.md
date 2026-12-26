@@ -32,6 +32,14 @@ Every phone brings another file manager, and some can't be sent to a folder at a
   - Tablet, landscape and PC: the same with signs and the full words.
 - **My variant, `O2`:** no dimmed buttons; at 100 % one wide "Open" takes the place of "Pause" and "Skip". The names get about a third more room.
 - **PICKED, FINAL (user, 05:46: "This is brilliant"), drawn as `F`:** his layout with signs on all buttons, also on the phone. "Pause" and "Skip" on every file; at 100 % both go and one wide **"Open"** takes their place. A skipped file has one wide **"Retry"** (not "Bring back": "bring back where?"). All buttons sit in two fixed columns, 34 high. Tablet, landscape and PC: the same with "Pause this one" and "Skip it". The main "Pause" stays on top. A1, A2, P1, P2, O1, O2 are history.
+- **When everything is done (user, 26 Dec 06:04), drawn as `q_done`:** the main "Pause" has nothing left to do and goes.
+  - **One file:** "Open" and "Open folder" side by side.
+  - **Several files:** on top only one wide "Open folder"; "Open" stands on every file's line.
+  - Both with the arrows at the right end: on top they take all files of the card, on a line only that one.
+  - "Open folder": on the PC an Explorer window with these files selected; on the phone the folder inside Velox (section 2).
+  - Skipped files left over: the card is done all the same, their "Retry" stays. Paused ones: not done, "1 file paused · Resume".
+  - On the device that sent: only if Velox knows where the file lies (a file picked through Android's own window has no folder it could open): otherwise the button isn't there.
+  - "Share" (a button today) moves into the card's ⋮, so it isn't lost (my addition).
 - **Dragging files into another order (user, 05:46: "that would be awesome, check the ability"):** checked with the real code in the scrolling chat, with a simulated finger: works by the handle (two lines, in place of the empty circle of a waiting file) and by a long press anywhere on the line, slow and fast.
   - Only files that wait can be moved, among themselves. The running one stays where it is; done, paused and skipped ones too.
   - Sending: the new order only changes the queue of pieces not yet taken (`chunks`, phone and PC): a queue that can be put in another order while it's being emptied. Nothing already running stops. Both devices can do it and show the same order; if both do at the same moment, the last one counts.
@@ -46,7 +54,7 @@ This is what he meant with "drag" at 05:46; the reordering (section 3) stays too
 - **A tap on the arrows, without dragging (my addition):** choose a folder, and the file is copied there. That makes the button useful on the phone as well, where there's nowhere to drag to except in split screen.
 - **Doable (read in the code):** Velox already takes files that are dropped in (`OnDrop`, `DataFormats.FileDrop`). Out is the same thing the other way round (`DragDrop.DoDragDrop` with the files' paths), a normal ability of Windows.
 - **Only at 100 %.** A file that waits is dragged to change the order, a finished one is dragged out: the two never meet, because only waiting files have the handle. The mouse has to move a little first, so a click stays a click.
-- **Move or copy: open, his word.** My advice: like Windows itself (same drive: moved, at once and without needing the space twice; another drive: copied; Ctrl always copies). Then Velox has to know where it went, or "Open" on the card says "moved": Windows doesn't tell where something was dropped. Safer and simpler: always a copy, the file in Download\Velox stays and Open keeps working, but big files take the space twice.
+- **Copy (my advice, he agreed in passing on 26 Dec 06:04, "Yeah"; ask once more before building):** the file in Velox's folder stays, so "Open" keeps working. A big file takes the space twice. Moving would save that, but Windows doesn't tell where something was dropped, and the card would say "moved".
 - Trap: Windows doesn't allow dragging from a program running as administrator into Explorer. Velox doesn't, so fine; the other way round it must be said when someone starts it that way.
 - **Android:** the same exists between two apps side by side (split screen, tablets), if the other app takes it. Looked at later, tried on the S9 Ultra first.
 - **Proof before the release:** the PC run-through drags a finished file into an Explorer window and compares the two byte by byte.
