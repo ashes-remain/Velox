@@ -49,3 +49,12 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
 - So there's still **no real speed of the Dell's hotspot with the A15**: 22.5 is only the test's.
 - "already on Velox-Dell_AIO: on 192.168.1.197" (00:42:36): the same fall-through as in 1, this time with the router's own address. The fix in 1 covers it.
 - The quiet battery line at 00:58 is fine: 16 minutes, about 2.4 mAh.
+- **Resume was pressed on the A15** (Eyad, 27 Dec 01:08), the sending phone itself. So it's the sender that was slow to go on (`Sender.unpark`, then the offer and its waiting for a connection), not a message that got lost. How long it took isn't known.
+
+# The quick fix, 0.2.5.2 (proposal by Claude and Milo, waits for Eyad's "build")
+1. **Resume goes on within seconds,** on whatever connects the two, router first. First find the cause: virtual phones, pause, change the route, resume, again and again. A file paused by hand stays paused, and no route change waits for it or blames the route.
+2. **Pause, resume and "Reconnecting" stand in the log,** with who pressed it and on which device.
+3. **No self-check during a route change** or away from the router; for a PC only a 192.168.137.x address counts (section 1).
+4. **A picked route doesn't stop the file:** the router carries it until the new link is there. A PC's hotspot on another channel gets one try (sections 2 and 3).
+5. **With a PC: router, then the hotspot by itself, Wi-Fi Direct only as a question** (section 5), and the test's card says which one Auto takes.
+Everything else here goes into 0.2.6.
