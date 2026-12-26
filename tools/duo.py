@@ -100,12 +100,18 @@ try:
         time.sleep(1.5); d.shot(tag + "_panel"); d.tap("Test", True) or d.tap("Run test"); time.sleep(12); d.shot(tag); other.shot(tag)
         say(tag, "| question on the other phone:", bool(other.find("Accept", True)), "| own screen:", re.findall(r'text="([^"]*(?:accept|connect|Connecting)[^"]*)"', d.ui())[:4])
         ok = other.tap("Accept", True, 1); time.sleep(45 if not ok else 25); d.shot(tag + "2"); tail(d, n); tail(other, m, 1500)
-    step("S1: forgotten on both, calmly, then a test"); forget(a, "Beta"); forget(b, "Alpha"); time.sleep(12); a.shot("s1home"); r = a.find("Beta"); a.su(f"input tap {r[0]} {r[1]}"); time.sleep(3); test(a, "s1", b)
-    for d in (a, b): d.tap("Stop", True, 1)
-    time.sleep(60)
-    step("S2: forgotten on both, and the row tapped straight away"); forget(b, "Alpha"); n0 = len(a.log()); forget(a, "Beta", 0.12); time.sleep(12); a.shot("s2chat"); tail(a, n0, 1500); test(a, "s2", b)
-    step("S3: the same chat, a message"); n = len(a.log()); q = a.find("Message", True); a.su(f"input tap {q[0]} {q[1]}; input text hello; "); time.sleep(1); a.shot("s3typed"); say("skip typing via hook")
-    a.su(f"am start -n {P}/.MainActivity --es vx 'Beta|/sdcard/T/f2.bin'") if a.su("ls /sdcard/T/f2.bin 2>/dev/null").strip() else None; time.sleep(25); a.shot("s3"); b.shot("s3"); tail(a, n, 2500)
+    def fresh():
+        for d in (a, b): d.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity")
+        time.sleep(25)
+    def forget2(d, other, gap):      # Forget, and the row tapped again [gap] seconds later, both sent at once
+        home(d); row = d.find(other); d.su(f"input tap {row[0]} {row[1]}"); time.sleep(5); menu(d); d.tap("Forget this device", True); q = d.find("Forget this device", True)
+        if not q: say(d.n, "no question"); d.shot("noq"); return
+        d.su(f"(input tap {q[0]} {q[1]} &); sleep {gap}; input tap {row[0]} {row[1]}; wait"); say(d.n, "forgot", other, "and back in after", gap)
+    for no, gap in enumerate((0.15, 0.3, 0.45)):
+        step(f"S2.{no}: forgotten on both, back in the chat after {gap} s"); fresh(); forget(b, "Alpha"); n0 = len(a.log()); forget2(a, "Beta", gap); time.sleep(20); a.shot(f"s2{no}chat")
+        inchat = bool(a.find("Speed test", True)); say("in the chat:", inchat)
+        if inchat: test(a, f"s2{no}", b)
+        tail(a, n0, 700)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
