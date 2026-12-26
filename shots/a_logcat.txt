@@ -1,0 +1,368 @@
+--------- beginning of main
+12-26 10:00:50.456   560   560 W ServiceConnector.Impl: mayInterruptIfRunning not supported - ignoring
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: IOException during downloadToFile.
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: java.io.IOException: Cleartext HTTP traffic to edgedl.me.gvt1.com not permitted
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: 	at com.android.okhttp.HttpHandler$CleartextURLFilter.checkURLPermitted(HttpHandler.java:127)
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.execute(HttpURLConnectionImpl.java:462)
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponse(HttpURLConnectionImpl.java:411)
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: 	at com.android.okhttp.internal.huc.HttpURLConnectionImpl.getResponseCode(HttpURLConnectionImpl.java:542)
+12-26 10:00:50.520  5178  5198 W cr_AWNetworkFetcherTask: 	at org.chromium.android_webview.nonembedded.NetworkFetcherTask.download(chromium-TrichromeWebViewGoogle6432.apk-stable-636771938:56)
+12-26 10:00:50.714  1214  4987 W CCTFlatFileLogStore: Excessive logging: 256 events, 518334 bytes from log source PHENOTYPE last 6s
+12-26 10:00:50.950  1229  1229 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=false callback=com.android.launcher3.uioverrides.QuickstepLauncher$2@e388f6c
+12-26 10:00:50.953   560  1235 W InputManager-JNI: Input channel object 'b8335cf com.google.android.apps.nexuslauncher/com.google.android.apps.nexuslauncher.NexusLauncherActivity (client)' was disposed without first being removed with the input manager!
+12-26 10:00:51.013  1229  1229 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:00:51.013  1229  1229 W BcSmartspaceView: Current card is not present in the Adapter; cannot log.
+12-26 10:00:51.122  1229  1229 W SplitSelectStateCtor: Missing session instanceIds
+12-26 10:00:51.126   560  1235 W InputManager-JNI: Input channel object '[Gesture Monitor] minus-one (client)' was disposed without first being removed with the input manager!
+--------- beginning of system
+12-26 10:00:51.177   560   579 W UserManagerService: Requested status bar icon for non-badged user 0
+12-26 10:00:51.251   560   579 W UserManagerService: Requested status bar icon for non-badged user 0
+12-26 10:00:51.254   560   579 W UserManagerService: Requested status bar icon for non-badged user 0
+12-26 10:00:51.336  1229  1239 W s.nexuslauncher: Suspending all threads took: 8.127ms
+12-26 10:00:51.447  1229  1241 W System  : A resource failed to call release. 
+12-26 10:00:51.448  1229  1241 W System  : A resource failed to call release. 
+12-26 10:00:51.452  1229  1241 W System  : A resource failed to call release. 
+12-26 10:00:51.452  1229  1241 W System  : A resource failed to call release. 
+12-26 10:00:51.452  1229  1241 W System  : A resource failed to call release. 
+12-26 10:00:51.452  1229  1241 W s.nexuslauncher: ApkAssets: Deleting an ApkAssets object '<empty> and /data/app/~~Z2jzgoWnSD-sH_FiYF4JBw==/com.ashesremain.velox-Yj7EDfad7osPeX6Dr4VFCQ==/base.apk' with 1 weak references
+12-26 10:00:51.495   560   576 W system_server: ApkAssets: Deleting an ApkAssets object '<empty> and /product/app/LatinIMEGooglePrebuilt/LatinIMEGooglePrebuilt.apk' with 1 weak references
+12-26 10:00:51.496   560   576 W system_server: ApkAssets: Deleting an ApkAssets object '<empty> and /product/app/GoogleTTS/GoogleTTS.apk' with 1 weak references
+12-26 10:00:51.498   560   576 W system_server: ApkAssets: Deleting an ApkAssets object '<empty> and /product/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk' with 1 weak references
+12-26 10:00:51.541   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:00:51.774   560   560 E DeviceConfig: Parsing int failed for location_mode
+12-26 10:00:52.845  5051  5057 W hesremain.velox: Missing inline cache for boolean androidx.compose.ui.node.DepthSortedSet.remove(androidx.compose.ui.node.LayoutNode)
+12-26 10:00:56.334  1214  2442 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:00:59.338  1214  1225 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:00:59.440  5233  5233 W app_process: Unexpected CPU variant for x86: x86_64.
+12-26 10:00:59.440  5233  5233 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-26 10:00:59.441  5233  5233 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+12-26 10:00:59.442  5233  5233 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+12-26 10:00:59.475  5233  5233 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-26 10:00:59.482   560   997 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.489   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.492   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.492   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.496   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.496   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.497   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.498   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.498   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.507   560  1235 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:00:59.509   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.509   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.509   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.509   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.510   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:00:59.527   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:00:59.542   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:00.042   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:00.648  5233  5233 W AccessibilityNodeInfoDumper: Fetch time: 120ms
+12-26 10:01:00.650   560  2212 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:00.650   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.650   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.650   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.650   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.651   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.653   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.654   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.654   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.654   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:00.657   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:00.684   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.540   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.713  5252  5252 W app_process: Unexpected CPU variant for x86: x86_64.
+12-26 10:01:01.713  5252  5252 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-26 10:01:01.715  5252  5252 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+12-26 10:01:01.715  5252  5252 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+12-26 10:01:01.738  5252  5252 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-26 10:01:01.740   560  2212 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:01.741   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.741   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.741   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.744   560  2212 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:01.744   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.744   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.744   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.744   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.745   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.749   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.759   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:01.773   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:01.773   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:02.329   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.330   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.330   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.330   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.330   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.337  1214  1225 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:02.753  5252  5252 W AccessibilityNodeInfoDumper: Fetch time: 2ms
+12-26 10:01:02.755   560  1899 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.755   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.756   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.758   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.760   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.760   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.760   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:02.761   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:02.761   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.335   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.336   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.336   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.336   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.336   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:05.343  1214  1225 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:06.823  5277  5277 W app_process: Unexpected CPU variant for x86: x86_64.
+12-26 10:01:06.823  5277  5277 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-26 10:01:06.825  5277  5277 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+12-26 10:01:06.826  5277  5277 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+12-26 10:01:06.845  5277  5277 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-26 10:01:06.847   560   997 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.848   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.849   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:06.855   560   997 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.855   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:06.856   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:07.862  5277  5277 W AccessibilityNodeInfoDumper: Fetch time: 3ms
+12-26 10:01:07.863   560   997 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.864   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.865   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.865   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.865   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.865   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.865   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.867   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.867   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.868   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.869   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:07.870   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:08.341   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:08.343   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:08.343   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:08.343   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:08.343   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:08.348  1214  1225 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:09.488   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:09.533   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:10.656   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.349   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.351  1214  1883 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:11.351   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.351   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.351   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.351   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.741   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:11.752   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:12.758   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:13.322  5300  5300 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+12-26 10:01:13.322  5300  5300 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+12-26 10:01:14.112  5306  5306 W app_process: Unexpected CPU variant for x86: x86_64.
+12-26 10:01:14.112  5306  5306 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+12-26 10:01:14.114  5306  5306 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+12-26 10:01:14.114  5306  5306 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+12-26 10:01:14.136  5306  5306 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+12-26 10:01:14.138   560  2212 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.139   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.140   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.142   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.142   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.146   560  1235 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.147   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.170   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:14.171   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:14.356   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.358   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.358   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.358   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.358   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:14.359  1214  1225 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:15.161  5306  5306 W AccessibilityNodeInfoDumper: Fetch time: 7ms
+12-26 10:01:15.163   560   579 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+12-26 10:01:15.164   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.164   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.165   560   560 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:15.171   937   937 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-26 10:01:16.177   560   997 W ActivityTaskManager: callingPackage for (uid=0, pid=5333) has no WPC
+12-26 10:01:16.178   560   997 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_USER_ASPECT_RATIO_OVERRIDE
+12-26 10:01:16.178   560   997 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_USER_ASPECT_RATIO_FULLSCREEN_OVERRIDE
+12-26 10:01:16.178   560   997 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE
+12-26 10:01:16.179   560   997 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_RESIZEABLE_ACTIVITY_OVERRIDES
+12-26 10:01:16.179   560   997 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_MIN_ASPECT_RATIO_OVERRIDE
+12-26 10:01:16.643   560   560 W NotificationHistory: Attempted to add notif for locked/gone/disabled user 0
+12-26 10:01:16.720  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:16.857   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:16.857   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.601   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.601   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.601   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.601   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.601   560   858 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.607  1214  2442 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+12-26 10:01:17.870   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:17.955  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:19.134  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:20.782  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:22.747  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:23.591  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:23.763  1229  1229 W s.nexuslauncher: Long monitor contention with owner launcher-loader (1272) at boolean android.os.MessageQueue.enqueueMessage(android.os.Message, long)(MessageQueue.java:695) waiters=0 in android.os.Message android.os.MessageQueue.next() for 171ms
+12-26 10:01:24.223   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:24.241   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:24.908  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+12-26 10:01:25.340   560   594 W IPCThreadState: Sending oneway calls to frozen process.
+12-26 10:01:25.491   560   849 W system_server: Long monitor contention with owner NetworkStats (847) at void android.net.connectivity.com.android.server.net.NetworkStatsService.performPoll(int, android.net.connectivity.com.android.server.net.NetworkStatsEventLogger$PollEvent)(NetworkStatsService.java:2590) waiters=0 in android.net.NetworkStatsHistory android.net.connectivity.com.android.server.net.NetworkStatsService.internalGetHistoryForNetwork(android.net.NetworkTemplate, int, int, int, int, long, long) for 431ms
+12-26 10:01:25.764   937  1012 W Looper  : Slow delivery took 64ms wmshell.main h=android.os.Handler c=com.android.wm.shell.bubbles.BubbleController$BubblesImpl$$ExternalSyntheticLambda13@9627308 m=0
+12-26 10:01:26.433   937  1012 W Looper  : Drained
+12-26 10:01:26.438  1459  1886 W AiAiEcho: LyftNotificationParser Ridesharing ETA not enabled
+--------- beginning of kernel
+12-26 10:01:33.179     0     0 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a

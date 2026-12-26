@@ -1,0 +1,54 @@
+09:56:06.382 [trust] 0 known devices accepted at the update; this phone's Wi-Fi Direct password is new
+09:56:06.385 [prep] new Velox or Android (0.2.5.1|35|12960925): join counters reset; this phone checks itself again
+09:56:07.476 [net] telling the other devices: Velox is on screen
+09:56:07.491 [prep] Reading this phone: running
+09:56:07.492 [prep] Reading this phone: done · Google sdk_gphone64_x86_64 · Android 15 · AOSP ranchu · Legacy · 2.4 GHz, channel 6
+09:56:07.508 [prep] Wi-Fi Direct on the router's channel: running · router on channel 6
+09:56:07.676 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+09:56:08.026 [net] telling the other devices: a Wi-Fi network came up
+09:56:09.507 [net] heard Alpha at 10.0.2.17
+09:56:12.095 [update] newest on GitHub: v0.2.5-beta (this one or older)
+09:56:12.653 [service] started: you opened Velox
+09:56:13.164 [quiet] Wi-Fi locks on: the self-check
+09:56:13.203 [quiet] CPU awake: the self-check
+09:56:16.554 [keys] AES-GCM: 61 MB/s on one core
+09:56:16.783 [test] Creating Wi-Fi Direct group…
+09:56:19.264 [p2p] router link on 2437 MHz; can't use its channel
+09:56:21.895 [test] Group DIRECT-vx-6PCG ready on 2437 MHz at 192.168.49.1
+09:56:26.102 [p2p] old group gone after 4.2 s
+09:56:26.644 [test] Wi-Fi Direct group removed
+09:56:26.656 [prep] Wi-Fi Direct on the router's channel: done · yes, on the router's channel 6
+09:56:26.673 [prep] Hotspot: band and Wi-Fi: later · checked later (keeps your internet safe)
+09:56:26.674 [prep] done
+09:56:27.368 [quiet] CPU lock off (it was on 0 min)
+09:56:57.515 [quiet] nothing going on: Wi-Fi locks off
+09:58:00.892 [trust] Alpha isn't accepted: "route_state" ignored @d56e59ac
+09:58:00.901 [trust] Alpha knocks: small.bin @d56e59ac
+09:58:00.917 [trust] asked: Alpha wants to connect @d56e59ac
+09:58:16.086 [trust] Alpha wants to connect: yes
+09:58:16.125 [prep] Alpha's card: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown
+09:58:18.128 [quiet] Wi-Fi locks on: a transfer
+09:58:18.129 [quiet] CPU awake: a transfer
+09:58:20.138 [xfer] Received 1 file (4.2 MB) from Alpha in 1.6 s · 2.6 MB/s · Router · small.bin
+09:58:20.164 [quiet] CPU lock off (it was on 0 min)
+09:58:50.433 [quiet] nothing going on: Wi-Fi locks off
+09:59:10.496 [trust] Alpha forgot this phone: it isn't accepted here any more either @d56e59ac
+09:59:10.497 [Alpha] Alpha forgot this phone. One of you has to accept the other again @d56e59ac
+09:59:36.252 [trust] Alpha isn't accepted: "route_state" ignored @d56e59ac
+09:59:36.253 [trust] Alpha knocks: a speed test @d56e59ac
+09:59:36.254 [trust] asked: Alpha wants to connect @d56e59ac
+09:59:52.437 [trust] Alpha wants to connect: yes
+09:59:52.707 [test] Alpha: ━━━━━━ Test 1 · 09:59 · All routes ━━━━━━ @d56e59ac
+09:59:52.837 [test] Alpha: This can take a few minutes @d56e59ac
+09:59:53.135 [test] Alpha: This phone: 2.4 GHz, channel 6 · link up to 2.3 MB/s · Legacy @d56e59ac
+09:59:53.135 [test] Alpha: Beta: 2.4 GHz, channel 6 · link up to 0.1 MB/s · Legacy @d56e59ac
+09:59:53.135 [test] Alpha: Beta: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown @d56e59ac
+09:59:53.136 [test] Alpha: This phone: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown @d56e59ac
+09:59:53.136 [test] Alpha: Route 1/3: Router @d56e59ac
+09:59:56.435 [test] Alpha: Router: measuring Alpha → Beta, then back (about 6 s)… @d56e59ac
+10:00:08.292 [test] Alpha: Router · warming up: Alpha → Beta 1.5 MB/s · back 1.7 MB/s @d56e59ac
+10:00:21.965 [test] Alpha: Stopping… @d56e59ac
+10:01:17.296 [quiet] Wi-Fi locks on: a transfer
+10:01:17.297 [quiet] CPU awake: a transfer
+10:01:26.899 [xfer] Received 1 file (21.0 MB) from Alpha in 8.2 s · 2.6 MB/s · Router · g3.bin
+10:01:27.556 [quiet] CPU lock off (it was on 0 min)
