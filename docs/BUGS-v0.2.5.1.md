@@ -65,4 +65,8 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
    - Only characters every system takes (no colon, slash, quotes); long device names are cut at 20 characters, so the end isn't lost. If a name exists already: ".2" before ".txt". A space, dash or plus in a device's own name becomes a dot.
    - The first line in the file says the same, plus the stretch of time it covers.
    - The same on phone and PC (`Logs.save` in Logs.kt, Logs.cs). Whatever looks for old logs by "velox-logs-" (cleanup, counting files) must know both names.
+7. **A hint when Bluetooth is off** (Eyad, 27 Dec 01:17): a bar like the update's, on phone and PC: "Bluetooth is off. Velox finds devices faster with it, also without the same Wi-Fi." with **Turn on** and ✕.
+   - "Turn on" opens Android's own question (one tap); on the PC the switch itself, or Windows' Bluetooth page if that isn't allowed. The bar goes by itself when Bluetooth is on.
+   - ✕: gone until Bluetooth is switched off again or Velox is updated. No pop-up, no sound, no notification.
+   - A hint, never a condition: everything goes on without Bluetooth, and no file waits for it (point 1). A PC without Bluetooth never sees it.
 Everything else here goes into 0.2.6.
