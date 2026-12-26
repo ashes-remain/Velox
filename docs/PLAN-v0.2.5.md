@@ -197,12 +197,12 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 | Another phone's hotspot, 25 Dec 05:36 | not in 2.5 min |
 | Red Magic's hotspot, 25 Dec 05:43 | not in the 12 s until Quit |
 | Red Magic's hotspot, 26 Dec 03:35 | 133 s, by hand |
-| Red Magic's hotspot, 26 Dec 06:53 | 21.4 s, 4.7 s after the Wi-Fi settings were opened |
+| Red Magic's hotspot, 26 Dec 06:53 | 21.4 s, by hand: he tapped the router in the Wi-Fi settings (user, 07:00) |
 | Dell's hotspot, four times | 1.5 s, 1.5 s, 2.8 s, once 97 s by hand |
 
   The Red Magic comes home in 1.5-4.5 s with the same code. So it's the P30 Pro (Android 10), mostly after a *phone's* hotspot. Why Android waits there isn't proven.
 - **Velox spends its searches too early.** Android allows four in two minutes. Joining used two (0 and 5 s), coming home two more (0.5 and 5.5 s): so the ones at 10 and 30 s are always refused. Spread what's left (about 1, 8, 20 s). Don't expect a cure from it: the first two were allowed and didn't bring it home either.
-- So the real help is the small Wi-Fi window above, and above all: **nothing may wait for the way home.** Messages go over Bluetooth, a file goes straight to Wi-Fi Direct (section 0).
+- **After a phone's hotspot there's no proven case of it coming home by itself.** So the small Wi-Fi window saves him the way there, but he most likely still has to tap the router. Its line says so: "Tap Outlet-plus_5G to get back". Above all: **nothing may wait for the way home.** Messages go over Bluetooth, a file goes straight to Wi-Fi Direct (section 0).
 - **Rejected (user, 03:45): skipping Hotspot in All routes when Wi-Fi Direct worked.** "The hotspot has shown variable results across other devices." He's right: with the realme the hotspot won (31.0/38.4 against 31.8/35.0), and here the two differ too. All routes keeps testing it.
 
 **E. The Red Magic hosted on 149 instead of 36** in the hotspot part: it was asked 0.6 s before it was back on its own Wi-Fi ("internal error" twice). Wait until the host is home.
