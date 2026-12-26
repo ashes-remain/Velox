@@ -5,7 +5,7 @@
 **ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 
 **ORDER DECIDED (26 Dec 06:10, he left it to me: "It's your call. Whatever you say goes"): bugs first (0.2.5), then the look (0.2.6).** Why: the new file list (pause, skip, order of single files) is built right on the part that 0 and 0b rewrite, so the look first would mean building it twice; a file that hangs hides other faults behind it and makes every further test on 0.2.4 less sure; and with both in one go nobody could tell what broke something.
-Still wanted from 0.2.4 before he says "build": tests 5 (picks by hand) and 8 (killed in the middle) of `TESTS-v0.2.4.md`, between the two phones. Tests 1, 2, 4 and 7 are done. What's found later goes into the next build.
+Still wanted from 0.2.4 before he says "build": test 8 (killed in the middle) of `TESTS-v0.2.4.md`, between the two phones. Tests 1, 2, 4, 5 and 7 are done. What's found later goes into the next build.
 
 What that means here:
 - **Order:** 0, 0b and 0c (a file never stands still, and takes the fast way), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
@@ -188,6 +188,21 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 - The line "Not back on … yet [Open Wi-Fi]" is only on the home screen; he was in the chat with the speed test open. It must show wherever he is, in the chat and over the speed test, and on the other phone too ("P30 Pro isn't back on its Wi-Fi yet").
 - After 10 s Velox opens Android's own small Wi-Fi window by itself when it's on screen: opening it makes Android search, which often is enough. To be tried on the P30 Pro.
 - The test waits for it instead of giving up the last part.
+- **The pattern (user, 06:54): "It does not get back on the Wi-Fi right away, only if it's connecting via hotspot." Right, in every case in the log:**
+
+| The P30 Pro was on | Way home |
+|---|---|
+| Wi-Fi Direct (every time) | none needed: it never left the router |
+| Another phone's hotspot, 25 Dec 05:18 | 73 s |
+| Another phone's hotspot, 25 Dec 05:36 | not in 2.5 min |
+| Red Magic's hotspot, 25 Dec 05:43 | not in the 12 s until Quit |
+| Red Magic's hotspot, 26 Dec 03:35 | 133 s, by hand |
+| Red Magic's hotspot, 26 Dec 06:53 | 21.4 s, 4.7 s after the Wi-Fi settings were opened |
+| Dell's hotspot, four times | 1.5 s, 1.5 s, 2.8 s, once 97 s by hand |
+
+  The Red Magic comes home in 1.5-4.5 s with the same code. So it's the P30 Pro (Android 10), mostly after a *phone's* hotspot. Why Android waits there isn't proven.
+- **Velox spends its searches too early.** Android allows four in two minutes. Joining used two (0 and 5 s), coming home two more (0.5 and 5.5 s): so the ones at 10 and 30 s are always refused. Spread what's left (about 1, 8, 20 s). Don't expect a cure from it: the first two were allowed and didn't bring it home either.
+- So the real help is the small Wi-Fi window above, and above all: **nothing may wait for the way home.** Messages go over Bluetooth, a file goes straight to Wi-Fi Direct (section 0).
 - **Rejected (user, 03:45): skipping Hotspot in All routes when Wi-Fi Direct worked.** "The hotspot has shown variable results across other devices." He's right: with the realme the hotspot won (31.0/38.4 against 31.8/35.0), and here the two differ too. All routes keeps testing it.
 
 **E. The Red Magic hosted on 149 instead of 36** in the hotspot part: it was asked 0.6 s before it was back on its own Wi-Fi ("internal error" twice). Wait until the host is home.
@@ -195,6 +210,17 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 **F. A wrong accusation: "Your router isn't passing anything" (01:21-01:41, three times).** The P30 Pro's own Android refused Velox's call ("EPERM, not permitted"), just after Velox left the screen there. So probably not the router, but Huawei's limits for apps in the background. Say that instead when the other device reports it, once, with the way to allow it. To be proven: same place, P30 Pro with Velox on screen and off.
 
 **G. Small:** the card says 27.8 s and "346 MB was already there" for a file that took 57 s in all: count the whole way (fits section 16). The Red Magic's log says channel 149 for the file's link, it was 36. "Expected 65.0 MB/s (guess)" right after a test: that's measured. "Takes about 1 minute": 3 min 34 s here, about 1 min 45 s without his wait and the P30 Pro's way home.
+
+**H. Picks by hand, P30 Pro → Red Magic (06:51-06:53, both logs): passed, except the way home (D).**
+
+| Picked | Link ready | File | Speed |
+|---|---|---|---|
+| Wi-Fi Direct | 1.5 s | 855 MB in 14.0 s | 61.0 MB/s |
+| Hotspot (Red Magic, channel 36) | 9.4 s | 1.10 GB in 13.7 s | **80.5 MB/s** |
+
+- The fastest file between these two so far. Most likely because the P30 Pro is off the router then and its radio does one thing only; at 03:35 the same hotspot was on channel 149 and gave 45.5 (E).
+- **Auto must count the way there and back, not just MB/s.** With these numbers the hotspot wins from about 2 GB on, and with 21 s for the way home only from about 7 GB. Auto stays right to take Wi-Fi Direct. One file each: measure again before building on it.
+- **Bug: the P30 Pro called the hotspot file "Wi-Fi Direct · joined as Wi-Fi", the Red Magic "Hotspot".** `Core.onDiscovered` saw the Red Magic on 192.168.49.x half a second before the hotspot was set up in Velox, took it for a Wi-Fi Direct link made by hand ("Found an open Wi-Fi Direct link") and `Proto.learn` kept that name. So the 80.5 was most likely stored as Wi-Fi Direct's speed too. Fix: not while a route is being set up, and the route that was picked gives the name.
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
