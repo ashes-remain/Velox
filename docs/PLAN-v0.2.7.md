@@ -41,7 +41,11 @@ Proposed details:
 ## 3. Files from several folders: our way stays (user, 26 Dec 06:05)
 Zapya and MiniShare: tick files everywhere, then Send once, with a file browser of their own. Velox: pick, and they're on their way while the next ones are being picked. **"I like our way better … I think our approach wins."** So no own file picker. (One pick can only hold files of one folder: that's Android's window, not Velox.)
 - What's missing with our way is only the overview: three picks make three cards, and the later ones wait for the first (one queue per device).
-- **Proposal, not decided:** files picked while something is still on its way to the same device join **the same card**, at the end of its list (0.2.6, section 3). So one list grows, over all folders, with one total and one time left, and can be put in order by dragging. A small "+ Add files" at the end of the list opens the picker right there.
+- **AGREED (user, 26 Dec 06:10), with sections:** files picked while something is still on its way to the same device join **the same card**, at the end of its list (0.2.6, section 3). So one list grows, over all folders, with one total and one time left, and can be put in order by dragging. A small "+ Add files" at the end of the list opens the picker right there.
+- **One section per folder, in the same bubble (user):** picked again from the same folder → into that folder's section; from another folder → a new section under it, with a folder sign, the folder's name and how many files. Drawn: `q_sect`. With only one folder there's no section line.
+  - Dragging changes the order inside a section; the section's own line can be dragged to put a whole folder first.
+  - Where the name comes from: the address Android gives for a picked file. "Recent files" and some apps give no folder: those go under "Other files". A file shared into Velox from another app the same way.
+  - The section's name travels with the files, so both devices show the same. On the receiving device they still all land in Velox's folder, as today.
 - Behind it every pick can stay a transfer of its own (`OutgoingJob`): the card only shows them together, so an older Velox on the other side sees separate cards as today, and a pick that breaks doesn't touch the others.
 - A pick after everything is done starts a new card.
 

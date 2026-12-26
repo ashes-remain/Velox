@@ -4,6 +4,9 @@
 
 **ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 
+**ORDER DECIDED (26 Dec 06:10, he left it to me: "It's your call. Whatever you say goes"): bugs first (0.2.5), then the look (0.2.6).** Why: the new file list (pause, skip, order of single files) is built right on the part that 0 and 0b rewrite, so the look first would mean building it twice; a file that hangs hides other faults behind it and makes every further test on 0.2.4 less sure; and with both in one go nobody could tell what broke something.
+Still wanted from 0.2.4 before he says "build": tests 4, 5, 7 and 8 of `TESTS-v0.2.4.md`, between the two phones. What's found later goes into the next build.
+
 What that means here:
 - **Order:** 0 and 0b (a file never stands still), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
 - **Section 20 (PC's speed panel):** scrolling, width, ticks, times, dots and "no up and down" are faults and stay here. The lines take the route colours Velox has **today** (teal, violet, orange); the new yellow comes with the look in 0.2.6.
