@@ -1,0 +1,14 @@
+Performing Streamed Install
+Success
+
+sdk 36
+tap Show offline (249, 1214)
+tap P30 Pro (307, 1343)
+shot 1_chat
+shot 2_chat_join
+tap Speed test (885, 215)
+shot 3_sheet
+shot 4_sheet_join
+shot 5_saver_join
+shot 6_after
+shot 7_came_back
