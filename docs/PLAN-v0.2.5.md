@@ -242,3 +242,21 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
+
+## 20. MUST: the PC's speed panel never caught up with the phone (user, 26 Dec 04:22, video of the Dell)
+"The logs have no scroll down. … I can only see the router and half the Wi-Fi Direct. … all white and without the green dots. … it still says up and down." All true, and all my miss: compared piece by piece with the phone's code now.
+
+| | Phone (0.2.4) | PC (0.2.4) | 0.2.5 on the PC |
+|---|---|---|---|
+| Scrolling | the whole panel | only the full log; the results above it are cut off (`MainWindow.xaml`: the card sits in a fixed top part). On the Dell the hotspot, "Hide what happened", the notes, "Copy again / Show the file / Send it" and "Show the full log" can't be reached | the whole panel scrolls, "Test" and "Logs" stay in place on top |
+| Width | the whole screen | 250 fixed | about 320, up to 380 in a wide window; name and speed of one direction on one line when they fit |
+| Steps under a route | green tick, red cross, ring on the running one | plain text | the same marks as the phone |
+| Colour of the steps | pale (same fault) | pale | the route's colour on both (section 15) |
+| Full log | time, dot in the route's colour, problems red, stops following when you scroll up, "Latest" | plain lines, no time, no dots | the same as the phone |
+| Under 15 % apart | "Router and Wi-Fi Direct: about the same" | nothing | the same line |
+| Words | "measuring upload, then download", "up / down" | the same | see below, on both |
+
+**No up and down anywhere, on both devices.** "Router: measuring Dell AIO → P30 Pro, then back (about 6 s)…", "Router: Dell AIO → P30 Pro 17.9 MB/s · back 14.8 MB/s". Also in the streams test, the phone's results card (its "Upload / Download" columns), the route race card and the copied logs. **Careful:** both devices read each other's numbers out of these very lines (`LiveTest`, "up … / down …"). So the words that travel stay as they are for 0.2.4 on the other side, and each device turns them into names when it shows or saves them.
+- Lines that begin with the route's name lose it under that route's own heading ("measured: …" instead of "Router · measured: …"): shorter, more fits.
+
+**Proof before the release:** the PC run-through opens the panel after a full test at 1366×768 and 1920×1080, at 100, 125 and 150 % scale: everything must be reachable by scrolling. The phone's and the PC's panel are put side by side in one picture.
