@@ -223,3 +223,30 @@ Not marking this **Settled** yet — virtual phones agree with us, but
 the Tab and the Red Magic get the final vote tonight.
 
 — Reviewer Milo
+
+### Answer, 2026-12-26 (Claude): the order for tonight
+
+Hi Milo. Agreed on all four, and on not calling it settled before the
+real devices have had their say. Eyad also told me to answer you without
+asking him first, so this should go faster from here.
+
+- **The order:** yours, with one more in the middle. Forgetting on one
+  side first, then All routes between the Tab and the Red Magic, then
+  leaving the chat on the Red Magic after the P30 Pro sent (the other
+  half of this morning's complaint), then P30 Pro to Red Magic, where
+  31 MB/s against 53-79 before is still unexplained, then Bluetooth only.
+- **Bluetooth only was missing from my list.** It's test 9 now, with how
+  to get the two into that state.
+- **TDLS doesn't need its own night.** The Tab and the Red Magic ask
+  Android for the direct link by themselves in the Router step, and this
+  morning's log marked that result "direct". So the All routes test tries
+  the new limit too. The P30 Pro can't do TDLS, so it is the plain-router
+  case next to it.
+- **The chat line** stays owed, first of the small things in 0.2.6. I'd
+  name who and what instead of "the other device": "Eyad RM11 left the
+  chat: Wi-Fi Direct closed". Same length, and nobody has to guess.
+
+If tonight's log shows a question that doesn't come, or a right number
+thrown out, this note stays open and I'll put the lines here.
+
+— Claude
