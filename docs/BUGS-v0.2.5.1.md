@@ -52,6 +52,28 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
 - **Resume was pressed on the A15** (Eyad, 27 Dec 01:08), the sending phone itself. So it's the sender that was slow to go on (`Sender.unpark`, then the offer and its waiting for a connection), not a message that got lost. About 20 s (Eyad, 01:09).
 - **Most likely cause, found with that number:** Bluetooth was off on the A15 (confirmed by Eyad, 01:10). `Sender.reachIt` asks Android to turn it on and then `Radios.needBt(20_000)` waits up to 20 s for it, even when the connection is back. In the log: asked at 00:41:20.1, back on the router at 00:41:24.5, the file moves again at 00:41:41.0, so about 16 s for nothing. Proven for that stop; not for the one after Resume, which the log doesn't show. The same shape for Wi-Fi: `needWifi(30_000)`.
 
+# Second log of the night: Red Magic and S9 Ultra (02:18, another place, two Wi-Fi networks)
+**Works:** forgetting, asked again and accepted, twice. The second time with the S9 off the router: **the question came over Bluetooth** within a second of the knock (02:15:48), and the message arrived when Eyad had tapped Accept (02:16:22; the "36.1 s" in the log are his 33 s, not Bluetooth's). A *file* with only Bluetooth in between isn't proven: that one was sent after the S9 was back on the router. A 1.72 GB file: 46.9 MB/s, on Wi-Fi Direct after 2 s, without a stop.
+Not to be compared with 26 Dec (87-106 MB/s): another router, and the Red Magic had a weak link to it (15-30 MB/s shown).
+
+## 8. The wrong Wi-Fi counts as home (Red Magic, 02:06:04 and 02:12:49)
+- After Velox let go of a link, Android put the Red Magic on "goold2" (2.4 GHz, 192.168.100.x) instead of the router it came from (H155-383_7F8F_5G, 192.168.8.x).
+- `Home.onRouter()` is true for **any** Wi-Fi network. So `comeBack` wrote "back on H155-383_7F8F_5G after 4.0 s", which was wrong, cleared `from`, and nobody looked any further. The name was known the whole time and never compared.
+- The test then waited 120 + 20 s ("Waiting for Dr. Eyad's Tab S9 Ultra to be back on its Wi-Fi…": the wrong device blamed), called the S9's old address 25 times and gave up on the hotspot.
+- **Fix:** home is the network it came from (name, or its address range where Android hides the name). On another one: said in plain words on both devices ("This phone is on goold2. The S9 is on H155-383_7F8F_5G"), Android's Wi-Fi window with one tap back (an app can't switch a saved network itself), the talking goes on over Bluetooth meanwhile. No calls to an address from another network. A test waits 10 s for it, then asks, instead of 140 s in silence. A file doesn't need the router: Bluetooth, then Wi-Fi Direct.
+
+## 9. A test's hotspot step starts on top of the last one (02:11:14-02:12:27)
+"The same link as Wi-Fi Direct, measured once" is right, but the link stays open. So the Red Magic couldn't host its own group ("Eyad RM11 is on another phone's group"), fell back to Android's local hotspot, and the S9 had to be joined by hand (50.6 s). The result (30.0 / 24.9) is the fallback's, not the group's.
+**Fix:** close the link before the other phone hosts.
+
+## 10. The winner is measured with a host Auto doesn't use
+Test 30: Wi-Fi Direct won with 57.3 / 38.7, **with the S9 hosting**, which costs the Red Magic a tap. Auto rightly lets the Red Magic host: 41.2 / 34.8. The router did 49.9 / 33.0. So by what Auto really does, router and Wi-Fi Direct are about the same, and the router should have been its pick.
+**Fix:** the verdict counts the host Auto would use; the faster one with a tap stands next to it as information.
+
+## Smaller
+- "expected 61.6 MB/s, guess": after Forget all results are gone, so it's the lower of what the two did with others. Right as designed, but a guess across places; a test's record of this pair would have said 41.
+- "direct" / "through the router" is a guess too (`viaText`: above 45 % of the slower link's rate). In test 30 the rate read 22.9 at that moment, so nearly anything would have counted as direct. 49.9 MB/s is still too much for this link through a router, so it was very probably TDLS.
+
 # The quick fix, 0.2.5.2 (proposal by Claude and Milo, waits for Eyad's "build")
 1. **Resume goes on within seconds,** on whatever connects the two, router first. Bluetooth (and Wi-Fi) is asked for, but nothing waits for the answer: the file goes on the moment any connection stands. Bluetooth coming on late never interrupts or re-routes a file that's moving (Milo). Checked on two virtual phones with Bluetooth off: pause, change the route, resume, again and again; the PC's code is looked at for the same wait. A file paused by hand stays paused, and no route change waits for it or blames the route.
 2. **Pause, resume and "Reconnecting" stand in the log,** with who pressed it and on which device.
@@ -74,4 +96,6 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
    - **Bluetooth that's broken:** still off about 10 s after "Turn on": "Bluetooth didn't turn on." **[Open settings]** **[Cancel]**. After Cancel there: never again, not even after an update, until Bluetooth has really been on once.
    - No Bluetooth in the device: no hint at all. Permission refused: its own words, with "Open settings".
    - Never over a running file. No sound, no notification, nothing waits for it (point 1): everything works without Bluetooth over the router or a code. Phone and PC.
+8. **Home is the router it came from,** not any Wi-Fi (section 8). *Added after the log of 02:18, waits for Eyad's OK, with 9.*
+9. **A test closes each link before the next step, and its winner is what Auto really uses** (sections 9 and 10).
 Everything else here goes into 0.2.6.
