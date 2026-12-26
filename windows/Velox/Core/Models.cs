@@ -663,7 +663,7 @@ public sealed class Peer : Notify
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
-    public string StatusText => Switching.Length > 0 ? Switching : Control != null
+    public string StatusText => Switching.Length > 0 ? Switching : (Online || BtNearby) && Trust.State(this) is { Length: > 0 } st ? $"{st} · asks when you start" : Control != null
         ? ManualRoute == null ? $"Online · {RouteName} (Auto)"
           : ManualRoute == Route ? $"Online · {RouteName} (chosen)"
           : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
@@ -697,6 +697,8 @@ public sealed class Peer : Notify
             // The last file or message, or a question that holds something up. Never a speed test's result or a route
             // question (v0.2.3): the route is said once, by the icons below.
             if (JoinWait.PeerId == Id) return "Waiting for it to join " + (JoinWait.Ssid ?? "the hotspot");
+            // Forgotten, or never met (v0.2.5.1): said in the row, so nobody wonders why it asks.
+            if (Unread == 0 && Visible && Trust.State(this) is { Length: > 0 } st) return st;
             var e = Events.LastOrDefault(x => x is TextItem or TransferItem or ResumeItem or RouteAskItem);
             // One line only: the first line of a long message (the list never grows with it).
             static string One(string t) { var l = t.Split('\n')[0].TrimEnd('\r'); return l.Length > 120 ? l[..120] : l; }
@@ -748,6 +750,8 @@ public sealed class OutgoingJob
     public volatile bool Settled;
     /// <summary>Broken links in a row without real progress in between, and where it was at the last one.</summary>
     public int Breaks; public long BreakAt;
+    /// <summary>All of them, never counted back.</summary>
+    public volatile int Cuts;
     /// <summary>Offers accepted so far: from the second on, "it's all there" means delivered.</summary>
     public int Tries;
     public string Title { get; }

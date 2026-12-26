@@ -46,7 +46,7 @@ public static class Trust
 {
     const long Old = 30 * 86_400_000L;
     /// <summary>What a device that isn't accepted may still say.</summary>
-    public static readonly HashSet<string> Free = new() { "ka", "ping", "pong", "name", "gate", "knock", "qr" };
+    public static readonly HashSet<string> Free = new() { "ka", "ping", "pong", "name", "gate", "knock", "qr", "forgot", "forgot_a" };
     /// <summary>An older Velox doesn't knock: these mean it wants something.</summary>
     static readonly HashSet<string> AskOn = new() { "offer", "msg", "race_start", "route_want", "route_set", "log_req", "resume_offer", "pchs_join", "pchs_host", "apk_req" };
 
@@ -54,6 +54,20 @@ public static class Trust
     static void Save(string id, string s, string pub) => Settings.Set("tr_" + id, Proto.Obj(("s", s), ("pub", pub), ("at", Proto.NowMs())).ToJsonString());
     public static bool Accepted(Peer p) => Proto.S(Rec(p.Id), "s") == "yes";
     public static bool Blocked(Peer p) => Proto.S(Rec(p.Id), "s") == "blocked";
+    /// <summary>What the device's row and its chat say about it: "" when it's accepted here (v0.2.5.1).</summary>
+    public static string State(Peer p) => IdsOf(p).Any(id => Proto.S(Rec(id), "s") is "yes" or "blocked") ? "" : "Not accepted yet";
+    /// <summary>There's something to forget: a second "Forget" on the same device did nothing (seen 26 Dec).</summary>
+    public static bool Something(Peer p) => State(p).Length == 0 || p.Events.Count > 0;
+    /// <summary>The real IDs behind [p]: a device heard over Bluetooth only shows the first characters of its own.</summary>
+    static List<string> IdsOf(Peer p) => !p.Id.StartsWith("bt-") ? new() { p.Id }
+        : Settings.Keys("tr_").Where(k => k != "tr_ready" && k[3..].Replace("-", "").StartsWith(p.Id[3..])).Select(k => k[3..]).ToList();
+    /// <summary>A speed test's data goes to accepted devices only (v0.2.5.1). [from]: who asks; an older Velox doesn't say.</summary>
+    public static bool MayTest(string from)
+    {
+        bool ok = from.Length > 0 ? Proto.S(Rec(from), "s") == "yes" : Node.AllPeers().Any(p => Accepted(p) && (p.Version.Length == 0 || Logs.NewerThan("0.2.5.1", p.Version)));
+        if (!ok) Dbg.Log("trust", "a speed test from a device that isn't accepted: refused");
+        return ok;
+    }
 
     /// <summary>Things this PC's user started lately: their devices aren't asked about here.</summary>
     static readonly ConcurrentDictionary<string, long> Started = new(), NotNow = new();
@@ -91,6 +105,34 @@ public static class Trust
         if (cc.Legacy) cc.Gate = "open";
         cc.Send(Open(cc)); Node.Opened(cc, p); Node.Publish();
     }
+    // ---- "this PC forgot you" (v0.2.5.1): both sides know the same, or one of them never asks again ----
+    /// <summary>It was forgotten here and doesn't know yet.</summary>
+    public static bool Owes(string id) => Settings.Get("fgt_" + id).Length > 0;
+    public static void Paid(string id) { if (Owes(id)) Settings.RemoveWhere(k => k == "fgt_" + id); }
+    /// <summary>On a new connection, before anything else is said. An older Velox wouldn't understand it.</summary>
+    public static void Settle(ControlConn cc, Peer p)
+    {
+        if (!Owes(p.Id) || cc.Fake || cc.Once || cc.TheyOnce) return;
+        if (cc.Legacy || Logs.NewerThan("0.2.5.1", cc.Hi == null ? "" : Proto.S(cc.Hi, "ver"))) { Paid(p.Id); return; }
+        cc.Owing = true; cc.Send(Proto.Obj(("t", "forgot")));
+    }
+    /// <summary>[p] forgot this PC: it isn't accepted here any more either, and this PC knocks the next time. The chat stays.</summary>
+    public static void OnForgot(ControlConn cc, Peer p)
+    {
+        bool was = cc.Trusted && !cc.Fake;
+        if (was) { cc.Trusted = false; cc.DownAgain(); cc.Gate = ""; cc.Knocked = false; Dropped(p.Id); }
+        cc.Send(Proto.Obj(("t", "forgot_a")));
+        if (!was) return;
+        Close(p); p.Add(new InfoItem($"{p.Name} forgot this PC. One of you has to accept the other again", true)); Node.Publish();
+    }
+    public static void Dropped(string id)
+    {
+        if (Proto.S(Rec(id), "s") == "blocked") return;
+        Settings.RemoveWhere(k => k == "tr_" + id); Started.TryRemove(id, out _);
+        Dbg.Log("trust", $"{Node.PeerFor(id).Name} forgot this PC: it isn't accepted here any more either");
+    }
+    public static void OnForgotAnswer(ControlConn cc, Peer p) { cc.Owing = false; cc.Gate = ""; cc.Knocked = false; Paid(p.Id); Dbg.Log("trust", $"{p.Name} knows it was forgotten"); }
+
     /// <summary>"You're accepted", with what only accepted devices are told about this PC.</summary>
     public static JsonObject Open(ControlConn cc) { var j = Proto.Obj(("t", "gate"), ("s", "open")); if (!cc.Legacy) j["about"] = Node.About(); return j; }
 
@@ -203,6 +245,7 @@ public static class Trust
     }
     public static void OnGate(ControlConn cc, Peer p, JsonObject j)
     {
+        if (cc.Owing) return;        // said before it heard that it was forgotten
         cc.Gate = Proto.S(j, "s"); if (j["about"] is JsonObject a) cc.About = (JsonObject)a.DeepClone();
         Node.Opened(cc, p);
     }
@@ -225,7 +268,27 @@ public static class Trust
     public static void Block(Peer p) { Save(p.Id, "blocked", Proto.S(Rec(p.Id), "pub")); Close(p); p.Control?.Close(); Dbg.Log("trust", $"{p.Name} blocked"); Node.Publish(); }
     public static void Unblock(Peer p) { Settings.RemoveWhere(k => k == "tr_" + p.Id); NotNow.TryRemove(p.Id, out _); Dbg.Log("trust", $"{p.Name} unblocked"); Node.Publish(); }
     /// <summary>"Forget this device": chat, records, speeds, and that it was accepted. It asks again next time.</summary>
-    public static void Forget(Peer p) { Close(p); Started.TryRemove(p.Id, out _); NotNow.TryRemove(p.Id, out _); Dbg.Log("trust", $"{p.Name} forgotten"); Node.Forget(p); }
+    public static void Forget(Peer p) => Node.Bg(() =>
+    {
+        var ids = IdsOf(p); if (ids.Count == 0) ids.Add(p.Id);
+        var cc = p.Control; bool told = false;
+        p.Switching = "Forgetting…"; Node.Publish();
+        // The link between the two closes while they still listen to each other, then the other side is told (v0.2.5.1).
+        if (p.ActiveRoute != null) try { Task.Run(() => RouteSwitch.Deactivate(p)).Wait(4_000); } catch { }
+        cc = p.Control ?? cc;
+        if (cc is { Met: not null, Fake: false, IsClosed: false } && !Logs.NewerThan("0.2.5.1", p.Version))
+        {
+            cc.Owing = true; cc.Send(Proto.Obj(("t", "forgot")));
+            for (long end = Proto.NowMs() + 700; cc.Owing && !cc.IsClosed && Proto.NowMs() < end;) Thread.Sleep(20);
+            told = !cc.Owing;
+        }
+        foreach (var id in ids) { Started.TryRemove(id, out _); NotNow.TryRemove(id, out _); }
+        // Bluetooth only: the acceptance stands under the device's real ID.
+        Settings.RemoveWhere(k => ids.Any(id => k == "tr_" + id));
+        Dbg.Log("trust", $"{p.Name} forgotten"); Node.Forget(p, keep: true);
+        foreach (var id in ids) if (!told && !id.StartsWith("bt-")) Settings.Set("fgt_" + id, "1"); else Paid(id);
+        p.Switching = ""; Node.Publish();
+    }, "trust-forget");
     static void Close(Peer p) { if (p.ActiveRoute != null) Node.Bg(() => { try { RouteSwitch.Deactivate(p); } catch { } }, "trust-close"); }
 
     // ---------------- over Bluetooth ----------------

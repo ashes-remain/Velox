@@ -1174,8 +1174,13 @@ public static class Race
         ThrownOut = ""; _low = null;
         if (IsOwnAddress(ip)) { Progress(p, $"{Label(route)}: skipped ({ip} is this PC itself, not {p.Name})"); return (0, 0, 8); }
         Dbg.Log("test", $"{Label(route)}: measured on {ip}");
-        var r = MeasureRaw(p, route, ip, deep);
-        var link = Wlan.Current()?.RxMbps ?? 0;
+        // The link's speed goes up and down while it's used: the best one during the measurement counts (v0.2.5.1).
+        static int LinkNow() => Wlan.Current() is { } w ? Math.Max(w.RxMbps, w.TxMbps) : 0;
+        int link = LinkNow(); bool on = true;
+        var look = Task.Run(() => { while (Volatile.Read(ref on)) { Thread.Sleep(500); int n = LinkNow(); if (n > Volatile.Read(ref link)) Volatile.Write(ref link, n); } });
+        (double up, double down, int streams) r;
+        try { r = MeasureRaw(p, route, ip, deep); } finally { Volatile.Write(ref on, false); }
+        try { look.Wait(1500); } catch { }
         var top = Math.Max(r.up, r.down);
         bool cable = Lan.HasCable();
         // A cable's own speed is a limit too, on either PC (v0.2.3: 13.8 MB/s "over" a 100 Mbit/s cable).

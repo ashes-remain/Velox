@@ -57,7 +57,7 @@ class Meeting {
 object Trust {
     const val OLD = 30 * 86_400_000L
     /** What a device that isn't accepted may still say. */
-    val FREE = setOf("ka", "ping", "pong", "name", "gate", "knock", "qr")
+    val FREE = setOf("ka", "ping", "pong", "name", "gate", "knock", "qr", "forgot", "forgot_a")
     /** An older Velox doesn't knock: these mean it wants something. */
     private val ASK = setOf("offer", "msg", "race_start", "p2p_create", "p2p_join", "lohs_create", "lohs_join", "hotspot_join", "route_join", "log_req", "resume_offer", "clean_slate", "apk_req")
 
@@ -67,6 +67,19 @@ object Trust {
     private fun save(id: String, s: String, pub: String) = prefs().edit().putString(key(id), JSONObject().put("s", s).put("pub", pub).put("at", now()).toString()).apply()
     fun accepted(p: Peer) = rec(p.id).optString("s") == "yes"
     fun blocked(p: Peer) = rec(p.id).optString("s") == "blocked"
+    /** Accepted on both sides (v0.2.5.1): each has its own word. Asking only the other one let a test run into a wall. */
+    fun isOpen(p: Peer) = p.control?.let { it.trusted && it.gate == "open" } ?: true
+    /** What the device's row and its chat say about it: "" when it's accepted here. */
+    fun state(p: Peer): String = if (idsOf(p).any { rec(it).optString("s").let { s -> s == "yes" || s == "blocked" } }) "" else "Not accepted yet"
+    /** There's something to forget: a second "Forget" on the same device did nothing (seen 26 Dec). */
+    fun something(p: Peer) = state(p).isEmpty() || p.events.value.isNotEmpty()
+    /** The real IDs behind [p]: a device heard over Bluetooth only shows the first characters of its own (v0.2.5.1). */
+    private fun idsOf(p: Peer): List<String> = if (!p.id.startsWith("bt-")) listOf(p.id) else p.id.removePrefix("bt-").let { b ->
+        prefs().all.keys.filter { it.startsWith("tr_") && it.removePrefix("tr_").replace("-", "").startsWith(b) }.map { it.removePrefix("tr_") } }
+    /** A speed test's data goes to accepted devices only (v0.2.5.1). [from]: who asks; an older Velox doesn't say. */
+    fun mayTest(from: String): Boolean = (if (from.isNotEmpty()) rec(from).optString("s") == "yes"
+        else Core.allPeers().any { accepted(it) && (it.version.isEmpty() || Logs.newerThan("0.2.5.1", it.version)) })
+        .also { if (!it) Dbg.log("trust", "a speed test from a device that isn't accepted: refused") }
 
     /** Things this phone's user started lately: their devices aren't asked about here. */
     private val started = ConcurrentHashMap<String, Long>()
@@ -107,6 +120,29 @@ object Trust {
         if (cc.legacy) cc.gate = "open"
         cc.send(open(cc)); Core.opened(cc, p); Core.publish()
     }
+    // ---- "this phone forgot you" (v0.2.5.1): both sides know the same, or one of them never asks again ----
+    private fun owe(id: String) = "fgt_$id"
+    /** It was forgotten here and doesn't know yet. */
+    fun owes(id: String) = prefs().getBoolean(owe(id), false)
+    fun paid(id: String) { if (owes(id)) prefs().edit().remove(owe(id)).apply() }
+    /** On a new connection, before anything else is said. An older Velox wouldn't understand it. */
+    fun settle(cc: ControlConn, p: Peer) {
+        if (!owes(p.id) || cc.fake || cc.once || cc.theyOnce) return
+        if (cc.legacy || Logs.newerThan("0.2.5.1", cc.hi?.optString("ver") ?: "")) { paid(p.id); return }
+        cc.owing = true; cc.send(Proto.obj("t" to "forgot"))
+    }
+    /** [p] forgot this phone: it isn't accepted here any more either, and this phone knocks the next time. The chat stays. */
+    fun onForgot(cc: ControlConn, p: Peer) {
+        val was = cc.trusted && !cc.fake
+        if (was) { cc.trusted = false; cc.upDone = false; cc.gate = ""; cc.knocked = false; dropped(p.id) }
+        cc.send(Proto.obj("t" to "forgot_a"))
+        if (!was) return
+        if (p.activeRoute != null) kotlin.concurrent.thread(isDaemon = true) { try { PhoneSwitch.deactivate(p, say = false) } catch (_: Exception) {} }
+        p.add(InfoEvent("${p.name} forgot this phone. One of you has to accept the other again", remote = true)); Core.publish()
+    }
+    fun dropped(id: String) { if (rec(id).optString("s") == "blocked") return; prefs().edit().remove(key(id)).apply(); started.remove(id); Dbg.log("trust", "${Core.peerFor(id).name} forgot this phone: it isn't accepted here any more either") }
+    fun onForgotAnswer(cc: ControlConn, p: Peer) { cc.owing = false; cc.gate = ""; cc.knocked = false; paid(p.id); Dbg.log("trust", "${p.name} knows it was forgotten") }
+
     /** "You're accepted", with what only accepted devices are told about this phone. */
     fun open(cc: ControlConn) = Proto.obj("t" to "gate", "s" to "open", "about" to if (cc.legacy) null else Core.about())
 
@@ -196,6 +232,7 @@ object Trust {
         ask(p, cc)
     }
     fun onGate(cc: ControlConn, p: Peer, j: JSONObject) {
+        if (cc.owing) return        // said before it heard that it was forgotten
         cc.gate = j.optString("s"); j.optJSONObject("about")?.let { cc.about = it }
         Core.opened(cc, p)
     }
@@ -216,12 +253,31 @@ object Trust {
     }
     fun unblock(p: Peer) { prefs().edit().remove(key(p.id)).apply(); notNow.remove(p.id); Dbg.log("trust", "${p.name} unblocked"); Core.publish() }
     /** "Forget this device": chat, records, speeds, and that it was accepted. It asks again next time. */
-    fun forget(p: Peer) { lockOut(p, "forgotten"); started.remove(p.id); notNow.remove(p.id); expected.remove(p.id); Core.forget(p) }
-    private fun lockOut(p: Peer, how: String) {
+    fun forget(p: Peer, after: () -> Unit = {}) = kotlin.concurrent.thread(isDaemon = true, name = "velox-forget") {
+        try {
+            val ids = idsOf(p).ifEmpty { listOf(p.id) }; val cc = p.control
+            p.switching = "Forgetting…"; Core.publish()
+            // The link between the two closes while they still listen to each other, then the other side is told (v0.2.5.1).
+            lockOut(p, "forgotten")?.join(4_000)
+            var told = false
+            if (cc != null && cc.met != null && !cc.fake && !cc.isClosed && !Logs.newerThan("0.2.5.1", p.version)) {
+                cc.owing = true; cc.send(Proto.obj("t" to "forgot"))
+                val end = now() + 700; while (cc.owing && !cc.isClosed && now() < end) Thread.sleep(20)
+                told = !cc.owing
+            }
+            for (id in ids) { started.remove(id); notNow.remove(id); expected.remove(id) }
+            // Bluetooth only: the acceptance stands under the device's real ID.
+            val e = prefs().edit(); for (id in ids) e.remove(key(id)); e.apply()
+            Core.forget(p, keep = true)
+            for (id in ids) if (!told && !id.startsWith("bt-")) prefs().edit().putBoolean(owe(id), true).apply() else paid(id)
+        } catch (e: Throwable) { Dbg.log("trust", "forgetting ${p.name}: $e") }
+        p.switching = ""; after(); Core.publish()
+    }
+    private fun lockOut(p: Peer, how: String): Thread? {
         Routes.newCreds()
-        if (p.activeRoute != null) kotlin.concurrent.thread(isDaemon = true) { try { if (p.plat == "windows") Core.sendAny(p, Proto.obj("t" to "route_close")) else PhoneSwitch.deactivate(p, say = false) } catch (_: Exception) {} }
+        val t = if (p.activeRoute == null) null else kotlin.concurrent.thread(isDaemon = true) { try { if (p.plat == "windows") Core.sendAny(p, Proto.obj("t" to "route_close")) else PhoneSwitch.deactivate(p, say = false) } catch (_: Exception) {} }
         Dbg.log("trust", "${p.name} $how: this phone's Wi-Fi Direct gets a new name and password")
-        Core.publish()
+        Core.publish(); return t
     }
 
     // ---------------- over Bluetooth ----------------

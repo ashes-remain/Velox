@@ -274,11 +274,14 @@ object PhoneSwitch {
     }
 
     /** Asks [p] something over the control link and waits for the reply (within the budget). */
+    @Volatile private var unsent = ""        // why the last question never left this phone: that's no "no answer"
     private fun ask(p: Peer, key: String, msg: JSONObject, ms: Long): JSONObject? {
+        // Home on its Wi-Fi isn't connected yet (v0.2.5.1; seen 26 Dec: asked 0.4 s after coming home, "no answer" at once).
+        if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, minOf(10_000L, Budget.left())) }
         val f = CompletableFuture<JSONObject>()
-        Core.pending[key] = f
+        Core.pending[key] = f; unsent = ""
         try {
-            if (!Core.send(p, msg)) return null
+            if (!Core.send(p, msg)) { unsent = if (p.control != null && !Trust.isOpen(p)) "${p.name} isn't accepted" else "the devices weren't connected yet"; return null }
             return try { Budget.await(f, ms) } catch (_: Exception) { null }
         } finally { Core.pending.remove(key) }
     }
@@ -423,6 +426,7 @@ object PhoneSwitch {
         if (p.control == null && !Core.awaitControl(p, minOf(10_000L, Budget.left()))) throw IllegalStateException("the devices weren't connected yet")
         p.add(InfoEvent("Asking ${p.name} to host Wi-Fi Direct…"))
         val creds = ask(p, "p2p:" + p.id, Proto.obj("t" to "p2p_create"), 15_000)
+        if (creds == null && unsent.isNotEmpty()) throw IllegalStateException(unsent)
         if (creds == null && p.control == null) throw IllegalStateException("${p.name} couldn't be asked: the connection was just gone")
         if (creds?.optString("t") != "p2p_ready") throw IllegalStateException("${p.name} couldn't host (${creds?.optString("reason") ?: "no answer"})")
         p.add(InfoEvent("Joining ${creds.optString("ssid")} (both phones keep their Wi-Fi)…"))
@@ -461,6 +465,7 @@ object PhoneSwitch {
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "direct", null)) {
             Routes.removeP2p()
+            if (ans == null && unsent.isNotEmpty()) throw IllegalStateException(unsent)
             throw IllegalStateException("${p.name} couldn't join this phone's group (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         p.noRouter = false
@@ -603,6 +608,7 @@ object PhoneSwitch {
         if (plan.startsWith("them")) {
             p.add(InfoEvent("Asking ${p.name} to open $what…"))
             val creds = ask(p, "lohs:" + p.id, Proto.obj("t" to "lohs_create", "kind" to kind), 15_000)
+            if (creds == null && unsent.isNotEmpty()) throw IllegalStateException(unsent)
             if (creds?.optString("t") != "lohs_ready") throw IllegalStateException("${p.name} couldn't open $what (${creds?.optString("reason") ?: "no answer"})")
             try {
                 p.add(InfoEvent("Joining ${creds.optString("ssid")} as Wi-Fi…"))
@@ -623,6 +629,7 @@ object PhoneSwitch {
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "hotspot", null)) {
             PhoneHotspot.stopHosting()
+            if (ans == null && unsent.isNotEmpty()) throw IllegalStateException(unsent)
             throw IllegalStateException("${p.name} couldn't join this phone's hotspot (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         // The joining phone says which channel it found us on (Android doesn't tell the host its hotspot's channel).
@@ -784,8 +791,9 @@ object PhoneSwitch {
         if (testBusy(p)) return
         val no = pickNo.incrementAndGet()
         Dbg.with(p); p.pickMine = true
-        if (route != "auto" && p.control != null && p.control?.gate != "open") {
-            p.switching = "Waiting for ${p.name} to accept…"; Core.publish()
+        if (route != "auto" && p.control == null && p.online) { p.switching = "Connecting…"; Core.publish(); Core.awaitControl(p, 5_000); p.switching = ""; Core.publish() }
+        if (route != "auto" && !Trust.isOpen(p)) {
+            p.switching = if (p.control?.gate == "open") "Connecting…" else "Waiting for ${p.name} to accept…"; Core.publish()
             val ok = Trust.awaitOpen(p, "a route change", { pickNo.get() == no }, 120_000) { p.switching = it; Core.publish() }
             p.switching = ""; Core.publish()
             if (!ok) { p.add(InfoEvent("${p.name} hasn't accepted this phone yet")); return }

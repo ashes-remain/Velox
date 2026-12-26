@@ -54,8 +54,11 @@ object Visit {
     @Volatile var inside: String? = null
 
     // ---------------- leaving ----------------
-    /** Leaving this chat closes a fast link this phone made, and no file is on its way: that's asked first. */
-    fun asks(p: Peer): Boolean = SpeedState.testingWith() != p.id && p.activeRoute != null && p.linkMine && p.linkHow != "external" && Mover.liveWith(p).isEmpty()
+    /**
+     * Leaving this chat closes the fast link, and no file is on its way: that's asked first. On both devices (v0.2.5.1, the
+     * owner's call): before, only the one that made the link asked and closed, and on the other one nothing happened.
+     */
+    fun asks(p: Peer): Boolean = SpeedState.testingWith() != p.id && p.activeRoute != null && p.linkHow != "external" && Mover.liveWith(p).isEmpty()
 
     /** The question's words. */
     fun question(p: Peer): String {
@@ -90,7 +93,7 @@ object Visit {
 
     private fun close(p: Peer) {
         val r = p.activeRoute
-        val mine = p.linkMine && p.linkHow != "external"
+        val mine = p.linkHow != "external"
         if (p.pickMine || mine || r == null) { if (p.manualRoute != kept(p)) p.manualRoute = kept(p); p.pickMine = false }
         if (r != null && mine) {
             val what = "${Proto.routeLabel(r)} with ${p.name}"

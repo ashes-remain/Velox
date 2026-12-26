@@ -610,7 +610,7 @@ public static class Sender
                 if (ev.Shown - job.BreakAt > (32L << 20)) job.Breaks = 0;
                 if (!source && !ev.Cancelled && job.Breaks < 8)
                 {
-                    job.Breaks++; job.BreakAt = ev.Shown;
+                    job.Breaks++; job.Cuts++; job.BreakAt = ev.Shown;
                     Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
                     Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.

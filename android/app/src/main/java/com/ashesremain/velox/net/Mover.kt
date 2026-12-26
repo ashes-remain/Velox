@@ -414,7 +414,10 @@ object Mover {
         if (ev.route != route) { note(p, ev, prefix + "$label didn't carry the file · ${over(p)}", "again:$route"); return }
         val t0 = now(); val left0 = (ev.total - ev.shown()).coerceAtLeast(0)
         if (byItself && was > 0) note(p, ev, "On $label")
-        for (i in 0 until 13) { Thread.sleep(1000); if (!live(ev)) { gain(ev, left0, t0, before, label); return } }
+        // It broke meanwhile: that says nothing about its speed, and the file is already going on by itself (v0.2.5).
+        val br = job.cuts; fun broke() = job.cuts != br || ev.route != route || p.activeRoute != route || !flows()
+        for (i in 0 until 13) { Thread.sleep(1000); if (!live(ev)) { gain(ev, left0, t0, before, label); return }; if (job.cuts != br) return }
+        if (broke()) return
         val v = Pace.avg(ev, 10_000)
         val line = prefix + if (before > 0) "Moved to $label · ${Auto.mb(before)} → ${Auto.mb(v)} MB/s" else "On $label · ${Auto.mb(v)} MB/s"
         if (!byItself || before <= 0) { note(p, ev, line, if (again.isNotEmpty()) "again:$again" else "back"); return }
@@ -431,7 +434,8 @@ object Mover {
             if (p.manualRoute != null) return
             if (ev.diskSlow()) { low = 0; continue }
             low = if (Pace.avg(ev, 5_000) * 1.25 < before) low + 1 else 0
-            if (low >= 15 && routerThere(p)) { back(p, ev, route, "Back on the router: $label got slower than the router was (${Auto.mb(Pace.avg(ev, 5_000))} against ${Auto.mb(before)} MB/s)"); return }
+            if (job.cuts != br) return
+            if (low >= 15 && !broke() && routerThere(p)) { back(p, ev, route, "Back on the router: $label got slower than the router was (${Auto.mb(Pace.avg(ev, 5_000))} against ${Auto.mb(before)} MB/s)"); return }
         }
         if (!live(ev)) gain(ev, left0, t0, before, label)
     }
