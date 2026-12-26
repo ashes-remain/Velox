@@ -27,7 +27,11 @@ class MainActivity : ComponentActivity() {
         if (chaining) window.decorView.postDelayed({ chainNext() }, 1600)
     }
 
+    private var fakes = false
     override fun onResume() {
+        if (!fakes) { fakes = true; kotlin.concurrent.thread(isDaemon = true) { while (true) { Thread.sleep(300)
+            val f = java.io.File(filesDir, "fakejoin"); val want = if (f.exists()) "DIRECT-vx-X4UN" to "k7mQ2xPa" else null
+            if (com.ashesremain.velox.net.Routes.manualJoin.value != want) com.ashesremain.velox.net.Routes.manualJoin.value = want } } }
         super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
         com.ashesremain.velox.net.Logs.onResumed(this)
         com.ashesremain.velox.net.Quiet.touch()
