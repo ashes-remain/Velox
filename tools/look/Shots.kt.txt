@@ -79,9 +79,9 @@ class Shots {
         r.setContent { androidx.compose.material3.MaterialTheme(colorScheme = androidx.compose.material3.darkColorScheme()) { Box(Modifier.fillMaxSize().background(Bg)) { WallBackground(); androidx.compose.runtime.key(k.intValue) { Chat(act, "bbbb", {}); if (sheet) SpeedSheet(act, ps[1], 2, 60.dp) {} } } } }
         Core.peers.value = ps; Wall.again(); k.intValue++; r.waitForIdle(); shot("w_tmp"); Thread.sleep(3500); k.intValue++; for (q in ps) q.lastSeen = System.currentTimeMillis(); r.runOnUiThread { Core.tick.value += 1 }; r.waitForIdle(); return k }
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h1030dp-xxhdpi") fun wallBars() { val now = System.currentTimeMillis()
-        Wall.parts["m"] = listOf("router" to .22f, "direct" to 1f)
+        Wall.parts["m"] = listOf("router" to .22f, "direct" to 1f); Wall.parts["z"] = listOf("router" to .25f, "direct" to 1f)
         stage(listOf(tr("a", true, "Holiday photos.zip", 1.2, 21.0, 1f, "router", "Delivered", now), tr("b", false, "The Odyssey (2026) 2160p.mkv", 5.4, 88.0, 1f, "direct", "Received", now),
-            tr("c", true, "Backup SuperX.7z", 9.8, 97.0, 1f, "hotspot", "Delivered", now), tr("m", true, "Wedding video.mp4", 7.6, 84.0, 1f, "direct", "Delivered", now), tr("s", true, "Old movies.rar", 2.0, 20.0, .61f, "router", "Stopped", now)), false); shot("bars") }
+            tr("c", true, "Backup SuperX.7z", 9.8, 97.0, 1f, "hotspot", "Delivered", now), tr("m", true, "Wedding video.mp4", 7.6, 84.0, 1f, "direct", "Delivered", now), tr("s", true, "Old movies.rar", 2.0, 20.0, .61f, "router", "Stopped", now), tr("z", false, "Drone footage.mov", 6.3, 80.0, .74f, "direct", "Stopped", now)).drop(1), false); shot("bars") }
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h860dp-xxhdpi") fun wallFire() { stage(listOf(TextEvent(false, "Ready")), true); shot("fire_full")
         val v = r.activity.window.decorView; File("/tmp/shots/fr").apply { deleteRecursively(); mkdirs() }
         val y0 = System.getProperty("fy")?.toInt() ?: 700; val b = Bitmap.createBitmap(1200, 1100, Bitmap.Config.ARGB_8888); val t0 = System.currentTimeMillis()
@@ -89,5 +89,11 @@ class Shots {
             File("/tmp/shots/fr/%03d.png".format(n)).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         println("frames ms " + (System.currentTimeMillis() - t0))
         val f = FireField("FASTEST", 39f, 1.5f, 48f); val t1 = System.nanoTime(); repeat(300) { f.step() }; File("/tmp/shots/fire_cost.txt").writeText("${f.w}x${f.h} cells, ${(System.nanoTime() - t1) / 300 / 1000} us a step") }
+    fun queue(look: String, open: Int = -1) { val now = System.currentTimeMillis(); QPrev.look = look; QPrev.open = open
+        QPrev.files = listOf(QF("Beach.mp4", "1.40 GB", "done"), QF("Wedding video.mp4", "2.10 GB", "now", .62f), QF("Drone footage.mov", "1.80 GB", "paused", .3f), QF("Birthday.mp4", "900 MB", "next"), QF("Old backup.zip", "3.20 GB", "skipped"))
+        stage(listOf(TextEvent(false, "Send me all of them"), tr("queue", true, "x", 1.0, 40.0, .4f, "direct", "Sending", now)), false); shot("q_$look") }
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueA() = queue("A")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueB() = queue("B")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueC() = queue("C", 1)
     data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
 }

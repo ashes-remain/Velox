@@ -1,0 +1,73 @@
+package com.ashesremain.velox.ui
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+
+/** Preview only: the files of one transfer. st: done, now, paused, next, skipped */
+class QF(val name: String, val size: String, val st: String, val pct: Float = 0f)
+object QPrev { var look = "A"; var files = listOf<QF>(); var mine = true; var open = -1; var head = "5 files · 6.20 GB · Sending"; var total = .52f; var line = "52% · 44.3 MB/s · about 1 min left" }
+private val V = Color(0xFFA07AFF); private val Bad = Color(0xFFFF8F80)
+
+@Composable private fun Sign(f: QF, s: Dp = 18.dp) = when (f.st) {
+    "done" -> Icon(Icons.Filled.CheckCircle, null, tint = Green, modifier = Modifier.size(s))
+    "now" -> CircularProgressIndicator(progress = { f.pct }, color = V, trackColor = V.copy(alpha = .25f), strokeWidth = 2.5.dp, modifier = Modifier.size(s - 2.dp))
+    "paused" -> Icon(Icons.Filled.PauseCircle, null, tint = Yellow, modifier = Modifier.size(s))
+    "skipped" -> Icon(Icons.Filled.RemoveCircleOutline, null, tint = TextLo, modifier = Modifier.size(s))
+    else -> Icon(Icons.Filled.RadioButtonUnchecked, null, tint = Color(0x80FFC2A8), modifier = Modifier.size(s))
+}
+@Composable private fun Btn(i: ImageVector, tint: Color = TextHi) = Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) { Icon(i, null, tint = tint, modifier = Modifier.size(19.dp)) }
+@Composable private fun Pill(i: ImageVector, t: String, tint: Color = TextHi) = Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x1AFFFFFF)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = tint, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(t, color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+@Composable private fun Bar(p: Float, h: Dp = 6.dp, c: Color = V) = LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h / 2)), color = c, trackColor = Color(0x26FFFFFF), gapSize = 0.dp, drawStopIndicator = {})
+private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 100).toInt()}% of ${f.size}"; "paused" -> "Paused at ${(f.pct * 100).toInt()}% · ${f.size}"; "skipped" -> "Skipped · ${f.size}"; else -> "Waiting · ${f.size}" }
+@Composable private fun Name(f: QF, m: Modifier = Modifier, s: TextUnit = 13.5.sp) = Text(f.name, color = if (f.st == "skipped") TextLo else TextHi, fontSize = s, fontWeight = if (f.st == "now") FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    textDecoration = if (f.st == "skipped") TextDecoration.LineThrough else null, modifier = m)
+@Composable private fun Acts(f: QF) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { when (f.st) {
+    "now", "next" -> { Btn(Icons.Filled.Pause); Btn(Icons.Filled.SkipNext) }
+    "paused" -> { Btn(Icons.Filled.PlayArrow, Yellow); Btn(Icons.Filled.SkipNext) }
+    "skipped" -> Btn(Icons.Filled.Undo, Yellow) } }
+
+@Composable fun QueueCard() {
+    val fs = QPrev.files
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (QPrev.mine) Arrangement.End else Arrangement.Start) {
+        Column(Modifier.width(352.dp).acrylic(RoundedCornerShape(18.dp)).padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text(QPrev.head.substringBefore(" ·") + QPrev.head.substringAfter(" files", "").let { "" }, color = TextHi, fontWeight = FontWeight.SemiBold, fontSize = 15.sp); Text(QPrev.head.substringAfter("· "), color = TextLo, fontSize = 12.sp) }
+                Icon(Icons.Filled.MoreVert, null, tint = TextLo, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(12.dp)); Icon(Icons.Filled.Close, null, tint = TextLo, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.height(10.dp)); Bar(QPrev.total); Spacer(Modifier.height(6.dp))
+            Text(QPrev.line, color = V, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Row { Text("via ", color = TextLo, fontSize = 12.sp); Text("Wi-Fi Direct", color = V, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            Spacer(Modifier.height(10.dp)); HorizontalDivider(color = EmberEdge.copy(alpha = .45f)); Spacer(Modifier.height(6.dp))
+            when (QPrev.look) {
+                "A" -> for (f in fs) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Sign(f); Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) { Name(f); Text(sub(f), color = if (f.st == "now") V else if (f.st == "paused") Yellow else TextLo, fontSize = 11.5.sp) }
+                    Spacer(Modifier.width(8.dp)); Acts(f) }
+                "B" -> { val n = fs.first { it.st == "now" }
+                    Spacer(Modifier.height(4.dp)); Text("Now", color = V, fontSize = 11.5.sp, fontWeight = FontWeight.Bold); Name(n, s = 15.sp)
+                    Spacer(Modifier.height(7.dp)); Bar(n.pct, 10.dp); Spacer(Modifier.height(6.dp)); Text(sub(n) + " · 18 s left", color = TextHi, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(Icons.Filled.Pause, "Pause this one"); Pill(Icons.Filled.SkipNext, "Skip it") }
+                    Spacer(Modifier.height(12.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("Next  ", color = TextLo, fontSize = 12.5.sp); Name(fs.first { it.st == "next" }, Modifier.weight(1f)) }
+                    Spacer(Modifier.height(8.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Text("1 done · 1 paused · 1 skipped", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text("All files", color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold); Icon(Icons.Filled.ExpandMore, null, tint = Yellow, modifier = Modifier.size(20.dp)) } }
+                else -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { fs.forEachIndexed { i, f ->
+                    val fill = when (f.st) { "done" -> 1f; "now", "paused" -> f.pct; else -> 0f }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0x12FFFFFF)).drawBehind { drawRect(V.copy(alpha = if (f.st == "now") .55f else .26f), size = size.copy(width = size.width * fill)) }.padding(horizontal = 11.dp, vertical = 9.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { if (f.st == "now") Icon(Icons.Filled.PlayArrow, null, tint = TextHi, modifier = Modifier.size(18.dp)) else Sign(f); Spacer(Modifier.width(9.dp)); Name(f, Modifier.weight(1f)); Spacer(Modifier.width(8.dp))
+                            Text(when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 100).toInt()}%"; "paused" -> "Paused ${(f.pct * 100).toInt()}%"; "skipped" -> "Skipped"; else -> f.size }, color = if (f.st == "paused") Yellow else if (f.st == "now") TextHi else TextLo, fontSize = 12.sp, fontWeight = if (f.st == "now") FontWeight.Bold else FontWeight.Medium) }
+                        if (i == QPrev.open) { Spacer(Modifier.height(9.dp)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill(Icons.Filled.Pause, "Pause"); Pill(Icons.Filled.SkipNext, "Skip") } }
+                    } } }
+            }
+        }
+    }
+}
