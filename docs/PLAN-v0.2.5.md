@@ -260,3 +260,15 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - Lines that begin with the route's name lose it under that route's own heading ("measured: …" instead of "Router · measured: …"): shorter, more fits.
 
 **Proof before the release:** the PC run-through opens the panel after a full test at 1366×768 and 1920×1080, at 100, 125 and 150 % scale: everything must be reachable by scrolling. The phone's and the PC's panel are put side by side in one picture.
+
+## 21. Send apps (user, 26 Dec 04:29: "send apps, other apps, through the file manager")
+Android's own file window (what "Files" opens today) can't show installed apps. So a third button next to "Files" and "Folder" in the chat: **"Apps"**.
+- **The list:** the apps on this phone with icon, name and size, a search line on top, several can be ticked, "Send 3 apps · 412 MB". Only apps with an icon on the launcher, newest first; system apps left out. Needs a `<queries>` entry in the manifest (launcher apps), no new permission and no question to the user.
+- **The file keeps a real name:** "VLC 3.6.5.apk", not "base.apk", with the app's icon on the card.
+- **Apps in several pieces (MUST be in from the start):** most apps from Google Play aren't one file but 3-10 (`splitSourceDirs`). Sending only the first gives an app that doesn't install or crashes. They go as one file, "Name 1.2.apks" (all pieces in one container, not compressed again), and Velox on the other phone installs them together (`PackageInstaller` session). A single-file app stays a plain .apk, which any phone opens.
+- **On the other phone:** the card shows the icon, the name and "Install". One tap by the user per app, Android asks for it itself; the permission to install is asked once, as today. Installed already: "Open". A newer one is there already, or the signature is another one: said in plain words before the installer opens.
+- **On a PC:** saved like any file, and sent back to a phone later it installs the same way (.apks too).
+- **Never installed by itself,** and only from a device that was accepted.
+- **Known limits, said in the app only when they happen:** the app travels without its data and logins; big games may load their extra files again; some apps refuse to run when they didn't come from the store; pieces made for one kind of phone may not fit a very different one ("made for another kind of phone").
+- **Not in this step:** app data, system apps, programs from the PC.
+- **Proof before the release:** two virtual phones (Android 10 and 16), one single-file app and one in pieces, sent, installed and opened.
