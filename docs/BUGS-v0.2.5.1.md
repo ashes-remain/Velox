@@ -65,10 +65,9 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
    - Only characters every system takes (no colon, slash, quotes); long device names are cut at 20 characters, so the end isn't lost. If a name exists already: ".2" before ".txt". A space, dash or plus in a device's own name becomes a dot.
    - The first line in the file says the same, plus the stretch of time it covers.
    - The same on phone and PC (`Logs.save` in Logs.kt, Logs.cs). Whatever looks for old logs by "velox-logs-" (cleanup, counting files) must know both names.
-7. **A strong hint when Bluetooth is off** (Eyad, 27 Dec 01:17 and 01:22: a bar like the update's, or "blur the screen the same as the Wi-Fi demanding thing", with yes and cancel). Claude's pick: the blurred card; it replaces the bar.
-   - "Bluetooth is off. With it, Velox finds your devices faster, even without the same Wi-Fi." **[Yes, turn it on]** in the update button's yellow, **[Cancel]**.
-   - When Velox is opened with Bluetooth off, on the home screen only, never over a running file (Milo). Phone and PC.
-   - Once: after Cancel not again until Bluetooth was on and is switched off again, or Velox is updated. Until then the small yellow line on the home screen, a tap on it turns Bluetooth on. *(asked Eyad, 01:23)*
-   - Honest button (Milo): "Open settings" where Velox can't switch it on itself. No Bluetooth in the device: no card. Permission refused: its own words.
-   - A hint, never a condition: no sound, no notification, no file waits for it (point 1).
+7. **A hint when Bluetooth is off, in two strengths** (Eyad, 27 Dec 01:17 and 01:22: a bar like the update's, or "blur the screen the same as the Wi-Fi demanding thing", with yes and cancel; Milo: each at its own moment). *Eyad asked for his OK, 01:24.*
+   - **Velox is opened with Bluetooth off:** the yellow bar, like the update's: "Bluetooth is off. With it, Velox finds your devices faster." **[Turn on]** ✕. It goes by itself when Bluetooth is on. After ✕ not again until Bluetooth was on and is switched off again, or Velox is updated.
+   - **No device found for about 10 s on the home screen, Bluetooth off:** the blurred screen, like the one for Wi-Fi: "No device found, and Bluetooth is off." **[Yes, turn it on]** **[Cancel]**. Once; after Cancel the bar.
+   - Never over a running file. No sound, no notification, nothing waits for it (point 1). Phone and PC.
+   - Honest button (Milo): "Open settings" where Velox can't switch it on itself. No Bluetooth in the device: no hint. Permission refused: its own words.
 Everything else here goes into 0.2.6.
