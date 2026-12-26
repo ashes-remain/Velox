@@ -46,6 +46,9 @@ P30 Pro → Red Magic, 1.27 GB, three files.
 - 04:41:26 Wi-Fi Direct was set up again ("again" on the card), P30 Pro hosting. The Red Magic can only join that one as ordinary Wi-Fi, so it had to **leave the router, which was carrying the file** (04:41:42).
 - 04:41:43.6 the Red Magic noticed the break at once. The P30 Pro didn't: it kept waiting on the old connection. 04:41:49 both were connected again over the router: the file didn't go on. 04:41:58.9 Wi-Fi Direct ready, "Moving to Wi-Fi Direct…": it didn't go on either. Still 0.0 MB/s when the log was saved, 40 s later.
 
+- **How it ended (second log): not by Velox's doing.** 04:43:38 the Red Magic was back on the router with the same address; 04:43:49 it answered the old connection with "reset", and only then the P30 Pro noticed. 04:44:02 the file went on, over the router at 16-18 MB/s. **2 min 19 s of nothing**, with a working link up nearly all the time. 13 of these seconds came after the break was known (Velox first tried the dead Wi-Fi Direct link): must be under 3.
+- The card said "Wi-Fi Direct didn't carry the file · sending over Wi-Fi Direct" meanwhile: nonsense, and nothing was being sent. A card never says "sending" while no bytes move.
+
 **Why (read in the code):** `Sender.stream` writes into the socket without any time limit. When the other phone leaves the network without a goodbye, that write hangs until Android gives up, which can take many minutes. `Sender.move` only asks the streams to stop politely, they look at that between two pieces only, and after 15 s it gives up and changes nothing. The receiver's "go on" (`Receiver.onReconnect`) is ignored, because the file isn't parked. The same happened on 0.2.3 (25 Dec 05:33 and 05:34: "Hotspot didn't carry the file", 85 s each).
 
 **Fix (minimum):**
