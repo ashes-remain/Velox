@@ -149,6 +149,7 @@ fun VeloxUi(act: MainActivity) {
         var setup by remember { mutableStateOf(!act.setupDone()) }
         val qrOpen by QrPair.open.collectAsState()
         LaunchedEffect(qrOpen) { qrOpen?.let { go(Screen.Chat(it)); QrPair.open.value = null } }
+        val swaps by Core.swaps.collectAsState()
         val toHome by QrPair.goHome.collectAsState()
         LaunchedEffect(toHome) { if (now() - toHome < 3000) { QrPair.goHome.value = 0L; Alerts.openChat = null; Visit.inside = null; screen = Screen.Home } }
         val redirect by Beacon.redirect.collectAsState()
@@ -210,8 +211,9 @@ fun VeloxUi(act: MainActivity) {
                 }
                 when (val s = screen) {
                     Screen.Home -> Home(onOpen = { screen = Screen.Chat(it) }, onPrefs = { screen = Screen.Prefs })
-                    is Screen.Chat -> Chat(act, s.peerId, onBack = { go(Screen.Home) })
-                    is Screen.Test -> Chat(act, s.peerId, onBack = { go(Screen.Home) }, startTest = true)
+                    // The chat holds the device that's there now, never one that was forgotten meanwhile (v0.2.5.1).
+                    is Screen.Chat -> key(swaps.let { Core.peerFor(s.peerId) }) { Chat(act, s.peerId, onBack = { go(Screen.Home) }) }
+                    is Screen.Test -> key(swaps.let { Core.peerFor(s.peerId) }) { Chat(act, s.peerId, onBack = { go(Screen.Home) }, startTest = true) }
                     Screen.Prefs -> Prefs(act, onBack = { screen = Screen.Home })
                 }
                 // The join pop-up shows wherever you are in Velox (v0.2.2), not only in the chat.
@@ -600,6 +602,8 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
             if (p.plat == "windows") " It may still know the hotspot password of a PC: that one is changed in Windows." else "", "Keep it", "Forget this device", { askRemove = false }, { askRemove = false; Trust.forget(p) }, { askRemove = false })
     }
     val here = p.online || p.btNearby
+    // Forgotten, or never met (v0.2.5.1): said in the row, so nobody wonders why it asks.
+    val stranger = remember(p, Core.rev.collectAsState().value) { Trust.state(p) }
     val unseen = p.unread > 0 || p.unreadStopped
     // The transfer with this device fills its row from left to right, like the Windows taskbar during a copy.
     val x = events.lastOrNull { it is TransferEvent && it.startMs > 0 && (!it.finished || now() - it.endMs < 3_000) } as? TransferEvent
@@ -625,7 +629,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
         Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth().emberGlow(pulse).acrylic(shape, dim = !here && !unseen)
             .drawBehind { if (test) drawRect(EmberHot.copy(alpha = 0.28f), size = androidx.compose.ui.geometry.Size(size.width * SpeedState.part(), size.height)) else if (fillA > 0.005f && fillTo > 0f) drawRect(fillCol.copy(alpha = fillA), size = androidx.compose.ui.geometry.Size(size.width * fillTo, size.height)) }
             .then(if (unseen) Modifier.border(1.8.dp, EmberEdge.copy(alpha = 0.55f + 0.45f * pulse), shape) else Modifier)
-            .combinedClickable(onClick = onClick, onLongClick = { askRemove = true }).padding(horizontal = 12.dp, vertical = 10.dp)
+            .combinedClickable(onClick = onClick, onLongClick = { if (blocked || Trust.something(p)) askRemove = true }).padding(horizontal = 12.dp, vertical = 10.dp)
             .alpha(if (here || unseen) 1f else 0.7f),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -638,7 +642,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
             }
             Text(
                 if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Running a speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
-                else if (waits.isNotEmpty()) waits else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
+                else if (waits.isNotEmpty()) waits else if (stranger.isNotEmpty() && here && p.unread == 0) stranger else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is ResumeEvent -> "Continue ${last.title}?"
@@ -786,6 +790,7 @@ fun StepsLine(lines: List<InfoEvent>, last: Boolean, tick: Long, p: Peer) {
 fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boolean = false) {
     val p = remember(peerId) { Core.peerFor(peerId) }
     val events by p.events.collectAsState()
+    val stranger = remember(p, Core.rev.collectAsState().value) { Trust.state(p) }
     val tick by Core.tick.collectAsState()
     var text by remember { mutableStateOf("") }
     // The speed test pops up from the bottom: 0 closed, 1 half the screen, 2 full height (the log open).
@@ -853,6 +858,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                 Text(
                     // Plain words: the route in use, and whether it's your pick or Auto's.
                     if (p.switching.isNotEmpty()) p.switching
+                    else if (stranger.isNotEmpty() && (p.online || p.btNearby)) "$stranger · asks when you start"
                     else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${Proto.routeLabel(p.route)} · Auto"
@@ -861,7 +867,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                         else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} chosen"
                     } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
-                    color = if (p.control != null) routeTextCol(p.route) else TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (stranger.isNotEmpty()) Yellow else if (p.control != null) routeTextCol(p.route) else TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -905,7 +911,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text((if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. " else "On ${Proto.routeLabel(p.route)}. ") +
-                (if (p.linkMine) "It closes when you leave this chat" else "It closes when ${p.name} leaves this chat"), color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                "It closes when you leave this chat", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                     // With a route picked by hand, the router becomes the pick (the menu shows what's really used).
@@ -1446,7 +1452,9 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     fun score(r: CheckRow) = FastMetric.score(r.up, maxOf(r.down, 0.0))
     // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
     val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
-    if (!live && ranked.size > 1 && winner.isEmpty()) Text("${Proto.routeLabel(ranked[0].route)} and ${Proto.routeLabel(ranked[1].route)}: about the same", color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
+    val pick = if (live || ranked.size < 2 || winner.isNotEmpty()) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", maxOf(r.down, 0.0))) })
+    if (pick != null) Text(pick.line.ifEmpty { "About the same. Auto takes ${Proto.routeLabel(pick.winner)}" }, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     for (row in rows) {
         val col = routeCol(row.route)
         val win = row.route == winner
@@ -1463,7 +1471,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
                 when {
                     running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
-                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win) Yellow else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else if (row.route == pick?.winner) "AUTO'S PICK  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win || row.route == pick?.winner) Yellow else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
@@ -2052,7 +2060,7 @@ fun ChatMenu(p: Peer) {
             LogItems(p) { open = false }
             line()
             DropdownMenuItem(text = { Column { Text("Clear preferences", color = TextHi, fontSize = 14.5.sp); Text("Your choices and speeds with ${p.name}", color = Cream.copy(alpha = 0.75f), fontSize = 12.sp) } }, onClick = { open = false; ask = "prefs" })
-            DropdownMenuItem(text = { Text("Forget this device", color = TextHi, fontSize = 14.5.sp) }, onClick = { open = false; ask = "forget" })
+            if (Trust.something(p)) DropdownMenuItem(text = { Text("Forget this device", color = TextHi, fontSize = 14.5.sp) }, onClick = { open = false; ask = "forget" })
             line()
             DropdownMenuItem(text = { Text("Clear chat", color = Red, fontSize = 14.5.sp) }, leadingIcon = { Icon(Icons.Outlined.Delete, null, tint = Red) }, onClick = { open = false; ask = "chat" })
         }
@@ -2064,7 +2072,7 @@ fun ChatMenu(p: Peer) {
         "prefs" -> VAsk("Clear preferences with ${p.name}?", "The picked and kept route, \"Always\" and the speeds from tests and files are forgotten on both devices. The chat stays.", "Keep them", "Clear preferences", close,
             { close(); kotlin.concurrent.thread(isDaemon = true) { Visit.clearPrefs(p) } }, close)
         "forget" -> VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect.", "Keep it", "Forget this device", close,
-            { close(); QrPair.goHome.value = now(); kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(400); Trust.forget(p) } }, close)
+            { close(); Trust.forget(p) { QrPair.goHome.value = now() } }, close)       // first it's gone, then home (v0.2.5.1)
     }
 }
 

@@ -30,7 +30,10 @@ public sealed class ControlConn
     public volatile bool Trusted, Fake; public volatile int OldDays;
     /// <summary>What the other side says about this PC: "open", "asked", "no" ("" nothing yet).</summary>
     public volatile string Gate = ""; public volatile bool Knocked;
+    /// <summary>Told that it was forgotten here, and it hasn't answered yet (v0.2.5.1): what it says about this PC is old.</summary>
+    public volatile bool Owing;
     public JsonObject? Hi, About; int _up;
+    public void DownAgain() => Interlocked.Exchange(ref _up, 0);
     public bool FirstUp() => Interlocked.Exchange(ref _up, 1) == 0;
     public readonly ConcurrentDictionary<string, byte> RefusedSaid = new();
 
@@ -150,9 +153,17 @@ public static class Node
     /// <summary>
     /// Removes a device from this PC: its chat, records and route results. If it comes back, it shows up as new.
     /// </summary>
-    public static void Forget(Peer q, bool quiet = false)
+    /// <summary>[keep]: a device that's still here stays in the list, as one that was never met (v0.2.5.1).</summary>
+    public static void Forget(Peer q, bool quiet = false, bool keep = false)
     {
-        PeerMap.TryRemove(q.Id, out _);
+        // The new entry takes the old one's place in one step: nobody can be left holding a device that's gone.
+        if (keep && (q.Online || q.BtNearby))
+        {
+            var n = new Peer(q.Id) { Name = q.Name, Plat = q.Plat, Bt = q.Bt, LastSeen = Interlocked.Read(ref q.LastSeen), LostAt = 0 };
+            foreach (var kv in q.Addrs) n.Addrs[kv.Key] = kv.Value; foreach (var kv in q.Seen) n.Seen[kv.Key] = kv.Value;
+            PeerMap[q.Id] = n;
+        }
+        else PeerMap.TryRemove(q.Id, out _);
         try { q.Control?.Close(); } catch { }
         History.Clear(q);
         var id = q.Id;
@@ -396,8 +407,8 @@ public static class Node
                     cc.Loop();
                     break;
                 case Proto.KindData: Receiver.HandleData(c, Proto.ReadFrame(c.In)); break;
-                case Proto.KindSink: Speed.ServeSink(c, Proto.ReadFrame(c.In)); break;
-                case Proto.KindSource: Speed.ServeSource(c, Proto.ReadFrame(c.In)); break;
+                case Proto.KindSink: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) Speed.ServeSink(c, a); else c.Dispose(); break; }
+                case Proto.KindSource: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) Speed.ServeSource(c, a); else c.Dispose(); break; }
                 default: c.Dispose(); break;
             }
         }
@@ -746,6 +757,7 @@ public static class Node
         Dbg.With(p0);          // everything this connection does is about that device
         Trust.Judge(cc, p0);
         if (cc.IsClosed) return;
+        Trust.Settle(cc, p0);
         // Somebody with another key takes nothing over from the device it claims to be: not its connection, not its name.
         if (cc.Fake && p0.Control is { Trusted: true, IsClosed: false }) return;
         if (cc.Hi is { } h) { p0.Name = Proto.S(h, "name", p0.Name); p0.Plat = Proto.S(h, "plat", p0.Plat); p0.Version = Proto.S(h, "ver", p0.Version); }
@@ -873,6 +885,8 @@ public static class Node
             case "gate": Trust.OnGate(cc, p, j); break;
             case "knock": Trust.OnKnock(cc, p, j); break;
             case "qr": Trust.OnQr(cc, p, j); break;
+            case "forgot": Trust.OnForgot(cc, p); break;
+            case "forgot_a": Trust.OnForgotAnswer(cc, p); break;
             // v0.2.0
             case "name":
             {

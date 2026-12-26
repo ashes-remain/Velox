@@ -45,8 +45,8 @@ public static class Visit
         if (p.ActiveRoute == null && p.ManualRoute != k && Mover.LiveWith(p).Count == 0) { p.ManualRoute = k; Node.Publish(); }
     }
 
-    /// <summary>Leaving this chat closes a fast link this PC made, and no file is on its way: that's asked first.</summary>
-    public static bool Asks(Peer p) => !Race.TestingWith(p) && p.ActiveRoute != null && p.LinkMine && Mover.LiveWith(p).Count == 0;
+    /// <summary>Leaving this chat closes the fast link, and no file is on its way: that's asked first. On both devices (v0.2.5.1, the owner's call).</summary>
+    public static bool Asks(Peer p) => !Race.TestingWith(p) && p.ActiveRoute != null && p.LinkHow != "external" && Mover.LiveWith(p).Count == 0;
     public static string Question(Peer p) => $"This closes {Race.Label(p.ActiveRoute ?? "direct")} and takes you back to the router.";
 
     /// <summary>This chat was left. Returns a line to show when a file goes on without it.</summary>
@@ -78,7 +78,7 @@ public static class Visit
 
     static void Close(Peer p)
     {
-        var r = p.ActiveRoute; bool mine = p.LinkMine;
+        var r = p.ActiveRoute; bool mine = p.LinkHow != "external";
         if (p.PickMine || mine || r == null) { if (p.ManualRoute != Kept(p)) p.ManualRoute = Kept(p); p.PickMine = false; }
         if (r != null && mine)
         {

@@ -69,7 +69,7 @@ public static class Speed
             long w = 0, t0 = 0;
             try
             {
-                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs), ("run", runId)), 3000);
+                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs), ("run", runId), ("from", Node.MyId)), 3000);
                 // A write to a link that died must not block (that made tests hang for minutes).
                 c.Sock.SendTimeout = 4000;
                 // A small queue per test stream: plenty for full speed, and a slow link drains in a second or two.
@@ -111,7 +111,7 @@ public static class Speed
             long first = 0, last = 0;
             try
             {
-                using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs)), 3000);
+                using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", secs), ("from", Node.MyId)), 3000);
                 c.Sock.ReceiveTimeout = 4000;
                 var buf = new byte[1 << 20];
                 while (true)
@@ -153,7 +153,7 @@ public static class Speed
             try
             {
                 long t0 = Stopwatch.GetTimestamp();
-                using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", 1)));
+                using var c = Proto.Connect(ip, Proto.KindSource, Proto.Obj(("secs", 1), ("from", Node.MyId)));
                 s.Add((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency);
             }
             catch { }

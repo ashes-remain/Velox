@@ -100,6 +100,7 @@ object Logs {
     /** The other device's part, already sorted there; it may be between two networks right now, so up to 20 s for the connection. */
     private fun theirs(p: Peer, kind: String, wait: Long = 20_000): String {
         if (p.control == null && !Core.awaitControl(p, wait)) return "(${p.name} isn't connected)"
+        if (p.control?.trusted == false) return "(${p.name} isn't accepted on this phone: send it something first)"
         if (p.control?.gate != "open") return "(${p.name} hasn't accepted this phone yet)"
         val f = CompletableFuture<org.json.JSONObject>()
         Core.pending["log:" + p.id] = f
@@ -315,7 +316,7 @@ object Logs {
 
     /** Older Velox downloads in Velox's own folder (never a newer one). */
     fun oldDownloads(): List<File> = try {
-        val re = Regex("^Velox-(\\d+\\.\\d+\\.\\d+)[^/]*\\.apk(\\.part)?$")
+        val re = Regex("^Velox-(\\d+(?:\\.\\d+)+)[^/]*\\.apk(\\.part)?$")
         Platform.receiveRoot().listFiles()?.filter { f -> re.find(f.name)?.let { !newerThan(it.groupValues[1], Proto.VERSION) } == true } ?: emptyList()
     } catch (_: Exception) { emptyList() }
 
