@@ -35,5 +35,10 @@ Every phone brings another file manager, and some can't be sent to a folder at a
 - **His own version (05:20), drawn as `P1`, my advice too:** both buttons on the right of every file that isn't done, next to its name and thin bar, so the names stand right under each other. The place for the buttons has a fixed width, so all thin bars are equally long and line up, on done files too.
   - Phone: bubble 368 wide, short words ("Pause", "Skip", "Resume", "Bring back"), a long name takes two lines.
   - Tablet, landscape and PC: bubble up to 640 wide, the bars grow with it, the full words ("Pause this one", "Skip it").
-  - Also drawn: `P2` = the buttons below the bar, pushed to the right (taller). **P1, P2 or A2: waiting for his word.**
+  - Also drawn: `P2` = the buttons below the bar, pushed to the right (taller).
+- **With "Open" on every file (05:42), drawn as `O1`:** smaller buttons (30 high, no signs on the phone), "Open" left of the two others, dimmed until that file is at 100 %, then white; Pause and Skip are dimmed from then on. Three fixed columns, so everything lines up. The dimming is his own exception from "no grey".
+  - Works while the others are still coming: a received file gets its real name the moment it's complete (`Receiver.finishFile`), so it can be opened right away.
+  - What can be tapped is taller than what's drawn (the whole height of the line), so the small buttons aren't hard to hit.
+  - Tablet, landscape and PC: the same with signs and the full words.
+- **My variant, `O2`:** no dimmed buttons; at 100 % one wide "Open" takes the place of "Pause" and "Skip". The names get about a third more room. **O1 or O2: waiting for his word.**
 
