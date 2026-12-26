@@ -296,3 +296,12 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - If none can: say so ("Your files app can't open folders directly. It's in Download › Velox"), never open a wrong folder silently.
 - **Check first:** virtual phones with Android 10, 14 and 16; then the Red Magic and the P30 Pro (Huawei has its own file manager).
 
+## 22. "Open" on a card with several files (user, 26 Dec 04:48: "Which one does it open? I sent 3 files.")
+Today it opens one of them (the first that can be opened) and doesn't say which, on the phone and on the PC.
+- **One file:** "Open" opens it, as today.
+- **Several:** the button says **"Open…"** and shows a small list over the card: every file with its picture or sign, name and size, in the order they were sent; a tap opens that one. The list stays there when you come back, so the next one is one tap away. Long press (PC: right-click) on a line: share, show in folder.
+- A file that was moved or deleted since is crossed out in the list, the others still open.
+- Many files (over 50): the list scrolls, with a search line on top. A received folder: the same list, with the folders' names.
+- The same on the card of the device that sent them, and on the PC.
+- The list is the same piece as "The folder inside Velox" (0.2.6, section 2): built once, for this card's files now, for the whole folder later.
+
