@@ -41,6 +41,7 @@ class Peer:
                 if t == "auth" and self.m: print("  ", self.name, "keys proven:", self.m.proven(j), "code", self.m.code)
                 if t == "gate": print("  ", self.name, "gate:", j.get("s"))
                 if t == "knock": self.send({"t": "gate", "s": "open", "about": {}})
+                if t == "forgot": self.send({"t": "forgot_a"}); self.known = False
                 if t == "ping": self.send({"t": "pong", "n": j["n"], "ts": j["ts"]})
                 if t == "xfer_alive": self.send({"t": "xfer_alive_a", "xfer": j["xfer"], "alive": True})
                 with self.cv: self.box[t + ":" + str(j.get("xfer", ""))] = j; self.cv.notify_all()
