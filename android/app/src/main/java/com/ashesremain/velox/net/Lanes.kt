@@ -170,7 +170,7 @@ class Attempt(
                     // A slow storage over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
                     if (!ev.paused && quiet < 20_000 && Speed.probe(l.ip, l.factory) == null) continue
                     if (l.writing.get() > 0 && now() - l.at > 5_000) lost(l, "nothing got through for ${(now() - l.at) / 1000} s")
-                } else if (!l.proven && now() - l.bornAt > 6_000) lost(l, "no data on it after 6 s")
+                } else if (!l.proven && (now() - l.bornAt > 6_000 && quiet > 3_000 || now() - l.bornAt > 45_000)) lost(l, "no data on it after ${(now() - l.bornAt) / 1000} s")
             }
         }
     }
