@@ -297,7 +297,7 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - **Check first:** virtual phones with Android 10, 14 and 16; then the Red Magic and the P30 Pro (Huawei has its own file manager).
 
 ## 22. "Open" on a card with several files (user, 26 Dec 04:48: "Which one does it open? I sent 3 files.")
-Today it opens one of them (the first that can be opened) and doesn't say which, on the phone and on the PC.
+Today it always opens the first one in the order they were sent, and doesn't say which, on the phone and on the PC. The others can't be opened from the card at all (a received folder has no Open).
 - **One file:** "Open" opens it, as today.
 - **Several:** the button says **"Open…"** and shows a small list over the card: every file with its picture or sign, name and size, in the order they were sent; a tap opens that one. The list stays there when you come back, so the next one is one tap away. Long press (PC: right-click) on a line: share, show in folder.
 - A file that was moved or deleted since is crossed out in the list, the others still open.
