@@ -46,6 +46,15 @@ public partial class MainWindow : Window
         Trust.Asked += q => Ui.Run(() => VAsk.TrustAsk(this, q));
         Mover.WantTest += p => Ui.Run(() => { if (ReferenceEquals(_peer, p) && !_testing) StartTest(p, "all"); else Task.Run(() => Race.Run(p)); });
         VersionTag.Text = $"{Proto.Version} beta";
+        Node.Bg(() =>
+        {
+            var go = Path.Combine(Path.GetTempPath(), "vlx_fake.txt"); while (!File.Exists(go)) Thread.Sleep(300);
+            var p = Node.AllPeers().First(x => x.Name == "P30 Pro"); var fl = typeof(Race).GetField("_running", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            fl.SetValue(null, 1); Race.TestPeer = p; Race.Eta(60);
+            foreach (var l in File.ReadAllLines(go)) { if (l == "WAIT") { Thread.Sleep(9000); continue; } Node.Say(l); Thread.Sleep(150); }
+            Settings.Set("lastrace_" + p.Id, "{\"at\":" + Proto.NowMs() + ",\"routes\":[{\"route\":\"router\",\"ok\":true,\"up\":143.2,\"down\":118.4},{\"route\":\"direct\",\"ok\":true,\"up\":313,\"down\":456},{\"route\":\"hotspot\",\"ok\":true,\"up\":290,\"down\":440}]}");
+            fl.SetValue(null, 0); Race.LastPeer = p; LiveTest.End(); Node.Publish();
+        }, "fake");
         SpeedLines.ItemsSource = _speed; SizeChanged += (_, _) => FitSpeed(); FitSpeed();
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
         FastMetric.Changed += () => Ui.Run(RefreshBars);

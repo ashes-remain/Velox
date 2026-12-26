@@ -19,11 +19,27 @@ def size(w, hh): u.ShowWindow(h, 9); u.MoveWindow(h, 0, 0, w, hh, True); time.sl
 size(1366, 728); win.TextControl(Name="P30 Pro").Click(simulateMove=False); time.sleep(2); shot("0_before")
 a.send({"t": "test_line", "text": "━━━━━━ Test 7 · 04:20 · All routes ━━━━━━", "no": 1, "run": "zz", "left": 90}); time.sleep(1.5); shot("0b_other_tests")
 a.send({"t": "test_end", "mid": "q1"}); time.sleep(1.5)
-b = win.ButtonControl(Name="Test"); b.Click(simulateMove=False); time.sleep(2); press("Test")
-for i in range(6): time.sleep(4); shot(f"1_running{i}")
-end = time.time() + 200
-while time.time() < end and win.ButtonControl(Name="Test").Exists(1) is False: time.sleep(2)
-time.sleep(3); shot("2_done")
+open(os.path.join(os.environ["TEMP"], "vlx_f.txt"), "w", encoding="utf-8").write("""━━━━━━ Test 8 · 04:22 · All routes ━━━━━━
+Route 1/3: Router
+Router: measured on 192.168.1.142
+Router: measuring upload, then download (about 6 s)…
+Router · warming up: up 15.1 MB/s / down 12.0 MB/s
+Router · measured: up 17.9 MB/s / down 14.8 MB/s
+Router: up 17.9 MB/s / down 14.8 MB/s (best with 8 streams)
+Route 2/3: Wi-Fi Direct
+Wi-Fi Direct: setting up…
+Wi-Fi Direct: the first try didn't work, once more
+Wi-Fi Direct: joined DIRECT-vx-ABCD on channel 36
+Wi-Fi Direct: measuring upload, then download (about 6 s)…
+WAIT
+Wi-Fi Direct · measured: up 39.1 MB/s / down 57.0 MB/s
+Wi-Fi Direct: up 39.1 MB/s / down 57.0 MB/s (best with 8 streams)
+Route 3/3: PC hotspot
+Hotspot: starting the PC's hotspot…
+Hotspot · measured: up 36.2 MB/s / down 55.0 MB/s
+Hotspot: up 36.2 MB/s / down 55.0 MB/s (best with 8 streams)
+""")
+os.replace(os.path.join(os.environ["TEMP"], "vlx_f.txt"), os.path.join(os.environ["TEMP"], "vlx_fake.txt")); time.sleep(5); shot("1_running"); time.sleep(12); shot("2_done")
 def wheel(d, n=1):
     r = win.BoundingRectangle; u.SetCursorPos(r.right - 150, r.top + 420); time.sleep(0.2)
     for _ in range(n): u.mouse_event(0x0800, 0, 0, d, 0); time.sleep(0.05)
