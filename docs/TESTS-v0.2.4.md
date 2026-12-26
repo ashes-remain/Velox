@@ -9,7 +9,7 @@ In this order, the most important first. A big file = 2 GB or more. Any of them 
 5. **Picked by hand:** Wi-Fi Direct with 1 GB, then Hotspot with 1 GB. Was a tap needed? If it can't, the file must still arrive.
 6. **Speed test, All routes.** How long? On the other phone stay on the home screen: its row must say "Speed test".
 7. **Messages over Bluetooth only:** Wi-Fi off on one phone, a message each way.
-8. **Killed in the middle:** a big file picked with Files inside Velox, swipe Velox away at about 30 %, open it again. Does it offer to go on?
+8. **Killed in the middle:** a big file picked with Files inside Velox. a) Swipe Velox out of the recent apps at about 30 %: the file should finish by itself, then Velox quits. b) Another big file, and at about 30 % the phone's Settings → Apps → Velox → Force stop, then open Velox again. Does it offer to go on?
 
 **With a PC**
 9. **Phone → PC and PC → phone on Auto,** a big file. A PC without a cable must ask before it loses its internet.
