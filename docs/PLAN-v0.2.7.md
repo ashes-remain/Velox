@@ -37,3 +37,11 @@ Proposed details:
 - **Step 1 (0.2.7):** tick boxes, Select all, router only. Try it with 2 devices, then with all of them; write down the speed of each and of all together, and whether any file stops.
 - **Step 2 (only if step 1 holds):** what step 1 showed: sharing out streams, the order, a slow device among fast ones.
 - **Step 3 (open, maybe never):** one hotspot or one Wi-Fi Direct group with several devices in it. Possible in principle: a hotspot takes several devices (Windows' own up to 8), a Wi-Fi Direct group can too, but how many differs per phone. Against it: Velox's links are built for a pair today (one link, one visit, one pick), every device has to join and some need a tap, some lose their internet, and all share the host's Wi-Fi. Worth it mainly where there's no router or a slow one.
+
+## 3. Files from several folders: our way stays (user, 26 Dec 06:05)
+Zapya and MiniShare: tick files everywhere, then Send once, with a file browser of their own. Velox: pick, and they're on their way while the next ones are being picked. **"I like our way better … I think our approach wins."** So no own file picker. (One pick can only hold files of one folder: that's Android's window, not Velox.)
+- What's missing with our way is only the overview: three picks make three cards, and the later ones wait for the first (one queue per device).
+- **Proposal, not decided:** files picked while something is still on its way to the same device join **the same card**, at the end of its list (0.2.6, section 3). So one list grows, over all folders, with one total and one time left, and can be put in order by dragging. A small "+ Add files" at the end of the list opens the picker right there.
+- Behind it every pick can stay a transfer of its own (`OutgoingJob`): the card only shows them together, so an older Velox on the other side sees separate cards as today, and a pick that breaks doesn't touch the others.
+- A pick after everything is done starts a new card.
+
