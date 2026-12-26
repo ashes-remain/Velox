@@ -95,5 +95,7 @@ class Shots {
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueA() = queue("A")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueB() = queue("B")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueC() = queue("C", 1)
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun pickA1() = queue("A1")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun pickA2() = queue("A2")
     data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
 }

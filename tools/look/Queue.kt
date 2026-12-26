@@ -28,6 +28,7 @@ private val V = Color(0xFFA07AFF); private val Bad = Color(0xFFFF8F80)
 }
 @Composable private fun Btn(i: ImageVector, tint: Color = TextHi) = Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) { Icon(i, null, tint = tint, modifier = Modifier.size(19.dp)) }
 @Composable private fun Pill(i: ImageVector, t: String, tint: Color = TextHi) = Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x1AFFFFFF)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = tint, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp)); Text(t, color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+@Composable private fun Tag(i: ImageVector, t: String, tint: Color = TextHi) = Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x1AFFFFFF)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { Icon(i, null, tint = tint, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)); Text(t, color = tint, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
 @Composable private fun Bar(p: Float, h: Dp = 6.dp, c: Color = V) = LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h / 2)), color = c, trackColor = Color(0x26FFFFFF), gapSize = 0.dp, drawStopIndicator = {})
 private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 100).toInt()}% of ${f.size}"; "paused" -> "Paused at ${(f.pct * 100).toInt()}% · ${f.size}"; "skipped" -> "Skipped · ${f.size}"; else -> "Waiting · ${f.size}" }
 @Composable private fun Name(f: QF, m: Modifier = Modifier, s: TextUnit = 13.5.sp) = Text(f.name, color = if (f.st == "skipped") TextLo else TextHi, fontSize = s, fontWeight = if (f.st == "now") FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -47,13 +48,20 @@ private fun sub(f: QF) = when (f.st) { "done" -> f.size; "now" -> "${(f.pct * 10
             }
             Spacer(Modifier.height(10.dp)); Bar(QPrev.total); Spacer(Modifier.height(6.dp))
             Text(QPrev.line, color = V, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Row { Text("via ", color = TextLo, fontSize = 12.sp); Text("Wi-Fi Direct", color = V, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("via ", color = TextLo, fontSize = 12.sp); Text("Wi-Fi Direct", color = V, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)); if (QPrev.look.length > 1) Pill(Icons.Filled.Pause, "Pause") }
             Spacer(Modifier.height(10.dp)); HorizontalDivider(color = EmberEdge.copy(alpha = .45f)); Spacer(Modifier.height(6.dp))
             when (QPrev.look) {
                 "A" -> for (f in fs) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Sign(f); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) { Name(f); Text(sub(f), color = if (f.st == "now") V else if (f.st == "paused") Yellow else TextLo, fontSize = 11.5.sp) }
                     Spacer(Modifier.width(8.dp)); Acts(f) }
+                "A1", "A2" -> for (f in fs) Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = if (f.st == "skipped" || QPrev.look == "A2" && f.st in listOf("paused", "next")) Alignment.CenterVertically else Alignment.Top) {
+                    Box(Modifier.padding(top = 1.dp)) { Sign(f) }; Spacer(Modifier.width(if (f.st == "now") 12.dp else 10.dp))
+                    val live = f.st in listOf("now", "next", "paused"); val below = live && (QPrev.look == "A1" || f.st == "now")
+                    Column(Modifier.weight(1f)) { Name(f)
+                        if (f.st != "skipped") { Spacer(Modifier.height(7.dp)); Bar(if (f.st == "done") 1f else f.pct, 3.dp, if (f.st == "now") V else V.copy(alpha = .5f)) }
+                        if (below) { Spacer(Modifier.height(9.dp)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { if (f.st == "paused") Tag(Icons.Filled.PlayArrow, "Resume", Yellow) else Tag(Icons.Filled.Pause, "Pause this one"); Tag(Icons.Filled.SkipNext, "Skip it") } } }
+                    if (!below && f.st != "done") { Spacer(Modifier.width(10.dp)); when (f.st) { "paused" -> Tag(Icons.Filled.PlayArrow, "Resume", Yellow); "next" -> Tag(Icons.Filled.SkipNext, "Skip it"); else -> Tag(Icons.Filled.Undo, "Bring back", Yellow) } } }
                 "B" -> { val n = fs.first { it.st == "now" }
                     Spacer(Modifier.height(4.dp)); Text("Now", color = V, fontSize = 11.5.sp, fontWeight = FontWeight.Bold); Name(n, s = 15.sp)
                     Spacer(Modifier.height(7.dp)); Bar(n.pct, 10.dp); Spacer(Modifier.height(6.dp)); Text(sub(n) + " · 18 s left", color = TextHi, fontSize = 12.sp)
