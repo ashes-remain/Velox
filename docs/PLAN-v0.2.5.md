@@ -4,6 +4,32 @@
 
 **THE LOOK IS CLOSED (user, 25 Dec 17:15): "we're not going to modify anything when it comes to the looks anymore".** Sections 4, 8, 9, 10, 12, 13, 15, 16 and 17 are decided and are built exactly as written and drawn (`tools/look` on `test/look`). Only a fault found while building or testing opens one again. What remains is testing 0.2.4: `docs/TESTS-v0.2.4.md`.
 
+## 0. FIRST OF ALL: a file waited for a router that wasn't there (user, 26 Dec 04:01, both logs)
+"It should have switched to the Wi-Fi Direct, which was the fastest. So it hung, and this is against our philosophy." P30 Pro → Red Magic on Auto, sent about 03:37:48 while the P30 Pro was on no Wi-Fi at all (lost since the test's hotspot part, 03:35:57). Nothing happened and nothing was logged until he put the phone back on the router by hand (03:38:10); the file started within a second. Without him it could have waited for ever.
+
+**Why (read in the code, `Sender.run`, `autoConnect`, `Home`):**
+1. Without a connection the file waits, and Velox tries the way over Bluetooth only if it heard the other phone's signal in the last 15 s (`btNearby`), and **only once** (`tried`). Not heard, or failed once: "Waiting for Eyad RM11" and nothing more. The log has none of the lines this way would leave, so it was most likely never tried.
+2. Even when it's tried, it first waits 10 s for the router, although Velox had already given up on it (`Home.from` stays set after "still not on the router after 64 s").
+3. Not one line in the log about a file that waits.
+
+**Fix (minimum):**
+- No connection and this phone (or the other) isn't on the router: no waiting for the router. Straight over Bluetooth to Wi-Fi Direct, the best host first.
+- As long as a file waits, it's tried again and again: at once, then every 10 s, with Bluetooth searching at full power. A signal up to 60 s old is good enough to try.
+- Every way in turn: Wi-Fi Direct with the other phone as host, this phone as host, the hotspot, and the router the moment it's back. Whatever comes first carries the file.
+- The card says what's being tried ("Router gone · connecting over Wi-Fi Direct…"), every step is a line in the log.
+
+**Bigger picture: a watchman for every file.** No file may stand still for more than 10 s without the next step being started and logged, whatever the reason. It looks only at one thing (do bytes flow?), so it also catches the causes nobody has thought of yet.
+
+**Proof before the release:** two virtual phones, one taken off its Wi-Fi while Velox runs, a file sent on Auto; the same with the other one off; the same with Bluetooth heard late.
+
+**Also: "Not back on Outlet-plus_5G yet" was wrong at 03:49.** The phone had been back for 11 minutes. The line is only taken away while Velox is still watching (60 s), later never (`Home.stuck`). Fix: it goes the moment the phone is on a router.
+
+**The P30 Pro's way home, seen again (03:53:26-03:55:03, back only after he helped).** On 0.2.3 it came home from the same Dell hotspot in 1.5 s, twice; from another phone's group it already didn't on 0.2.3 (05:18, 05:36). New in 0.2.4: Velox starts its own search 0.5 s after letting go. That may get in the way of Android's own. Not proven. Try first: leave Android alone for the first 15 s.
+
+**The Dell's hotspot fell to 2.4 GHz (8.7 MB/s; 51 on 25 Dec).** Windows said "WiFiDeviceOff" when asked for 5 GHz, 3 s after the PC had come home. Ask for 5 GHz once more after a few seconds before taking "any".
+
+**Passed the same night, P30 Pro → Dell on Auto:** asked at once ("Dell AIO has no internet while it's on"), "Only this file", 9.8 → 34 MB/s, back on the router after leaving the chat in 1.6 s. The new-device question worked on the PC.
+
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
 - **The list of devices opening isn't leaving.** The link stays as it is until a device is chosen.
