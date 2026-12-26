@@ -81,17 +81,31 @@ try:
             time.sleep(1)
         return -1
     def drop(d, on, ifc): d.su(f"iptables -{'I' if on else 'D'} INPUT -i {ifc} -p tcp -j DROP; iptables -{'I' if on else 'D'} OUTPUT -o {ifc} -p tcp -j DROP")
-    def net49(on):
-        for d in (a, b): d.su(f"for c in INPUT OUTPUT; do iptables -{'I' if on else 'D'} $c -p tcp -s 192.168.49.0/24 -j DROP; iptables -{'I' if on else 'D'} $c -p tcp -d 192.168.49.0/24 -j DROP; done")
-    def big(name, when, back):
-        step(name + ": cut " + when); make(a, name, 210); n = go([name]); pat = r"carries test.*without a stop" if when == "after" else r"Wi-Fi Direct ready"
-        end = time.time() + 90
-        while time.time() < end and not re.search(pat, a.log()[n:]): time.sleep(0.4)
-        say("link:", bool(re.search(pat, a.log()[n:]))); net49(1); t = time.time(); time.sleep(12); a.shot(name + "1"); b.shot(name + "1"); time.sleep(back); net49(0)
-        say("sent:", a.waitlog(r"Sent 1 file.*", 420, n)); same([name]); a.shot(name + "2")
-        print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|send|auto|mover|p2p|home|pace)\]", l))[:7000])
-    big("g_before.bin", "before", 25); big("g_after.bin", "after", 20); big("g_third.bin", "after", 1)
-    print("---- b"); print("\n".join(l for l in b.log().split("\n") if re.search(r"\[(xfer|send|home)\]", l))[-3000:])
+    KEEP = r"\[(trust|devices|net|test|route|send|xfer|msg|visit)\]|accept|Waiting"
+    def tail(d, n, m=5000): print(f"---- {d.n}"); print("\n".join(l[:200] for l in d.log()[n:].split("\n") if re.search(KEEP, l))[:m], flush=True)
+    def home(d):
+        for _ in range(3):
+            if d.find("Scan code") : return
+            d.su("input keyevent 4"); time.sleep(1.5)
+    def menu(d):          # the last three dots of the header: right end, top
+        x = d.ui(); m = re.search(r'content-desc="More"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+        if not m: say(d.n, "no menu button"); return
+        d.su(f"input tap {(int(m[1]) + int(m[3])) // 2} {(int(m[2]) + int(m[4])) // 2}"); time.sleep(1.5)
+    def forget(d, other, quick=None):
+        home(d); row = d.find(other); d.su(f"input tap {row[0]} {row[1]}"); time.sleep(2.5); menu(d); d.tap("Forget this device", True); q = d.find("Forget this device", True)
+        d.su(f"input tap {q[0]} {q[1]}" + (f"; sleep {quick}; input tap {row[0]} {row[1]}" if quick else "")); time.sleep(1); say(d.n, "forgot", other, "quick" if quick else "")
+    def test(d, tag, other):
+        n = len(d.log()); m = len(other.log())
+        if not d.find("Tests every route"): d.tap("Speed test", True)
+        time.sleep(1.5); d.shot(tag + "_panel"); d.tap("Test", True) or d.tap("Run test"); time.sleep(12); d.shot(tag); other.shot(tag)
+        say(tag, "| question on the other phone:", bool(other.find("Accept", True)), "| own screen:", re.findall(r'text="([^"]*(?:accept|connect|Connecting)[^"]*)"', d.ui())[:4])
+        ok = other.tap("Accept", True, 1); time.sleep(45 if not ok else 25); d.shot(tag + "2"); tail(d, n); tail(other, m, 1500)
+    step("S1: forgotten on both, calmly, then a test"); forget(a, "Beta"); forget(b, "Alpha"); time.sleep(12); a.shot("s1home"); r = a.find("Beta"); a.su(f"input tap {r[0]} {r[1]}"); time.sleep(3); test(a, "s1", b)
+    for d in (a, b): d.tap("Stop", True, 1)
+    time.sleep(60)
+    step("S2: forgotten on both, and the row tapped straight away"); forget(b, "Alpha"); n0 = len(a.log()); forget(a, "Beta", 0.12); time.sleep(12); a.shot("s2chat"); tail(a, n0, 1500); test(a, "s2", b)
+    step("S3: the same chat, a message"); n = len(a.log()); q = a.find("Message", True); a.su(f"input tap {q[0]} {q[1]}; input text hello; "); time.sleep(1); a.shot("s3typed"); say("skip typing via hook")
+    a.su(f"am start -n {P}/.MainActivity --es vx 'Beta|/sdcard/T/f2.bin'") if a.su("ls /sdcard/T/f2.bin 2>/dev/null").strip() else None; time.sleep(25); a.shot("s3"); b.shot("s3"); tail(a, n, 2500)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
