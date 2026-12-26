@@ -37,6 +37,30 @@
 
 **Passed the same night, P30 Pro → Dell on Auto:** asked at once ("Dell AIO has no internet while it's on"), "Only this file", 9.8 → 34 MB/s, back on the router after leaving the chat in 1.6 s. The new-device question worked on the PC.
 
+## 0b. JUST AS IMPORTANT: a file stuck on a dead connection (user's cut test, 26 Dec 04:40-04:43, both logs)
+P30 Pro → Red Magic, 1.27 GB, three files.
+
+**The cut itself passed.** 04:40:56 Wi-Fi off at 102.8 MB; Velox opened Android's Wi-Fi window by itself; 04:41:05 on again; 04:41:08.1 on the router (3 s, by itself); 04:41:09.5 the file went on from where it was.
+
+**Then it got stuck at 551.5 MB, with a working Wi-Fi Direct link up:**
+- 04:41:26 Wi-Fi Direct was set up again ("again" on the card), P30 Pro hosting. The Red Magic can only join that one as ordinary Wi-Fi, so it had to **leave the router, which was carrying the file** (04:41:42).
+- 04:41:43.6 the Red Magic noticed the break at once. The P30 Pro didn't: it kept waiting on the old connection. 04:41:49 both were connected again over the router: the file didn't go on. 04:41:58.9 Wi-Fi Direct ready, "Moving to Wi-Fi Direct…": it didn't go on either. Still 0.0 MB/s when the log was saved, 40 s later.
+
+**Why (read in the code):** `Sender.stream` writes into the socket without any time limit. When the other phone leaves the network without a goodbye, that write hangs until Android gives up, which can take many minutes. `Sender.move` only asks the streams to stop politely, they look at that between two pieces only, and after 15 s it gives up and changes nothing. The receiver's "go on" (`Receiver.onReconnect`) is ignored, because the file isn't parked. The same happened on 0.2.3 (25 Dec 05:33 and 05:34: "Hotspot didn't carry the file", 85 s each).
+
+**Fix (minimum):**
+- The connections of a running file are kept in a list. No byte accepted for 5 s, or the route changes, or the other device says it broke: they are **closed**, not asked. The file goes on from the last confirmed piece over the link that's up.
+- The receiver says "it broke at …" on the next connection it gets, whatever it is; the sender drops the old attempt and offers it again at once.
+- The PC the same (sending and receiving).
+- This is what the watchman of section 0 does when bytes stop: close, take the best link that's up, go on, write it in the log.
+
+**Also in this log:**
+- **"Eyad RM11 failed to host last time" was never true.** Right after coming home there was no connection yet; the question couldn't even be sent, and that counted as a failure after 0.001 s. So the P30 Pro hosted, the one way that needs a tap and takes the Red Magic off the router. Fix: wait for the connection before asking (10 s at most); "couldn't ask" is never remembered as "failed to host".
+- **While a file runs over the router, no setup may take a phone off the router** as long as the other way round doesn't need it (belongs to 19 C). The Red Magic hosting: 0.6 s and 1.9 s, no tap, both keep the router.
+- Setting up a faster link is only tried again after a cut once the file is flowing again for 5 s.
+
+**Proof before the release:** two virtual phones, a file running over the router, the receiver's Wi-Fi taken away without a goodbye and given back; and once with a second link up instead. Going on within 10 s both times, and the finished file compared byte by byte.
+
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
 - **The list of devices opening isn't leaving.** The link stays as it is until a device is chosen.
