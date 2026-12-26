@@ -31,5 +31,9 @@ Every phone brings another file manager, and some can't be sent to a folder at a
 - **After it's done** the same list is the way to open each file: a tap opens it (takes over from "Open…", 0.2.5 section 22).
 - **Drawn with the real code (`q_A`, `q_B`, `q_C`; code: branch `test/look`, `tools/look/Queue.kt`):** A = a list with two round buttons on every line. B = "Now" big, "Next" below it, the rest behind "All files". C = every line fills like the rows on the home screen, a tap on it shows Pause and Skip.
 - **PICKED (user, 05:15): A, the list, "more elegant", changed like this:** buttons with words instead of icons ("Pause this one", "Skip it"; also "Resume", "Bring back"); a thin bar (3 dp) under each file's name instead of the numbers; the main "Pause" on top, next to the big bar, stops everything. The running file's bar is the route's full colour, the done and paused ones dimmed.
-- **Drawn again:** `A1` = both buttons under every file that isn't done. `A2` = both only under the running file; the others have the one button that makes sense, on the right ("Resume", "Skip it", "Bring back"); a tap on the line shows both there too. **A1 or A2: not picked yet.**
+- **Drawn again:** `A1` = both buttons under every file that isn't done. `A2` = both only under the running file; the others have the one button that makes sense, on the right ("Resume", "Skip it", "Bring back"); a tap on the line shows both there too.
+- **His own version (05:20), drawn as `P1`, my advice too:** both buttons on the right of every file that isn't done, next to its name and thin bar, so the names stand right under each other. The place for the buttons has a fixed width, so all thin bars are equally long and line up, on done files too.
+  - Phone: bubble 368 wide, short words ("Pause", "Skip", "Resume", "Bring back"), a long name takes two lines.
+  - Tablet, landscape and PC: bubble up to 640 wide, the bars grow with it, the full words ("Pause this one", "Skip it").
+  - Also drawn: `P2` = the buttons below the bar, pushed to the right (taller). **P1, P2 or A2: waiting for his word.**
 
