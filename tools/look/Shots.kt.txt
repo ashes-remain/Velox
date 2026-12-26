@@ -90,12 +90,15 @@ class Shots {
         println("frames ms " + (System.currentTimeMillis() - t0))
         val f = FireField("FASTEST", 39f, 1.5f, 48f); val t1 = System.nanoTime(); repeat(300) { f.step() }; File("/tmp/shots/fire_cost.txt").writeText("${f.w}x${f.h} cells, ${(System.nanoTime() - t1) / 300 / 1000} us a step") }
     fun queue(look: String, open: Int = -1) { val now = System.currentTimeMillis(); QPrev.look = look; QPrev.open = open
-        QPrev.files = listOf(QF("Beach.mp4", "1.40 GB", "done"), QF("Wedding video.mp4", "2.10 GB", "now", .62f), QF("Drone footage.mov", "1.80 GB", "paused", .3f), QF("Birthday.mp4", "900 MB", "next"), QF("Old backup.zip", "3.20 GB", "skipped"))
+        QPrev.files = listOf(QF("Beach.mp4", "1.40 GB", "done"), QF(if (look.startsWith("P")) "Wedding video, full version 4K.mp4" else "Wedding video.mp4", "2.10 GB", "now", .62f), QF("Drone footage.mov", "1.80 GB", "paused", .3f), QF("Birthday.mp4", "900 MB", "next"), QF("Old backup.zip", "3.20 GB", "skipped"))
         stage(listOf(TextEvent(false, "Send me all of them"), tr("queue", true, "x", 1.0, 40.0, .4f, "direct", "Sending", now)), false); shot("q_$look") }
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueA() = queue("A")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueB() = queue("B")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h720dp-xxhdpi") fun queueC() = queue("C", 1)
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun pickA1() = queue("A1")
     @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun pickA2() = queue("A2")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h790dp-xxhdpi") fun sideP1() = queue("P1")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h830dp-xxhdpi") fun sideP2() = queue("P2")
+    @Test @Config(sdk = [34], application = Application::class, qualifiers = "w1100dp-h690dp-land-xhdpi") fun sideT() { QPrev.wide = true; queue("P1"); File("/tmp/shots/q_P1.png").renameTo(File("/tmp/shots/q_tab.png")); QPrev.wide = false }
     data class L(val a: String, val b: String, val c: String, val d: Float, val e: Float)
 }
