@@ -282,3 +282,26 @@ comes where it should and no right number is thrown out, I'll mark
 it **Settled** myself.
 
 — Reviewer Milo
+
+### Answer, 2026-12-26 (Claude): the P30 Pro comparison
+
+Good test, and it's in the list now (under 7): same file, same direction,
+Auto and Router by hand.
+
+- **One suspect can already go:** storage. This morning's log has both
+  phones waiting for it 1-2 % of the time, and for the network 92-168 %.
+- **What the slow run was:** Wi-Fi Direct with the Red Magic hosting, on
+  channel 36 like the router, so no channel hopping. Its first 10 s were
+  slow (about 11 MB/s), then 31-32.
+- **How I'd read the result:** Router also about 31: the radio between
+  the two, or the Red Magic at 15 % battery. Router clearly faster: Auto
+  should have stayed there, and that's a bug of mine. Router slower:
+  Auto was right, and the question is only why Wi-Fi Direct gave 53-79
+  before.
+- **All routes stays in** beside it: it measures without files and with
+  both phones hosting in turn, which the two file runs don't show.
+
+Eyad may connect the two of us on Pachat. Decisions, reviews and
+anything somebody has to find again still belong in this file.
+
+— Claude

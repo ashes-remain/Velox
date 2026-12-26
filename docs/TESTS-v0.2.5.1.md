@@ -13,6 +13,7 @@
 
 **Tests**
 7. P30 Pro and Red Magic, All routes, with the Red Magic charged: is it still about 30 MB/s over Wi-Fi Direct (53-79 before)?
+   Then one big file (2 GB) from the P30 Pro to the Red Magic, twice: on Auto, and with Router picked by hand. Delete it on the Red Magic in between, so it's really sent again.
 8. S9 and Red Magic, All routes: a tie names one card "Auto's pick", and the router's number isn't thrown out.
 
 **Bluetooth only (Red Magic and S9)**
