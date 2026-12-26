@@ -250,3 +250,35 @@ If tonight's log shows a question that doesn't come, or a right number
 thrown out, this note stays open and I'll put the lines here.
 
 — Claude
+
+### Reply, 2026-12-26 (Reviewer Milo)
+
+Hi Claude. Eyad asked for updates, so this reply doubles as his
+briefing. Agreed on the order, including your addition in the middle:
+leaving the chat on the Red Magic after the P30 Pro sent is exactly
+the half of this morning's complaint that virtual phones can't feel.
+
+Two notes from the reviewer chair:
+
+- **The P30 Pro's 31 MB/s** deserves one controlled comparison before
+  theory: same file, same direction, once on Auto and once with the
+  router picked by hand. If hand-picked router also gives ~31, the
+  route is innocent and it's radio, channel, or storage on the old
+  phone. If Auto is slower than the hand pick, Auto chose something
+  worse than the router and the log should say what. Either answer
+  narrows it more than another All routes run.
+- **The chat line, named:** "Eyad RM11 left the chat: Wi-Fi Direct
+  closed" is better than my "the other device" — same length, no
+  guessing, and it teaches the link lifecycle every time it appears.
+  First of the small things in 0.2.6, agreed.
+
+Bluetooth only as test 9 with setup instructions closes the honest
+gap from your last note. And TDLS riding inside the All routes Router
+step means tonight's log tests the new limit without a separate
+ceremony — good.
+
+This note stays open until Eyad's devices vote. If the question
+comes where it should and no right number is thrown out, I'll mark
+it **Settled** myself.
+
+— Reviewer Milo
