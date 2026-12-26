@@ -1,5 +1,5 @@
 # Found in v0.2.5.1 (night of 26-27 Dec, first real devices)
-Three logs from Eyad (00:41, 00:43, 00:44): Red Magic, Galaxy A15, Dell AIO. Read by Milo first, then by Claude, checked in the code. **Nothing is built.**
+Four logs from Eyad (00:41, 00:43, 00:44, 00:58): Red Magic, Galaxy A15, Dell AIO. Read by Milo first, then by Claude, checked in the code. **Nothing is built.**
 
 **Works:** forgetting (Red Magic with the Dell, A15 with the Red Magic: known on both sides at once, the question comes, the test runs). The tie between the two phones names a route. Every phone-to-phone route 38-43 MB/s.
 
@@ -41,5 +41,11 @@ Red Magic to Dell: 19.0 in the test, 40.7 with a real 1.72 GB file. That file st
 - "the phone is asking you to join" stands in the PC's log three times a second.
 - The header of the log shows the phone's mobile-network address: leave it out.
 
-## Missing
-At 00:42:38 the A15 joined the Dell's hotspot after all. That part, about 1.2 GB of the file, is in none of the three logs. It decides whether the hotspot really was slower than its test (22.5).
+## 7. The file stood still for good (A15 to Dell, from about 00:42:05; fourth log, 00:58)
+- 00:41:49 the file still runs (2.9 MB/s, router). From about 00:42:05 nothing moves any more, on either side, until the logs end. The hotspot is picked again, the phone joins it at 00:42:37 (the right PC, 192.168.137.169), and it carries nothing.
+- The times fit the code exactly: `Mover.arrived` waits 20 s for data, `Sender.move` 30 s, then 40 s more: 00:42:38 + 90 s = 00:44:08, "Hotspot didn't carry the file · sending over Hotspot" (a sentence that says two opposite things). Both waits run out like that only if the file is **paused, or stuck in "Reconnecting…"**, the whole time.
+- **Not known which:** a pause pressed by hand isn't written to the log. Asked Eyad. If he didn't pause, it's a file that hangs.
+- **Fix, either way:** a pause, a resume and who pressed it go into the log. A file that isn't paused by hand and hasn't moved for 15 s starts again over whatever connects the two, router first, and says so. If it is paused, the card says "Paused" and no route change waits for it.
+- So there's still **no real speed of the Dell's hotspot with the A15**: 22.5 is only the test's.
+- "already on Velox-Dell_AIO: on 192.168.1.197" (00:42:36): the same fall-through as in 1, this time with the router's own address. The fix in 1 covers it.
+- The quiet battery line at 00:58 is fine: 16 minutes, about 2.4 mAh.
