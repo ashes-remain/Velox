@@ -1,50 +1,55 @@
-**Velox 0.2.4 beta: Auto in four steps, a link that ends with its chat, and a new device asks first**
+**Velox 0.2.5 beta: only fixes. A file always arrives, never waits, and takes the fast way**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
-- Windows 10/11 (64-bit): download the `.exe` and open it (SmartScreen: "More info" → "Run anyway"). It closes an older Velox by itself and makes one shortcut on the desktop and one in the Start menu.
-- **Update every device.** An older Velox still works over the router, but gets no password over Bluetooth any more.
-- Phones have a new Wi-Fi Direct name and password after this update, so a device may have to join once more.
+- Windows 10/11 (64-bit): download the `.exe` and open it (SmartScreen: "More info" → "Run anyway"). It closes an older Velox by itself.
+- **Update every device.** With 0.2.4 on the other side everything still works, but a file stops for a moment when it changes the route.
+- **Android 9 and 10:** "Update now" doesn't work in 0.2.4 and older. Open the `.apk` from this page once, or let another phone send it.
 
 **Done (in this build)**
 
-*Files that got stuck*
-- Fixed: a file whose connection broke without a goodbye was offered again and ignored, and both devices waited for each other. Now the new offer ends the old attempt and only the missing pieces are sent.
-- Fixed: a phone that left another phone's hotspot didn't come home to the router, because Velox still held on to the old network.
-- Fixed: a file that went over mobile data instead of the link, a phone that talked to itself, two setups at once, an older pick that won over a newer one.
-- After a crash or an empty battery the next start closes what was left open and goes home first.
+*Files that never arrived or stood still*
+- Fixed: several files in one transfer, broken off twice, never arrived. Velox forgot which ones were finished.
+- Fixed: a file stuck on a dead connection for minutes. Nothing goes through for a few seconds? The connection is closed and the file goes on over whatever works.
+- Fixed: a file that waited for a router that wasn't there. Velox now tries every way, at once and every 10 seconds, and says on the card what it's doing.
+- Parts already received are never thrown away because of a broken link.
+- "Continue?" is only asked when it doesn't go on by itself.
+- Time and speed on the card count the whole way, breaks included.
 
-*Auto, in four steps*
-- 1. Start now, on the open link or the router. 2. The fastest route is known? Take it right away. Not known? Look for 5 seconds. 3. It costs nobody anything: do it. It costs somebody the internet: ask. 4. Anything goes wrong: back to the router, and the file goes on.
-- The question is a line on the file's card with [Always] [Only this file] [Stay on the router]. The file never waits for the answer.
-- A real file's speed counts more than a test's. A slow memory card doesn't count as a slow route any more, and the card says so.
-- Less than 15 % apart is "about the same": Velox takes the way that needs no tap and costs no internet.
+*The fast way, from the start*
+- Two phones and a big file: it runs over the router from the first second while Wi-Fi Direct is set up beside it. Then it changes over **without stopping**. If Wi-Fi Direct fails, nothing is lost.
+- Auto takes the fastest way that costs nobody the internet, right away. A faster one with a price is only a question on top.
+- With a PC on Wi-Fi the question comes within 5 seconds. "Stay on the router" counts until you leave the chat.
+- Once on Wi-Fi Direct a file stays there.
+- One failed try no longer blocks a route for a day: 10 minutes, and any success lifts it.
+- The phone that can be joined without a tap hosts first. Setting up a faster link never takes a phone off the router its file is using.
 
-*A fast link lives as long as its chat*
-- Leaving a chat on a fast link asks once: [Send another file] [Disconnect]. Then the link closes and both devices are back on the router. A file on its way is never cut.
-- Every visit starts on Auto. "Keep for this device" in the route menu keeps a route for good.
-- You picked the router and it's slow? One quiet line offers the faster way. Velox never moves you off your pick by itself, unless the router doesn't answer at all.
+*Joining and coming home*
+- The join message now fills the screen on **both** devices, and everything behind Android's own window goes out of focus too.
+- Velox doesn't take its request back any more while Android is already joining.
+- A phone that doesn't find home: the line is in the chat and over the speed test too, on both phones, and Android's small Wi-Fi window opens by itself.
+- Messages go over Bluetooth after 2 seconds instead of up to 25 when Wi-Fi is off.
+- When Android keeps Velox off the network in the background, Velox says that instead of blaming your router.
 
-*A new device asks first, once*
-- "… wants to connect" [Accept] [Not now] [Block], with the same six digits on both screens. Devices you already know aren't asked about.
-- Every device has its own key, so a copied name isn't enough. Wi-Fi passwords and everything over Bluetooth are locked.
-- "Forget this device" and "Block" take it back.
-
-*Tests*
-- About half as long. Tests take one round, and a second one only where it decides something.
-- Both ways of hosting are tried fairly, and "Skip" goes on to the next one.
+*Speed tests*
+- The PC's panel scrolls as a whole, is wider, and shows ticks, times and route colours like the phone's.
+- No "up" and "down" any more: the devices' names instead, on both.
+- Leaving the chat doesn't cut a test, and a file for a third device waits until it's over.
+- The PC's hotspot waits for 5 GHz instead of falling to 2.4 GHz right after Wi-Fi Direct.
 
 *The rest*
-- ⋮ in every chat: Logs, Clear preferences, Forget this device, Clear chat. Four log entries, with only the lines of these two devices.
-- Messages go over Bluetooth when there's no router, without any link. Long ones open and close with one tap.
-- On the PC: several lines in the message box, pasting files and pictures, the join message as on the phone, [Send it…] for logs.
-- A phone that joined by hand comes back to Velox by itself.
-- When the router lets two devices hear but not reach each other, Velox says so and goes round it.
-- An `.apk` opened from a chat goes on by itself after you allowed installing.
+- Fixed: "Update now" on Android 9 and 10.
+- Fixed: the ⋮ was missing on longer messages.
+- Fixed: the Folder button opened the wrong place. If your files app can't open folders, Velox says where the file is.
+- "Send to": the connected device stands first and is chosen already, and no question about the chat before it.
+- "Both logs: last hour" takes the place of "new since last time".
+- Battery: the Wi-Fi lock is only held for real work or an open link, not for being on screen, and the battery log counts right while the phone sleeps.
 
 *Thanks to the independent reviewer*, who specializes in asking what happens when the thing that should work doesn't.
 
 **Planned (next builds)**
+- **0.2.6, the new look:** the file list with pause, skip and order, sections per folder, new file and message icons.
+- **0.2.7:** sending to several devices, sending apps.
 - Encryption of the files themselves, iOS, and the Arabic screens (in the last build before the public release).
 - A file manager inside Velox, and Wi-Fi Direct between two PCs.
 
