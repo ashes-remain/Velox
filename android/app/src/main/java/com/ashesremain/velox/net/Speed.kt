@@ -430,7 +430,7 @@ object SpeedState {
     private val endedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** The other device's test ended (its result, or its test_end message). */
-    fun remoteEnded(p: Peer) { Routes.remoteDone(p, "its test ended"); endedAt[p.id] = now(); if (remote.value == p.id) remote.value = null }
+    fun remoteEnded(p: Peer) { Routes.remoteDone(p, "its test ended"); endedAt[p.id] = now(); if (remote.value == p.id) { remote.value = null; if (LiveTest.active && LiveTest.remoteMeasured) LiveTest.end() } }
 
     /** [late]: kept while the connection was down. Such a line is history: it never starts a test here (v0.2.3). */
     fun remoteLine(p: Peer, s: String, prefix: Boolean = true, late: Boolean = false, left: Int = 0) {
@@ -544,7 +544,7 @@ object SpeedState {
         if (running.value) return
         // Connected, and accepted on both sides (v0.2.5.1): then it starts, never before.
         if (!ready && (p.control == null || !Trust.isOpen(p))) {
-            peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
+            LiveTest.end(); peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
             thread(isDaemon = true) {
                 var said = ""
                 if (p.control == null && p.online) { line("Connecting to ${p.name}…", mirror = false); Core.awaitControl(p, 8_000) }

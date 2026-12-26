@@ -858,7 +858,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                 Text(
                     // Plain words: the route in use, and whether it's your pick or Auto's.
                     if (p.switching.isNotEmpty()) p.switching
-                    else if (stranger.isNotEmpty() && (p.online || p.btNearby)) "$stranger · asks when you start"
+                    else if (stranger.isNotEmpty() && (p.online || p.btNearby)) stranger
                     else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${Proto.routeLabel(p.route)} · Auto"

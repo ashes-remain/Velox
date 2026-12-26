@@ -1,4 +1,5 @@
-# Bugs found in v0.2.5 (notes only, nothing is built)
+# Bugs found in v0.2.5
+**Built in v0.2.5.1 (26 Dec):** 1, 2, 3, 4, 5 and 6. Still open: 7 (P30 Pro to Red Magic, to be measured).
 
 ## 1. After "Forget this device": no question, and only the router works (user, 26 Dec 11:07, 11:18, 11:19, 11:20: Red Magic with the S9 Ultra)
 **Seen:** the S9 forgotten on the Red Magic, no question on either, the router measured, "no answer" for Wi-Fi Direct and the hotspot. The same after Velox was started again (11:18) and after the APK was installed again.
