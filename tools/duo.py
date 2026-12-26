@@ -81,27 +81,17 @@ try:
             time.sleep(1)
         return -1
     def drop(d, on, ifc): d.su(f"iptables -{'I' if on else 'D'} INPUT -i {ifc} -p tcp -j DROP; iptables -{'I' if on else 'D'} OUTPUT -o {ifc} -p tcp -j DROP")
-    step("five files, one there already, cut three times")
-    N = ["f1.bin", "f2.bin", "f3.bin", "f4.bin", "f5.bin"]; Z = [30, 6, 25, 8, 35]
-    for x, z in zip(N, Z): make(a, x, z)
-    n = go(["f4.bin"]); say("first one:", a.waitlog(r"Sent 1 file.*", 90, n)); time.sleep(3)
-    n = go(N); say("at", until(20, 90), "%: force stop on a"); a.su(f"am force-stop {P}"); time.sleep(5); b.shot("f1"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(4); a.shot("f1b")
-    say("at", until(45, 150), "%: b's Wi-Fi off 10 s"); b.su("svc wifi disable"); time.sleep(10); a.shot("f2"); b.su("svc wifi enable")
-    say("at", until(70, 240), "%: b hears nothing for 20 s"); drop(b, 1, "wlan0"); time.sleep(20); a.shot("f3"); drop(b, 0, "wlan0"); t = time.time()
-    say("five:", a.waitlog(r"Sent 5 files.*", 240, n), "after", round(time.time() - t), "s"); time.sleep(3); a.shot("f4"); b.shot("f4"); same(N)
-    print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|send|sync|bt|home|route)\]", l))[:7000])
-    step("210 MB on Auto: both at once, the new link cut after the change-over"); make(a, "big.bin", 210); n = go(["big.bin"])
-    for q in range(60):
-        r = re.search(r"carries test.*without a stop.*", a.log()[n:])
-        if r: break
-        time.sleep(1)
-    say("changed over:", r and r.group(0)); time.sleep(15); a.shot("g1"); b.shot("g1"); say("cut the group"); 
-    for i in ("p2p-wlan0-0", "p2p-wlan0-1", "p2p-wlan0-2", "p2p-wlan0-3"): drop(b, 1, i)
-    drop(b, 1, "p2p+"); time.sleep(25); a.shot("g2")
-    for i in ("p2p-wlan0-0", "p2p-wlan0-1", "p2p-wlan0-2", "p2p-wlan0-3"): drop(b, 0, i)
-    drop(b, 0, "p2p+"); say("big:", a.waitlog(r"Sent 1 file.*", 400, n)); same(["big.bin"]); a.shot("g3"); b.shot("g3")
-    print("\n".join(l for l in a.log()[n:].split("\n") if not re.search(r"\[(battery)\]", l))[:9000])
-    step("a second big one: a fail must not block it"); make(a, "big2.bin", 205); n = go(["big2.bin"]); say("big2:", a.waitlog(r"Sent 1 file.*", 400, n)); same(["big2.bin"]); print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|auto|route|p2p|home)\]", l))[:5000])
+    def net49(on):
+        for d in (a, b): d.su(f"for c in INPUT OUTPUT; do iptables -{'I' if on else 'D'} $c -p tcp -s 192.168.49.0/24 -j DROP; iptables -{'I' if on else 'D'} $c -p tcp -d 192.168.49.0/24 -j DROP; done")
+    def big(name, when, back):
+        step(name + ": cut " + when); make(a, name, 210); n = go([name]); pat = r"carries test.*without a stop" if when == "after" else r"Wi-Fi Direct ready"
+        end = time.time() + 90
+        while time.time() < end and not re.search(pat, a.log()[n:]): time.sleep(0.4)
+        say("link:", bool(re.search(pat, a.log()[n:]))); net49(1); t = time.time(); time.sleep(12); a.shot(name + "1"); b.shot(name + "1"); time.sleep(back); net49(0)
+        say("sent:", a.waitlog(r"Sent 1 file.*", 420, n)); same([name]); a.shot(name + "2")
+        print("\n".join(l for l in a.log()[n:].split("\n") if re.search(r"\[(xfer|send|auto|mover|p2p|home|pace)\]", l))[:7000])
+    big("g_after.bin", "after", 20); big("g_before.bin", "before", 25)
+    print("---- b"); print("\n".join(l for l in b.log().split("\n") if re.search(r"\[(xfer|send|home)\]", l))[-3000:])
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
