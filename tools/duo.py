@@ -127,12 +127,14 @@ try:
         say(d.n, "FORGOT", other, "" if gap is None else f"(row tapped {gap} s later)")
     ROW = {}
     for d, o in ((a, "Beta"), (b, "Alpha")): home(d); ROW[d.n] = d.find(o)[1]
-    make(a, "f5.bin", 30); home(b); home(a)
-    step("7: a link that a made; b leaves the chat"); chat(b, "Alpha"); n = go(["f5.bin"]); b.tap("Accept", True, 3); say(a.waitlog(r"Sent 1 file.*", 60, n))
-    for who in ("b", "a"):
-        x, y, on = (b, a, "Alpha") if who == "b" else (a, b, "Beta"); n = len(a.log()); chat(b, "Alpha"); chat(a, "Beta"); a.tap("Auto", True) or a.tap("Router", True); a.shot(f"t7{who}menu"); a.tap("Wi-Fi Direct"); say("link:", a.waitlog(r"Route: Wi-Fi Direct.*|Couldn't set up.*", 90, n)); time.sleep(5); a.shot(f"t7{who}link"); b.shot(f"t7{who}link"); say("a:", texts(a)[:5]); say("b:", texts(b)[:5]); say("b's bar:", [t for t in texts(b) if "closes" in t])
-        nx = len(x.log()); ny = len(y.log()); x.su("input keyevent 4"); time.sleep(2.5); x.shot(f"t7{who}ask"); say(who, "ASKS:", [t for t in texts(x) if "Leave" in t or "Disconnect" in t or "closes" in t]); x.tap("Disconnect", True); time.sleep(12); a.shot(f"t7{who}after"); b.shot(f"t7{who}after"); tail(x, nx, 1200); tail(y, ny, 1200); say("header there:", texts(y)[:4]); say("groups:", a.su("ip -4 addr | grep 192.168.49") .strip(), "|", b.su("ip -4 addr | grep 192.168.49").strip())
-    step("8: every route to the end"); chat(a, "Beta"); a.tap("Speed test", True); n = len(a.log()); a.tap("Test", True, 2); say(a.waitlog(r"Done in.*", 420, n)); time.sleep(3); a.shot("t8"); say([t for t in texts(a) if "PICK" in t or "FASTEST" in t or "Auto takes" in t]); tail(a, n, 4500)
+    step("F1: forgotten on a, at once back in; a test from a, stopped"); forget3(a, "Beta", 0.1); time.sleep(5); a.shot("g1")
+    if not a.find("Speed test", True): chat(a, "Beta")
+    chat(b, "Alpha"); a.tap("Speed test", True); ask_test(a, "Beta", "g1"); time.sleep(12); b.shot("g1stopped"); say("b after the stop:", [t for t in texts(b) if "measuring" in t or "Running" in t or "Stop" in t])
+    step("F2: a tie on the screen"); a.su(f"am force-stop {P}"); f = f"/data/data/{P}/shared_prefs/velox.xml"; x = a.su(f"cat {f}"); bid = re.search(r'name="tr_([0-9a-f-]{36})"', x)[1]; t = int(time.time() * 1000)
+    js = json.dumps({"direct": {"ok": True, "score": 533.0, "at": t, "everOk": True, "lastOk": 533.0}, "hotspot": {"ok": True, "score": 541.0, "at": t, "everOk": True, "lastOk": 541.0}}).replace('"', "&quot;")
+    x = re.sub(r'\s*<string name="rs_[^<]*</string>', "", x).replace("</map>", f'<string name="rs_{bid}">{js}</string></map>'); open("shots/p.xml", "w").write(x); uid = a.su(f"stat -c %u /data/data/{P}").strip(); a.sh("push", "shots/p.xml", f); a.su(f"chown {uid}:{uid} {f}; restorecon {f}; am start -n {P}/.MainActivity"); os.remove("shots/p.xml"); time.sleep(14)
+    chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); a.shot("g2"); say([t for t in texts(a) if "PICK" in t or "FASTEST" in t or "Auto takes" in t])
+    step("F3: a file after all that"); make(a, "g3.bin", 20); n = go(["g3.bin"]); b.tap("Accept", True, 3); say(a.waitlog(r"Sent 1 file.*", 60, n)); same(["g3.bin"])
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
