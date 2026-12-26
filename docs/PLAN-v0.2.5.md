@@ -15,7 +15,10 @@
 **Fix (minimum):**
 - No connection and this phone (or the other) isn't on the router: no waiting for the router. Straight over Bluetooth to Wi-Fi Direct, the best host first.
 - As long as a file waits, it's tried again and again: at once, then every 10 s, with Bluetooth searching at full power. A signal up to 60 s old is good enough to try.
-- Every way in turn: Wi-Fi Direct with the other phone as host, this phone as host, the hotspot, and the router the moment it's back. Whatever comes first carries the file.
+- Every way in turn: Wi-Fi Direct with the other phone as host, this phone as host, the hotspot. The router only counts if it's back before one of them is up.
+- **Once on Wi-Fi Direct, it stays there until the end (user, 26 Dec 04:06).** 5 s for the router at most, then Wi-Fi Direct, and no way back to the router in the middle of the file, nor between files waiting in the same queue: going back would only start "too slow → Wi-Fi Direct" again. While bytes flow, nobody looks for the router (a search takes the radio away from the file). Already known that there's no router: not even the 5 s.
+- The one exception is the file itself: if Wi-Fi Direct breaks and can't be brought back, any way that works takes over, the router included.
+- Home afterwards: when the queue is empty and the chat is left, as today.
 - The card says what's being tried ("Router gone · connecting over Wi-Fi Direct…"), every step is a line in the log.
 
 **Bigger picture: a watchman for every file.** No file may stand still for more than 10 s without the next step being started and logged, whatever the reason. It looks only at one thing (do bytes flow?), so it also catches the causes nobody has thought of yet.
