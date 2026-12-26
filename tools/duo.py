@@ -127,22 +127,12 @@ try:
         say(d.n, "FORGOT", other, "" if gap is None else f"(row tapped {gap} s later)")
     ROW = {}
     for d, o in ((a, "Beta"), (b, "Alpha")): home(d); ROW[d.n] = d.find(o)[1]
-    step("1: forgotten on a only; what both say; a test from a"); forget3(a, "Beta"); time.sleep(6); a.shot("f1"); home(b); b.shot("f1"); say("rows:", [t for t in texts(a) if "ccept" in t], [t for t in texts(b) if "ccept" in t]); chat(a, "Beta"); a.shot("f1chat"); a.tap("Speed test", True); ask_test(a, "Beta", "t1")
-    step("2: forgotten on a, back in the chat at once; a test from a"); forget3(a, "Beta", 0.1); time.sleep(5); a.shot("f2"); say("a:", texts(a)[:4])
-    if not a.find("Speed test", True): chat(a, "Beta")
-    a.tap("Speed test", True); ask_test(a, "Beta", "t2")
-    step("3: forgotten on a, then the FORGOTTEN one (b) starts a test"); forget3(a, "Beta"); time.sleep(5); chat(b, "Alpha"); b.tap("Speed test", True); ask_test(b, "Alpha", "t3")
-    step("4: b is away while a forgets it; b comes back; a test from a"); b.su(f"am force-stop {P}"); time.sleep(9); forget3(a, "Beta"); time.sleep(2); b.su(f"am start -n {P}/.MainActivity"); time.sleep(14); say("b's row:", [t for t in texts(b) if "ccept" in t]); chat(a, "Beta"); a.tap("Speed test", True); ask_test(a, "Beta", "t4")
-    step("5: forgotten on a, Velox started again on a, then a file from a"); forget3(a, "Beta"); time.sleep(4); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(16); make(a, "f5.bin", 30); n = go(["f5.bin"]); time.sleep(8); b.shot("t5"); say("QUESTION on b:", b.tap("Accept", True, 2)); say(a.waitlog(r"Sent 1 file.*", 60, n)); same(["f5.bin"])
-    step("6: both forget each other; Not now; then again within ten minutes"); forget3(a, "Beta"); time.sleep(2); home(b); 
-    try: forget3(b, "Alpha")
-    except Exception as e: say("b had nothing to forget:", repr(e)[:80]); b.su("input keyevent 4")
-    time.sleep(6); chat(a, "Beta"); a.tap("Speed test", True); ask_test(a, "Beta", "t6", "Not now"); ask_test(a, "Beta", "t6b")
-    step("7: a link that a made; b leaves the chat"); chat(b, "Alpha"); 
-    if b.find("Accept", True): b.tap("Accept", True)
-    n = go(["f5.bin"]); time.sleep(5); b.tap("Accept", True, 1); chat(a, "Beta"); a.tap("Auto", True) ; a.shot("t7menu"); a.tap("Wi-Fi Direct"); say(a.waitlog(r"Route: Wi-Fi Direct.*|Couldn't set up.*", 60, n)); time.sleep(4); b.shot("t7"); say("b:", [t for t in texts(b) if "closes" in t or "Direct" in t][:4]); nb = len(b.log())
-    b.su("input keyevent 4"); time.sleep(2); b.shot("t7ask"); say("b asks:", [t for t in texts(b) if "Leave" in t or "Disconnect" in t]); b.tap("Disconnect", True); time.sleep(10); a.shot("t7after"); b.shot("t7after"); tail(b, nb, 1200); say("a's header:", texts(a)[:4])
-    step("8: a whole test to the end, for the result"); chat(a, "Beta"); a.tap("Speed test", True); n = len(a.log()); a.tap("Router", True); a.tap("Test", True, 2); b.tap("Accept", True, 2); say(a.waitlog(r"Done in.*", 90, n)); a.shot("t8"); tail(a, n, 1500)
+    make(a, "f5.bin", 30); home(b); home(a)
+    step("7: a link that a made; b leaves the chat"); chat(b, "Alpha"); n = go(["f5.bin"]); b.tap("Accept", True, 3); say(a.waitlog(r"Sent 1 file.*", 60, n))
+    for who in ("b", "a"):
+        x, y, on = (b, a, "Alpha") if who == "b" else (a, b, "Beta"); n = len(a.log()); chat(b, "Alpha"); chat(a, "Beta"); a.tap("Auto", True) or a.tap("Router", True); a.shot(f"t7{who}menu"); a.tap("Wi-Fi Direct"); say("link:", a.waitlog(r"Route: Wi-Fi Direct.*|Couldn't set up.*", 90, n)); time.sleep(5); a.shot(f"t7{who}link"); b.shot(f"t7{who}link"); say("a:", texts(a)[:5]); say("b:", texts(b)[:5]); say("b's bar:", [t for t in texts(b) if "closes" in t])
+        nx = len(x.log()); ny = len(y.log()); x.su("input keyevent 4"); time.sleep(2.5); x.shot(f"t7{who}ask"); say(who, "ASKS:", [t for t in texts(x) if "Leave" in t or "Disconnect" in t or "closes" in t]); x.tap("Disconnect", True); time.sleep(12); a.shot(f"t7{who}after"); b.shot(f"t7{who}after"); tail(x, nx, 1200); tail(y, ny, 1200); say("header there:", texts(y)[:4]); say("groups:", a.su("ip -4 addr | grep 192.168.49") .strip(), "|", b.su("ip -4 addr | grep 192.168.49").strip())
+    step("8: every route to the end"); chat(a, "Beta"); a.tap("Speed test", True); n = len(a.log()); a.tap("Test", True, 2); say(a.waitlog(r"Done in.*", 420, n)); time.sleep(3); a.shot("t8"); say([t for t in texts(a) if "PICK" in t or "FASTEST" in t or "Auto takes" in t]); tail(a, n, 4500)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
