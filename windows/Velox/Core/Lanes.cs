@@ -162,9 +162,18 @@ public sealed class Attempt
     /// <summary>Nothing goes through for 5 s: the link is closed, never waited for (before v0.2.5 a dead one held a file for minutes).</summary>
     void Watch()
     {
+        long conf = Interlocked.Read(ref Ev.Confirmed), confAt = Proto.NowMs();
         while (!_ended && !Over)
         {
             Thread.Sleep(500);
+            // The end of a file: all of it is in Windows' own buffer, nothing writes any more, and a dead link would go unnoticed.
+            // What counts then is what the other device says it has (seen in the run-through: 43 s of nothing).
+            long c0 = Interlocked.Read(ref Ev.Confirmed); if (c0 != conf || Ev.Paused || Volatile.Read(ref _asking) > 0) { conf = c0; confAt = Proto.NowMs(); }
+            var live = List.Where(x => !x.Dead && Volatile.Read(ref x.Running) > 0).ToList();
+            if (live.Count > 0 && _chunks.IsEmpty && live.All(x => Volatile.Read(ref x.Writing) == 0 && Proto.NowMs() - Interlocked.Read(ref x.At) > 8_000) && Proto.NowMs() - confAt > 8_000 && !Delivered)
+            {
+                foreach (var x in live) Lost(x, $"the last pieces didn't arrive for {(Proto.NowMs() - confAt) / 1000} s"); confAt = Proto.NowMs(); continue;
+            }
             foreach (var l in List)
             {
                 if (l.Dead || Volatile.Read(ref l.Running) == 0) continue;
@@ -172,7 +181,8 @@ public sealed class Attempt
                 if (Volatile.Read(ref l.Writing) > 0 && quiet > 5_000)
                 {
                     // A slow disk over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
-                    if (!Ev.Paused && quiet < 20_000 && Sender.Answers(l.Ip)) continue;
+                    // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)
+                    if (!Ev.Paused && l.Proven && quiet < 20_000 && Sender.Answers(l.Ip)) continue;
                     if (Volatile.Read(ref l.Writing) > 0 && Proto.NowMs() - Interlocked.Read(ref l.At) > 5_000) Lost(l, $"nothing got through for {(Proto.NowMs() - Interlocked.Read(ref l.At)) / 1000} s");
                 }
                 else if (!l.Proven && (Proto.NowMs() - l.BornAt > 6_000 && quiet > 3_000 || Proto.NowMs() - l.BornAt > 45_000)) Lost(l, $"no data on it after {(Proto.NowMs() - l.BornAt) / 1000} s");
@@ -254,7 +264,7 @@ public sealed class Attempt
             Word(Proto.EndIndex);
             // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when other
             // links go on without this one: then what's missing has to be asked for.
-            if (!Goodbye(c, l, 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
+            if (!Goodbye(c, l, l.Drain ? 10_000 : 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
         }
         finally { if (!idle) Interlocked.Decrement(ref l.Active); l.Conns.TryRemove(c, out _); c.Dispose(); }
     }

@@ -161,14 +161,23 @@ class Attempt(
 
     /** Nothing goes through for 5 s: the link is closed, never waited for (v0.2.5; before, a dead one held a file for minutes). */
     private fun watch() {
+        var conf = ev.confirmed.get(); var confAt = now()
         while (!ended && !over) {
             Thread.sleep(500)
+            // The end of a file: all of it is in Android's own buffer, nothing writes any more, and a dead link would go unnoticed.
+            // What counts then is what the other device says it has (seen on the PC's run-through: 43 s of nothing).
+            val c = ev.confirmed.get(); if (c != conf || ev.paused || asking.get() > 0) { conf = c; confAt = now() }
+            val live = list.filter { !it.dead && it.running.get() > 0 }
+            if (live.isNotEmpty() && chunks.isEmpty() && live.all { it.writing.get() == 0 && now() - it.at > 8_000 } && now() - confAt > 8_000 && !delivered()) {
+                for (l in live) lost(l, "the last pieces didn't arrive for ${(now() - confAt) / 1000} s"); confAt = now(); continue
+            }
             for (l in list) {
                 if (l.dead || l.running.get() == 0) continue
                 val quiet = now() - l.at
                 if (l.writing.get() > 0 && quiet > 5_000) {
                     // A slow storage over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
-                    if (!ev.paused && quiet < 20_000 && Speed.probe(l.ip, l.factory) == null) continue
+                    // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)
+                    if (!ev.paused && l.proven && quiet < 20_000 && Speed.probe(l.ip, l.factory) == null) continue
                     if (l.writing.get() > 0 && now() - l.at > 5_000) lost(l, "nothing got through for ${(now() - l.at) / 1000} s")
                 } else if (!l.proven && (now() - l.bornAt > 6_000 && quiet > 3_000 || now() - l.bornAt > 45_000)) lost(l, "no data on it after ${(now() - l.bornAt) / 1000} s")
             }
@@ -245,7 +254,7 @@ class Attempt(
             word(Proto.END_INDEX); c.socket.shutdownOutput()
             // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when
             // other links go on without this one: then what's missing has to be asked for.
-            if (!goodbye(c, l, 30_000) && l.drain && !delivered()) throw java.io.IOException("no goodbye at the end")
+            if (!goodbye(c, l, if (l.drain) 10_000 else 30_000) && l.drain && !delivered()) throw java.io.IOException("no goodbye at the end")
         } finally { if (!idle) l.busy.decrementAndGet(); l.conns -= c; c.close() }
     }
 
