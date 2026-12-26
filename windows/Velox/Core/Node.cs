@@ -355,7 +355,7 @@ public static class Node
             try
             {
                 var l = new TcpListener(IPAddress.Any, Proto.Port);
-                l.ExclusiveAddressUse = true;
+                l.ExclusiveAddressUse = false;
                 if (!Proto.AutoBuffers) l.Server.ReceiveBufferSize = Proto.SockBuf;
                 l.Start(64);
                 if (PortBusy) Say("Port is free again; Velox is listening.");

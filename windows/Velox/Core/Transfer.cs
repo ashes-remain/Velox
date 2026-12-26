@@ -574,6 +574,8 @@ public static class Sender
             var ip = p.Ip ?? throw new IOException($"No address for {p.Name}");
             var a = new Attempt(p, job, chunk, tryNo, chunks, remaining, doneT.Task);
             Attempts[xfer] = a;
+            var vl = Path.Combine(Path.GetTempPath(), "vlx_lane.txt");
+            if (File.Exists(vl)) Node.Bg(() => { Thread.Sleep(2500); Dbg.Log("hook", "lane: '" + a.Add("direct", File.ReadAllText(vl).Trim()) + "'"); }, "hook");
             try { a.Run(new Lane(0, ev.Route, ip, streams)); } finally { Attempts.TryRemove(new KeyValuePair<string, Attempt>(xfer, a)); }
             if (ev.Cancelled) { Resume.DeleteOut(xfer); return; }
             // Everything sent: the receiver's word that it's there. No word means it's asked for again, never waited out.

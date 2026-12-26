@@ -1,7 +1,7 @@
 name: Smoke
 on:
   push:
-    branches: ['test/look']
+    branches: ['test/cutwin']
 permissions:
   contents: write
 jobs:
@@ -13,10 +13,10 @@ jobs:
         with: { dotnet-version: '8.0.x' }
       - run: dotnet publish windows/Velox/Velox.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
       - run: pip install pillow uiautomation cryptography
-      - run: python tools/smoke_win.py > shots_win.txt 2>&1; Get-Content shots_win.txt; Move-Item shots_win.txt shots/win_out.txt
-        timeout-minutes: 12
+      - run: python tools/cuts_win.py > shots_win.txt 2>&1; Get-Content shots_win.txt; Move-Item shots_win.txt shots/win_out.txt
+        timeout-minutes: 18
       - if: always()
         shell: bash
         run: |
           git config user.name smoke; git config user.email smoke@local
-          git checkout --orphan shots-win; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-win
+          git checkout --orphan shots-cutwin; git reset -q; git add -f shots; git commit -qm shots; git push -f origin shots-cutwin
