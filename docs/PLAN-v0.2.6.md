@@ -64,8 +64,8 @@ This is what he meant with "drag" at 05:46; the reordering (section 3) stays too
 
 ## 5. App icon from the fire V (user, 26 Dec 21:53: "you can make the icon based on that photo as well")
 - His two original pictures (made with Muse) are now in the repo: `docs/art/fire-v/`.
-- Drafts, 1024 px, the loose sparks taken out: `icon-draft-A` (whole emblem on pure black), `B` (closer, arrow tips cut in a round icon), `C` (as A, with a dark red glow behind it).
-- **Open: his pick.** Nothing is in the app yet.
+- Drafts, 1024 px, the loose sparks taken out: `icon-A-picked` (whole emblem on pure black), `icon-draft-B` (closer, arrow tips cut in a round icon), `icon-draft-C` (as A, with a dark red glow behind it).
+- **PICKED (user, 26 Dec 21:56): A,** "since it matches the whole theme". Built in 0.2.6, the full way (next line), not before. B and C are history.
 - To build with it: an adaptive icon for Android (today there is only the plain square one, no `mipmap-anydpi`), so round and rounded launchers cut it properly; `velox.ico` for Windows from the same picture. The small sign in the notifications is not part of this.
 
 ---
