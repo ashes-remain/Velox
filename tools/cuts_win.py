@@ -1,6 +1,7 @@
 """The PC receives and sends five files, cut again and again; every byte is compared at the end."""
 import hashlib, json, os, random, socket, struct, subprocess, sys, threading, time, uuid, zlib
 sys.path.insert(0, os.path.dirname(__file__))
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 import keys
 from fakepeer import frame, rd, readf
 exe = os.path.abspath("out/Velox.exe"); appdata = os.path.join(os.environ["APPDATA"], "Velox"); os.makedirs(appdata, exist_ok=True); os.makedirs("shots", exist_ok=True)
@@ -12,7 +13,7 @@ C = 1 << 20
 class Phone:
     """Version 0.2.5: listens on 127.0.0.2 (and .3 for the second link), calls the PC on 127.0.0.1."""
     def __init__(s):
-        s.key = keys.new(); s.id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "Fake")); s.box = {}; s.cv = threading.Condition(); s.x = {}; s.ctl = None; s.mode = {}; s.conns = {}; s.rate = 30e6; s.got = 0; s.log = []
+        s.key = keys.new(); s.id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "Fake")); s.box = {}; s.cv = threading.Condition(); s.x = {}; s.ctl = None; s.mode = {}; s.conns = {}; s.rate = 7e6; s.got = 0; s.log = []
         for ip in ("127.0.0.2", "127.0.0.3"):
             l = socket.socket(); l.bind((ip, 47701)); l.listen(64); threading.Thread(target=s.accept, args=(l, ip), daemon=True).start()
     def dial(s):
@@ -60,7 +61,7 @@ class Phone:
             x = s.x.setdefault(j["xfer"], {"files": [bytearray(f.get("size", 0)) for f in j["files"]], "names": [f["path"] for f in j["files"]], "got": set(), "offers": 0, "chunk": j["chunk"]}); x["offers"] += 1; x["try"] = j.get("try"); h = {}
             x["bytes"] = sum(min(x["chunk"], len(x["files"][i]) - o) for i, o in x["got"]); x["total"] = sum(map(len, x["files"])); s.last = x
             for i, o in x["got"]: h.setdefault(str(i), []).append(o // x["chunk"])
-            say(f"  offer {x['offers']}: {len(x['files'])} files, here already {x['bytes'] >> 20} of {x['total'] >> 20} MB"); s.send({"t": "accept", "xfer": j["xfer"], "skip": [], "have": h})
+            say(f"  offer {x['offers']}: {len(x['files'])} files, here already {x['bytes'] >> 20} of {x['total'] >> 20} MB"); s.mode = {k: v for k, v in s.mode.items() if v != "stall"}; s.send({"t": "accept", "xfer": j["xfer"], "skip": [], "have": h})
         with s.cv: s.box[t + ":" + str(j.get("xfer", ""))] = j; s.cv.notify_all()
     def wait(s, k, sec):
         end = time.time() + sec
@@ -130,7 +131,7 @@ def press(t, sec=8):
                 if c.Name == t and c.ControlTypeName in ("ButtonControl", "TextControl") and not (w.Name == "Velox" and c.ControlTypeName == "ButtonControl" and t == "Send"): c.Click(simulateMove=False); return True
         time.sleep(0.5)
     return False
-def log(): return "".join(open(os.path.join(r, f), encoding="utf-8", errors="replace").read() for r, _, fs in os.walk(appdata) for f in fs if f.startswith("vlx-"))
+def log(): return "".join(open(os.path.join(r, f), encoding="utf-8", errors="replace").read() for base in (appdata, os.path.join(os.environ["LOCALAPPDATA"], "Velox")) for r, _, fs in os.walk(base) for f in fs if f.startswith("vlx-"))
 try:
     ph.dial(); time.sleep(3); ph.send({"t": "knock", "what": "a file"}); time.sleep(2); say("accept:", press("Accept")); time.sleep(2)
     rnd = random.Random(5); mt = 1766000000000
@@ -165,7 +166,7 @@ try:
         t = time.time()
         while not ph.last.get("done") and time.time() - t < sec: time.sleep(0.2)
         x = ph.last; ok = x.get("done") and all(bytes(b) == G[n] for n, b in zip(x["names"], x["files"])); check(bool(ok), f"{tag}: every byte the same; offers {x['offers']}, pieces twice {x.get('dup', 0)}, {time.time() - t:.0f} s after the last cut"); time.sleep(4); shot(f"3_{tag}")
-    say("-- cut three times: data only, all connections, a link that goes dead"); ph.mode = {}; give("cuts"); upto(25); ph.cut(); upto(60); ph.cut(control=True); time.sleep(1.5); ph.dial(); upto(90); ph.mode = {"127.0.0.2": "stall"}; time.sleep(3); t = time.time()
+    say("-- cut three times: data only, all connections, a link that goes dead"); ph.mode = {}; give("cuts"); upto(25); ph.cut(); upto(60); ph.cut(control=True); time.sleep(1.5); ph.dial(); upto(90); ph.mode = {"127.0.0.2": "stall"}; t = time.time()
     n0 = ph.last["offers"]
     while ph.last["offers"] == n0 and time.time() - t < 60: time.sleep(0.2)
     say(f"  dead link noticed after {time.time() - t:.0f} s"); check(ph.last["offers"] > n0, "a dead link is given up"); ph.mode = {}; fin("cuts")
@@ -177,4 +178,4 @@ try:
     ph.cut(("127.0.0.3",)); fin("dies"); say("  offers", ph.last["offers"])
 except Exception:
     import traceback; traceback.print_exc(); BAD.append("the test itself"); shot("9_error")
-l = log(); print("\n".join(x for x in l.split("\n") if any(k in x for k in ("[xfer]", "[send", "[hook]", "[crash", "rror")))[-12000:]); print("BAD:", BAD); os._exit(0)
+l = log(); print("\n".join(x for x in l.split("\n") if "progress" not in x and any(k in x for k in ("[xfer]", "[send", "[hook]", "[crash", "rror", "[net]", "[home]", "[trust]")))[-12000:]); print("BAD:", BAD); os._exit(0)
