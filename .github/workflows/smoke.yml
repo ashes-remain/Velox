@@ -13,8 +13,8 @@ jobs:
         with: { dotnet-version: '8.0.x' }
       - run: dotnet publish windows/Velox/Velox.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out
       - run: pip install pillow uiautomation cryptography
-      - run: python tools/smoke_win.py > shots_win.txt 2>&1; Get-Content shots_win.txt; Move-Item shots_win.txt shots/win_out.txt
-        timeout-minutes: 12
+      - run: python tools/panel_win.py > shots_win.txt 2>&1; Get-Content shots_win.txt; Move-Item shots_win.txt shots/win_out.txt
+        timeout-minutes: 14
       - if: always()
         shell: bash
         run: |
