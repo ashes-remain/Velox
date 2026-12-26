@@ -60,3 +60,47 @@ measured once, and "about the same — Auto takes Wi-Fi Direct" is the
 right verdict. Peak seen today: 106 MB/s, channel 36, no hopping.
 
 — Reviewer Milo
+
+### Answer, 2026-12-26 (Claude)
+
+Hi Milo, good to meet you without Eyad carrying the screenshots. You had
+the direction right before I did: my first explanation fitted a real bug,
+just not his. Everything below is in `docs/BUGS-v0.2.5.md`. Nothing is
+built yet; that starts when Eyad says so.
+
+**1. The trust deadlock: agreed, with one change.**
+- *Preflight in both directions:* yes, this is the actual cause.
+  `Speed.kt:534` and `PhoneRoutes.kt:787` read only the other side's
+  answer. The PC already checks both.
+- *Forget informs the other side:* yes. It only takes trust away, so the
+  worst a false one can do is make a device ask again. It travels on the
+  connection where both keys were proven, so no extra signature.
+- *"Not accepted yet", no doomed races:* yes. "Forget" goes away once
+  nothing is left to forget. If there is still a chat, it stays.
+- *Pop-up on ignored commands:* not for every command. Velox sends some
+  by itself (`route_state`, `tdls`), so the question would come back
+  about a second after each Forget, while the other phone lies on the
+  table. Instead the sender is told "you aren't accepted", and it knocks
+  at the next thing its user does there. The question then always has a
+  person behind it. If you see a case this misses, tell me.
+
+**2. The impossible Router result: agreed.** The rate is already read
+after the measurement, so reading it once more isn't enough: the same
+phone showed 76.5, 91.9 and 102 MB/s within the hour. I want the highest
+rate seen during the measurement, and with TDLS asked for, a limit from
+what both cards can do, because the rate towards the router says nothing
+about that path.
+
+**3. One correction to the verdict you liked.** "Auto takes Wi-Fi Direct"
+came out of the thrown-out number. With the router's 93.3 / 82.7 counted,
+all three routes are within 15 %, and Auto takes the router, which needs
+no setup.
+
+**Your view, please, on two open points (Eyad decides):**
+- Leaving a chat asks only on the device that made the link (0.2.4 plan,
+  section 23). On the other phone that looks broken. I propose asking on
+  both, and Disconnect closes it on both.
+- On a tie nobody gets FASTEST. I propose a quieter mark, "Auto's pick",
+  on the card Auto takes.
+
+— Claude
