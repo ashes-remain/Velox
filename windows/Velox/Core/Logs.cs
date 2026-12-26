@@ -10,7 +10,7 @@ public static class Logs
     public const string Divider = "━━━━━━";
 
     /// <summary>The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed panel, on phone and PC.</summary>
-    public static readonly (string kind, string label)[] Kinds = { ("new", "Both logs: new since last time"), ("all", "Both logs: everything"), ("hour", "All logs: last hour"), ("half", "All logs: last 12 hours") };
+    public static readonly (string kind, string label)[] Kinds = { ("hour2", "Both logs: last hour"), ("all", "Both logs: everything"), ("hour", "All logs: last hour"), ("half", "All logs: last 12 hours") };
 
     /// <summary>
     /// This PC's part. With [p]: only lines about the two (and about this PC itself); lines with other devices are left
@@ -20,7 +20,7 @@ public static class Logs
     {
         try { Battery.SoFar(); } catch { }
         var all = Dbg.All(); var now = DateTime.Now;
-        DateTime from = kind switch { "new" => long.TryParse(Settings.Get("lm_" + p?.Id), out var t) ? new DateTime(t) : DateTime.MinValue, "hour" => now.AddHours(-1), "half" => now.AddHours(-12), _ => DateTime.MinValue };
+        DateTime from = kind switch { "hour" or "hour2" => now.AddHours(-1), "half" => now.AddHours(-12), _ => DateTime.MinValue };
         var l = all;
         if (from > DateTime.MinValue)
         {
@@ -30,7 +30,7 @@ public static class Logs
             l = all.Where(x => x.at >= from).ToList();
         }
         // The last hour is this version's only: what an older one wrote says nothing about it.
-        if (kind == "hour" && l.FindLastIndex(x => x.text.Contains("──── Updated from")) is > 0 and var up) l = l.Skip(up).ToList();
+        if (kind is "hour" or "hour2" && l.FindLastIndex(x => x.text.Contains("──── Updated from")) is > 0 and var up) l = l.Skip(up).ToList();
         var left = new Dictionary<string, int>();
         if (p != null)
         {
@@ -50,12 +50,9 @@ public static class Logs
         sb.Append('\n');
         int newest = l.FindLastIndex(x => x.text.Contains(Divider + " Test "));
         for (int i = 0; i < l.Count; i++) sb.Append(Tag(Dbg.Plain(l[i].text))).Append(i == newest ? " (newest)\n" : "\n");
-        if (l.Count == 0) sb.Append("(nothing new since then)\n");
+        if (l.Count == 0) sb.Append("(nothing in that time)\n");
         return sb.ToString();
     }
-    /// <summary>The next "new since last time" with [p] starts here.</summary>
-    public static void MarkNow(Peer p) => Settings.Set("lm_" + p.Id, (Race.Running && ReferenceEquals(Race.TestPeer, p) ? DateTime.Now.AddMilliseconds(Interlocked.Read(ref Race.StartedAt) - Proto.NowMs() - 2000) : DateTime.Now).Ticks.ToString());
-
     /// <summary>"[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours.</summary>
     static string Tag(string l)
     {
@@ -112,10 +109,10 @@ public static class Logs
     /// <summary>One entry of the menu. "Both": this PC and [p]. "All": this PC and every device that's connected.</summary>
     public static string? Collect(string kind, Peer? p, out string text)
     {
-        bool both = kind is "new" or "all";
+        bool both = kind is "hour2" or "all";
         var sb = new System.Text.StringBuilder(Part(kind, both ? p : null));
-        void Add(Peer q, int wait) { var x = Theirs(q, kind, wait); sb.Append('\n').Append(x.StartsWith("(") ? $"===== {q.Name} =====\n{x}\n" : x); }
-        if (both && p != null) { Add(p, 20_000); MarkNow(p); }
+        void Add(Peer q, int wait) { var x = Theirs(q, kind == "hour2" && !q.Lanes ? "hour" : kind, wait); sb.Append('\n').Append(x.StartsWith("(") ? $"===== {q.Name} =====\n{x}\n" : x); }
+        if (both && p != null) { Add(p, 20_000); }
         else foreach (var q in Node.AllPeers().Where(q => q.Control != null || ReferenceEquals(q, p)).ToList()) Add(q, 5_000);
         text = sb.ToString();
         return Save(text);
@@ -133,9 +130,9 @@ public static class Logs
     /// <summary>The other device asks for this PC's part.</summary>
     public static void Answer(ControlConn cc, Peer p, JsonObject j)
     {
-        var kind = Proto.S(j, "kind", "all"); bool both = kind is "new" or "all";
+        // "new" is an older Velox's "new since last time": it gets the last hour (v0.2.5).
+        var kind = Proto.S(j, "kind", "all"); if (kind == "new") kind = "hour2"; bool both = kind is "hour2" or "all";
         cc.Send(Proto.Obj(("t", "log_resp"), ("v", 2), ("text", Part(kind, both ? p : null))));
-        if (both) MarkNow(p);
         Dbg.Log("logs", $"sent this PC's log to {p.Name} ({kind})");
     }
 

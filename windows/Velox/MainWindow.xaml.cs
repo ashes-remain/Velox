@@ -14,7 +14,7 @@ namespace Velox;
 public partial class MainWindow : Window
 {
     Peer? _peer;
-    readonly ObservableCollection<string> _speed = new();
+    readonly ObservableCollection<SpeedLine> _speed = new();
     bool _testing;
 
     public MainWindow()
@@ -42,11 +42,11 @@ public partial class MainWindow : Window
         PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
         ShowOld(); Race.LogSecondWifi();
-        SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
+        SendMenu.Listen(paths => Ui.Run(() => { try { new SendToWindow(paths, p => { BringUp(); OpenFor(p); }).Show(); } catch (Exception x) { Dbg.Log("send-menu", x.ToString()); } }));
         Trust.Asked += q => Ui.Run(() => VAsk.TrustAsk(this, q));
         Mover.WantTest += p => Ui.Run(() => { if (ReferenceEquals(_peer, p) && !_testing) StartTest(p, "all"); else Task.Run(() => Race.Run(p)); });
         VersionTag.Text = $"{Proto.Version} beta";
-        SpeedLines.ItemsSource = _speed;
+        SpeedLines.ItemsSource = _speed; SizeChanged += (_, _) => FitSpeed(); FitSpeed();
         Node.Log += s => Ui.Run(() => AddSpeedLine(s));
         FastMetric.Changed += () => Ui.Run(RefreshBars);
         Race.Finished += r => Ui.Run(() =>
@@ -54,9 +54,9 @@ public partial class MainWindow : Window
             LiveTest.End(); _showDetails = false;
             ShowRace(r); RefreshBars();
             // The results stay in that device's chat, with the whole log behind a click.
-            if (Race.LastPeer is { } lp) { var card = ResultItem.From(r, _speed.ToList(), lp); Auto.Learn(lp, card.Data); lp.Add(card); }
+            if (Race.LastPeer is { } lp) { var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), lp); Auto.Learn(lp, card.Data); lp.Add(card); }
         });
-        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); var card = ResultItem.From(r, _speed.ToList(), p, there: true); Auto.Learn(p, card.Data); p.Add(card); });
+        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), p, there: true); Auto.Learn(p, card.Data); p.Add(card); });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -113,7 +113,7 @@ public partial class MainWindow : Window
         timer.Start();
     }
 
-    readonly List<string> _older = new();
+    readonly List<SpeedLine> _older = new();
     void OnShowPrevLogs(object sender, RoutedEventArgs e)
     {
         for (int i = _older.Count - 1; i >= 0; i--) _speed.Insert(0, _older[i]);
@@ -131,9 +131,9 @@ public partial class MainWindow : Window
             while (_older.Count > 400) _older.RemoveAt(0);
             ShowPrevLogs.Content = $"Show previous logs ({_older.Count} lines)"; ShowPrevLogs.Visibility = Visibility.Visible;
         }
-        _speed.Add(c);
+        _speed.Add(new SpeedLine(c));
         while (_speed.Count > 200) _speed.RemoveAt(0);
-        LogScroll.ScrollToEnd();
+        if (_follow && LogBox.Visibility == Visibility.Visible) Dispatcher.BeginInvoke(() => { if (_follow) PanelScroll.ScrollToEnd(); }, DispatcherPriority.Background);
         // Outside a test, the latest line shows under the panel (the full log is folded away).
         bool inTest = _testing || LiveTest.Active;
         if (!inTest && c.Length > 0) { StatusText.Text = c; StatusText.Visibility = Visibility.Visible; }
@@ -149,7 +149,12 @@ public partial class MainWindow : Window
         public string Value { get; init; } = ""; public double Percent { get; init; }
         public System.Windows.Media.Brush Brush { get; init; } = null!;
         public string Full => $"{FromName} → {ToName}";
+        /// <summary>Names and speed fit on one line.</summary>
+        public bool OneLine => FromName.Length + ToName.Length <= 21; public bool TwoLines => !OneLine;
     }
+
+    /// <summary>One step under a route, with its mark.</summary>
+    public sealed record Step(string Text, bool Done, bool Bad, bool Now, System.Windows.Media.Brush Brush);
 
     public sealed class RouteBar
     {
@@ -166,7 +171,7 @@ public partial class MainWindow : Window
         public List<DirRow> Dirs { get; init; } = new();
         public string Why { get; init; } = "";
         public bool HasWhy => Why.Length > 0;
-        public List<string> Lines { get; init; } = new();
+        public List<Step> Lines { get; init; } = new();
         public bool ShowLines { get; init; }
     }
 
@@ -182,11 +187,26 @@ public partial class MainWindow : Window
     void OnToggleDetails(object sender, System.Windows.Input.MouseButtonEventArgs e) { _showDetails = !_showDetails; RefreshBars(); }
     void OnToggleFullLog(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        bool open = LogScroll.Visibility != Visibility.Visible;
-        LogScroll.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        bool open = LogBox.Visibility != Visibility.Visible;
+        LogBox.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         FullLogToggle.Text = open ? "Hide the full log ▴" : "Show the full log ▾";
-        if (open) LogScroll.ScrollToEnd();
+        _follow = open;
+        if (open) Dispatcher.BeginInvoke(() => PanelScroll.ScrollToEnd(), DispatcherPriority.Background);
+        LatestBtn.Visibility = Visibility.Collapsed;
     }
+
+    // The open log follows its newest line until you scroll up; "Latest" brings it back (v0.2.5, as on the phone).
+    bool _follow;
+    void OnPanelScroll(object sender, ScrollChangedEventArgs e)
+    {
+        bool log = LogBox.Visibility == Visibility.Visible, end = PanelScroll.VerticalOffset >= PanelScroll.ScrollableHeight - 4;
+        if (end) _follow = log; else if (e.VerticalChange < 0 && e.ExtentHeightChange == 0) _follow = false;
+        LatestBtn.Visibility = log && !_follow && !end && LiveTest.Active ? Visibility.Visible : Visibility.Collapsed;
+    }
+    void OnLatest(object sender, RoutedEventArgs e) { _follow = true; PanelScroll.ScrollToEnd(); }
+
+    /// <summary>The speed panel: 320 wide, up to 380 where there's room, less in a narrow window.</summary>
+    void FitSpeed() => SpeedCol.Width = new GridLength(Math.Clamp(ActualWidth * 0.27, ActualWidth < 900 ? 260 : 320, 380));
 
     static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.N(v)} MB/s";
 
@@ -246,7 +266,7 @@ public partial class MainWindow : Window
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
-        string winner = "";
+        string winner = "", same = "";
         if (!live)
         {
             var ranked = nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0))
@@ -256,6 +276,7 @@ public partial class MainWindow : Window
                 // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
                 double S(int i) => FastMetric.Score(ranked[i].Value.up, ranked[i].Value.down);
                 if (S(0) >= S(1) * Auto.Equal) winner = ranked[0].Key;
+                else same = $"{Race.LabelFor(p, ranked[0].Key)} and {Race.LabelFor(p, ranked[1].Key)}: about the same";
             }
         }
         string pcName = Node.MyName, phone = p.Name;
@@ -283,9 +304,10 @@ public partial class MainWindow : Window
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
                 Fade = live && n.state == "next" ? 0.45 : 1,
                 Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
-                Lines = n.lines, ShowLines = n.lines.Count > 0 && (running || _showDetails),
+                Lines = n.lines.Select((l, i) => { bool bad = LiveTest.Failed(l), last = running && i == n.lines.Count - 1; return new Step(LiveTest.Under(l), !bad && !last, bad && !last, last, bad ? RouteColors.Problem : RouteColors.TextOf(route)); }).ToList(), ShowLines = n.lines.Count > 0 && (running || _showDetails),
             });
         }
+        SameText.Text = same; SameText.Visibility = same.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteBars.ItemsSource = bars;
         bool anyLines = bars.Any(x => x.Lines.Count > 0);
         DetailsLink.Visibility = !live && anyLines ? Visibility.Visible : Visibility.Collapsed;
@@ -359,6 +381,13 @@ public partial class MainWindow : Window
     void OnShowQr(object sender, RoutedEventArgs e) => new QrWindow { Owner = this }.Show();
 
     // ---------------- peers & chat ----------------
+    /// <summary>From "Send to": choosing the device was the answer already, so nothing is asked about the chat before it (v0.2.5).</summary>
+    void OpenFor(Peer p)
+    {
+        if (_peer is { } from && !ReferenceEquals(from, p) && Visit.Left(from) is { } line) ToastText("Velox", line);
+        _leaving = true; try { PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p)); } finally { _leaving = false; }
+    }
+
     void OnPeerSelected(object sender, SelectionChangedEventArgs e)
     {
         var next = PeerList.SelectedItem as Peer;
@@ -1247,7 +1276,7 @@ public partial class MainWindow : Window
 
     void OnSendLogFile(object sender, RoutedEventArgs e)
     {
-        if (_logFile is { } f) try { new SendToWindow(new List<string> { f }, p => PeerList.SelectedItem = Node.Peers.FirstOrDefault(x => ReferenceEquals(x, p))) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
+        if (_logFile is { } f) try { new SendToWindow(new List<string> { f }, OpenFor) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
     }
 
     string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
@@ -1261,7 +1290,7 @@ public partial class MainWindow : Window
             "router" => "Tests the router only (about 15 s).",
             "hotspot" => "Tests the PC hotspot only (the PC keeps its internet).",
             "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests Wi-Fi Direct only (this PC keeps its internet over the cable)." : "Tests Wi-Fi Direct only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
-            _ => "Tests every route. Takes about 1 minute."
+            _ => "Tests every route. Takes about 2 minutes."
         };
     }
 
@@ -1353,7 +1382,7 @@ public partial class MainWindow : Window
                     double u = Speed.Upload(ip, 3, s); up[s.ToString()] = u;
                     double d = Speed.Download(ip, 3, s); down[s.ToString()] = d;
                     best = Math.Max(best, Math.Max(u, d));
-                    L($"{s} stream{(s > 1 ? "s" : "")}: upload {Fmt.MB(u)} · download {Fmt.MB(d)}");
+                    L($"{s} stream{(s > 1 ? "s" : "")}: {Node.MyName} → {p.Name} {Fmt.MB(u)} · back {Fmt.MB(d)}");
                 }
                 r["up"] = up; r["down"] = down;
                 RouteSwitch.SaveRace(p, Proto.Obj(("route", p.Route), ("ok", best > 0),

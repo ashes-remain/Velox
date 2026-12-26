@@ -130,7 +130,8 @@ fun VeloxUi(act: MainActivity) {
     // Every surface black (v0.2.4): the menus took Android's own grey from here.
     MaterialTheme(colorScheme = darkColorScheme(primary = Red, secondary = Yellow, background = Bg, surface = Surface1, surfaceContainer = Surface1, surfaceContainerHigh = Surface1,
         surfaceContainerHighest = Surface1, surfaceContainerLow = Surface1, surfaceContainerLowest = Bg, surfaceVariant = Surface1, onSurface = TextHi, onSurfaceVariant = TextLo, outline = Line, outlineVariant = Line)) {
-        var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        // Android may throw the screen away while another app is in front: an open visit is still open then (v0.2.5).
+        var screen by remember { mutableStateOf<Screen>(Visit.inside?.takeIf { id -> Core.peers.value.any { it.id == id && (it.activeRoute != null || Mover.liveWith(it).isNotEmpty()) } }?.let { Screen.Chat(it) } ?: Screen.Home.also { Visit.inside = null }) }
         // Leaving a chat (v0.2.4): with a fast link of this phone's open it's asked first; else it just happens.
         var leaving by remember { mutableStateOf<Pair<Peer, Screen>?>(null) }
         fun chatOf(s: Screen) = (s as? Screen.Chat)?.peerId ?: (s as? Screen.Test)?.peerId
@@ -149,11 +150,12 @@ fun VeloxUi(act: MainActivity) {
         val qrOpen by QrPair.open.collectAsState()
         LaunchedEffect(qrOpen) { qrOpen?.let { go(Screen.Chat(it)); QrPair.open.value = null } }
         val toHome by QrPair.goHome.collectAsState()
-        LaunchedEffect(toHome) { if (now() - toHome < 3000) { QrPair.goHome.value = 0L; Alerts.openChat = null; screen = Screen.Home } }
+        LaunchedEffect(toHome) { if (now() - toHome < 3000) { QrPair.goHome.value = 0L; Alerts.openChat = null; Visit.inside = null; screen = Screen.Home } }
         val redirect by Beacon.redirect.collectAsState()
         LaunchedEffect(redirect) {
             val r = redirect ?: return@LaunchedEffect
             val s = screen
+            if (s is Screen.Chat && s.peerId == r.first) { if (Visit.inside == r.first) Visit.inside = r.second }
             if (s is Screen.Chat && s.peerId == r.first) screen = Screen.Chat(r.second)
             Beacon.redirect.value = null
         }
@@ -189,7 +191,10 @@ fun VeloxUi(act: MainActivity) {
         val shared by ShareIn.now.collectAsState()
         LaunchedEffect(shared) { if (shared != null) askQuit = false }
         val joining by Routes.manualJoin.collectAsState()
-        val soft = joining != null && android.os.Build.VERSION.SDK_INT >= 31
+        // The same on the device that waits for the other one, and behind Android's own small window (v0.2.5).
+        val there by Routes.remoteJoin.collectAsState()
+        val asking by Routes.asking.collectAsState()
+        val soft = (joining != null || there != null || asking) && android.os.Build.VERSION.SDK_INT >= 31
         Box(Modifier.fillMaxSize().background(Bg)) {
             Box(Modifier.fillMaxSize().then(if (soft) Modifier.blur(22.dp) else Modifier)) {
             WallBackground()
@@ -197,7 +202,10 @@ fun VeloxUi(act: MainActivity) {
                 if (setup) { Setup(act) { act.finishSetup(); setup = false; if (act.nearbyOk()) Prep.runIfDue() }; return@Box }
                 shared?.let { sh ->
                     BackHandler { ShareIn.now.value = null }
-                    SendTo(sh, onSent = { go(Screen.Chat(it.id)); ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
+                    SendTo(sh, chatOf(screen), onSent = {
+                        // Choosing the device was the answer already: no question about the chat before it (v0.2.5).
+                        val from = chatOf(screen); if (from != null && from != it.id) leaveTo(Core.peerFor(from), Screen.Chat(it.id)) else screen = Screen.Chat(it.id)
+                        ShareIn.now.value = null }, onClose = { ShareIn.now.value = null })
                     return@Box
                 }
                 when (val s = screen) {
@@ -210,7 +218,9 @@ fun VeloxUi(act: MainActivity) {
                 if (screen == Screen.Home || screen == Screen.Prefs) Box(Modifier.align(Alignment.TopCenter).padding(top = 60.dp).widthIn(max = 560.dp)) { ManualJoinBanner() }
             }
             }
-            joining?.let { (ssid, pass) -> JoinMessage(ssid, pass, soft) }
+            if (joining != null) joining?.let { (ssid, pass) -> JoinMessage(ssid, pass, soft) }
+            else if (there != null) there?.let { (id, ssid) -> JoinThere(Core.peers.value.firstOrNull { it.id == id }?.name ?: "the other device", ssid, soft) }
+            else if (asking) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (soft) 0.62f else 0.93f)))
         }
     }
 }
@@ -354,7 +364,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         lostHome?.let { n ->
             val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
             Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Not back on ${n.ifEmpty { "your Wi-Fi" }} yet", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
             }
         }
@@ -435,6 +445,8 @@ fun UpdateCard(peers: List<Peer>) {
             IconButton(onClick = { Logs.cancelUpdate() }) { Icon(Icons.Filled.Close, "Stop the download", tint = TextHi) }
         }
         if (state.isNotEmpty()) Text(state, color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val failed by Logs.failed.collectAsState()
+        if (failed) SmallAction("Open the page", Icons.Filled.PlayArrow) { Logs.openReleasesPage(ctx) }
         val blocked by Logs.blocked.collectAsState()
         if (blocked) SmallAction("Open the setting", Icons.Filled.Settings) { Logs.askInstallPermission(ctx) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -625,7 +637,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
-                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
+                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Running a speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
                 else if (waits.isNotEmpty()) waits else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
@@ -650,7 +662,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
             }
         }
         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
-        if (running) {}         // the row itself says it all while a transfer runs
+        if (running || test) {}         // the row itself says it all while a transfer or a test runs
         else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
         else if (p.btNearby) { Spacer(Modifier.width(8.dp)); BtTag() }
     }
@@ -679,7 +691,7 @@ fun RemoteTestCard(p: Peer, onOpen: () -> Unit) {
     Core.tick.collectAsState().value
     val remote by SpeedState.remote.collectAsState()
     val lines by SpeedState.lines.collectAsState()
-    if (remote != p.id || now() - SpeedState.remoteAt > 30_000) return
+    if (remote != p.id || !SpeedState.remoteOn()) return
     Column(
         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .glass(RoundedCornerShape(16.dp)).clickable { onOpen() }.padding(12.dp)
@@ -903,7 +915,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     }.start()
                 }.padding(6.dp))
         }
-        ManualJoinBanner()
+        ManualJoinBanner(); NotHome(p)
         // A test with another device: only a small strip here (the panel belongs to the open chat).
         if (testWith != null && testWith != p.id) {
             val other = Core.peers.value.firstOrNull { it.id == testWith }
@@ -1098,9 +1110,10 @@ fun EventView(e: Event, tick: Long, p: Peer) {
                 ) {
                     Box(Modifier.size(1.dp).bringIntoViewRequester(top))
                     Row {
-                        androidx.compose.foundation.text.selection.SelectionContainer(Modifier.weight(1f, fill = false).then(if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
+                        // The width is given to a box around it: a selection takes all there is, and pushed the ⋮ out (v0.2.5).
+                        Box(Modifier.weight(1f, fill = false)) { androidx.compose.foundation.text.selection.SelectionContainer((if (long) Modifier.onQuickTap { fold() } else Modifier).padding(top = 6.dp)) {
                             Text(if (!long || expanded) body else "$folded …", color = if (e.mine) Color.White else TextHi, fontSize = 15.sp)
-                        }
+                        } }
                         Box(Modifier.size(30.dp).clip(CircleShape).clickable { menu = true }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.MoreVert, "More", tint = if (e.mine) Color(0xFFFFD6D3) else TextLo, modifier = Modifier.size(17.dp))
                             VMenu(menu, { menu = false }) {
@@ -1363,7 +1376,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 "current" -> "Whatever connects you now, ~10 s, nothing set up"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
-                else -> if (!here && !there) "Tests every route. Takes about 1 minute." else ""
+                else -> if (!here && !there) "Tests every route. Takes about 2 minutes." else ""
             }
             if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1381,7 +1394,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 Text((if (there) "Running on ${p.name}" else "Running") + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" } + if (secs >= 0) " · ${SpeedState.dur(secs * 1000)}" else "",
                     color = TextLo, fontSize = 12.sp)
             }
-            ManualJoinBanner()
+            ManualJoinBanner(); NotHome(p)
         }
         // The route cards: fixed at full height (only the log scrolls); scrollable when the sheet is half open.
         Column(
@@ -1464,7 +1477,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Mark(if (i == row.lines.size - 1) "running" else if (failedLine(l)) "failed" else "done", 13.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(l, color = if (failedLine(l)) Color(0xFFFF8F80) else TextLo, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(LiveTest.under(l), color = if (failedLine(l)) Color(0xFFFF8F80) else routeTextCol(row.route), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1566,8 +1579,8 @@ fun ResultCard(r: JSONObject) {
         if (rtt >= 0) Text("Latency: %.1f ms".format(rtt), color = TextLo, fontSize = 13.sp)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
             Text("Streams", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text("Upload", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            Text("Download", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("${Core.myName} → ${r.optString("peer")}", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text("${r.optString("peer")} → ${Core.myName}", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
         }
         val up = r.optJSONObject("up"); val down = r.optJSONObject("down")
         for (s in listOf("1", "2", "4", "8")) {
@@ -1595,39 +1608,6 @@ fun LinkLine(who: String, l: JSONObject) {
         "$who: ${l.optString("standard", "Wi-Fi")} · ${l.optString("band")} · ${SpeedState.link(l.optInt("linkMbps"))}",
         color = TextLo, fontSize = 13.sp
     )
-}
-
-@Composable
-fun RaceCard(r: JSONObject) {
-    VCard {
-        Text("Route race", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        val arr = r.optJSONArray("routes")
-        // A test of one route has nothing to beat: no "FASTEST" on it.
-        val okCount = if (arr == null) 0 else (0 until arr.length()).count { arr.getJSONObject(it).optBoolean("ok") }
-        val winner = if (okCount > 1) r.optString("winner") else ""
-        if (arr != null) for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val route = o.optString("route")
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(28.dp)) {
-                    when (route) {
-                        "router" -> Icon(Icons.Filled.Router, null, tint = TextHi, modifier = Modifier.size(18.dp))
-                        "direct" -> DirectIcon()
-                        "hotspot" -> HotspotIcon(18.dp)
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(SpeedState.label(route) + if (route == winner) "  ·  FASTEST" else "", color = if (route == winner) Yellow else TextHi, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (o.optBoolean("ok")) "up ${SpeedState.mb(o.optDouble("up"))} · down ${SpeedState.mb(o.optDouble("down"))}" +
-                                (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "")
-                        else "Not available: ${o.optString("note")}",
-                        color = TextLo, fontSize = 12.sp
-                    )
-                }
-            }
-        }
-    }
 }
 
 // ---------------------------------------------------------------- settings
@@ -1966,7 +1946,44 @@ fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
     }
 }
 
-/** On the other device: a small line while the phone joins (nothing to do here, so nothing is covered). */
+/** The other device's user has to join this phone's network: the same message here, so whoever looks at this one knows (v0.2.5). */
+@Composable
+fun JoinThere(who: String, ssid: String, soft: Boolean) {
+    val test by SpeedState.running.collectAsState()
+    val inTest = test || SpeedState.testingWith() != null
+    val shape = RoundedCornerShape(24.dp); val pass = Routes.nets[ssid] ?: ""
+    fun cancel() { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+    BackHandler { cancel() }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (soft) 0.62f else 0.95f))
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            .systemBarsPadding().padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.widthIn(max = 460.dp).fillMaxWidth().emberGlow(0.8f, 24.dp).glass(shape).border(1.5.dp, EmberEdge.copy(alpha = 0.7f), shape)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("On $who, connect to this hotspot", color = TextHi, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(ssid, color = Yellow, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 31.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (pass.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text("Password", color = TextLo, fontSize = 13.sp)
+                Text(pass, color = TextHi, fontWeight = FontWeight.Bold, fontSize = 25.sp, letterSpacing = 1.5.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, modifier = Modifier.padding(vertical = 6.dp))
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(9.dp))
+                Text("Waiting for $who. This closes by itself.", color = Cream.copy(alpha = 0.8f), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            BigButton(if (inTest) "Skip hotspot" else "Cancel", Surface2, Modifier.fillMaxWidth().height(48.dp)) { cancel() }
+        }
+    }
+}
+
+/** This phone is still on a network of Velox's: the way back. */
 @Composable
 fun ManualJoinBanner() {
     val tk by Core.tick.collectAsState()
@@ -1978,17 +1995,21 @@ fun ManualJoinBanner() {
             SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
         }
     }
-    val rj by Routes.remoteJoin.collectAsState()
-    val shape = RoundedCornerShape(18.dp)
-    val (id, ssid) = rj ?: return
-    val who = Core.peers.value.firstOrNull { it.id == id }?.name ?: "the other device"
-    Row(Modifier.padding(12.dp).fillMaxWidth().glass(shape).border(1.dp, Yellow.copy(alpha = 0.6f), shape).padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Waiting for $who to join", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(ssid, color = Yellow, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
-        BigButton("Skip", Surface2, Modifier.height(44.dp)) { kotlin.concurrent.thread(isDaemon = true) { Routes.skipJoin() } }
+}
+
+/** The way home didn't work by itself: here, or on the other phone (v0.2.5: in the chat and over the speed test too). */
+@Composable
+fun NotHome(p: Peer?) {
+    val here by com.ashesremain.velox.net.Home.stuck.collectAsState()
+    Core.tick.collectAsState().value
+    val sh = RoundedCornerShape(16.dp); val ctx = LocalContext.current
+    val m = Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+    val n = here
+    if (n != null) Row(m, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+    } else if (p != null && p.notHome) Row(m, verticalAlignment = Alignment.CenterVertically) {
+        Text("${p.name} isn't back on its Wi-Fi yet. Tap its network there; a file goes over Wi-Fi Direct meanwhile", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
     }
 }
 

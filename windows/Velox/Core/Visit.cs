@@ -39,19 +39,32 @@ public static class Visit
 
     public static void Entered(Peer p)
     {
+        if (OpenId == p.Id) return;          // the same visit goes on (v0.2.5)
         OpenId = p.Id; p.StayPicked = false;
         var k = Kept(p);
         if (p.ActiveRoute == null && p.ManualRoute != k && Mover.LiveWith(p).Count == 0) { p.ManualRoute = k; Node.Publish(); }
     }
 
     /// <summary>Leaving this chat closes a fast link this PC made, and no file is on its way: that's asked first.</summary>
-    public static bool Asks(Peer p) => p.ActiveRoute != null && p.LinkMine && Mover.LiveWith(p).Count == 0;
+    public static bool Asks(Peer p) => !Race.TestingWith(p) && p.ActiveRoute != null && p.LinkMine && Mover.LiveWith(p).Count == 0;
     public static string Question(Peer p) => $"This closes {Race.Label(p.ActiveRoute ?? "direct")} and takes you back to the router.";
 
     /// <summary>This chat was left. Returns a line to show when a file goes on without it.</summary>
     public static string? Left(Peer p)
     {
         if (OpenId == p.Id) OpenId = "";
+        // A speed test counts like a file (v0.2.5): it goes on, and what it leaves open closes after it.
+        if (Race.TestingWith(p))
+        {
+            bool here = Race.Running;
+            Node.Bg(() =>
+            {
+                while (Race.TestingWith(p) || Mover.LiveWith(p).Count > 0) Thread.Sleep(700);
+                Thread.Sleep(2500);          // the winner may still be coming up
+                if (OpenId != p.Id && Race.With == null && Mover.LiveWith(p).Count == 0) { if (here && p.ActiveRoute != null) p.LinkMine = true; Close(p); }
+            }, "leaving-test");
+            return "The test goes on. The link closes when it's done.";
+        }
         if (Mover.LiveWith(p).Count == 0) { Node.Bg(() => Close(p), "leaving"); return null; }
         if (p.ActiveRoute == null && p.ManualRoute == Kept(p)) return null;
         Node.Bg(() =>
@@ -90,7 +103,7 @@ public static class Visit
     /// </summary>
     public static void Only(Peer p)
     {
-        if (Race.Running) return;
+        if (Race.With != null) return;
         foreach (var q in Node.AllPeers())
             if (!ReferenceEquals(q, p) && q.ActiveRoute != null && Mover.LiveWith(q).Count == 0)
             {

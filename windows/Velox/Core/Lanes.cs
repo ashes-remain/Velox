@@ -1,0 +1,276 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.IO.Hashing;
+using System.Text.Json.Nodes;
+using Microsoft.Win32.SafeHandles;
+
+namespace Velox.Core;
+
+public sealed class Chunk { public int Index; public long Offset; public int Len; }
+
+/// <summary>
+/// One way a running file goes (v0.2.5): the router, or the faster link that takes over from it. Everything that can go
+/// wrong with a link stays with the link: its streams end, its pieces are asked for again, and the file goes on over the
+/// other one. The same as on the phone (Lanes.kt).
+/// </summary>
+public sealed class Lane
+{
+    public Lane(int no, string route, string ip, int streams) { No = no; Route = route; Ip = ip; Streams = streams; Running = streams; Active = streams; Proven = no == 0; }
+    public readonly int No; public readonly string Route, Ip; public readonly int Streams;
+    public readonly ConcurrentDictionary<Conn, byte> Conns = new();
+    /// <summary>The pieces given to this link. What of them arrived is only known once it ended well, or by asking.</summary>
+    public readonly ConcurrentQueue<Chunk> Sent = new();
+    /// <summary>Streams running, streams with something to do, and streams in the middle of writing.</summary>
+    public int Running, Active, Writing;
+    public readonly long BornAt = Proto.NowMs();
+    /// <summary>When the network last took bytes.</summary>
+    public long At = Proto.NowMs();
+    /// <summary>[Proven]: the other device got a whole piece over it. [Drain]: the other link has taken over. </summary>
+    public volatile bool Proven, Drain, Dead;
+}
+
+/// <summary>One try at sending a job: its pieces, and the links they go over.</summary>
+public sealed class Attempt
+{
+    const int Slice = 256 << 10;
+    readonly Peer _p; readonly OutgoingJob _job; readonly int _chunk; public readonly int No;
+    readonly ConcurrentQueue<Chunk> _chunks; readonly ConcurrentDictionary<int, int> _remaining; readonly Task<JsonObject> _done;
+    public readonly TransferItem Ev;
+    readonly List<Lane> _list = new();
+    readonly ConcurrentDictionary<int, SafeFileHandle> _handles = new();
+    readonly object _lock = new();
+    int _asking;
+    /// <summary>Over, whatever the reason; [Why] is set when it didn't end by itself. [Source]: reading the file itself failed.</summary>
+    public volatile bool Over, Source, PausedStop;
+    public volatile string Why = "";
+    volatile bool _ended;
+
+    public Attempt(Peer p, OutgoingJob job, int chunk, int no, ConcurrentQueue<Chunk> chunks, ConcurrentDictionary<int, int> remaining, Task<JsonObject> done)
+    { _p = p; _job = job; _chunk = chunk; No = no; _chunks = chunks; _remaining = remaining; _done = done; Ev = job.Ev; }
+
+    Lane[] List { get { lock (_list) return _list.ToArray(); } }
+    void Wake() { lock (_lock) Monitor.PulseAll(_lock); }
+    bool Delivered => _done.IsCompletedSuccessfully && Proto.B(_done.Result, "ok");
+
+    /// <summary>Sends everything over the first link (and whatever joins it). Returns when nothing runs any more.</summary>
+    public void Run(Lane first)
+    {
+        Start(first);
+        Node.Bg(() => { Dbg.With(_p); Watch(); }, "watchman");
+        lock (_lock) while (List.Any(l => Volatile.Read(ref l.Running) > 0) || Volatile.Read(ref _asking) > 0) Monitor.Wait(_lock, 250);
+        _ended = true;
+        foreach (var h in _handles.Values) try { h.Dispose(); } catch { }
+        // Every stream ended well, and there are pieces nobody took: a link went away at the very end.
+        if (!Over && !PausedStop && !Ev.Paused && !_chunks.IsEmpty && !Delivered) Broke("the link ended before the file");
+    }
+
+    void Start(Lane l)
+    {
+        lock (_list) _list.Add(l);
+        for (int i = 0; i < l.Streams; i++)
+            new Thread(() =>
+            {
+                Dbg.With(_p);
+                try { Stream(l); }
+                catch (SourceException e) { Source = true; Broke(e.Message); }
+                catch (Exception e) { Lost(l, e.Message); }
+                finally { Interlocked.Decrement(ref l.Running); Wake(); }
+            }) { IsBackground = true, Name = "stream" }.Start();
+    }
+
+    /// <summary>
+    /// The file goes over [ip] too, and once a piece has arrived there, only there. No stop and no new offer. "" when it did,
+    /// else why not (then nothing has changed).
+    /// </summary>
+    public string Add(string route, string ip)
+    {
+        Lane l;
+        lock (this)
+        {
+            if (Over || _ended || Ev.Paused) return "the file isn't running right now";
+            if (List.Any(x => !x.Dead && Volatile.Read(ref x.Running) > 0 && x.Ip == ip)) return "";
+            l = new Lane(List.Select(x => x.No).DefaultIfEmpty(0).Max() + 1, route, ip, Tuning.Pick(_job.Items, route, _p.Id).streams);
+            Start(l);
+        }
+        while (!l.Proven && !l.Dead && !Over && !_ended) Thread.Sleep(50);
+        return l.Proven || Delivered || _ended && !Over ? "" : l.Dead ? "no data got through on it" : Why.Length > 0 ? Why : "the file stopped";
+    }
+
+    /// <summary>The other device has a whole piece from link [n]: the others finish what they hold and end.</summary>
+    public void Arrived(int n)
+    {
+        if (List.FirstOrDefault(x => x.No == n) is not { } l || l.Proven || l.Dead || Over) return;
+        l.Proven = true;
+        Ev.Route = l.Route; Ev.Streams = l.Streams;
+        foreach (var o in List) if (!ReferenceEquals(o, l)) o.Drain = true;
+        Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} carries {Ev.Title} now, without a stop ({(Proto.NowMs() - l.BornAt) / 1000.0:0.0} s after it joined)");
+        RouteSwitch.LogChannels(_p); Ui.Run(Ev.RaiseAll);
+    }
+
+    /// <summary>This try is over (the link broke, on this side or the other).</summary>
+    public void Broke(string reason)
+    {
+        lock (this) { if (Over || _ended) return; Why = reason; Over = true; }
+        foreach (var l in List) foreach (var c in l.Conns.Keys) c.Dispose();
+        Wake();
+    }
+
+    /// <summary>One link died. Another one still runs: the file goes on there, with the pieces that didn't arrive.</summary>
+    void Lost(Lane l, string reason)
+    {
+        lock (this) { if (l.Dead || Over || _ended) return; l.Dead = true; }
+        foreach (var c in l.Conns.Keys) c.Dispose();
+        if (Delivered || Ev.Paused || PausedStop || Ev.Cancelled) { Wake(); return; }
+        var others = List.Where(x => !ReferenceEquals(x, l) && !x.Dead && Volatile.Read(ref x.Running) > 0).ToList();
+        if (others.Count == 0 || !_p.Lanes) { Broke(reason); return; }
+        Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} stopped carrying {Ev.Title} ({reason}): going on over {Proto.RouteLabel(others[0].Route)}");
+        foreach (var o in others) o.Drain = false;
+        if (l.Proven && Ev.Route == l.Route) Ev.Route = others[0].Route;
+        Interlocked.Increment(ref _asking);
+        Node.Bg(() =>
+        {
+            Dbg.With(_p);
+            try { var have = Have() ?? Have(); if (have == null) Broke($"{reason}, and {_p.Name} doesn't say what arrived"); else Again(l, have); }
+            catch (Exception e) { Broke(e.Message); }
+            finally { Interlocked.Decrement(ref _asking); Wake(); }
+        }, "xfer-have");
+    }
+
+    /// <summary>What has arrived, piece by piece, from the other device.</summary>
+    JsonObject? Have()
+    {
+        var k = "have:" + Ev.Xfer; var t = Node.Expect(k);
+        if (!Node.Send(_p, Proto.Obj(("t", "xfer_have"), ("xfer", Ev.Xfer)))) { Node.Pending.TryRemove(k, out _); return null; }
+        try { return t.Task.Wait(4000) ? t.Task.Result : null; } catch { return null; } finally { Node.Pending.TryRemove(k, out _); }
+    }
+
+    void Again(Lane l, JsonObject have)
+    {
+        if (Proto.B(have, "gone")) { Broke($"{_p.Name} has stopped receiving it"); return; }
+        var whole = have["skip"] is JsonArray sk ? sk.Select(x => Convert.ToInt32(x!.ToString())).ToHashSet() : new();
+        var got = new Dictionary<int, HashSet<long>>();
+        if (have["have"] is JsonObject h) foreach (var (k, v) in h) if (v is JsonArray a) got[int.Parse(k)] = a.Select(x => Convert.ToInt64(x!.ToString())).ToHashSet();
+        int n = 0;
+        while (l.Sent.TryDequeue(out var ck))
+        {
+            if (whole.Contains(ck.Index) || got.TryGetValue(ck.Index, out var g) && g.Contains(ck.Offset / _chunk)) continue;
+            _remaining.AddOrUpdate(ck.Index, 1, (_, v) => v + 1); Interlocked.Add(ref Ev.Done, -ck.Len); _chunks.Enqueue(ck); n++;
+        }
+        if (n > 0) Dbg.Log("xfer", $"{n} pieces didn't arrive over {Proto.RouteLabel(l.Route)}: sent again");
+    }
+
+    /// <summary>Nothing goes through for 5 s: the link is closed, never waited for (before v0.2.5 a dead one held a file for minutes).</summary>
+    void Watch()
+    {
+        while (!_ended && !Over)
+        {
+            Thread.Sleep(500);
+            foreach (var l in List)
+            {
+                if (l.Dead || Volatile.Read(ref l.Running) == 0) continue;
+                long quiet = Proto.NowMs() - Interlocked.Read(ref l.At);
+                if (Volatile.Read(ref l.Writing) > 0 && quiet > 5_000)
+                {
+                    // A slow disk over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
+                    if (!Ev.Paused && quiet < 20_000 && Sender.Answers(l.Ip)) continue;
+                    if (Volatile.Read(ref l.Writing) > 0 && Proto.NowMs() - Interlocked.Read(ref l.At) > 5_000) Lost(l, $"nothing got through for {(Proto.NowMs() - Interlocked.Read(ref l.At)) / 1000} s");
+                }
+                else if (!l.Proven && (Proto.NowMs() - l.BornAt > 6_000 && quiet > 3_000 || Proto.NowMs() - l.BornAt > 45_000)) Lost(l, $"no data on it after {(Proto.NowMs() - l.BornAt) / 1000} s");
+            }
+        }
+    }
+
+    /// <summary>Pieces may still come back from the other link: this one waits for them instead of ending.</summary>
+    bool MayComeBack(Lane l) => Volatile.Read(ref _asking) > 0 || List.Any(x => !ReferenceEquals(x, l) && !x.Dead && Volatile.Read(ref x.Active) > 0);
+
+    void Stream(Lane l)
+    {
+        var c = Proto.Connect(l.Ip, Proto.KindData, Proto.Obj(("xfer", Ev.Xfer), ("from", Node.MyId), ("try", No), ("lane", l.No)));
+        l.Conns[c] = 0; Interlocked.Exchange(ref l.At, Proto.NowMs());
+        bool idle = false; var hdr = new byte[20];
+        void Word(uint w) { Array.Clear(hdr); BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(0), w); c.Out.Write(hdr); c.Out.Flush(); c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send); }
+        try
+        {
+            if (l.Dead || Over) return;
+            var buf = new byte[_chunk];
+            while (true)
+            {
+                if (Over || l.Dead || Ev.Cancelled) return;
+                if (Ev.Paused || PausedStop)
+                {
+                    // Tell the receiver this stream ends because of a pause (not an error), then stop.
+                    PausedStop = true; Word(Proto.PauseIndex); Goodbye(c, l, 10_000); return;
+                }
+                if (l.Drain) break;
+                if (!_chunks.TryDequeue(out var ck))
+                {
+                    if (!idle) { idle = true; Interlocked.Decrement(ref l.Active); }
+                    if (!MayComeBack(l)) break;
+                    Thread.Sleep(30); continue;
+                }
+                if (idle) { idle = false; Interlocked.Increment(ref l.Active); }
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                try
+                {
+                    for (int tries = 0; ; tries++)
+                        try
+                        {
+                            var h = _handles.GetOrAdd(ck.Index, i => File.OpenHandle(_job.Items[i].Full!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess));
+                            int got = 0;
+                            while (got < ck.Len)
+                            {
+                                int n = RandomAccess.Read(h, buf.AsSpan(got, ck.Len - got), ck.Offset + got);
+                                if (n <= 0) throw new SourceException($"{_job.Items[ck.Index].Path} got shorter while sending");
+                                got += n;
+                            }
+                            break;
+                        }
+                        // Closed a moment ago because all its pieces were out, and one came back: opened again.
+                        catch (ObjectDisposedException) when (tries < 3 && !_ended) { }
+                }
+                catch (SourceException) { throw; }
+                catch (Exception e)
+                {
+                    if (Over || l.Dead) { _chunks.Enqueue(ck); return; }
+                    throw new SourceException($"can't read {_job.Items[ck.Index].Path} ({e.Message})");
+                }
+                uint crc = Crc32.HashToUInt32(buf.AsSpan(0, ck.Len));
+                long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+                l.Sent.Enqueue(ck); Interlocked.Add(ref Ev.Done, ck.Len);
+                Interlocked.Exchange(ref l.At, Proto.NowMs()); Interlocked.Increment(ref l.Writing);
+                try
+                {
+                    BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(0), ck.Index);
+                    BinaryPrimitives.WriteInt64BigEndian(hdr.AsSpan(4), ck.Offset);
+                    BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(12), ck.Len);
+                    BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(16), crc);
+                    c.Out.Write(hdr); c.Out.Flush();
+                    for (int o = 0; o < ck.Len; o += Slice) { c.Net.Write(buf, o, Math.Min(Slice, ck.Len - o)); Interlocked.Exchange(ref l.At, Proto.NowMs()); }
+                }
+                finally { Interlocked.Decrement(ref l.Writing); }
+                Interlocked.Add(ref Ev.DiskTicks, t1 - t0); Interlocked.Add(ref Ev.NetTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t1);
+                if (_remaining.AddOrUpdate(ck.Index, 0, (_, v) => v - 1) == 0 && _handles.TryRemove(ck.Index, out var done)) done.Dispose();
+            }
+            Word(Proto.EndIndex);
+            // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when other
+            // links go on without this one: then what's missing has to be asked for.
+            if (!Goodbye(c, l, 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
+        }
+        finally { if (!idle) Interlocked.Decrement(ref l.Active); l.Conns.TryRemove(c, out _); c.Dispose(); }
+    }
+
+    /// <summary>Waits until the other side has read everything and closes.</summary>
+    bool Goodbye(Conn c, Lane l, int ms)
+    {
+        for (long until = Proto.NowMs() + ms; Proto.NowMs() < until && !l.Dead && !Over;)
+        {
+            try
+            {
+                if (!c.Sock.Poll(1_000_000, System.Net.Sockets.SelectMode.SelectRead)) { if (Delivered) return true; continue; }
+                if (c.In.ReadByte() < 0) return true;
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { if (l.Drain && !Delivered) throw new IOException(e.Message); return false; }
+        }
+        return false;
+    }
+}

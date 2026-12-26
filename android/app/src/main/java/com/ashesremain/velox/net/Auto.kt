@@ -3,11 +3,12 @@ package com.ashesremain.velox.net
 import org.json.JSONObject
 
 /**
- * Auto (v0.2.4), the whole of it in four steps:
- *  1. Start now: on the link that's open with this device, else on the router.
- *  2. The fastest route is known? Take it right away. Not known? Give this one 5 seconds and look.
- *  3. It costs nobody anything → do it. It costs somebody the internet → ask.
- *  4. Anything goes wrong → back to the router, and the file goes on.
+ * Auto, the whole of it:
+ *  1. The file starts now: on the link that's open with this device, else on the router. Nothing it does later holds it up.
+ *  2. Phone to phone, a big file: Wi-Fi Direct is set up in the same moment, without measuring anything first (v0.2.5).
+ *     Otherwise the router shows what it can do, 5 seconds, unless that's known.
+ *  3. What costs nobody anything is done. What costs somebody the internet is a question on top, and only when it's worth it.
+ *  4. Anything goes wrong → the file goes on where it was.
  * Everything below only fills in numbers, and they all stand here (the PC has the same ones in Auto.cs).
  */
 object Auto {
@@ -17,10 +18,10 @@ object Auto {
     /** Mbit/s. Under 30 MB/s on the router: a direct link is faster, known or not. From 50 MB/s on only big savings count. */
     const val SLOW = 240.0
     const val FINE = 400.0
-    /** Seconds the whole file has to save, setup included: by itself, or as an offer (which also needs 30 s on the router). */
+    /** Seconds the whole file has to save, setup included: on a slow route, and on one that does 50 MB/s or more already. */
     const val SAVE_FREE = 5.0
     const val SAVE_FREE_FINE = 120.0
-    const val SAVE_ASK_FINE = 300.0
+    /** Leaving two channels for one, and leaving a slow link: only for files that still need this long. */
     const val ASK_MIN_S = 30.0
     /** Less than 15 % apart is the same. */
     const val EQUAL = 1.15
@@ -37,14 +38,10 @@ object Auto {
      */
     fun decide(v: Double, left: Long, m: Double, cost: Boolean, setupS: Double): String {
         if (v <= 0 || left <= 0) return "stay"
-        val onRouter = left * 8.0 / (v * 1e6)
         // Under 30 MB/s a direct link is tried without knowing: it never does less than that unless something is broken.
         val other = if (m > 0) m else if (v < SLOW) SLOW else return "stay"
         if (other < v * EQUAL) return "stay"
-        val saves = onRouter - (left * 8.0 / (other * 1e6) + setupS)
-        return if (v < FINE) {
-            if (saves < SAVE_FREE) "stay" else if (!cost) "go" else if (onRouter >= ASK_MIN_S) "ask" else "stay"
-        } else if (!cost) (if (saves >= SAVE_FREE_FINE) "go" else "stay") else if (saves >= SAVE_ASK_FINE) "ask" else "stay"
+        return if (saves(v, left, other, setupS) < (if (v < FINE) SAVE_FREE else SAVE_FREE_FINE)) "stay" else if (cost) "ask" else "go"
     }
     fun saves(v: Double, left: Long, m: Double, setupS: Double) = if (v <= 0 || m <= 0) 0.0 else left * 8.0 / (v * 1e6) - left * 8.0 / (m * 1e6) - setupS
 
@@ -62,7 +59,8 @@ object Auto {
 
     /** A result: [out] this phone → the other. A test, or a file from 1 GB on, replaces what was there; a smaller file mixes in. */
     fun note(p: Peer, route: String, out: Boolean, mbps: Double, bytes: Long = Long.MAX_VALUE) {
-        if (mbps <= 0 || bytes < (200L shl 20)) return
+        if (mbps <= 0 || bytes < (200L shl 20) || place() == "none") return
+        if (route != "router") Bad.works(p, route)
         val h = load(key(p)); val s = slot(route, out)
         val old = h.optJSONObject(s)?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0) ?: 0.0
         val m = if (bytes >= (1L shl 30) || old <= 0) mbps else (old + mbps) / 2
@@ -80,6 +78,8 @@ object Auto {
         val o = load(key(p)).optJSONObject(slot(route, out)) ?: return 0.0
         return if (now() - o.optLong("at") < (if (route == "router") 3_600_000L else 7 * DAY)) o.optDouble("m", 0.0) else 0.0
     }
+    /** The router showed 50 MB/s or more between these two here in the last 7 days: then it's no slow start (v0.2.5). */
+    fun fastRouter(p: Peer, out: Boolean): Double = load(key(p)).optJSONObject(slot("router", out))?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0)?.takeIf { it >= FINE } ?: 0.0
     /** A test's results, turned so that "out" is this phone → the other. Two rounds far apart: the lower one counts. */
     fun learn(p: Peer, data: JSONObject?) {
         val a = data?.optJSONArray("routes") ?: return
@@ -149,26 +149,30 @@ object Auto {
     /** "Always": this PC may go offline for a file without being asked (until "Clear preferences"). */
     fun setAlways(p: Peer, on: Boolean, tell: Boolean = true) { prefs().edit().putBoolean("always_${p.id}", on).apply(); if (tell) Core.send(p, Proto.obj("t" to "always", "on" to on)) }
 
-    /** The other way than the router for a file, or null. [skip]: a route that has just shown it's no good. */
-    fun way(p: Peer, out: Boolean, skip: String = ""): Way? {
-        val pc = p.plat == "windows"
-        val dOk = skip != "direct" && android.os.Build.VERSION.SDK_INT >= 29 && !Mover.failedLately(p, "direct") && !Mover.slowerHere(p, "direct")
-        val hOk = skip != "hotspot" && !Mover.failedLately(p, "hotspot") && !Mover.slowerHere(p, "hotspot")
-        val d = if (dOk) know(p, "direct", out) else 0.0
-        val h = if (hOk) know(p, "hotspot", out) else 0.0
-        val dg = if (dOk && d <= 0) guess(p, "direct", out) else d
-        val offline = pc && !p.cable                       // Wi-Fi Direct takes this PC off its Wi-Fi
-        val route = when {
-            !dOk && h <= 0 -> return null
-            !dOk -> "hotspot"
-            h <= 0 -> "direct"
-            offline -> if (dg > h * EQUAL) "direct" else "hotspot"      // about the same: the one where nobody goes offline
-            else -> if (h > dg * EQUAL && dg > 0) "hotspot" else "direct"
+    /** Every other way than the router for a file. [skip]: a route that has just shown it's no good. */
+    private fun ways(p: Peer, out: Boolean, skip: String): List<Way> {
+        val pc = p.plat == "windows"; val l = ArrayList<Way>()
+        fun open(r: String): Boolean {
+            if (skip == r || r == "direct" && android.os.Build.VERSION.SDK_INT < 29) return false
+            val bad = Bad.news(p, r) ?: return true
+            if (known(p, r, out)) Dbg.log("auto", "${Proto.routeLabel(r)} with ${p.name} is left out: $bad")
+            return false
         }
-        val m = if (route == "hotspot") h else dg
-        val cost = if (route == "direct") offline && !always(p) else !Mover.quietHotspot(p) || !pc      // a phone that joins a hotspot as Wi-Fi leaves its router
-        return Way(route, m, if (route == "hotspot") h > 0 else d > 0, cost, if (pc) 8.0 else 5.0)
+        // Wi-Fi Direct takes a PC off its Wi-Fi; two phones keep theirs.
+        if (open("direct")) { val d = know(p, "direct", out); l += Way("direct", if (d > 0) d else guess(p, "direct", out), d > 0, pc && !p.cable && !always(p), if (pc) 8.0 else 5.0) }
+        // A phone that joins another phone's hotspot leaves its router. A PC's hotspot: only if it's joined without a tap.
+        if (open("hotspot")) { val h = know(p, "hotspot", out); if (h > 0) l += Way("hotspot", h, true, !pc || !Mover.quietHotspot(p), if (pc) 8.0 else 10.0) }
+        return l
     }
+    private fun known(p: Peer, r: String, out: Boolean) = know(p, r, out) > 0
+    /** The best way that costs nobody anything (v0.2.5: it's never held up by a faster one that does). */
+    fun free(p: Peer, out: Boolean, skip: String = ""): Way? {
+        val l = ways(p, out, skip).filter { !it.cost }
+        val h = l.firstOrNull { it.route == "hotspot" }; val d = l.firstOrNull { it.route == "direct" }
+        return if (h != null && d != null) (if (d.mbps > h.mbps * EQUAL) d else h) else h ?: d
+    }
+    /** The best way that costs somebody something: a question, never more. */
+    fun paid(p: Peer, out: Boolean, skip: String = ""): Way? = ways(p, out, skip).filter { it.cost }.maxByOrNull { it.mbps }
 
     fun mb(x: Double) = SpeedState.fmt(x / 8)
     fun time(s: Double) = if (s < 60) "${Math.round(s).coerceAtLeast(1)} s" else SpeedState.dur((s * 1000).toLong())

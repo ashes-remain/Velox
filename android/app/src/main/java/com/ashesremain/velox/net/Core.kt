@@ -96,6 +96,25 @@ class TransferEvent(
     @Volatile var cancelled = false
     @Volatile var pausedMs = 0L
     @Volatile var pauseStart = 0L
+    /** The first byte ever, what was there before it, and the pauses up to the last break: the end counts the whole way (v0.2.5). */
+    @Volatile var firstMs = 0L
+    @Volatile private var firstSkipped = 0L
+    @Volatile private var pausedBefore = 0L
+    @Volatile private var legs = 0
+    /** Bytes start to move, for the first time or after a break. */
+    fun begin() {
+        legs++
+        if (firstMs == 0L) { firstMs = now(); firstSkipped = skipped } else pausedBefore += pausedMs
+        startMs = now(); pausedMs = 0; pauseStart = 0
+    }
+    /** It's done: time and speed from the first byte to the last, breaks included. */
+    fun whole(ms: Long = 0) {
+        if (legs < 2 || firstMs == 0L) return
+        skipped = firstSkipped
+        if (ms > 0) { startMs = endMs - ms; pausedMs = 0 } else { startMs = firstMs; pausedMs += pausedBefore }
+    }
+    /** The first byte is here: setting up the link before it wasn't part of the file. */
+    fun firstByte(t: Long) { if (legs == 1) firstMs = t; startMs = t; pausedMs = 0; pauseStart = 0 }
     /** Where the files ended up (receiver: saved files; sender: source URIs or paths). */
     @Volatile var paths: List<String> = emptyList()
     /** Top folder of a received folder transfer, if any. */
@@ -224,6 +243,10 @@ class Peer(val id: String) {
     @Volatile var dialFails = 0
     @Volatile var dialSaid = 0L
     @Volatile var stuckAt = 0L
+    /** It was on this phone's hotspot or group as ordinary Wi-Fi, and that ended then: it should be back on its router soon (v0.2.5). */
+    @Volatile var awayAt = 0L
+    /** Not back 10 s after that: said on this phone too. */
+    val notHome get() = awayAt > 0 && control == null && now() - awayAt in 10_000..600_000L
     /** The last test lines sent, for after a reconnect: one written into a dying connection counts as sent. */
     val sentLines = java.util.concurrent.ConcurrentLinkedDeque<Pair<Long, String>>()
     /** A transfer with this device stopped and you haven't looked yet (red badge). */
@@ -238,6 +261,8 @@ class Peer(val id: String) {
 
     val online get() = control != null || now() - lastSeen < 8000
     val btNearby get() = bt?.let { now() - it.at < 15_000 } == true
+    /** Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works). */
+    val btHeard get() = bt?.let { now() - it.at < 60_000 } == true
 
     /** The address to use right now: the switched route, the live control connection, then discovery. */
     val ip: String?
@@ -414,6 +439,7 @@ object Core {
             mcLock = wm.createMulticastLock("velox").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
         Dbg.load()
+        Bad.wipeOld()
         History.load()
         Resume.load()
         try { endOldPicks() } catch (e: Throwable) { Dbg.log("start", e.toString()) }
@@ -728,7 +754,7 @@ object Core {
         // A Wi-Fi Direct link that's already open (made in Android's settings, say): its address is on our Wi-Fi
         // Direct adapter's network. Use it right away, and don't close it later (we didn't make it).
         Routes.p2pIp()?.let { mine ->
-            if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && j.optString("plat") == "android"
+            if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && !PhoneSwitch.settingUp() && j.optString("plat") == "android"
                 && !Routes.hosting && !Routes.joinedP2p) {
                 Proto.learn(ip, "direct")
                 // Joined as ordinary Wi-Fi, it needs that network's own sockets: without them Android sends everything
@@ -748,7 +774,7 @@ object Core {
         if (shouldDial(p)) p.ip?.let { dial(p, it) }
     }
 
-    fun dial(p: Peer, ip: String) {
+    fun dial(p: Peer, ip: String, told: ((String) -> Unit)? = null) {
         if (Routes.isMine(ip)) { Dbg.log("net", "$ip is this phone's own address: not calling ${p.name} there"); if (p.routeIp == ip) { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }; return }
         p.dialing = true
         thread(isDaemon = true) {
@@ -759,10 +785,10 @@ object Core {
                 p.dialFails = 0
                 val cc = ControlConn(c, outgoing = true)
                 cc.send(hello(cc))
-                p.dialing = false
+                p.dialing = false; told?.invoke("")
                 cc.loop()
             } catch (e: Exception) {
-                p.dialing = false; callFailed(p, ip, e)
+                p.dialing = false; told?.invoke(e.message ?: e.javaClass.simpleName); callFailed(p, ip, e)
             }
         }
     }
@@ -779,13 +805,18 @@ object Core {
         if (Proto.routeOf(ip) != "router" || p.dialFails < 3 || p.control != null || t - (p.seen["router"] ?: 0L) > 8_000 || !Home.onRouter()) return
         if (t - p.stuckAt < 300_000) return
         p.stuckAt = t
+        // This phone's own Android refuses the call: that's no router (v0.2.5; seen 26 Dec on a Huawei, just off the screen).
+        if (kept(e.message)) { background(p, myName); return }
         if (p.btNearby && Trust.accepted(p)) thread(isDaemon = true) {
             val mine = Home.addresses().firstOrNull() ?: return@thread
-            Beacon.askToCall(p, mine)
+            val word = Beacon.askToCall(p, mine)
             Thread.sleep(6_000)
+            if (p.control == null && kept(word)) { background(p, p.name); return@thread }
             if (p.control == null && Home.onRouter() && now() - (p.seen["router"] ?: 0L) < 10_000) stuck(p)
         } else stuck(p)
     }
+    private fun kept(m: String?) = m != null && (m.contains("EPERM") || m.contains("not permitted", ignoreCase = true) || m.contains("EACCES"))
+    private fun background(p: Peer, who: String) = p.add(InfoEvent("$who keeps Velox off the network while it isn't on screen. Open Velox there; to end it for good, allow Velox to run in the background (battery settings, \"App launch\" on Huawei)."))
     private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."))
 
     /** Delivers one message on a short-lived connection (used during the route race). */
@@ -936,6 +967,7 @@ object Core {
         if (!cc.trusted) return
         cc.about?.let { cc.about = null; onAbout(p, it) }
         if (cc.gate != "open" || cc.once || cc.theyOnce || p.control !== cc || synchronized(cc) { cc.upDone.also { cc.upDone = true } }) return
+        p.awayAt = 0L
         // Now connected: send waiting messages and offer to continue interrupted transfers.
         thread(isDaemon = true) {
             Thread.sleep(500)
@@ -946,7 +978,8 @@ object Core {
             flushTexts(p); flushDeletes(p)
             // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
             try { XferSync.run(p) } catch (e: Exception) { Dbg.log("sync", e.message ?: "") }
-            Resume.offerAll(p); Sender.onReconnect(p); Receiver.onReconnect(p)
+            Sender.onReconnect(p); Receiver.onReconnect(p)
+            thread(isDaemon = true) { Resume.offerAll(p) }
             // The last lines may have gone into a connection that was just dying: once more, the numbers sort out doubles.
             for ((at, l) in p.sentLines.toList()) if (now() - at < 60_000) cc.send(JSONObject(l).put("late", true))
             // Catch up: the test log first (in order), then notes, then the current route state.
@@ -1006,6 +1039,12 @@ object Core {
             "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip(p.name) }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer), "state" to Sender.state(xfer)))
             "xfer_alive_a" -> pending["alive:$xfer"]?.complete(j)
+            "xfer_have" -> Receiver.onHave(p, xfer)
+            "xfer_have_a" -> pending["have:$xfer"]?.complete(j)
+            "xfer_lane" -> Sender.onLane(xfer, j.optInt("lane"))
+            "xfer_lost" -> Sender.onLost(p, j)
+            "xfer_there" -> cc.send(Proto.obj("t" to "xfer_there_a", "xfer" to xfer, "state" to Receiver.state(xfer)))
+            "xfer_there_a" -> pending["alive:$xfer:s"]?.complete(j)
             "xfer_stop" -> Receiver.stopped(xfer, j.optString("reason"), p.name, j.optBoolean("again"))
             "xfer_note" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.moveNote = j.optString("text"); it.moveAct = ""; tick.value = now() }
             "xfer_disk" -> (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.let { it.otherDisk = j.optInt("share") }
@@ -1125,14 +1164,15 @@ object Core {
             // It hasn't accepted this phone yet: it's asked, and the message goes when it has.
             if (p.control != null) kotlin.concurrent.thread(isDaemon = true) {
                 var said = ""
-                if (!Trust.awaitOpen(p, "a message", { e.pending && p.events.value.contains(e) }) { s -> if (s != said) { said = s; p.add(InfoEvent(s)) } } && e.pending && p.events.value.contains(e)) p.add(InfoEvent("${p.name} said not now. The message waits here"))
+                if (!Trust.awaitOpen(p, "a message", { e.pending && p.events.value.contains(e) }) { s -> if (s != said) { said = s; p.add(InfoEvent(s, remote = true)) } } && e.pending && p.events.value.contains(e)) p.add(InfoEvent("${p.name} said not now. The message waits here"))
                 else if (e.pending) flushTexts(p)
             }
             // A message is no reason to change routes (v0.2.4): it waits up to 10 s for both to be home, then it goes over
             // Bluetooth, which needs no link at all. A link of its own is only the last resort.
             if (p.control == null && p.btNearby) kotlin.concurrent.thread(isDaemon = true) {
-                Home.await(); Home.both(p, "a message is waiting")
-                if (p.control == null && !awaitControl(p, 4_000) && !Beacon.sendMessages(p) && Radios.needWifi()) Sender.autoConnect(p)
+                // (v0.2.5: 3 s, and none without Wi-Fi: with it off, a message took 25 s for nothing.)
+                if (Radios.wifiOn()) { Home.await(3_000); Home.both(p, "a message is waiting", 3_000) }
+                if (p.control == null && !awaitControl(p, 1_500) && !Beacon.sendMessages(p) && Radios.needWifi()) Sender.autoConnect(p)
             }
         }
     }
