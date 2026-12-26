@@ -1471,7 +1471,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
                 when {
                     running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
-                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else if (row.route == pick?.winner) "AUTO'S PICK  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win || row.route == pick?.winner) Yellow else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else if (row.route == pick?.winner) "AUTO'S PICK  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win) Yellow else if (row.route == pick?.winner) col else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(

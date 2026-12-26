@@ -166,6 +166,8 @@ public partial class MainWindow : Window
         public System.Windows.Media.Brush PillFg { get; init; } = null!;
         public bool IsWinner { get; init; }
         public string WinText { get; init; } = "FASTEST";
+        /// <summary>A clear winner in Velox's yellow; Auto's choice on a tie quieter, in its route's colour.</summary>
+        public Brush WinColor { get; init; } = Brushes.Transparent;
         public bool ShowCheck { get; init; }
         public string StateText { get; init; } = "";
         public double Fade { get; init; } = 1;
@@ -308,7 +310,7 @@ public partial class MainWindow : Window
             {
                 Route = route, Name = Race.LabelFor(p, route), Icon = Icons[route], Color = col,
                 PillBg = win ? col : RouteColors.TintOf(route), PillFg = win ? RouteColors.Dark : col,
-                IsWinner = win || route == pick, WinText = win ? "FASTEST" : "AUTO'S PICK", ShowCheck = live && n.state == "done",
+                IsWinner = win || route == pick, WinText = win ? "FASTEST" : "AUTO'S PICK", WinColor = win ? RouteColors.Yellow : col, ShowCheck = live && n.state == "done",
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
                 Fade = live && n.state == "next" ? 0.45 : 1,
                 Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
