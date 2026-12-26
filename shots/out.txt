@@ -1,0 +1,39 @@
+install Performing Streamed Install
+Success
+   P30 Pro keys proven: True code 348 972
+   P30 Pro gate: asked
+   P30 Pro gate: open
+tap Accept
+open: True
+offer accept
+done True
+shot 1_home_other_tests
+shot 1b_still_after_35s
+tap P30 Pro
+shot 2_chat_test
+shot 3_join_there
+shot 4_chat
+shot 5_dots
+tap Folder
+shot 6_folder
+in front: ['mResumedActivity: ActivityRecord{30aeeee u0 com.android.documentsui/.files.FilesActivity t7}']
+tap More
+shot 7_menu
+shot 8_sendto
+05:10:11.932 [service] started: you opened Velox
+05:10:12.977 [test] Creating Wi-Fi Direct group…
+05:10:13.584 [test] Group DIRECT-vx-GK73 ready on 2447 MHz at 192.168.49.1
+05:10:14.316 [test] Wi-Fi Direct group removed
+05:10:35.601 [test] P30 Pro: ━━━━━━ Test 7 · 04:20 · All routes ━━━━━━ @36257613
+05:10:35.646 [test] P30 Pro: Route 1/3: Router @36257613
+05:10:35.646 [test] P30 Pro: Router: measuring P30 Pro → Eyad RM11, then back (about 6 s)… @36257613
+05:10:35.647 [test] P30 Pro: Router · measured: P30 Pro → Eyad RM11 17.9 MB/s · back 14.8 MB/s @36257613
+05:10:35.658 [test] P30 Pro: Router: P30 Pro → Eyad RM11 17.9 MB/s · back 14.8 MB/s @36257613
+05:10:35.659 [test] P30 Pro: Route 2/3: Wi-Fi Direct @36257613
+05:10:35.659 [test] P30 Pro: Wi-Fi Direct · P30 Pro hosts: setting up… @36257613
+05:11:18.580 [test] Waiting for P30 Pro to join DIRECT-vx-ABCD… @36257613
+05:11:32.499 [files] folder Download/Velox, com.google.android.documentsui (vnd.android.document/directory): ActivityNotFoundException
+05:11:32.507 [files] folder Download/Velox opened in com.android.documentsui
+
+crash: cat: /data/data/com.ashesremain.velox/files/crash*.txt: No such file or directory
+
