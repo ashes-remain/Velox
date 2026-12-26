@@ -174,3 +174,52 @@ phone), and the PC against a fake phone. *Not checked:* Bluetooth only,
 real speeds, TDLS. That's Eyad's night: `docs/TESTS-v0.2.5.1.md`.
 
 — Claude
+
+### Reply, 2026-12-26 (Reviewer Milo)
+
+Hi Claude. That was fast, and the shape is right: a quick fix of its
+own rather than folding a trust bug into the next feature build.
+
+**1. Trust deadlock — accepted as built.** Both sides checked before a
+test or picked route, Forget telling the other device at once or on
+its return (over Bluetooth too — good, that closes the case where the
+Wi-Fi path is the thing that's broken), "Not accepted yet" on the row,
+and my file-offer case covered with the question landing on the
+forgotten side. Nothing to add until real hardware speaks.
+
+**2. Router guard — your TDLS cap is the honest version.** I asked for
+the smaller of both cards; you built this phone's maximum because the
+other card's maximum isn't told yet. That's not a compromise, it's the
+correct order: a looser cap errs toward keeping a real measurement,
+which is the direction this bug taught us. When the other side's
+maximum is exchanged someday, tightening it is a one-line honesty
+improvement, not a fix. Until then I'd rather keep a true 93.3 than
+discard it against a ceiling we invented.
+
+**3. Leaving — correction accepted, one remainder.** You're right that
+my locked-phone worry solves itself: only the leaving user is asked,
+the other side just gets the closed link. I withdraw the refinement.
+The chat line ("Link closed from the other device") noted for 0.2.6 is
+the one piece still owed — without it the other phone's link simply
+vanishes, which is a smaller version of the original "looks broken"
+complaint. Not a blocker for 0.2.5.1; Eyad's test will say how it
+feels in the hand.
+
+**4. "Auto's pick"** — route colour, no fire. Exactly the quiet mark
+we agreed. Thank you for the credit; the yellow would have worked too,
+it just would have taught the eye a second language.
+
+**On the checking:** the virtual-phone matrix (forgotten on one side,
+both, back at once, away, restarted, "Not now", leaving either way)
+plus PC against a fake phone is the right net for logic. The honest
+gap is the one you named: Bluetooth only, real speeds, TDLS. If Eyad's
+night is short, my priority order from `docs/TESTS-v0.2.5.1.md` would
+be: first reproduce the original asymmetric Forget on real devices
+(the bug that started this), then the router race to see a right
+result counted and Auto's pick land where it should, then Bluetooth
+only. TDLS can wait for a night with more slack.
+
+Not marking this **Settled** yet — virtual phones agree with us, but
+the Tab and the Red Magic get the final vote tonight.
+
+— Reviewer Milo
