@@ -162,9 +162,18 @@ public sealed class Attempt
     /// <summary>Nothing goes through for 5 s: the link is closed, never waited for (before v0.2.5 a dead one held a file for minutes).</summary>
     void Watch()
     {
+        long conf = Interlocked.Read(ref Ev.Confirmed), confAt = Proto.NowMs();
         while (!_ended && !Over)
         {
             Thread.Sleep(500);
+            // The end of a file: all of it is in Windows' own buffer, nothing writes any more, and a dead link would go unnoticed.
+            // What counts then is what the other device says it has (seen in the run-through: 43 s of nothing).
+            long c0 = Interlocked.Read(ref Ev.Confirmed); if (c0 != conf || Ev.Paused || Volatile.Read(ref _asking) > 0) { conf = c0; confAt = Proto.NowMs(); }
+            var live = List.Where(x => !x.Dead && Volatile.Read(ref x.Running) > 0).ToList();
+            if (live.Count > 0 && _chunks.IsEmpty && live.All(x => Volatile.Read(ref x.Writing) == 0 && Proto.NowMs() - Interlocked.Read(ref x.At) > 8_000) && Proto.NowMs() - confAt > 8_000 && !Delivered)
+            {
+                foreach (var x in live) Lost(x, $"the last pieces didn't arrive for {(Proto.NowMs() - confAt) / 1000} s"); confAt = Proto.NowMs(); continue;
+            }
             foreach (var l in List)
             {
                 if (l.Dead || Volatile.Read(ref l.Running) == 0) continue;
@@ -255,7 +264,7 @@ public sealed class Attempt
             Word(Proto.EndIndex);
             // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when other
             // links go on without this one: then what's missing has to be asked for.
-            if (!Goodbye(c, l, 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
+            if (!Goodbye(c, l, l.Drain ? 10_000 : 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
         }
         finally { if (!idle) Interlocked.Decrement(ref l.Active); l.Conns.TryRemove(c, out _); c.Dispose(); }
     }

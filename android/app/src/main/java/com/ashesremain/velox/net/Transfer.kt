@@ -541,14 +541,16 @@ object Sender {
 
     /** The receiver's final word. A piece may still be on its way to a slow storage there: as long as it says so, it's waited for. */
     private fun lastWord(p: Peer, a: Attempt, f: CompletableFuture<JSONObject>): JSONObject? {
-        val t0 = now()
+        val t0 = now(); var had = a.ev.confirmed.get(); var hadAt = t0
         while (now() - t0 < 180_000 && !a.ev.finished) {
-            try { return f.get(10, TimeUnit.SECONDS) } catch (_: java.util.concurrent.TimeoutException) {} catch (_: Exception) { return null }
+            try { return f.get(5, TimeUnit.SECONDS) } catch (_: java.util.concurrent.TimeoutException) {} catch (_: Exception) { return null }
             if (!p.lanes) continue
             val g = CompletableFuture<JSONObject>(); val k = "alive:${a.ev.xfer}:s"
             Core.pending[k] = g
             val state = try { if (Core.send(p, Proto.obj("t" to "xfer_there", "xfer" to a.ev.xfer))) g.get(5, TimeUnit.SECONDS).optString("state") else "" } catch (_: Exception) { "" } finally { Core.pending.remove(k, g) }
-            if (state != "saving") { Dbg.log("xfer", "no final word from ${p.name} (${state.ifEmpty { "no answer" }}): offered again"); return null }
+            // "Saving", but nothing more arrives there: its side of the link is as dead as this one.
+            a.ev.confirmed.get().let { if (it != had) { had = it; hadAt = now() } }
+            if (state != "saving" || now() - hadAt > 15_000) { Dbg.log("xfer", "no final word from ${p.name} (${state.ifEmpty { "no answer" }}): offered again"); return null }
         }
         return null
     }

@@ -400,13 +400,16 @@ public static class Sender
     /// <summary>The receiver's final word. A piece may still be on its way to a slow disk there: as long as it says so, it's waited for.</summary>
     static JsonObject? LastWord(Peer p, TransferItem ev, Task<JsonObject> f)
     {
+        long had = Interlocked.Read(ref ev.Confirmed), hadAt = Proto.NowMs();
         for (long t0 = Proto.NowMs(); Proto.NowMs() - t0 < 180_000 && !ev.Finished;)
         {
-            if (f.Wait(10_000)) return f.IsCompletedSuccessfully ? f.Result : null;
+            if (f.Wait(5_000)) return f.IsCompletedSuccessfully ? f.Result : null;
             if (!p.Lanes) continue;
             var k = "alive:" + ev.Xfer + ":s"; var g = Node.Expect(k); var state = "";
             try { if (Node.Send(p, Proto.Obj(("t", "xfer_there"), ("xfer", ev.Xfer))) && g.Task.Wait(5_000)) state = Proto.S(g.Task.Result, "state"); } catch { } finally { Node.Pending.TryRemove(k, out _); }
-            if (state != "saving") { Dbg.Log("xfer", $"no final word from {p.Name} ({(state.Length > 0 ? state : "no answer")}): offered again"); return null; }
+            // "Saving", but nothing more arrives there: its side of the link is as dead as this one.
+            if (Interlocked.Read(ref ev.Confirmed) is var c && c != had) { had = c; hadAt = Proto.NowMs(); }
+            if (state != "saving" || Proto.NowMs() - hadAt > 15_000) { Dbg.Log("xfer", $"no final word from {p.Name} ({(state.Length > 0 ? state : "no answer")}): offered again"); return null; }
         }
         return null;
     }
