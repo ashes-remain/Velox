@@ -5,10 +5,10 @@
 **ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 
 **ORDER DECIDED (26 Dec 06:10, he left it to me: "It's your call. Whatever you say goes"): bugs first (0.2.5), then the look (0.2.6).** Why: the new file list (pause, skip, order of single files) is built right on the part that 0 and 0b rewrite, so the look first would mean building it twice; a file that hangs hides other faults behind it and makes every further test on 0.2.4 less sure; and with both in one go nobody could tell what broke something.
-Still wanted from 0.2.4 before he says "build": test 8 (killed in the middle) of `TESTS-v0.2.4.md`, between the two phones. Tests 1, 2, 4, 5 and 7 are done. What's found later goes into the next build.
+**All tests wanted from 0.2.4 are done** (1, 2, 4, 5, 7, 8 of `TESTS-v0.2.4.md`). Ready for "build". What's found later goes into the next build.
 
 What that means here:
-- **Order:** 0, 0b and 0c (a file never stands still, and takes the fast way), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
+- **Order:** 0d, 0, 0b, 0c and 0e (a file always arrives, never stands still, and takes the fast way), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
 - **Section 20 (PC's speed panel):** scrolling, width, ticks, times, dots and "no up and down" are faults and stay here. The lines take the route colours Velox has **today** (teal, violet, orange); the new yellow comes with the look in 0.2.6.
 - **From section 8 one real fault stays here:** the line "Scan with Velox on the other phone" stays on the home screen after the code is closed (`QrPair.closeMine` doesn't clear `myStatus`).
 - "Open" on a card with several files (22) comes with the file list of 0.2.6.
@@ -97,6 +97,35 @@ P30 Pro → Red Magic, 1.27 GB, three files.
 - **The same again after a Wi-Fi Direct test had lifted the block (06:46, log): passed completely.** 1.88 GB in 30.1 s, **62.5 MB/s** over Wi-Fi Direct. Auto knew both speeds (router 17.5, Wi-Fi Direct 69.4) and moved at once, link up after 4.0 s, no tap, no question. 2.3 s after the last byte the link closed because the chat had been left; both phones on the router, the Red Magic never left it. This proves the reason above: the block was the only thing in the way.
   - One second was lost again on the wrong host: P30 Pro first ("was faster"), refused because the Red Magic would need a tap, then the Red Magic. Belongs to 19 C.
   - File and test match here (59.0 in the test with the same host), so "files slower than the test" (section 0) is only about the Dell.
+
+## 0d. THE WORST ONE: several files that break off twice never arrive (user, 26 Dec 07:04-07:07, both logs)
+"When I picked the hotspot, the file really broke." 5 files, 2.16 GB, P30 Pro → Red Magic. **It wasn't the hotspot.**
+
+- 07:05:31 first break, at 900 MB (Force stop). Went on by itself. Right.
+- 07:06:10 second break, at 1.11 GB (the P30 Pro left the router for the hotspot). From here every try ended within a second, first over the hotspot, then four times over the router: "broke at **266.3 MB** (Broken pipe)". 07:07:13 given up.
+
+**Cause (proven in the code, and replayed with the same sizes: 268 MB, "unknown file 0"):** the receiver's record says which files are finished. When it goes on after the first break it skips those, but writes the *new* record without them (`Receiver.onOffer`: `if (complete) { skip.put(i); continue }`, then `Resume.saveIn` writes `inc.files` only). At the second break it no longer knows them. The sender sends them again, the receiver doesn't know their number ("unknown file"), closes the connection, and so on for ever. "Continue" can't help either.
+- Hits: several files, at least one finished, two breaks. Files that were already there at the very start aren't in the record at all, so then **one** break is enough.
+- **The PC has the same fault** (`Transfer.cs`, the same line).
+
+**Fix:** the record always keeps every file of the transfer, with finished ones and the ones that were already there. A number missing in an old record is looked up on the storage like at the start (same name, size, date → there, otherwise needed), so transfers broken by 0.2.4 can still be continued. "Unknown file" is said to the sender as what it is and in the log, never as "the link broke", and the list is made anew once.
+**Proof before the release:** virtual phones and the PC: 5 files, cut off three times at different places, also with one file already there; every file compared byte by byte at the end.
+
+**Also seen there:**
+- After the hotspot attempt the Red Magic refused to help over Bluetooth: "Eyad RM11 is on another phone's group". It wasn't: its **own** hotspot was still open (192.168.49.1 is still in the log's header a minute later), because the P30 Pro's goodbye never arrived. A host closes a hotspot nobody is on after 10 s, and never takes its own address for somebody else's.
+- 07:06:11 to 07:06:46: 35 s of waiting for the router before Bluetooth was asked. Section 0.
+
+**Test 8, passed as far as Velox's part goes:**
+- Swiped away at 07:05:04: "finishing the transfer first, then quitting". The file went on without a gap; opened again after 11 s: "not closing any more".
+- Force stop about 07:05:30: the Red Magic saw it within a second or two, kept its card, and went on 2 s after Velox was opened again, from 900 MB. **He liked that it goes on by itself.** The question "Continue?" shows for a moment although nothing needs an answer: only show it when it doesn't go on by itself.
+
+## 0e. MUST: Auto takes Wi-Fi Direct at once, and asks about the hotspot only when it's worth it (user, 26 Dec 07:10)
+"The Wi-Fi Direct offered substantially better speed than the router, and yet it never chose it because the hotspot was faster. [...] The Wi-Fi Direct should be chosen even if it's not the fastest route. And then you get a prompt if the hotspot is faster, but you would lose the internet." Agreed.
+
+- **Cause:** `Auto.way` picks one winner, the fastest. That was the hotspot (80.5 against 61-62.5), it costs the internet, so it asks, and the file stays on the slow router (13-17 MB/s) until somebody answers.
+- **Rule:** first the fastest way that costs nobody anything, by itself, at once. A way that costs something is only a question on top, and never holds the first one up. Same rule on the PC, where the free one can be the hotspot and Wi-Fi Direct the one with a price.
+- **The question only when it's worth it (my addition):** compared with the way the file is on *then*, with the switch counted in. The rule that exists already fits: above 50 MB/s only when it saves 2 minutes or more. Between these two phones that's from about 30 GB on. For tonight's 2.16 GB: router about 2 min, Wi-Fi Direct about 39 s, hotspot about 36 s.
+- Picked by hand still wins, always.
 
 ## 1. Sharing while a chat is open (owner's rule, 25 Dec 13:50)
 Velox minimised with a chat open on a fast link, then a file shared to Velox from a file manager (Android's Share, Windows' right-click):
@@ -220,7 +249,7 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 
 - The fastest file between these two so far. Most likely because the P30 Pro is off the router then and its radio does one thing only; at 03:35 the same hotspot was on channel 149 and gave 45.5 (E).
 - **Auto must count the way there and back, not just MB/s.** With these numbers the hotspot wins from about 2 GB on, and with 21 s for the way home only from about 7 GB. Auto stays right to take Wi-Fi Direct. One file each: measure again before building on it.
-- **Bug: the P30 Pro called the hotspot file "Wi-Fi Direct · joined as Wi-Fi", the Red Magic "Hotspot".** `Core.onDiscovered` saw the Red Magic on 192.168.49.x half a second before the hotspot was set up in Velox, took it for a Wi-Fi Direct link made by hand ("Found an open Wi-Fi Direct link") and `Proto.learn` kept that name. So the 80.5 was most likely stored as Wi-Fi Direct's speed too. Fix: not while a route is being set up, and the route that was picked gives the name.
+- **Bug: the P30 Pro called the hotspot file "Wi-Fi Direct · joined as Wi-Fi", the Red Magic "Hotspot".** `Core.onDiscovered` saw the Red Magic on 192.168.49.x half a second before the hotspot was set up in Velox, took it for a Wi-Fi Direct link made by hand ("Found an open Wi-Fi Direct link") and `Proto.learn` kept that name. (Corrected 07:10: the speed itself was stored rightly as the hotspot's; only the name on the card and in the log was wrong.) Fix: not while a route is being set up, and the route that was picked gives the name.
 
 ## Before building (user, 25 Dec 15:58)
 "We're not going to build anything until we see all the improvements that have been done in that latest version." He tests 0.2.4 heavily tonight at the pharmacy (night shift) and sends the logs. **0.2.5 is not built before those results are read**, and what they show goes in here first, bugs before looks.
