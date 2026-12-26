@@ -2,7 +2,7 @@
 
 **Status:** notes only, nothing is built until the owner says "build".
 
-**ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks and new features moved to `docs/PLAN-v0.2.6.md` with its old section number (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
+**ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 
 What that means here:
 - **Order:** 0 and 0b (a file never stands still), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.

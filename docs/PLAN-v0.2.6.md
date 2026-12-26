@@ -4,21 +4,7 @@
 
 **THE LOOK IS CLOSED (user, 25 Dec 17:15): "we're not going to modify anything when it comes to the looks anymore".** The sections from 0.2.5 at the end of this file are decided and are built exactly as written and drawn (`tools/look` on `test/look`). The file list (section 3) was drawn and picked after that, on his wish.
 
-**My proposal, waiting for his word:** 0.2.6 = the look, the file list (3), the folder inside Velox (2), dragging out of Velox (4). New abilities that aren't looks, sending apps (1) and sending to several devices (2 of 0.2.5), go to 0.2.7.
-
-## 1. Send apps (user, 26 Dec 04:29: "send apps, other apps, through the file manager")
-Android's own file window (what "Files" opens today) can't show installed apps. So a third button next to "Files" and "Folder" in the chat: **"Apps"**.
-- **The list:** the apps on this phone with icon, name and size, a search line on top, several can be ticked, "Send 3 apps · 412 MB". Only apps with an icon on the launcher, newest first; system apps left out. Needs a `<queries>` entry in the manifest (launcher apps), no new permission and no question to the user.
-- **The file keeps a real name:** "VLC 3.6.5.apk", not "base.apk", with the app's icon on the card.
-- **Apps in several pieces (MUST be in from the start):** most apps from Google Play aren't one file but 3-10 (`splitSourceDirs`). Sending only the first gives an app that doesn't install or crashes. They go as one file, "Name 1.2.apks" (all pieces in one container, not compressed again), and Velox on the other phone installs them together (`PackageInstaller` session). A single-file app stays a plain .apk, which any phone opens.
-- **On the other phone:** the card shows the icon, the name and "Install". One tap by the user per app, Android asks for it itself; the permission to install is asked once, as today. Installed already: "Open". A newer one is there already, or the signature is another one: said in plain words before the installer opens.
-- **On a PC:** saved like any file, and sent back to a phone later it installs the same way (.apks too).
-- **Never installed by itself,** and only from a device that was accepted.
-- **Known limits, said in the app only when they happen:** the app travels without its data and logins; big games may load their extra files again; some apps refuse to run when they didn't come from the store; pieces made for one kind of phone may not fit a very different one ("made for another kind of phone").
-- **Not in this step:** app data, system apps, programs from the PC.
-- **Proof before the release:** two virtual phones (Android 10 and 16), one single-file app and one in pieces, sent, installed and opened.
-
-Moved here by the user (26 Dec 04:39): "postpone the apps to the version that's after the next one. It's not really in a hurry."
+**DECIDED (user, 26 Dec 06:01):** 0.2.6 = the look, the file list (3), the folder inside Velox (2), dragging out of Velox (4). Sending apps and sending to several devices wait for 0.2.7 (`docs/PLAN-v0.2.7.md`). "We have no rush here. There's no deadline, and we can approach this the right way."
 
 ## 2. The folder inside Velox (belongs to section 21 of 0.2.5)
 Every phone brings another file manager, and some can't be sent to a folder at all. So "Folder" opens a plain list inside Velox: what's in Download/Velox (or in the folder that was received), newest first, with picture, name, size; tap opens, long press for share and delete. Always the right folder, on every phone. "Open in files app" stays in its corner. This is the first small step of the file manager in LATER.md, nothing more.
@@ -56,6 +42,8 @@ Every phone brings another file manager, and some can't be sent to a folder at a
 This is what he meant with "drag" at 05:46; the reordering (section 3) stays too: "the feature that I really needed, but I never asked for".
 - **Take a finished file in the chat with the mouse and drop it** on the desktop, in any Explorer window, in another program (a mail, a video player, WhatsApp on the PC). A small picture with the name follows the mouse.
 - **One file:** from its line in the file list, or from the card if it's the only one. **All of them:** from the head of the card ("6 files"). A received folder goes as a folder.
+- **PICKED (user, 26 Dec 06:00): two buttons on a finished file.** Where "Pause" and "Skip" were: a wide **"Open"** and right of it a small one with **arrows in all directions**, the thing to grab. Together as wide as the two before, so the columns stay. Drawn: `q_Mphone`, `q_Mpc` (yellow while it's being dragged). The rest of the line can be dragged too.
+- **A tap on the arrows, without dragging (my addition):** choose a folder, and the file is copied there. That makes the button useful on the phone as well, where there's nowhere to drag to except in split screen.
 - **Doable (read in the code):** Velox already takes files that are dropped in (`OnDrop`, `DataFormats.FileDrop`). Out is the same thing the other way round (`DragDrop.DoDragDrop` with the files' paths), a normal ability of Windows.
 - **Only at 100 %.** A file that waits is dragged to change the order, a finished one is dragged out: the two never meet, because only waiting files have the handle. The mouse has to move a little first, so a click stays a click.
 - **Move or copy: open, his word.** My advice: like Windows itself (same drive: moved, at once and without needing the space twice; another drive: copied; Ctrl always copies). Then Velox has to know where it went, or "Open" on the card says "moved": Windows doesn't tell where something was dropped. Safer and simpler: always a copy, the file in Download\Velox stays and Open keeps working, but big files take the space twice.
@@ -67,28 +55,6 @@ This is what he meant with "drag" at 05:46; the reordering (section 3) stays too
 
 # Moved here from 0.2.5 on 26 Dec, with their old numbers
 "Section N" in these texts means the numbers of 0.2.5.
-
-## 0.2.5/2. Send to several devices at once (owner's idea, 25 Dec 13:53; was "v0.3" in LATER.md)
-In "Send to" (phone and PC) every device gets a tick box, and there's "Select all".
-- **Two or more ticked: everything goes over the router** (owner). The route rows disappear, one line says "All of them go over the router". One ticked: as now, with its routes.
-
-Already there: each device has its own queue and its own sending thread, on both sides, so files to different devices run side by side. Not tried with several real devices yet.
-
-To do besides the boxes:
-- These files are pinned to the router: Auto's look after 5 s, the offers, the "slow router" line and kept routes don't touch them, and the devices' own picks aren't changed by it.
-- No link over Bluetooth for them (`autoConnect`): that would set up a fast link with one of them in the middle.
-- A fast link that's open closes first, as in section 1; with a file on its way it closes after that file.
-- Streams are shared out (8 for one device today), so five devices don't mean 40 streams.
-
-Proposed details:
-- "Select all" ticks the devices that are on the router now. Offline ones can be ticked by hand and get the file when they're back. One that's only near over Bluetooth says "not on the router" and isn't ticked by it.
-- After Send with several devices: the home screen, where each device's row shows its own progress, instead of one of the chats.
-- All start together. The router's speed is shared between them, so a slow device takes air from the others.
-
-**Agreed (owner, 25 Dec 13:55): in small steps, like encryption.** The router is the only case for now; first see how it works, then decide about other routes, "if that's even possible".
-- **Step 1 (0.2.5):** tick boxes, Select all, router only. Try it with 2 devices, then with all of them; write down the speed of each and of all together, and whether any file stops.
-- **Step 2 (only if step 1 holds):** what step 1 showed: sharing out streams, the order, a slow device among fast ones.
-- **Step 3 (open, maybe never):** one hotspot or one Wi-Fi Direct group with several devices in it. Possible in principle: a hotspot takes several devices (Windows' own up to 8), a Wi-Fi Direct group can too, but how many differs per phone. Against it: Velox's links are built for a pair today (one link, one visit, one pick), every device has to join and some need a tap, some lose their internet, and all share the host's Wi-Fi. Worth it mainly where there's no router or a slow one.
 
 ## 0.2.5/4. The Bluetooth mark on the home screen (user, 25 Dec 14:58)
 "Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
