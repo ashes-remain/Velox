@@ -8,7 +8,6 @@
         >
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="Vis"/>
-        <core:RouteBrushConverter x:Key="RouteBrush"/>
 
         <DataTemplate DataType="{x:Type core:TextItem}">
             <Border x:Name="bubble" MouseRightButtonUp="OnBubbleRight" HorizontalAlignment="{Binding Align}" MaxWidth="460" CornerRadius="16" Padding="14,9" Margin="0,4"
@@ -475,7 +474,7 @@
         <Grid Grid.Column="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition x:Name="SpeedCol" Width="250"/>
+                <ColumnDefinition x:Name="SpeedCol" Width="320"/>
             </Grid.ColumnDefinitions>
 
             <TextBlock x:Name="EmptyText" Text="Open Velox on your phone. Bluetooth finds it, even on another network."
@@ -571,10 +570,16 @@
                                 CornerRadius="12" Padding="10,7" Margin="0,0,0,8" Cursor="Hand" MouseLeftButtonUp="OnOtherTest">
                             <TextBlock x:Name="OtherTestText" Foreground="{StaticResource Yellow}" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap"/>
                         </Border>
+                    </StackPanel>
+                    <!-- The whole panel scrolls (v0.2.5); only the choice, Test and Logs stay in place above it. -->
+                    <Grid>
+                    <ScrollViewer x:Name="PanelScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnPanelScroll" Padding="0,0,6,0">
+                    <StackPanel>
                         <Border core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,8">
                             <StackPanel>
                                 <TextBlock x:Name="BarsTitle" Text="LAST TEST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,10"/>
                                 <TextBlock x:Name="NoTestText" Text="No test with this device yet. Press Test." FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SameText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
                                 <ItemsControl x:Name="RouteBars">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -605,14 +610,17 @@
                                                         <DataTemplate>
                                                             <StackPanel Margin="0,7,0,0">
                                                                 <!-- Each way on its own line, so no name is cut while there's room (v0.2.4). -->
-                                                                <WrapPanel ToolTip="{Binding Full}">
+                                                                <DockPanel ToolTip="{Binding Full}" LastChildFill="False">
+                                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0" Visibility="{Binding OneLine, Converter={StaticResource Vis}}"/>
+                                                                <WrapPanel>
                                                                     <TextBlock Text="{Binding FromGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
                                                                     <TextBlock Text="{Binding FromName}" FontSize="12" Foreground="#E6E1DC" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
                                                                     <TextBlock Text="&#xE72A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="#C9C8CF" VerticalAlignment="Center" Margin="6,0"/>
                                                                     <TextBlock Text="{Binding ToGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>
                                                                     <TextBlock Text="{Binding ToName}" FontSize="12" Foreground="#E6E1DC" Margin="5,0,0,0" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
                                                                 </WrapPanel>
-                                                                <TextBlock Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="0,2,0,0"/>
+                                                                </DockPanel>
+                                                                <TextBlock Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="0,2,0,0" Visibility="{Binding TwoLines, Converter={StaticResource Vis}}"/>
                                                                 <ProgressBar Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="4" Margin="0,4,0,0" BorderThickness="0"
                                                                              Background="{StaticResource Surface2}" Foreground="{Binding Brush}"/>
                                                             </StackPanel>
@@ -626,7 +634,22 @@
                                                     <ItemsControl ItemsSource="{Binding Lines}">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
-                                                                <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,1"/>
+                                                                <!-- The same marks as on the phone: a green tick, a red cross, a ring on the one that's running. -->
+                                                                <DockPanel Margin="0,2">
+                                                                    <Grid DockPanel.Dock="Left" Width="13" Height="13" Margin="0,2,7,0" VerticalAlignment="Top">
+                                                                        <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Green}" Visibility="{Binding Done, Converter={StaticResource Vis}}"/>
+                                                                        <TextBlock Text="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{StaticResource Red}" Visibility="{Binding Bad, Converter={StaticResource Vis}}"/>
+                                                                        <Path Data="M6.5,1 A5.5,5.5 0 1 1 1,6.5" Stroke="{StaticResource Yellow}" StrokeThickness="1.8" RenderTransformOrigin="0.5,0.5" Visibility="{Binding Now, Converter={StaticResource Vis}}" Width="13" Height="13">
+                                                                            <Path.RenderTransform><RotateTransform/></Path.RenderTransform>
+                                                                            <Path.Triggers>
+                                                                                <EventTrigger RoutedEvent="FrameworkElement.Loaded"><BeginStoryboard><Storyboard RepeatBehavior="Forever">
+                                                                                    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:1"/>
+                                                                                </Storyboard></BeginStoryboard></EventTrigger>
+                                                                            </Path.Triggers>
+                                                                        </Path>
+                                                                    </Grid>
+                                                                    <TextBlock Text="{Binding Text}" FontSize="11.5" Foreground="{Binding Brush}" TextWrapping="Wrap"/>
+                                                                </DockPanel>
                                                             </DataTemplate>
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
@@ -641,7 +664,7 @@
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="RouteNote" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Tests every route. Takes about 1 minute."/>
+                                   Text="Tests every route. Takes about 2 minutes."/>
                         <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
                         <WrapPanel x:Name="LogButtons" Visibility="Collapsed" Margin="0,0,0,8">
                             <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Copy again" Click="OnCopyAgain"/>
@@ -650,19 +673,26 @@
                         </WrapPanel>
                         <TextBlock x:Name="FullLogToggle" Text="Show the full log ▾" FontSize="11" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,4"
                                    Cursor="Hand" MouseLeftButtonUp="OnToggleFullLog"/>
-                    </StackPanel>
-                    <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
-                        <StackPanel>
-<Button x:Name="ShowPrevLogs" Visibility="Collapsed" Style="{StaticResource Btn}" Padding="8,2" Margin="0,0,0,6" HorizontalAlignment="Left" Click="OnShowPrevLogs" Content="Show previous logs"/>
-                        <ItemsControl x:Name="SpeedLines">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="11.5" Margin="0,1" Foreground="{Binding Converter={StaticResource RouteBrush}}"/>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <StackPanel x:Name="LogBox" Visibility="Collapsed">
+                            <Button x:Name="ShowPrevLogs" Visibility="Collapsed" Style="{StaticResource Btn}" Padding="8,2" Margin="0,0,0,6" HorizontalAlignment="Left" Click="OnShowPrevLogs" Content="Show previous logs"/>
+                            <!-- As on the phone: the time, a dot in the route's colour, the step. -->
+                            <ItemsControl x:Name="SpeedLines">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,2">
+                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Time}" FontSize="10.5" Foreground="#8E8A93" Margin="0,1,7,0" VerticalAlignment="Top"/>
+                                            <Ellipse DockPanel.Dock="Left" Width="6" Height="6" Fill="{Binding Dot}" Margin="0,5,7,0" VerticalAlignment="Top"/>
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="11.5" Foreground="{Binding Brush}"/>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
+                    </StackPanel>
                     </ScrollViewer>
+                    <Button x:Name="LatestBtn" Style="{StaticResource YellowBtn}" Content="↓ Latest" Padding="12,5" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,14,8"
+                            Visibility="Collapsed" Click="OnLatest"/>
+                    </Grid>
                 </DockPanel>
             </Border>
         </Grid>

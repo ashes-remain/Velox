@@ -1477,7 +1477,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Mark(if (i == row.lines.size - 1) "running" else if (failedLine(l)) "failed" else "done", 13.dp)
                         Spacer(Modifier.width(6.dp))
-                        Text(LiveTest.under(l), color = if (failedLine(l)) Color(0xFFFF8F80) else TextLo, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(LiveTest.under(l), color = if (failedLine(l)) Color(0xFFFF8F80) else routeTextCol(row.route), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

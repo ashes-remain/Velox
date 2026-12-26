@@ -503,7 +503,7 @@ public static class Beacon
                 {
                     case "open": return l;
                     case "no": throw new IOException($"{p.Name} said not now");
-                    case "asked": Budget.Hold(); if (!said) { said = true; p.Add(new InfoItem($"Waiting for {p.Name} to accept · code {l.Met.Code}")); } break;
+                    case "asked": Budget.Hold(); if (!said) { said = true; p.Add(new InfoItem($"Waiting for {p.Name} to accept · code {l.Met.Code}", true)); } break;
                 }
             throw new IOException($"{p.Name} didn't accept in time");
         }
@@ -511,10 +511,18 @@ public static class Beacon
     }
 
     /// <summary>"I hear you, but I can't reach you: call me at [ip]."</summary>
-    public static void AskToCall(Peer p, string ip)
+    public static string AskToCall(Peer p, string ip)
     {
-        try { using var t = OpenTalk(p, "calling back"); t.Ask(Proto.Obj(("op", "call"), ("ip", ip))); Thread.Sleep(500); }
-        catch (Exception e) { Dbg.Log("bt", $"asking {p.Name} to call: {e.Message}"); }
+        try
+        {
+            using var t = OpenTalk(p, "calling back"); t.Ask(Proto.Obj(("op", "call"), ("ip", ip)));
+            // It says what came of it (v0.2.5): its own Android may have refused.
+            var w = "";
+            for (long end = Proto.NowMs() + 6_000; Proto.NowMs() < end && w.Length == 0 && p.Control == null;) { w = t.Answer() is { } a ? Proto.S(a, "called") : ""; if (w.Length == 0) Thread.Sleep(300); }
+            if (w.Length > 0) Dbg.Log("bt", $"{p.Name} called: {w}");
+            return w;
+        }
+        catch (Exception e) { Dbg.Log("bt", $"asking {p.Name} to call: {e.Message}"); return ""; }
     }
 
     /// <summary>About 1200 characters each, and never through the middle of an emoji.</summary>

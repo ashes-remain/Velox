@@ -163,13 +163,16 @@ public static class Resume
     // ---------------- the prompt ----------------
     public static void OfferAll(Peer p)
     {
-        foreach (var f in Directory.EnumerateFiles(Dir, "out_*.json"))
+        foreach (var f in Directory.EnumerateFiles(Dir, "out_*.json").ToList())
         {
             var j = Read(f);
             if (j == null || Proto.S(j, "peer") != p.Id) continue;
             var x = Proto.S(j, "xfer");
             if (Sender.IsBusy(x)) continue;
             lock (Offered) if (!Offered.Add(x)) continue;
+            // The other device may still be holding it and go on by itself: no question that nobody has to answer (v0.2.5).
+            Thread.Sleep(2_500);
+            if (Sender.IsBusy(x) || !File.Exists(f) || p.Control == null) { if (p.Control == null) lock (Offered) Offered.Remove(x); continue; }
             p.Add(new ResumeItem(x, Proto.S(j, "title")) { Text = $"Continue sending {Proto.S(j, "title")} to {p.Name}?" });
             Node.Send(p, Proto.Obj(("t", "resume_offer"), ("xfer", x), ("title", Proto.S(j, "title")), ("total", Proto.L(j, "total"))));
         }

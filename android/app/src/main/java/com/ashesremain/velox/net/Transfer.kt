@@ -502,7 +502,7 @@ object Sender {
             if (ev.ok) Resume.deleteOut(xfer)
             if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs(), true, ev.diskSlow()); Mover.finished(p, ev) }
             PhoneSwitch.busy()
-            if (ev.ok) ev.whole()
+            if (ev.ok) ev.whole(r.optLong("whole"))
             ev.finished = true
             if (ev.ok) summary(ev, p.name) else Dbg.log("xfer", "sending ${ev.title} to ${p.name} failed: ${r.optString("error")}")
             ev.status = if (ev.ok) "Delivered" else "Failed: ${r.optString("error")}"
@@ -947,7 +947,7 @@ object Receiver {
                     inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); Pace.start(inc.peer, inc.ev); Routes.remoteDone(inc.peer, "its file is arriving"); MidSwitch.watch(inc.peer, inc.ev)
                     val t2 = now()
                     if (inc.ev.startMs > 0) inc.setupMs = t2 - inc.ev.startMs
-                    inc.ev.startMs = t2; inc.ev.pausedMs = 0; inc.ev.pauseStart = 0
+                    inc.ev.firstByte(t2)
                 }
                 // The first whole piece over a new link: the sender may let go of the old one now.
                 if (lane > 0 && inc.lanes.add(lane)) {
@@ -1045,7 +1045,7 @@ object Receiver {
         slowStorage(inc.peer, ev)?.let { parts += it }
         ev.detail = parts.joinToString(" · ")
         Core.send(inc.peer, Proto.obj("t" to "done", "xfer" to inc.xfer, "ok" to ok, "files" to inc.files.size,
-            "bytes" to ev.done.get(), "ms" to span, "active" to active, "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,
+            "bytes" to ev.done.get(), "ms" to span, "active" to active, "whole" to ev.activeMs(), "setup" to inc.setupMs, "datesOk" to dOk, "datesFailed" to dFail,
             "renamed" to inc.renamed, "error" to if (ok) null else "incomplete"))
     }
 
