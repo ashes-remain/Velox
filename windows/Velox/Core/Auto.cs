@@ -16,8 +16,8 @@ public static class Auto
     public const int LookMs = 5_000, MoreMs = 2_000;
     /// <summary>Mbit/s. Under 30 MB/s on the router: a direct link is faster, known or not. From 50 MB/s on only big savings count.</summary>
     public const double Slow = 240, Fine = 400;
-    /// <summary>Seconds the whole file has to save, setup included: by itself, or as an offer (which also needs 30 s on the router).</summary>
-    public const double SaveFree = 5, SaveFreeFine = 120, SaveAskFine = 300, AskMinS = 30;
+    /// <summary>Seconds the whole file has to save, setup included; leaving a slow link is only for files that still need AskMinS.</summary>
+    public const double SaveFree = 5, SaveFreeFine = 120, AskMinS = 30;
     /// <summary>Less than 15 % apart is the same.</summary>
     public const double Equal = 1.15;
     /// <summary>The fast link has this long before the router starts carrying the file.</summary>
@@ -34,20 +34,17 @@ public static class Auto
     public static string Decide(double v, long left, double m, bool cost, double setupS)
     {
         if (v <= 0 || left <= 0) return "stay";
-        double onRouter = left * 8.0 / (v * 1e6);
         // Under 30 MB/s a direct link is tried without knowing: it never does less than that unless something is broken.
         double other = m > 0 ? m : v < Slow ? Slow : 0;
         if (other <= 0 || other < v * Equal) return "stay";
-        double saves = onRouter - (left * 8.0 / (other * 1e6) + setupS);
-        if (v < Fine) return saves < SaveFree ? "stay" : !cost ? "go" : onRouter >= AskMinS ? "ask" : "stay";
-        return !cost ? (saves >= SaveFreeFine ? "go" : "stay") : saves >= SaveAskFine ? "ask" : "stay";
+        return Saves(v, left, other, setupS) < (v < Fine ? SaveFree : SaveFreeFine) ? "stay" : cost ? "ask" : "go";
     }
     public static double Saves(double v, long left, double m, double setupS) => v <= 0 || m <= 0 ? 0 : left * 8.0 / (v * 1e6) - left * 8.0 / (m * 1e6) - setupS;
 
     // ---------------- what's known, and only here: this network, this channel ----------------
     static volatile string _last = "";
     /// <summary>The router's name and channel. While this PC is on a link of Velox's: the ones it came from.</summary>
-    static string Place()
+    public static string Place()
     {
         if (_last.Length == 0 || !Node.AllPeers().Any(x => x.ActiveRoute != null))
         {
@@ -64,7 +61,8 @@ public static class Auto
     /// <summary>A result: [outward] this PC → the other. A test, or a file from 1 GB on, replaces what was there; a smaller file mixes in.</summary>
     public static void Note(Peer p, string route, bool outward, double mbps, long bytes = long.MaxValue)
     {
-        if (mbps <= 0 || bytes < (200L << 20)) return;
+        if (mbps <= 0 || bytes < (200L << 20) || Place() == "none") return;
+        if (route != "router") Bad.Works(p, route);
         lock (L)
         {
             var h = Load(Key(p)); var s = Slot(route, outward);
@@ -94,7 +92,7 @@ public static class Auto
     /// <summary>What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days.</summary>
     public static double Know(Peer p, string route, bool outward) =>
         Load(Key(p))[Slot(route, outward)] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < (route == "router" ? 3_600_000L : 7 * Day) ? Proto.D(o, "m") : 0;
-    public static void Forget(Peer p) { foreach (var k in new[] { "auh_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); }
+    public static void Forget(Peer p) { Bad.Forget(p); foreach (var k in new[] { "auh_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); }
 
     /// <summary>Told to the other device in the hello: this PC's best per route and direction, with how many partners, and its fastest link.</summary>
     public static JsonObject Card()
@@ -131,27 +129,40 @@ public static class Auto
     /// <summary>"Always": this PC may go offline for a file without being asked (until "Clear preferences").</summary>
     public static void SetAlways(Peer p, bool on, bool tell = true) { Settings.Set("always_" + p.Id, on ? "1" : ""); if (tell) Node.Send(p, Proto.Obj(("t", "always"), ("on", on))); }
 
-    /// <summary>The other way than the router for a file, or null. [skip]: a route that has just shown it's no good.</summary>
-    public static Way? Other(Peer p, bool outward, string skip = "")
+    /// <summary>Every other way than the router for a file. [skip]: a route that has just shown it's no good.</summary>
+    static List<Way> Ways(Peer p, bool outward, string skip)
     {
-        if (!Wlan.HasWifi() || Hotspot.RadioOff()) return null;
-        bool Ok(string r) => skip != r && !Mover.FailedLately(p, r) && !Mover.SlowerHere(p, r);
-        double h = Ok("hotspot") ? Know(p, "hotspot", outward) : 0;
+        var l = new List<Way>();
+        if (!Wlan.HasWifi() || Hotspot.RadioOff()) return l;
+        bool Open(string r)
+        {
+            if (skip == r) return false;
+            if (Bad.News(p, r) is not { } bad) return true;
+            if (Know(p, r, outward) > 0) Dbg.Log("auto", $"{Proto.RouteLabel(r)} with {p.Name} is left out: {bad}");
+            return false;
+        }
         if (p.Plat == "windows")
         {
-            if (!Ok("hotspot")) return null;
-            bool offline2 = !p.Cable && !Lan.HasCable();           // the joining PC has to leave the router
-            return new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, offline2 && !Always(p), 12);
+            // The joining PC has to leave the router.
+            if (Open("hotspot")) { double h = Know(p, "hotspot", outward); l.Add(new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, !p.Cable && !Lan.HasCable() && !Always(p), 12)); }
+            return l;
         }
-        bool dOk = Ok("direct"); double d = dOk ? Know(p, "direct", outward) : 0, dg = dOk && d <= 0 ? Guess(p, "direct", outward) : d;
-        bool offline = !Lan.HasCable();
-        string? route = !dOk ? (h > 0 ? "hotspot" : null)
-            : h <= 0 ? "direct"
-            : offline ? (dg > h * Equal ? "direct" : "hotspot")        // about the same: the one where nobody goes offline
-            : h > dg * Equal && dg > 0 ? "hotspot" : "direct";
-        if (route == null) return null;
-        return new Way(route, route == "hotspot" ? h : dg, route == "hotspot" ? h > 0 : d > 0, route == "direct" && offline && !Always(p), 8);
+        if (Open("direct")) { double d = Know(p, "direct", outward); l.Add(new Way("direct", d > 0 ? d : Guess(p, "direct", outward), d > 0, !Lan.HasCable() && !Always(p), 8)); }
+        if (Open("hotspot")) { double h = Know(p, "hotspot", outward); if (h > 0) l.Add(new Way("hotspot", h, true, false, 8)); }
+        return l;
     }
+    /// <summary>The best way that costs nobody anything (v0.2.5: it's never held up by a faster one that does).</summary>
+    public static Way? Free(Peer p, bool outward, string skip = "")
+    {
+        var l = Ways(p, outward, skip).Where(w => !w.Cost).ToList();
+        var h = l.FirstOrDefault(w => w.Route == "hotspot"); var d = l.FirstOrDefault(w => w.Route == "direct");
+        return h != null && d != null ? (d.Mbps > h.Mbps * Equal ? d : h) : h ?? d;
+    }
+    /// <summary>The best way that costs somebody something: a question, never more.</summary>
+    public static Way? Paid(Peer p, bool outward, string skip = "") => Ways(p, outward, skip).Where(w => w.Cost).OrderByDescending(w => w.Mbps).FirstOrDefault();
+    /// <summary>The router did 50 MB/s or more here in the last 7 days: its speed, else 0.</summary>
+    public static double FastRouter(Peer p, bool outward) =>
+        Load(Key(p))[Slot("router", outward)] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < 7 * Day && Proto.D(o, "m") >= Fine ? Proto.D(o, "m") : 0;
 
     // ---------------- who wins a test ----------------
     /// <summary>

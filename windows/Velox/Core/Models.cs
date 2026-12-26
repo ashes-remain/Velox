@@ -142,7 +142,7 @@ public sealed class ResultRow
     static string Diff(double now, double was) { if (was <= 0) return ""; var d = (now - was) / was; return Math.Abs(d) <= 0.05 ? "same" : $"{(d > 0 ? "+" : "−")}{Fmt.N(Math.Abs(now - was) / 8)}"; }
     public string OutDiff => Diff(Out, WasOut);
     public string InDiff => Diff(In, WasIn);
-    static readonly System.Windows.Media.Brush Up = System.Windows.Media.Brushes.LightGreen, Down = RouteColors.Hotspot, Same = RouteColors.Grey;
+    static readonly System.Windows.Media.Brush Up = System.Windows.Media.Brushes.LightGreen, Down = RouteColors.Hotspot, Same = RouteColors.Low;
     static System.Windows.Media.Brush Col(string d) => d == "same" ? Same : d.StartsWith("+") ? Up : Down;
     public System.Windows.Media.Brush OutDiffColor => Col(OutDiff);
     public System.Windows.Media.Brush InDiffColor => Col(InDiff);
@@ -346,6 +346,24 @@ public sealed class TransferItem : EventItem
     public volatile string Route = "";
     public volatile bool Paused, Cancelled;
     public long PausedMs, PauseStart;
+    /// <summary>The first byte ever, what was there before it, and the pauses up to the last break: the end counts the whole way (v0.2.5).</summary>
+    public long FirstMs; long _firstSkipped, _pausedBefore; int _legs;
+    /// <summary>Bytes start to move, for the first time or after a break.</summary>
+    public void Begin()
+    {
+        _legs++;
+        if (FirstMs == 0) { FirstMs = Proto.NowMs(); _firstSkipped = Interlocked.Read(ref Skipped); } else _pausedBefore += PausedMs;
+        StartMs = Proto.NowMs(); PausedMs = 0; PauseStart = 0;
+    }
+    /// <summary>It's done: time and speed from the first byte to the last, breaks included.</summary>
+    public void Whole(long ms = 0)
+    {
+        if (_legs < 2 || FirstMs == 0) return;
+        Interlocked.Exchange(ref Skipped, _firstSkipped);
+        if (ms > 0) { StartMs = EndMs - ms; PausedMs = 0; } else { StartMs = FirstMs; PausedMs += _pausedBefore; }
+    }
+    /// <summary>The first byte is here: setting up the link before it wasn't part of the file.</summary>
+    public void FirstByte(long t) { if (_legs == 1) FirstMs = t; StartMs = t; PausedMs = 0; PauseStart = 0; }
     /// <summary>Saved files (receiver) or source files (sender).</summary>
     public List<string> Paths = new();
     /// <summary>Top folder of a received folder transfer.</summary>
@@ -542,6 +560,10 @@ public sealed class Peer : Notify
     public long SharedAt;
     public volatile BeaconSeen? Bt;
     public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
+    /// <summary>Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works).</summary>
+    public bool BtHeard => Bt is { } b && Proto.NowMs() - b.At < 60_000;
+    /// <summary>That Velox can carry one file over two links at once, and says which pieces it has when one of them dies (0.2.5).</summary>
+    public bool Lanes => Version.Length > 0 && !Logs.NewerThan("0.2.5", Version);
     public volatile ControlConn? Control;
     /// <summary>v0.2.2: this PC is closing the link itself right now: its end is no failure.</summary>
     public volatile bool Closing;
@@ -671,7 +693,7 @@ public sealed class Peer : Notify
                 var left = v > 0 ? $" · {System.Text.RegularExpressions.Regex.Replace(Fmt.Dur((long)(Math.Max(0, run.Total - run.Shown) * 8.0 / (v * 1000))), @"\.\d s$", " s")} left" : "";
                 return $"{(run.Mine ? "Sending" : "Receiving")} {(run.Files == 1 ? run.Title : $"{run.Files} files")} · {(int)run.Percent} % · {Fmt.MB(v)}{left}";
             }
-            if (RowTest) return "Speed test" + (Race.LeftText.Length > 0 ? " · " + Race.LeftText : "");
+            if (RowTest) return "Running a speed test" + (Race.LeftText.Length > 0 ? " · " + Race.LeftText : "");
             // The last file or message, or a question that holds something up. Never a speed test's result or a route
             // question (v0.2.3): the route is said once, by the icons below.
             if (JoinWait.PeerId == Id) return "Waiting for it to join " + (JoinWait.Ssid ?? "the hotspot");
@@ -726,6 +748,8 @@ public sealed class OutgoingJob
     public volatile bool Settled;
     /// <summary>Broken links in a row without real progress in between, and where it was at the last one.</summary>
     public int Breaks; public long BreakAt;
+    /// <summary>Offers accepted so far: from the second on, "it's all there" means delivered.</summary>
+    public int Tries;
     public string Title { get; }
     public List<Src> Items { get; }
     public TransferItem Ev { get; }

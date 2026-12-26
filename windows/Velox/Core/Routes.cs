@@ -603,8 +603,8 @@ public static class Hotspot
     public static volatile Func<int>? PhoneBand;
 
     static string FailKey() => "hs5fail_" + (Wlan.Current()?.Profile ?? "cable");
-    /// <summary>5 GHz failed here lately (this PC, this router or cable): not tried again for a week, except in a test (a test tries everything).</summary>
-    static bool Failed5Lately() => !Race.Running && Proto.NowMs() > Race.HelpingUntil && long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 7L * 86400_000;
+    /// <summary>5 GHz failed here lately (this PC, this router or cable): not tried again for an hour, except in a test (a test tries everything).</summary>
+    static bool Failed5Lately() => !Race.Running && Proto.NowMs() > Race.HelpingUntil && long.TryParse(Settings.Get(FailKey()), out var at) && Proto.NowMs() - at < 3600_000;
 
     /// <summary>
     /// The hotspot's name and password are Windows' own (Settings → Mobile hotspot), never renamed: they're unique to
@@ -704,7 +704,8 @@ public static class Hotspot
             var r5 = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
             if (r5.Status == TetheringOperationStatus.Success) { say?.Invoke("Your hotspot was on 2.4 GHz: moved to 5 GHz"); Settings.Set(FailKey(), ""); return new(null, ssid, pass, true, Restarted: true); }
             Dbg.Log("hotspot", $"5 GHz restart failed: {r5.Status}; back to the band it had");
-            Settings.Set(FailKey(), Proto.NowMs().ToString());
+            // "Wi-Fi off" means not ready, not "can't": never remembered (v0.2.5).
+            if (r5.Status != TetheringOperationStatus.WiFiDeviceOff) Settings.Set(FailKey(), Proto.NowMs().ToString());
             var back = await StartOn(mgr, _origBand ?? TetheringWiFiBand.Auto, bandApi);
             if (back.Status == TetheringOperationStatus.Success) { say?.Invoke("Hotspot on 2.4 GHz (slow): 5 GHz didn't start on this PC."); return new(null, ssid, pass, true); }
             return new(StartError(back), ssid, pass, true);
@@ -733,15 +734,17 @@ public static class Hotspot
         {
             r = await StartOn(mgr, TetheringWiFiBand.FiveGigahertz, bandApi);
             // "Wi-Fi off" also shows for a few seconds after the PC leaves a Wi-Fi Direct group: wait and try again.
-            if (r.Status == TetheringOperationStatus.WiFiDeviceOff)
+            // (v0.2.5: for up to 15 s. After one more try it fell to 2.4 GHz and 8 MB/s, twice on 26 Dec.)
+            for (long t0 = Proto.NowMs(); r.Status == TetheringOperationStatus.WiFiDeviceOff && Proto.NowMs() - t0 < 15_000 && !Budget.Stopped;)
             {
-                await WifiRadioOn(say, force: true);
-                await Task.Delay(2500);
+                if (Proto.NowMs() - t0 < 1_000) await WifiRadioOn(say, force: true);
+                await Task.Delay(2500); Budget.Progress();
                 r = await mgr.StartTetheringAsync();
+                Dbg.Log("hotspot", $"5 GHz again after {(Proto.NowMs() - t0) / 1000.0:0.0} s: {r.Status}");
             }
             if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); Settings.Set(FailKey(), ""); return new(null, ssid, pass, false); }
             Dbg.Log("hotspot", $"5 GHz: {r.Status} {r.AdditionalErrorMessage}".Trim());
-            Settings.Set(FailKey(), Proto.NowMs().ToString());
+            if (r.Status != TetheringOperationStatus.WiFiDeviceOff) Settings.Set(FailKey(), Proto.NowMs().ToString());
             say?.Invoke("Windows wouldn't start the hotspot on 5 GHz; starting it with the band on Any (likely 2.4 GHz: slower)…");
             await Task.Delay(1000);
         }
@@ -1020,7 +1023,11 @@ public static class Race
         if (left > 0) Eta(left);
     }
     /// <summary>A test with [p] is going on, here or there. It also ends by itself: a lost "ended" message can't leave the row filling.</summary>
-    public static bool TestingWith(Peer p) => (Running && ReferenceEquals(TestPeer, p)) || (RemoteWith == p.Id && Proto.NowMs() - Interlocked.Read(ref _remoteAt) < 30_000);
+    // (v0.2.5: not after 30 quiet seconds any more, but when its own estimate is over by a minute.)
+    static bool RemoteOn => RemoteWith != null && Proto.NowMs() < Math.Max(Interlocked.Read(ref _remoteAt) + 30_000, Interlocked.Read(ref EtaAt) is var e && e > 0 ? e + 60_000 : 0);
+    public static bool TestingWith(Peer p) => (Running && ReferenceEquals(TestPeer, p)) || (RemoteWith == p.Id && RemoteOn);
+    /// <summary>The device a test runs with right now, here or there, or null.</summary>
+    public static Peer? With => Running ? TestPeer : RemoteOn && RemoteWith is { } id ? Node.PeerFor(id) : null;
 
     /// <summary>Another PC tested with this one and sends the result: the same card here, and the same records.</summary>
     public static void Shared(Peer p, JsonObject j)

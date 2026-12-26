@@ -100,13 +100,21 @@ class TransferEvent(
     @Volatile var firstMs = 0L
     @Volatile private var firstSkipped = 0L
     @Volatile private var pausedBefore = 0L
+    @Volatile private var legs = 0
     /** Bytes start to move, for the first time or after a break. */
     fun begin() {
+        legs++
         if (firstMs == 0L) { firstMs = now(); firstSkipped = skipped } else pausedBefore += pausedMs
         startMs = now(); pausedMs = 0; pauseStart = 0
     }
     /** It's done: time and speed from the first byte to the last, breaks included. */
-    fun whole() { if (firstMs in 1 until startMs) { startMs = firstMs; skipped = firstSkipped; pausedMs += pausedBefore } }
+    fun whole(ms: Long = 0) {
+        if (legs < 2 || firstMs == 0L) return
+        skipped = firstSkipped
+        if (ms > 0) { startMs = endMs - ms; pausedMs = 0 } else { startMs = firstMs; pausedMs += pausedBefore }
+    }
+    /** The first byte is here: setting up the link before it wasn't part of the file. */
+    fun firstByte(t: Long) { if (legs == 1) firstMs = t; startMs = t; pausedMs = 0; pauseStart = 0 }
     /** Where the files ended up (receiver: saved files; sender: source URIs or paths). */
     @Volatile var paths: List<String> = emptyList()
     /** Top folder of a received folder transfer, if any. */

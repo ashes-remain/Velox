@@ -20,9 +20,14 @@ public sealed class SendToWindow : Window
     Peer? _peer; string _route = "auto";
     static Brush Res(string k) => (Brush)Application.Current.Resources[k];
 
+    /// <summary>The device that stands first and is chosen: the one with an open fast link, else the one whose chat is open (v0.2.5).</summary>
+    readonly Peer? _first;
+
     public SendToWindow(List<string> paths, Action<Peer> open)
     {
         _paths = paths; _open = open;
+        _first = Node.Peers.FirstOrDefault(p => p.ActiveRoute != null) ?? Node.Peers.FirstOrDefault(p => p.Id == Visit.OpenId && p.Reachable);
+        _peer = _first; _route = _first?.ManualRoute ?? "auto";
         Title = "Send with Velox"; Background = Res("Bg"); Foreground = Res("TextHi"); FontFamily = new FontFamily("Segoe UI");
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Topmost = true;
         var head = new StackPanel { Margin = new Thickness(20, 18, 20, 8) };
@@ -48,8 +53,8 @@ public sealed class SendToWindow : Window
     string _shown = "";
     void Fill()
     {
-        var peers = Node.Peers.Where(p => !p.Id.StartsWith("bt-") || p.BtNearby).OrderBy(p => p.Reachable ? 0 : 1).ThenBy(p => p.Name).ToList();
-        var key = string.Join("|", peers.Select(p => p.Id + p.Reachable + p.Name)) + _peer?.Id + _route;
+        var peers = Node.Peers.Where(p => !p.Id.StartsWith("bt-") || p.BtNearby).OrderBy(p => ReferenceEquals(p, _first) ? 0 : p.Reachable ? 1 : 2).ThenBy(p => p.Name).ToList();
+        var key = string.Join("|", peers.Select(p => p.Id + p.Reachable + p.Name + p.ActiveRoute)) + _peer?.Id + _route;
         if (key == _shown) return;
         _shown = key;
         _list.Children.Clear();
@@ -67,7 +72,7 @@ public sealed class SendToWindow : Window
         var glyph = new TextBlock { Text = p.Glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 19, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0) };
         var names = new StackPanel();
         names.Children.Add(new TextBlock { Text = p.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        names.Children.Add(new TextBlock { Text = p.Reachable ? "Online" : p.LastSeenText + " · the files wait until it's back", FontSize = 12, Foreground = p.Reachable ? Res("Green") : Res("TextLo") });
+        names.Children.Add(new TextBlock { Text = p.ActiveRoute is { } ar ? "Connected · " + Proto.RouteLabel(ar) : p.Reachable ? "Online" : p.LastSeenText + " · the files wait until it's back", FontSize = 12, Foreground = p.Reachable ? Res("Green") : Res("TextLo") });
         row.Children.Add(glyph); row.Children.Add(names);
         row.MouseLeftButtonUp += (_, _) => { if (ReferenceEquals(_peer, p)) return; _peer = p; _route = p.ManualRoute ?? "auto"; Fill(); };
         box.Children.Add(row);

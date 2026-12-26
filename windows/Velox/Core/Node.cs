@@ -198,7 +198,7 @@ public static class Node
         MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         History.Load();
-        Resume.Load();
+        Resume.Load(); Bad.WipeOld();
         try { EndOldPicks(); } catch (Exception e) { Dbg.Log("start", e.Message); }
         try { Trust.AtStart(); } catch (Exception e) { Dbg.Log("trust", e.Message); }
         Publish();
@@ -212,7 +212,7 @@ public static class Node
             NetworkChange.NetworkAddressChanged += (_, _) =>
             {
                 if (Proto.NowMs() - Interlocked.Exchange(ref _netAt, Proto.NowMs()) < 1000) return;
-                Lan.Clear(); foreach (var q in AllPeers()) q.DialFails = 0;
+                Lan.Clear(); Bad.NetChanged(); foreach (var q in AllPeers()) q.DialFails = 0;
                 Dbg.Log("net", "this PC's network changed: telling the other devices");
                 Bg(() => { Thread.Sleep(800); Interlocked.Exchange(ref _poke, 3); Publish(); }, "net-change");
             };
@@ -299,7 +299,7 @@ public static class Node
         new Thread(() => { try { a(); } catch { } }) { IsBackground = true, Name = name }.Start();
     }
 
-    public static void Say(string s) { Dbg.Log("pc", s); LiveTest.Feed(s); Log?.Invoke(s); }
+    public static void Say(string s) { var w = LiveTest.Named(s); Dbg.Log("pc", w); LiveTest.Feed(s, w); Log?.Invoke(w); }
 
     public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
     public static IEnumerable<Peer> AllPeers() => PeerMap.Values.ToList();
@@ -555,7 +555,15 @@ public static class Node
         var mine = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(ip))?.Ip;
         if (Proto.RouteOf(ip) != "router" || p.DialFails < 3 || p.Control != null || t - p.Seen.GetValueOrDefault("router") > 8_000 || mine == null || t - p.StuckAt < 300_000) return;
         p.StuckAt = t;
-        if (p.BtNearby && p.Plat == "android" && Trust.Accepted(p)) { Beacon.AskToCall(p, mine); Thread.Sleep(6_000); }
+        if (p.BtNearby && p.Plat == "android" && Trust.Accepted(p))
+        {
+            var word = Beacon.AskToCall(p, mine); Thread.Sleep(6_000);
+            // Its own Android refused the call: that's no router (v0.2.5; seen 26 Dec on a Huawei, just off the screen).
+            if (p.Control == null && (word.Contains("EPERM") || word.Contains("not permitted", StringComparison.OrdinalIgnoreCase) || word.Contains("EACCES")))
+            {
+                p.Add(new InfoItem($"{p.Name} keeps Velox off the network while it isn't on screen. Open Velox there; to end it for good, allow Velox to run in the background (battery settings, \"App launch\" on Huawei).")); return;
+            }
+        }
         if (p.Control == null && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000)
             p.Add(new InfoItem($"{Wlan.Current()?.Profile ?? "Your router"} isn't passing anything between {MyName} and {p.Name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."));
     }
@@ -813,7 +821,7 @@ public static class Node
             FlushTexts(p0); FlushDeletes(p0);
             // First agree on transfers changed while apart (a cancel there wins), then offer to continue.
             try { XferSync.Run(p0); } catch (Exception e) { Dbg.Log("sync", e.Message); }
-            Resume.OfferAll(p0); Sender.OnReconnect(p0); Receiver.OnReconnect(p0);
+            Sender.OnReconnect(p0); Receiver.OnReconnect(p0); Bg(() => Resume.OfferAll(p0), "resume-offer");
             // The last lines may have gone into a connection that was just dying: once more, the numbers sort out doubles.
             foreach (var (at, line) in p0.SentLines.ToArray()) if (Proto.NowMs() - at < 60_000) { var o = JsonNode.Parse(line)!.AsObject(); o["late"] = true; Send(p0, o); }
             // Catch up: the test log first (in order), then notes, then the route state.
@@ -885,6 +893,13 @@ public static class Node
             case "pchs_hosted": Complete("pchh:" + p.Id); break;
             case "xfer_alive": cc.Send(Proto.Obj(("t", "xfer_alive_a"), ("xfer", Proto.S(j, "xfer")), ("alive", Sender.IsBusy(Proto.S(j, "xfer"))), ("state", Sender.State(Proto.S(j, "xfer"))))); break;
             case "xfer_alive_a": Complete("alive:" + Proto.S(j, "xfer")); break;
+            // v0.2.5: one file over two links, and what's told when one of them dies.
+            case "xfer_lane": Sender.OnLane(Proto.S(j, "xfer"), Proto.I(j, "lane")); break;
+            case "xfer_lost": Sender.OnLost(p, j); break;
+            case "xfer_have": Bg(() => Receiver.OnHave(p, Proto.S(j, "xfer")), "have"); break;
+            case "xfer_have_a": Complete("have:" + Proto.S(j, "xfer")); break;
+            case "xfer_there": cc.Send(Proto.Obj(("t", "xfer_there_a"), ("xfer", Proto.S(j, "xfer")), ("state", Receiver.State(Proto.S(j, "xfer"))))); break;
+            case "xfer_there_a": Complete("alive:" + Proto.S(j, "xfer") + ":s"); break;
             case "keep_route": Visit.Keep(p, Proto.S(j, "route") is { Length: > 0 } kr ? kr : null, tell: false); if (p.ActiveRoute == null) { p.ManualRoute = Visit.Kept(p); Publish(); } break;
             case "xfer_disk": Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == Proto.S(j, "xfer")) is { } de) de.OtherDisk = Proto.I(j, "share"); }); break;
             case "xfer_stop": Receiver.Stopped(Proto.S(j, "xfer"), Proto.S(j, "reason"), p.Name, Proto.B(j, "again")); break;

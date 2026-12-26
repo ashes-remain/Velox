@@ -1,6 +1,6 @@
 # Velox 0.2.5: plan
 
-**Status:** notes only, nothing is built until the owner says "build".
+**Status: built on 26 Dec** ("Build it and we'll test it at night", 07:27). What his tests find goes into 0.2.6 together with the new look, except a file that gets lost or hangs: that gets its own quick fix. Test list: `TESTS-v0.2.5.md`.
 
 **ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks moved to `docs/PLAN-v0.2.6.md` with its old section number, sending to several devices (2) to `docs/PLAN-v0.2.7.md` (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
 

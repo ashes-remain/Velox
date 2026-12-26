@@ -47,9 +47,28 @@ public static class LiveTest
     /// <summary>A line as people see it: no stream counts (the debug log keeps them).</summary>
     public static string? Clean(string s)
     {
-        if (s.Contains("on average:") || s.Contains("streams: up")) return null;
+        if (s.Contains("on average:") || s.Contains("streams: ")) return null;
         return Streams.Replace(s, "");
     }
+
+    public static bool Failed(string s) => new[] { "failed", "couldn't", "didn't", "error", "doesn't answer", "not in time", "ran out" }.Any(w => s.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    static readonly Regex UpDown = new(@"up ([\d.]+) MB/s / down ([\d.]+) MB/s", RegexOptions.Compiled);
+    /// <summary>
+    /// No "up" and "down" on any screen or in any log (v0.2.5): the devices' names instead. What travels between the devices
+    /// stays as it was, since both read their numbers out of it.
+    /// </summary>
+    public static string Named(string s)
+    {
+        if (!s.Contains("up ") && !s.Contains("upload")) return s;
+        var o = (Race.With ?? Race.TestPeer ?? Race.LastPeer)?.Name ?? "the other device"; var me = Node.MyName;
+        // Measured by the other PC: "up" is its way to this one.
+        var (a, b) = Race.RemoteWith != null && !Race.Running ? (o, me) : (me, o);
+        return UpDown.Replace(s, m => $"{a} → {b} {m.Groups[1].Value} MB/s · back {m.Groups[2].Value} MB/s").Replace("measuring upload, then download", $"measuring {a} → {b}, then back");
+    }
+    static readonly Regex Head = new(@"^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )", RegexOptions.Compiled);
+    /// <summary>Under a route's own heading its name isn't said again.</summary>
+    public static string Under(string l) { l = Head.Replace(l, ""); return l.Length > 0 ? char.ToUpper(l[0]) + l[1..] : l; }
 
     public static void Begin()
     {
@@ -63,7 +82,7 @@ public static class LiveTest
 
     public static void End() { lock (L) { Active = false; Current = null; EndedAt = Proto.NowMs(); } }
 
-    public static void Feed(string raw)
+    public static void Feed(string raw, string? shown = null)
     {
         if (Div.IsMatch(raw)) { Begin(); return; }
         if (!Active) return;
@@ -82,7 +101,8 @@ public static class LiveTest
             m = Fail.Match(raw);
             if (m.Success && Legs.TryGetValue(Key(m.Groups[1].Value), out var l2)) { l2.State = "failed"; l2.Why = (m.Value.Contains("impossible result") ? "impossible result thrown out: " : m.Value.Contains(": skipped (") ? "skipped: " : "") + m.Groups[2].Value; return; }
             if (raw.StartsWith("Best:") || raw.Contains("Race finished") || raw.Contains("Speed test finished") || raw.Contains("Done: ")) { End(); return; }
-            var c = Clean(raw);
+            if (Clean(raw) == null) return;
+            var c = Clean(shown ?? raw);
             if (c == null) return;
             var key = Current ?? RouteOf(c);
             if (key.Length > 0 && Legs.TryGetValue(key, out var l3)) { l3.Lines.Add(c); while (l3.Lines.Count > 6) l3.Lines.RemoveAt(0); }
@@ -143,20 +163,21 @@ public static class RouteColors
     public static readonly System.Windows.Media.SolidColorBrush RouterTint = B(36, 0x2D, 0xD4, 0xC4), DirectTint = B(41, 0xB7, 0x9C, 0xFF), HotspotTint = B(41, 0xF2, 0x6B, 0x1D);
     /// <summary>For small text in the log: a little lighter, so it reads easily on the dark panel.</summary>
     public static readonly System.Windows.Media.SolidColorBrush RouterText = B(255, 0x5E, 0xE6, 0xD8), DirectText = B(255, 0xC9, 0xB5, 0xFF), HotspotText = B(255, 0xFF, 0x8F, 0x4D);
-    public static readonly System.Windows.Media.SolidColorBrush Yellow = B(255, 0xFF, 0xD2, 0x1A), Plain = B(255, 0xF4, 0xF2, 0xEC), Grey = B(255, 0xA3, 0xA2, 0xAA), Dark = B(255, 0x1A, 0x0E, 0x06);
+    public static readonly System.Windows.Media.SolidColorBrush Yellow = B(255, 0xFF, 0xD2, 0x1A), Plain = B(255, 0xF4, 0xF2, 0xEC), Low = B(255, 0xB8, 0xAD, 0xA8), Problem = B(255, 0xFF, 0x8F, 0x80), NoRoute = B(128, 0xFF, 0xC2, 0xA8), Pale = B(255, 0xC9, 0xC4, 0xBC), Dark = B(255, 0x1A, 0x0E, 0x06);
     public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, "direct" => Direct, _ => Hotspot };
+    public static System.Windows.Media.SolidColorBrush TextOf(string route) => route switch { "router" => RouterText, "direct" => DirectText, "hotspot" => HotspotText, _ => Pale };
     public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, "direct" => DirectTint, _ => HotspotTint };
 }
 
-/// <summary>Colours a full-log line by the route it's about.</summary>
-public sealed class RouteBrushConverter : System.Windows.Data.IValueConverter
+/// <summary>One line of the full log: when, about which route, what.</summary>
+public sealed class SpeedLine
 {
-    public object Convert(object value, Type t, object parameter, System.Globalization.CultureInfo c)
+    public SpeedLine(string text)
     {
-        var s = value as string ?? "";
-        if (s.Contains("FASTEST") || s.StartsWith("Best:") || s.StartsWith("Fastest")) return RouteColors.Yellow;
-        if (s.Contains("━")) return RouteColors.Grey;
-        return LiveTest.RouteOf(s) switch { "router" => RouteColors.RouterText, "direct" => RouteColors.DirectText, "hotspot" => RouteColors.HotspotText, _ => RouteColors.Grey };
+        Text = text; Time = DateTime.Now.ToString("HH:mm:ss"); var r = LiveTest.RouteOf(text);
+        Dot = r.Length == 0 ? RouteColors.NoRoute : RouteColors.Of(r);
+        Brush = LiveTest.Failed(text) ? RouteColors.Problem : text.Contains("Fastest") || text.Contains("FASTEST") || text.StartsWith("Best:") ? RouteColors.Yellow : text.Contains("━") ? RouteColors.Low : RouteColors.TextOf(r);
     }
-    public object ConvertBack(object value, Type t, object parameter, System.Globalization.CultureInfo c) => throw new NotSupportedException();
+    public string Text { get; } public string Time { get; }
+    public System.Windows.Media.Brush Dot { get; } public System.Windows.Media.Brush Brush { get; }
 }
