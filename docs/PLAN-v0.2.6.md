@@ -19,3 +19,15 @@ Moved here by the user (26 Dec 04:39): "postpone the apps to the version that's 
 ## 2. The folder inside Velox (belongs to section 21 of 0.2.5)
 Every phone brings another file manager, and some can't be sent to a folder at all. So "Folder" opens a plain list inside Velox: what's in Download/Velox (or in the folder that was received), newest first, with picture, name, size; tap opens, long press for share and delete. Always the right folder, on every phone. "Open in files app" stays in its corner. This is the first small step of the file manager in LATER.md, nothing more.
 
+## 3. The files of a transfer, one by one, in the bubble (user, 26 Dec 04:50)
+"It's showing me progress bar, but I do not know which file is it transferring right now. … Skip one, or pause one and continue the other one after it. The chat bubble, we have a lot of space." Today a card with several files only has "Show the files": bare names.
+- **For every transfer with 2 files or more**, on both devices, phone and PC. The bubble gets wider (300 → 352). On top what's there today (all files together: bar, speed, time left, route), below it the list.
+- **Each file's state:** done (green tick), now (how far, in the route's colour), paused (yellow, how far it got), waiting, skipped (crossed out, can be brought back).
+- **Pause one:** what arrived of it is kept, the next file starts at once. It waits until Resume is pressed; when all others are done the card says "1 file paused · Resume" and doesn't count as finished.
+- **Skip one:** it isn't sent, its half-received part is deleted on the other device, and it leaves the total and the time left. "Bring back" puts it at the end of the queue.
+- Pause and skip work from both devices, also for files that haven't started. Everything together: Pause and ✕ as today.
+- **Order:** as sent, one after the other. Today all pieces of all files stand in one queue (`Sender.run`, `chunks`), so near the end of one file the next one has already begun: the list then shows two as running. That stays, it keeps the speed. Pausing or skipping takes a file's pieces out of that queue; needs one new message, only sent to a device that knows it (0.2.5 and older: the buttons aren't shown).
+- **Many files:** the running one and about 6 around it, then "and 214 more" opens the rest; thousands of small files (a folder) are drawn as they scroll into view. A folder's files are grouped under its name.
+- **After it's done** the same list is the way to open each file: a tap opens it (takes over from "Open…", 0.2.5 section 22).
+- **Drawn with the real code (`q_A`, `q_B`, `q_C`; code: branch `test/look`, `tools/look/Queue.kt`):** A = a list with two round buttons on every line. B = "Now" big, "Next" below it, the rest behind "All files". C = every line fills like the rows on the home screen, a tap on it shows Pause and Skip. **Not picked yet.**
+
