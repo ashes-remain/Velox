@@ -172,7 +172,8 @@ public sealed class Attempt
                 if (Volatile.Read(ref l.Writing) > 0 && quiet > 5_000)
                 {
                     // A slow disk over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
-                    if (!Ev.Paused && quiet < 20_000 && Sender.Answers(l.Ip)) continue;
+                    // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)
+                    if (!Ev.Paused && l.Proven && quiet < 20_000 && Sender.Answers(l.Ip)) continue;
                     if (Volatile.Read(ref l.Writing) > 0 && Proto.NowMs() - Interlocked.Read(ref l.At) > 5_000) Lost(l, $"nothing got through for {(Proto.NowMs() - Interlocked.Read(ref l.At)) / 1000} s");
                 }
                 else if (!l.Proven && (Proto.NowMs() - l.BornAt > 6_000 && quiet > 3_000 || Proto.NowMs() - l.BornAt > 45_000)) Lost(l, $"no data on it after {(Proto.NowMs() - l.BornAt) / 1000} s");
