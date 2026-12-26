@@ -168,7 +168,8 @@ class Attempt(
                 val quiet = now() - l.at
                 if (l.writing.get() > 0 && quiet > 5_000) {
                     // A slow storage over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
-                    if (!ev.paused && quiet < 20_000 && Speed.probe(l.ip, l.factory) == null) continue
+                    // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)
+                    if (!ev.paused && l.proven && quiet < 20_000 && Speed.probe(l.ip, l.factory) == null) continue
                     if (l.writing.get() > 0 && now() - l.at > 5_000) lost(l, "nothing got through for ${(now() - l.at) / 1000} s")
                 } else if (!l.proven && (now() - l.bornAt > 6_000 && quiet > 3_000 || now() - l.bornAt > 45_000)) lost(l, "no data on it after ${(now() - l.bornAt) / 1000} s")
             }
