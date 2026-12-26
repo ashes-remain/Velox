@@ -2,7 +2,13 @@
 
 **Status:** notes only, nothing is built until the owner says "build".
 
-**THE LOOK IS CLOSED (user, 25 Dec 17:15): "we're not going to modify anything when it comes to the looks anymore".** Sections 4, 8, 9, 10, 12, 13, 15, 16 and 17 are decided and are built exactly as written and drawn (`tools/look` on `test/look`). Only a fault found while building or testing opens one again. What remains is testing 0.2.4: `docs/TESTS-v0.2.4.md`.
+**ONLY BUGS (user, 26 Dec 05:59): "The next build is only about fixing bugs, and the one after that is the whole modifying the UI."** Everything about looks and new features moved to `docs/PLAN-v0.2.6.md` with its old section number (2, 4, 8, 9, 10, 12, 13, 15, 16, 17, 22), nothing of it is lost or changed.
+
+What that means here:
+- **Order:** 0 and 0b (a file never stands still), then 19, 20, 3, 14, 1, 11, 6, 7, 18, 21, 5.
+- **Section 20 (PC's speed panel):** scrolling, width, ticks, times, dots and "no up and down" are faults and stay here. The lines take the route colours Velox has **today** (teal, violet, orange); the new yellow comes with the look in 0.2.6.
+- **From section 8 one real fault stays here:** the line "Scan with Velox on the other phone" stays on the home screen after the code is closed (`QrPair.closeMine` doesn't clear `myStatus`).
+- "Open" on a card with several files (22) comes with the file list of 0.2.6.
 
 ## 0. FIRST OF ALL: a file waited for a router that wasn't there (user, 26 Dec 04:01, both logs)
 "It should have switched to the Wi-Fi Direct, which was the fastest. So it hung, and this is against our philosophy." P30 Pro → Red Magic on Auto, sent about 03:37:48 while the P30 Pro was on no Wi-Fi at all (lost since the test's hotspot part, 03:35:57). Nothing happened and nothing was logged until he put the phone back on the router by hand (03:38:10); the file started within a second. Without him it could have waited for ever.
@@ -79,28 +85,6 @@ Velox minimised with a chat open on a fast link, then a file shared to Velox fro
 
 **Decided (owner, 25 Dec 13:52: "The one with the open connection right now has the priority"):** the device with an open fast link stands first in the "Send to" list, already chosen, with "Connected · Wi-Fi Direct" (or Hotspot) under its name. No fast link open: the device whose chat is open. Neither: the list as now, nothing chosen. Only the yellow button sends, and tapping another device changes the choice. The same on the phone and the PC.
 
-## 2. Send to several devices at once (owner's idea, 25 Dec 13:53; was "v0.3" in LATER.md)
-In "Send to" (phone and PC) every device gets a tick box, and there's "Select all".
-- **Two or more ticked: everything goes over the router** (owner). The route rows disappear, one line says "All of them go over the router". One ticked: as now, with its routes.
-
-Already there: each device has its own queue and its own sending thread, on both sides, so files to different devices run side by side. Not tried with several real devices yet.
-
-To do besides the boxes:
-- These files are pinned to the router: Auto's look after 5 s, the offers, the "slow router" line and kept routes don't touch them, and the devices' own picks aren't changed by it.
-- No link over Bluetooth for them (`autoConnect`): that would set up a fast link with one of them in the middle.
-- A fast link that's open closes first, as in section 1; with a file on its way it closes after that file.
-- Streams are shared out (8 for one device today), so five devices don't mean 40 streams.
-
-Proposed details:
-- "Select all" ticks the devices that are on the router now. Offline ones can be ticked by hand and get the file when they're back. One that's only near over Bluetooth says "not on the router" and isn't ticked by it.
-- After Send with several devices: the home screen, where each device's row shows its own progress, instead of one of the chats.
-- All start together. The router's speed is shared between them, so a slow device takes air from the others.
-
-**Agreed (owner, 25 Dec 13:55): in small steps, like encryption.** The router is the only case for now; first see how it works, then decide about other routes, "if that's even possible".
-- **Step 1 (0.2.5):** tick boxes, Select all, router only. Try it with 2 devices, then with all of them; write down the speed of each and of all together, and whether any file stops.
-- **Step 2 (only if step 1 holds):** what step 1 showed: sharing out streams, the order, a slow device among fast ones.
-- **Step 3 (open, maybe never):** one hotspot or one Wi-Fi Direct group with several devices in it. Possible in principle: a hotspot takes several devices (Windows' own up to 8), a Wi-Fi Direct group can too, but how many differs per phone. Against it: Velox's links are built for a pair today (one link, one visit, one pick), every device has to join and some need a tap, some lose their internet, and all share the host's Wi-Fi. Worth it mainly where there's no router or a slow one.
-
 ## 3. MUST FIX: Android 9 and 10 can't update from inside Velox (P30 Pro, 25 Dec 14:51)
 "Couldn't download it (it isn't signed with Velox's own key)" for the genuine 0.2.4. The published 0.2.2, 0.2.3 and 0.2.4 all have the same certificate (SHA-256 939362b9…).
 - **Cause (proven on virtual phones):** asked about an app *file* with `GET_SIGNING_CERTIFICATES` only, Android 9 and 10 give back nothing (`signingInfo=null`). Android 13 answers. Android 11 couldn't be checked. Velox took "no answer" for "wrong key".
@@ -109,18 +93,6 @@ Proposed details:
 - **Corrected by the log of 25 Dec 14:53:** a Velox another phone *sends* works. The file is opened from the chat by hand, and nothing checks it there: the P30 Pro got it at 14:53:47 and started as 0.2.4 at 14:54:33. Only "Update now" and "Get it from …" run into the check.
 - 0.2.3 **and 0.2.4** have it: Android 9/10 phones get 0.2.5 from another phone or in the browser.
 - Add to the run-through: "Update now" on a virtual Android 10.
-
-## 4. The Bluetooth mark on the home screen (user, 25 Dec 14:58)
-"Why did the Bluetooth icon disappear from the home screen?" It isn't a fault: since v0.1.25/0.2.0 a phone's row shows **one** badge, the route in use, and the Bluetooth mark only when Bluetooth is the only way. The PC's list still shows every way it has, so the two don't match either.
-Bluetooth itself worked: with the Red Magic on another router, a message reached the P30 Pro over Bluetooth in 7.9 s, 5 s of them waiting for the tap on Accept.
-**DECIDED (user, 25 Dec 15:01): the mark goes next to the green dot, not beside the badge.** Two places, two meanings:
-- **At the device's picture: how it can be reached** (refined by the user, 15:03). Green dot = reachable over a network (router or an open link). Small blue Bluetooth sign = its beacon is heard. Both = both. **Only the beacon: only the blue sign, in the dot's place, no green.** Neither: offline, as now. It's the Bluetooth shape, not a plain blue dot, so nobody has to know what blue means. No text.
-- **The badge on the right: what is in use.** Router, Wi-Fi Direct or Hotspot while connected. "Bluetooth" stands there only while Bluetooth really is the route: the two talk over it and nothing else connects them (messages going over Bluetooth).
-- Only a beacon heard, no connection: the blue sign alone, **no badge** (today the green dot and the Bluetooth badge show there). The line "Bluetooth · tap to connect" stays.
-- The badge appears with the first message over Bluetooth and goes when a real route connects, or a minute after the last one.
-- The sign must not flicker: with a connection the scan is on low power, so it stays 60 s after the last beacon (the 15 s of `btNearby` stay for everything that acts on it).
-- It stays under "Online now" (it can be reached), and "Send to" says "Bluetooth" there, not "Online · Bluetooth".
-- The same in "Send to" and in the PC's list, which shows a row of all ways today.
 
 ## 5. Seen in the same log
 - **New devices: passed on real phones.** Forgotten and accepted twice, once over the router (14:55:06) and once over Bluetooth with the two on different networks (14:56:24). First real proof of the locked Bluetooth talk between Android 16 and Android 10.
@@ -143,57 +115,9 @@ Today "last hour" exists only as "All logs" (every line, every connected device)
 - **Confirmed by the P30 Pro's log (14:54:33-15:08:06):** locks on at 14:54:33 "the self-check", which was over after 4 s; no "locks off" line in all 13 min, files 0 min, screen off 0 min, no link open. So Velox on screen kept it. Velox's estimate for that time: 2.3 mAh, without the lock; the phone went from 80 % to 79 % with the screen on.
 - **The log hid it:** the reason is written only when the lock goes on. It stayed on, so the change from "the self-check" to "on screen" was never said. Fix: a line when the reason changes, and the battery line says for what ("Wi-Fi lock 13 min: 13 on screen, 0 for work").
 
-## 8. A cleaner top of the home screen (user, 25 Dec 15:19)
-- **The name alone, bigger:** "Ready as" goes, the phone's name grows from 12.5 to about 18 sp, bold, with the dot and the pen.
-- **One line under it:** Wi-Fi type, band and the beacon together ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on") instead of two. If something is wrong (Wi-Fi off, Bluetooth off, beacon waiting), that part stays yellow and may take a second line: it must not be cut off.
-- **"Scan with Velox on the other phone (Home ▸ Scan)" goes down,** just above the bar with Scan code, My code and Settings. All messages about codes stand there.
-- Found with it: that line is a leftover. It belongs to "My code" and stays on the home screen after the code is closed, when there's nothing to scan any more (`QrPair.closeMine` doesn't clear `myStatus`). So: under the code while it's open, gone when it closes. Down there only what's still true ("That isn't a Velox code"), for a few seconds.
-- **"Online now" moves up** by what gets free.
-- The PC's own corner ("Ready to receive") the same way: the name, one line under it.
-- Seen while drawing it: with nobody online, "Online now" and the lines under it slip to the middle (the list is only as wide as its widest line). Fix: the list takes the full width.
-
-## 9. The background: the fire V is back, and it stays (user, 25 Dec 15:21)
-"We need to stay put on our background. We have to determine it. … And don't forget the blur."
-- **What happened:** 0.1.25 had this picture (the V in flames with the arrows and the file), blurred and darkened. 0.2.0 replaced it with the plain Ghost V, 0.2.1 redrew that as vector art. 0.2.4 changed nothing (Glass.kt is the same file as in 0.2.3).
-- **Decided: his picture, blurred, on home and in chats, and it isn't changed again unless he asks.** The black glass cards stay as they are and show it through them.
-- **PICKED (user, 15:28): B, "looks fantastic", with the V further down:** soft blur (9 px at 800 wide) on pure black, home 50 %, chat 34 %. Rejected: A as in 0.1.25 (brownish black), C light blur.
-- **Where the V stands:** its tip just above the bottom bar with Scan code, My code and Settings (13 px of 860 above it in the drawing), counted from the bar and not from the screen, so it fits every phone. Above it the picture fades into black, no edge. Up to three devices stay clear of the V; with five its lower half still shows.
-- The same place in chats, so it doesn't jump when a chat opens; the taller bar there covers the tip. It doesn't move with the keyboard.
-- Build: one picture from the original (1189 × 2576), blurred once at the size of the screen, brightness set when drawn; the small blurred copy for the glass cards is made from it as now. `GhostArt` goes from the phone.
-- **Wide screens (user, 15:31: "don't forget the landscape mode of Android, because that bugged us the last time with the S9 Ultra").** The upright picture was filled to the width there, so only one giant piece of the V was left. Rule: **the V is never stretched to fill a screen.** Upright: as wide as the screen. On its side: as high as there's room for (about 3/4 of the space above the bar), in the middle, behind the list. Always whole, always its tip just above the bar.
-- **PC:** the same picture, in the middle of the chat (between the device list and the speed panel), its tip just above the message box; the two side panels stay black. Strength 45 %. In a small window a little narrower than the chat, so the arrow tips aren't cut by the panels (0.95 of the chat's width; the preview had 1.10).
-- Drawn with the real screens on 25 Dec and sent: PC full screen and small, S9 Ultra on its side and upright, Red Magic on its side. The PC gets it too (25 Dec 15:55: "the renders are awesome", PC pictures included; he was told, and can still say no).
-- One prepared picture for all: `vx_fire.jpg` (80 KB, already blurred, black on every side; V's middle at x 802, tip at y 881, arrows 515-1074 of 1594 × 1288). It's on the branch `test/look` with the PC's preview code (`Wall.Fire`). `GhostArt` goes on both.
-- Seen on the tablet's sharper scale: a thin dark line at the bottom of some glass cards (the blurred copy ends one pixel too early, `Modifier.glass`). Fix with it.
-- **Resolution (user, 15:37: "feel free to increase the resolution … 4K to 8K … just keep the design intact").** Not needed for the background: it's blurred, and measured on the S9 Ultra's and a 4K monitor's size the small prepared picture and the full one look the same. 8K would take 133 MB of memory instead of 8. No AI enlarging: it would redraw the design. Save it at the best quality and with a little noise, so the dark glow shows no steps. The file that arrived here is 1189 × 2576; his original, if it's larger, is worth keeping for sharp places (banner, store pictures).
-
-- **New pictures from him (25 Dec 15:47, made with Muse), replacing the first photo:** wide 4096x1890 for landscape, tall 1890x4096 for portrait. Same V in both, on pure black. Blur, strength and place stay as decided above. **Prepared and drawn (15:55), sent to him:** the cut on the wide one (a sliced glowing dot, x 1246) is faded out. Placed on the same canvas (V's tip at 802, 881, arrows 559 wide) both give the same picture, so **one file is enough** for upright, landscape and the PC: `vx_fire.jpg` on `test/look`, now 3188 × 2576, 250 KB, still drawn as 1594 × 1288 units. Everything else as decided above.
-
-## 10. Cleaner glass (user, 25 Dec 15:40: "why does it look frosted? … the effect is not very smooth")
-- **Why:** since v0.2.1 the phone lays a fine grain over every glass card (`Wall.grain`, 35 %), on purpose, like frosted glass. On a sharp screen it looks like dirt, and it turns black glass slightly grey. The backdrop is also only 1/8 of the screen's size and enlarged roughly. The PC has no grain.
-- **Fix:** no grain. The backdrop at 1/4 size, no blur on top (the fire is blurred already), enlarged smoothly and drawn whole behind each card, moved by the card's exact place (proven in the drawing: the dark line at the bottom is gone). The dark line at the bottom of some cards goes with it (section 9).
-- **PICKED (25 Dec 15:47): C clear**, the fire shows through a little, with the chat bubbles **a little darker** so an arrow behind them doesn't disturb the text. Keep the see-through effect, only toned down. **PICKED (25 Dec 15:55): 2 = 50 % black over the glass** ("keeps the transparency and does not distract"); it was 20 %. Only messages and file cards in the chat; home rows, bars and buttons stay at 20 %. The PC the same (`Glass.Kind="chat"` and `"mine"` on `test/look` still have 35 % there: set both to 50 %, 128 of 255). A message still waiting to be sent (`dim`, 45 %) must stay darker than a normal one: 65 %.
-- Home rows, bubbles, file cards and the speed panel all use the same glass, so all change together.
-
 ## 11. MUST: the ⋮ of longer messages is missing (seen while drawing section 10)
 **Confirmed on the Red Magic (user, 26 Dec 01:21, screenshot): "Where are my 3 dots?"** A log sent as a message has none, and it's the one message he needs Copy for. On a long open message the ⋮ stays at the top right.
 A message that wraps to a second line shows no ⋮: the text takes the whole width and pushes it out (`SelectionContainer(Modifier.weight …)` in the message's row, Ui.kt). Short ones have it. Seen in the drawing with the real screen code. Fix: the weight on a box around the text, so 30 dp always stay for the ⋮ (tried in the drawing: works).
-
-## 12. Share Velox comes up to the home screen (user, 25 Dec 16:38)
-He wanted to give Velox to a phone that doesn't have it (24 Dec) and couldn't find the way. It never went away (since v0.1.21), but it's buried: Settings, far down, below "Lab".
-- **His decision:** in the bottom bar, between My code and Settings, with a share arrow: Scan code · My code · **Share Velox** · Settings. It opens the same window as today. The card in Settings goes.
-- **The label says "Share Velox", never only "Share"** (my advice): with "Share" alone people would tap it to send a file.
-- **All four icons yellow** (user, 16:40: "fetch the same theme with yellow icons"); the labels stay white. Today only Scan code is yellow.
-- **PICKED (25 Dec 16:49): 2**, Android's share sign (three dots), "to match the whole Android thing".
-- Four labels fit on a normal phone. On a small one (320 dp) with large text "Share Velox" takes two lines: centre them (in the drawing they stand to the left).
-- PC: it's in "Pair with QR" ▸ "Phone doesn't have Velox? Get the app", one tap from the start. Stays there unless he says otherwise.
-
-## 13. The line under the name: signs instead of words (user, 25 Dec 16:49)
-Replaces the line in section 8 ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on").
-- The Wi-Fi sign in yellow, then the numbers in yellow: "6 · 5 GHz" (an old Wi-Fi without a number: only the band).
-- The Bluetooth sign alone: blue = the beacon is on, grey = off (his words). My addition, drawn that way: off is also **crossed out**, so it doesn't hang on the colour alone. The same for Wi-Fi off: crossed out, no numbers. This grey is his own exception to "no grey".
-- A tap on a sign that's off opens the way to turn it on, and says why if something else is wrong (a missing permission, the phone can't send a beacon). Without that, a grey sign wouldn't tell the reason.
-- The PC's corner the same; a cable gets its own sign.
 
 ## 14. A speed test counts like a file (user, 25 Dec 16:49: "during a test, nothing breaks, right?")
 He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks` / `left` / `only` (phone and PC) only look at files (`Mover.liveWith`). Read in the code, not tried on devices:
@@ -203,29 +127,6 @@ He assumed the rule for files also covers tests. **It doesn't yet.** `Visit.asks
 - **If the test ends with the chat closed,** a winner that stays open waits for the 5 minutes of quiet.
 - **Rule:** leaving during a test asks nothing; it goes on, with the line "The test goes on. The link closes when it's done." After it, with the chat still closed, the link closes and both go back to the router. The same on both devices. A file for another device waits until the test is over.
 - **The device's row on the home screen** says it already, on both devices: "Speed test · nearly done", and the row fills. Now "Running a speed test · …", without the route badge meanwhile (there's no room for both). It must hold while the routes change: today it disappears after 30 s without a line from the other device. Confirmed by the user (26 Dec 04:26): the device that's being tested shows it on the row of the device that runs the test, phone and PC alike. It stays until the test's end is heard, or until the time the test itself said it needs is over plus 60 s, so a lost "ended" never leaves it there.
-
-## 15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
-Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
-- **Router = Velox's own yellow (#FFD21A)** everywhere on phone and PC: badge, line under the name in the chat, speed test, logs. It replaces teal (#2DD4C4, text #5EE6D8). **Wi-Fi Direct stays violet, a little darker (user, 17:12)**, and one shade for text, bars and signs. **PICKED (17:14): 2, #A07AFF** (as strong as the yellow and the orange, further from Bluetooth's blue). **Hotspot = a really bright orange, #FF8A1F** (was #F26B1D): as far from the error red as from the yellow (measured).
-- Drawn with both yellows and sent: Velox's own (my advice) and Muse's gold (#E8C476), which turns grey-beige on the small dark badge. **PICKED (17:02): Velox's own yellow.**
-- Muse's blue for Wi-Fi Direct isn't used: blue is Bluetooth's.
-- Yellow also means "tap here" and "FASTEST". So that they don't mix: the router's badge is never a solid yellow area, and in test results only the router's sign is yellow, its name and speed stay white unless it won.
-- **Speed test buttons:** the picked route and "Test" are glass like the others, no longer solid yellow, with a yellow edge and yellow words, so it's still clear what's picked and what starts it (my addition). "Stop" stays solid red. The PC's Test button the same.
-
-## 16. The bar shows the route (user, 25 Dec 17:02)
-"No more progress bars in yellow unless they are sent by the router. … The progress bar will tell me exactly which route was used."
-- **The bar, the line with the speed and the route's name on a file's card wear the route's colour**, on phone and PC, in the chat and wherever a transfer's bar shows (the row on the home screen, the PC's list, the route bars in "Send to", the notification's colour). "via …" stays as words, so it never hangs on the colour alone.
-- **A file that changed roads shows it (my addition, drawn):** the first part of the bar yellow, the rest violet, "via Router, then Wi-Fi Direct". Needs a new small list on the transfer: where each route began (saved with the chat, sent along so both devices show the same). Older cards have one route, so one colour.
-- **Stopped or failed (user, 17:09): the part that got there keeps its route's colour, only the rest is red,** "because that's the one that did not make it". The word "Stopped" or "Failed" is red too; the line with the speed keeps the route's colour. After Resume the red goes, and the bar goes on in the colour of the route it goes on with. In the row on the home screen the same. Waiting, nothing moved yet: no colour. Paused: the route's colour, dimmed. The update's bar isn't a route: it stays yellow.
-- The same three colours in every log, on both devices.
-- **The lines under each route in the PC's speed test (user, 26 Dec 04:16: "still showing all in white").** Found: they have one fixed pale colour in `MainWindow.xaml` (`Lines`, `TextLo`); only the full log below and the "What happened" window know the routes, in the old colours. All of them take the colours from one place (`RouteColors`), the speed numbers stay white, a line about a problem stays red. The phone has the same fault (`Ui.kt`, the running route's steps, `TextLo`): fixed together.
-
-## 17. FASTEST burns (user, 25 Dec 17:02: "some sort of fire glowing out of the word")
-- Drawn with real app code and filmed: heat rises from the letters, cools and flickers; the word itself stays still, light yellow with a thin dark edge, so it stays readable. The film is the approved kind of look, once he says so.
-- A small field of numbers (156 × 60), no shader: works on Android 8 and up, and the same way on Windows. About 1.3 ms a step on the build machine, 30 steps a second.
-- **It burns for 5 seconds, then stays as a still picture of the flame (user, 17:12; first said 10).** Again for 5 seconds when the speed test is opened again. Only the newest result burns, older ones in the chat keep the still flame. With battery saver, or animations switched off in Android or Windows: still from the start.
-- "About the same" (no winner): no fire.
-- The code: `tools/look/Fire.kt` and `tools/look/preview.patch` (all of today's drawings) on the branch `test/look`.
 
 ## 18. Battery (user, 26 Dec 01:21: "now we should worry about the battery, right?")
 **P30 Pro on 0.2.4, 25 Dec 16:33 to 01:18 (not charging):** 68 % → 56 % in 8 h 45 min, with use in between. The one clean hour (19:45-20:45, screen off 59 min): 1 %. Velox's estimate for all of it: 9.0 mAh. For comparison: 15:22-16:33 Velox was closed (Quit), and the phone went from 78 % to 68 %. No sign that Velox is the big user, but no proof either: 1 % steps are coarse, and the estimate is made of fixed figures nobody has measured.
@@ -295,13 +196,4 @@ Teal doesn't fit the fire. "The router is our safe choice, therefore it can go w
 - **Fix (small, 0.2.5 if the rest is done):** without that flag, to Android's own Files app by name first (`com.google.android.documentsui`, `com.android.documentsui`), as it's the one that understands such an address; then whatever app takes it. Every try and refusal gets a log line.
 - If none can: say so ("Your files app can't open folders directly. It's in Download › Velox"), never open a wrong folder silently.
 - **Check first:** virtual phones with Android 10, 14 and 16; then the Red Magic and the P30 Pro (Huawei has its own file manager).
-
-## 22. "Open" on a card with several files (user, 26 Dec 04:48: "Which one does it open? I sent 3 files.")
-Today it always opens the first one in the order they were sent, and doesn't say which, on the phone and on the PC. The others can't be opened from the card at all (a received folder has no Open).
-- **One file:** "Open" opens it, as today.
-- **Several:** the button says **"Open…"** and shows a small list over the card: every file with its picture or sign, name and size, in the order they were sent; a tap opens that one. The list stays there when you come back, so the next one is one tap away. Long press (PC: right-click) on a line: share, show in folder.
-- A file that was moved or deleted since is crossed out in the list, the others still open.
-- Many files (over 50): the list scrolls, with a search line on top. A received folder: the same list, with the folders' names.
-- The same on the card of the device that sent them, and on the PC.
-- The list is the same piece as "The folder inside Velox" (0.2.6, section 2): built once, for this card's files now, for the whole folder later.
 
