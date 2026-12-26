@@ -35,8 +35,8 @@ for t in ("Show what happened", "Show the full log ▾"):
             r = c.BoundingRectangle; wr = win.BoundingRectangle
             if r.height() > 0 and r.bottom < wr.bottom - 30: break
             wheel(-120, 1)
-        c.Click(simulateMove=False); time.sleep(1.5); print("opened", t)
-    except Exception as e: print("not opened", t, repr(e)[:100])
+        c.Click(simulateMove=False); time.sleep(1.5); print("opened", ascii(t))
+    except Exception as e: print("not opened", ascii(t), ascii(e)[:100])
 for n, w, hh in (("1366x768_150", 911, 520), ("1366x768_125", 1093, 590), ("1080p_150", 1280, 690), ("1366x768", 1366, 728), ("1080p", 1920, 1040)):
     size(w, hh); wheel(120, 30); shot(n + "_top"); wheel(-120, 6); shot(n + "_mid"); wheel(-120, 60); shot(n + "_end")
 os._exit(0)
