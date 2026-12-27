@@ -152,7 +152,8 @@ object Speed {
         val n = if (route == "router" && allow16()) 16 else 8
         val rounds = mutableListOf(u0 to d0)
         for (k in 1..4) {
-            if (k > 1 && Budget.left() < 10_000) break
+            // A slow link would eat the other routes' time: a third and fourth round only on one that's worth it.
+            if (k > 1 && Budget.left() < 10_000 || k > 2 && maxOf(u0, d0) < 40) break
             val u = upload(ip, 3, n, factory, 1000); val d = download(ip, 3, n, factory, 1000)
             SpeedState.line("$label · ${if (k == 1) "measured" else "once more"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
             if (u <= 0 && d <= 0) break

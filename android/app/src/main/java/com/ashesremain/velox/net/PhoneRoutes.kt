@@ -1132,7 +1132,9 @@ object PhoneSwitch {
                     }
                 }
             }
-            Budget.check()
+            // Stopped by hand: no result. Out of time (v0.2.5.3): what was measured is shown all the same.
+            if (Budget.stopped) throw OutOfTime("stopped")
+            if (Budget.over() && !Budget.stalled()) SpeedState.line("The test reached its 10-minute safety limit: here is what it measured")
             var best = 0.0
             val streams = JSONObject()
             for (i in 0 until routes.length()) {
