@@ -497,3 +497,17 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - The hole in the code (`PhoneHotspot.hostLohs`): when the wait ends, the future `f` stays open. If Android delivers the hotspot afterwards, `onStarted` completes `f`, nobody holds the reservation, and nothing closes it: not `stopLohs`, not the 60 s idle watch (it starts only after a success). It stays on until Velox's process ends or the user switches it off.
 - Fix, for every phone: giving up is final. A hotspot that arrives after that is closed at once, inside `onStarted` itself. The reservation is stored the moment it arrives, so every way out (failed, stopped, too late, test over) closes it. Each opening and closing gets its log line, with who did it. After every test and check Velox looks whether something of its own is still open. This comes on top of not running the check in the background.
 - Same look at Wi-Fi Direct groups (`createGroup` answering late) and at the PC's hotspot.
+
+**Eyad's rule (27 Dec, evening): every route starts clean. No leftovers of any sort.**
+- "Before it goes any route, it should check for any leftovers, anything open, and close it, so that you're truly on the router, or at least disconnected from any hotspots or Wi-Fi Direct groups."
+- Why today's cleaning missed things: `PhoneSwitch.cleanSlate` runs only around tests, and it believes Velox's own notes (`hosting`, `joinedP2p`, `activeRoute`). What Velox forgot, it can't clean: the late hotspot, the group that was still closing.
+- **One gate for every change of route** (a test's step, a pick by hand, Auto, a file, leaving a chat, start and Quit), on both devices at once, over the control link or Bluetooth:
+  1. Ask Android / Windows, not Velox's notes: is a Wi-Fi Direct group up (`requestGroupInfo`, `requestConnectionInfo`), is a hotspot reservation or request open, which Wi-Fi is this device on, which addresses are up (`192.168.49.x`, `192.168.43.x`, `192.168.137.x`)?
+  2. Close everything that is Velox's, also requests that are still waiting for an answer.
+  3. Look again until it's really gone (5 s, then once more, then say in plain words what is still open). Only then the next route may start.
+  4. Clean means: on the router, or on no hotspot and in no group.
+  5. One log line each time: "clean: on the router, nothing open", or what was found and closed, and who had opened it.
+- It costs nothing when all is clean: a file still starts over the router at once. An open link to the same device that a file is about to use isn't a leftover.
+- **What's the user's stays the user's** (Milo's guard): Velox notes what was open before it asked for anything. A hotspot the user switched on is never closed (Android doesn't let an app do that anyway); Velox says that it's on and what it's in the way of. A group is Velox's when its name or its request was Velox's; a group of another app (a printer, screen sharing) isn't touched without a question.
+- Velox no longer jumps onto a hand-made Wi-Fi Direct link by itself (that shortcut from v0.1.10 caused three of today's bugs). It's offered as "Current link", for the user to pick. My proposal, Eyad can overrule it.
+- Test for the build: after each of these the two virtual phones must be clean, asked from Android itself: a test, a cancelled test, a hotspot that arrives late, leaving the chat in the middle of a set-up, Velox killed with a link open.
