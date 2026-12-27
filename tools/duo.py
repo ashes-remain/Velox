@@ -130,8 +130,6 @@ try:
     def grep(d, n, pat, m=14):
         for l in [l for l in d.log()[n:].split("\n") if re.search(pat, l)][:m]: print("   ", d.n, l[:210], flush=True)
     for d in (a, b): home(d); d.tap("Keep them", True, 1)
-    step("C: the card of 27 Dec 10:04"); a.su(f"am start -n {P}/.MainActivity --es vx 'Beta|card'"); time.sleep(3); chat(a, "Beta"); time.sleep(2); a.shot("card1"); a.su("input swipe 540 1700 540 700 400"); time.sleep(2); a.shot("card2"); a.tap("Compare with the last test", False, 1); time.sleep(1); a.shot("card3"); t = [x for x in texts(a) if "MB/s" in x or "tap" in x or x in ("Auto", "Router", "Hotspot", "Wi-Fi Direct")]; say(t)
-    x = a.find("Auto", True); x and a.su(f"input tap {x[0]} {x[1]}"); time.sleep(2); a.shot("card4_menu"); a.su("input keyevent 4"); time.sleep(1); a.su("input keyevent 4"); time.sleep(1); home(a)
     if os.environ.get("ALL"):
         step("M1: a big file moves from the router to Wi-Fi Direct: nothing lost, the old link let go of"); home(a); make(a, "move.bin", 260); n = go(["move.bin"]); m = len(b.log()); time.sleep(12); a.shot("mv1")
         say(a.waitlog(r"carries .* now.*", 200, n)); time.sleep(4); a.shot("mv2"); b.shot("mv2"); say(a.waitlog(r"Sent 1 file .272.*", 300, n)); time.sleep(3); a.shot("mv3"); grep(a, n, r"\[(xfer|mover|auto|p2p|pace)\]", 45); grep(b, m, r"\[(xfer|p2p)\]", 20); same(["move.bin"])
@@ -149,6 +147,7 @@ try:
         for d in (a, b): d.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity")
         time.sleep(25)
         for d in (a, b): grep(d, 0, r"\[bt\]", 12); home(d); d.tap("Keep them", True, 1)
+    for d in (a, b): d.tap("Keep running", True, 1); home(d)
     step("K1: a whole test, seen from the other phone's home screen"); chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); a.shot("k1p"); n = len(a.log()); a.tap("Test", True, 2) or a.tap("Run test"); time.sleep(14); b.shot("k1a"); a.shot("k1a"); say("b's row:", [t for t in texts(b) if "est" in t])
     say(a.waitlog(r"Route 3/3.*", 400, n)); end = time.time() + 300
     while time.time() < end and not re.search(r"Done in ", a.log()[n:]):
@@ -157,7 +156,7 @@ try:
             if "OK" in t: d.tap("OK", True, 1)
             elif "Skip hotspot" in t: d.shot("m1skip"); d.tap("Skip hotspot", True, 1)
             elif "Cancel" in t and any("Connect to this" in y for y in t): d.tap("Cancel", True, 1)
-        time.sleep(4)
+        time.sleep(1)
     time.sleep(6); a.shot("m1a"); b.shot("m1a"); grep(a, n, r"Hotspot|Done|Auto takes|Best|hosting was|p2p. ", 40); a.su("input keyevent 4"); time.sleep(3); a.shot("m1b"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); chat(b, "Alpha"); time.sleep(2); b.shot("m1b"); say([t for t in texts(b) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t])
 except Exception:
     import traceback; traceback.print_exc()
