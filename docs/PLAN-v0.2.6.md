@@ -466,3 +466,4 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - The host calls a file over a chosen hotspot "Wi-Fi Direct · joined as Wi-Fi" (`howText`), the other phone "Hotspot". Both say Hotspot.
 - "pace" lines: a line that spans a change of route mixes both; start a new one at the change. "waiting for the network" never over 100 %.
 - Coming home after the hotspot: Eyad tapped Android's Wi-Fi window on the P30 Pro himself, about 3 s after it opened. Not known whether it would have returned alone; he's asked to leave it for 30 s once.
+- For Eyad to decide, after the test's numbers are honest: when Auto asks about the hotspot. Today (`Auto.decide`): it has to save 30 s and a quarter of the remaining time, setup included. For very big files that means a third more speed; the 15:07 files (65 against 81 MB/s, about 20 % less time) wouldn't bring the question at any size.
