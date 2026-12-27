@@ -649,7 +649,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
     val busyA by androidx.compose.animation.core.animateFloatAsState(if (active != null) 1f else 0f, androidx.compose.animation.core.tween(600), label = "busy")
     val busyCol by androidx.compose.animation.animateColorAsState(if (active.isNullOrEmpty()) Yellow else routeCol(active), androidx.compose.animation.core.tween(500), label = "busyCol")
     Row(
-        Modifier.padding(horizontal = 14.dp + 4.dp * busyA, vertical = 5.dp + 9.dp * busyA).fillMaxWidth().busyGlow(busyA, busyCol).emberGlow(pulse).acrylic(shape, dim = !here && !unseen)
+        Modifier.padding(horizontal = 14.dp + 4.dp * busyA, vertical = 5.dp + 9.dp * busyA).fillMaxWidth().busyGlow(busyA, busyCol).emberGlow(pulse * (1f - busyA)).acrylic(shape, dim = !here && !unseen)
             .drawBehind { if (test) drawRect(EmberHot.copy(alpha = 0.28f), size = androidx.compose.ui.geometry.Size(size.width * SpeedState.part(), size.height)) else if (fillA > 0.005f && fillTo > 0f) drawRect(fillCol.copy(alpha = fillA), size = androidx.compose.ui.geometry.Size(size.width * fillTo, size.height)) }
             .then(if (busyA > 0.02f) Modifier.border(2.4.dp, busyCol.copy(alpha = busyA), shape) else if (unseen) Modifier.border(1.8.dp, EmberEdge.copy(alpha = 0.55f + 0.45f * pulse), shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = { if (blocked || Trust.something(p)) askRemove = true }).padding(horizontal = 12.dp, vertical = 10.dp)
