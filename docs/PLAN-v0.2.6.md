@@ -277,3 +277,15 @@ After a while of rest, the Red Magic answers "internal error" twice to a group o
 - **Fix:** test lines sent on to the other device keep their direction (07:29:19 on the Dell: turned round). Display only, the saved number is right.
 - **Fix:** a change of route that Velox makes itself doesn't count as "broke off" in the log's name.
 - **Open:** the first join took 41.7 s, probably waiting for a tap on Android's question; asked Eyad. The second router file fell from 17 to 9 MB/s: cause unknown (no storage, no heat, the link rate explains little).
+
+### F8, the counter-test (Eyad, 27 Dec 07:43): the same 6.90 GB straight on the hotspot
+| | Auto (07:33) | Hotspot picked first (07:42) |
+|---|---|---|
+| Card | 2 min 54 s | 2 min 40 s |
+| Before the hotspot carried it | about 13.5 s for 73 MB | 0 (link made before, not on the card) |
+| On the hotspot | 6.83 GB, 42.4 MB/s | 6.90 GB, 43 MB/s |
+| Average of the 10-second readings | 42.1 (phone's link 89) | 42.3 (phone's link 88) |
+
+- **The 14 s:** about 12 are the start on the router (73 MB there take under 2 s on the hotspot), the other 2-3 are 0.6 MB/s of ordinary difference. **Nothing left for leftovers.** The first readings are alike too: 32.5 / 39.2 / 38.5 and 31.7 / 35.2 / 44.8.
+- **From the first tap it's nearly even:** picked by hand, the link took 10.6 s before the file could start, 171 s in all; Auto took 176, and 4 of those were the question waiting for its answer.
+- While the Dell's hotspot comes up, its router link crawls (6 MB/s): known, one radio.
