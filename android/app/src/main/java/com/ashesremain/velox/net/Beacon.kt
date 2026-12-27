@@ -65,7 +65,51 @@ object Beacon {
 
     /** Placeholder peer id -> real peer id, after a Bluetooth connect, so the open chat can follow. */
     val redirect = MutableStateFlow<Pair<String, String>?>(null)
-    val status = MutableStateFlow("Bluetooth beacon: starting…")
+    val status = MutableStateFlow("Bluetooth: starting…")
+
+    // ---------------- looking and being seen: two things, one line (v0.2.5.3) ----------------
+    private enum class St { OFF, STARTING, AGAIN, ON, DENIED, CANT }
+    private class Half(val what: String) {
+        @Volatile var st = St.OFF; @Volatile var at = 0L; @Volatile var fails = 0; @Volatile var next = 0L
+        /** After a failure: again in 1, 3 and then every 10 s. */
+        fun failed(code: Int) { fails++; next = now() + pause(fails); st = St.AGAIN; Dbg.log("bt", "$what: failed (code $code), again in ${pause(fails) / 1000} s"); say(); poke() }
+        fun set(s: St) { if (st != s) { st = s; at = now(); if (s == St.ON) { if (fails > 0) Dbg.log("bt", "$what: works again"); fails = 0 }; say() } }
+    }
+    fun pause(fails: Int) = when { fails <= 1 -> 1_000L; fails == 2 -> 3_000L; else -> 10_000L }
+    private val scan = Half("looking for devices")
+    private val adv = Half("being visible")
+    /** When the search was started, the last 30 s: from the fifth on Android silently blocks an app. */
+    private val starts = ArrayDeque<Long>()
+    private fun mayStart(): Boolean { while (starts.isNotEmpty() && now() - starts.first() > 31_000) starts.removeFirst(); return starts.size < 4 }
+
+    private fun say() {
+        status.value = when {
+            scan.st == St.DENIED || adv.st == St.DENIED -> "Bluetooth: Velox needs the \"Nearby devices\" permission"
+            scan.st == St.OFF -> "Bluetooth is off"
+            scan.st == St.AGAIN || adv.st == St.AGAIN -> "Bluetooth: trying again…"
+            scan.st == St.STARTING || adv.st == St.STARTING || adv.st == St.OFF -> "Bluetooth: starting…"
+            adv.st == St.CANT -> "Bluetooth: on (this device finds others, but they can't find it)"
+            else -> "Bluetooth: on"
+        }
+    }
+
+    private val bell = Object()
+    /** The keeper looks now, not at its next round. */
+    fun poke() = synchronized(bell) { bell.notifyAll() }
+    /** Android says Bluetooth was switched: known at once, not at the next look (v0.2.5.3). */
+    fun switched(on: Boolean) { if (!::ctx.isInitialized) return; if (on) { scan.fails = 0; scan.next = 0; adv.fails = 0; adv.next = 0; if (scan.st == St.OFF) scan.set(St.STARTING) }; poke() }
+
+    /** The home screen is what's looked at right now, since when (0: it isn't). */
+    @Volatile private var homeAt = 0L
+    @Volatile private var heardAt = 0L
+    @Volatile private var freshAt = 0L
+    @Volatile private var mode = -1
+    private const val STRONG_MS = 120_000L
+    /** How hard to look. The strongest only on the home screen, for two minutes, and never beside a file or a test: they share the antenna. */
+    fun modeFor(low: Boolean, homeMs: Long, busy: Boolean) = if (low) ScanSettings.SCAN_MODE_LOW_POWER else if (homeMs in 0 until STRONG_MS && !busy) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED
+
+    /** A talk over Bluetooth that worked is a sign of life like a signal: while it's open a phone sends none (v0.2.5.3). */
+    private fun alive(p: Peer) { heardAt = now(); p.bt?.let { b -> p.bt = Seen(now(), b.address, b.plat, b.routes, b.prefix, b.name, b.ssid, b.ver) } }
 
     private lateinit var ctx: Context
     private var adapter: BluetoothAdapter? = null
@@ -75,29 +119,27 @@ object Beacon {
     private val prepared = ConcurrentHashMap<String, java.io.ByteArrayOutputStream>()
     /** Addresses advertising the Velox GATT service (a PC's connectable advert), with the id prefix if it carries one. */
     private val svcAddrs = ConcurrentHashMap<String, Pair<Long, String>>()
-    @Volatile private var running = false
     /** Quiet mode (v0.2.0): scans and adverts in low power. */
     @Volatile private var low = false
 
     /** Quiet mode on or off: the scan and the advert restart in the new mode on the next tick. */
     @android.annotation.SuppressLint("MissingPermission")
-    fun running() = running
+    fun running() = scan.st == St.ON || scan.st == St.STARTING
 
     @android.annotation.SuppressLint("MissingPermission")
     fun lowPower(on: Boolean) {
         if (low == on) return
-        low = on
-        try { adapter?.bluetoothLeScanner?.stopScan(scanCb) } catch (_: Exception) {}
-        running = false; lastPayload = ""
-        thread(isDaemon = true) { try { tick() } catch (_: Exception) {} }
+        low = on; lastPayload = ""
+        poke()
     }
 
     fun start(c: Context) {
         ctx = c.applicationContext
         thread(name = "velox-beacon", isDaemon = true) {
             while (true) {
-                try { tick() } catch (e: Exception) { Log.w(TAG, "beacon: $e") }
-                Thread.sleep(10_000)
+                try { tick() } catch (e: Exception) { Dbg.log("bt", "beacon: $e") }
+                val t = now(); val soon = listOf(scan, adv).filter { it.st == St.AGAIN || it.st == St.STARTING }.minOfOrNull { if (it.st == St.AGAIN) it.next - t else 1_000L } ?: 10_000L
+                synchronized(bell) { bell.wait(minOf(if (homeAt > 0) 3_000L else 10_000L, soon).coerceAtLeast(200)) }
             }
         }
     }
@@ -105,14 +147,43 @@ object Beacon {
     private fun tick() {
         val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val a = bm?.adapter
-        if (a == null) { status.value = "Bluetooth beacon: this device has no Bluetooth"; return }
-        if (!a.isEnabled) { status.value = "Bluetooth beacon: Bluetooth is off"; running = false; gattServer = null; lastPayload = ""; return }
-        adapter = a
-        if (!running) {
-            startGatt(bm)
-            running = startScan(a)
+        if (a == null) { status.value = "This device has no Bluetooth"; return }
+        if (!a.isEnabled) {
+            if (scan.st != St.OFF || adv.st != St.OFF) shut()
+            say(); return
         }
+        adapter = a
+        val home = Alerts.foreground && Alerts.openChat == null
+        homeAt = if (!home) 0L else if (homeAt == 0L) now() else homeAt
+        startGatt(bm)
+        look(a)
         advertise(a)
+        // No failure came back for a second: it runs.
+        if (scan.st == St.STARTING && scan.at > 0 && now() - scan.at > 900 && mode >= 0) scan.set(St.ON)
+    }
+
+    /** Bluetooth went off: everything is closed properly, or Android goes on with an old search Velox knows nothing about (seen 27 Dec: "code 1" every 10 s, for good). */
+    private fun shut() {
+        stopLooking(); try { adapter?.bluetoothLeAdvertiser?.stopAdvertising(advCallback) } catch (_: Exception) {}
+        try { gattServer?.close() } catch (_: Exception) {}
+        gattServer = null; lastPayload = ""; mode = -1; scan.set(St.OFF); adv.set(St.OFF)
+    }
+    private fun stopLooking() { try { adapter?.bluetoothLeScanner?.stopScan(scanCb) } catch (_: Exception) {} }
+
+    private fun look(a: BluetoothAdapter) {
+        val t = now(); val busy = Core.activeBulk.get() > 0 || SpeedState.testingWith() != null || Budget.anyActive()
+        val want = modeFor(low, if (homeAt == 0L) -1 else t - homeAt, busy)
+        val due = scan.st == St.OFF || mode < 0 || (scan.st == St.AGAIN || scan.st == St.DENIED) && t >= scan.next
+        // The watchman: nothing at all for 20 s, though somebody was there a moment ago.
+        val deaf = scan.st == St.ON && homeAt > 0 && t - homeAt > 20_000 && !busy && heardAt > 0 && t - heardAt in 20_000..300_000 && t - freshAt > 30_000
+        // Another mode only when that leaves room for a repair.
+        val change = scan.st == St.ON && want != mode && starts.size < 3
+        if (!due && !deaf && !change || !mayStart()) return
+        if (deaf) { freshAt = t; Dbg.log("bt", "Bluetooth heard nothing for ${(t - heardAt) / 1000} s: search started afresh") }
+        stopLooking()
+        if (scan.st != St.ON) scan.set(St.STARTING)
+        scan.at = now()
+        if (startScan(a, want)) { mode = want; starts.addLast(now()) }
     }
 
     // ---------------- advertising ----------------
@@ -141,21 +212,22 @@ object Beacon {
     }
 
     private val advCallback = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) { status.value = "Bluetooth beacon: on" }
+        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) { adv.set(St.ON) }
         override fun onStartFailure(errorCode: Int) {
-            lastPayload = ""
-            status.value = "Bluetooth beacon: could not advertise (code $errorCode)"
+            if (errorCode == ADVERTISE_FAILED_ALREADY_STARTED) { adv.set(St.ON); return }
+            lastPayload = ""; adv.failed(errorCode)
         }
     }
 
     private fun advertise(a: BluetoothAdapter) {
-        val adv = a.bluetoothLeAdvertiser ?: run { status.value = "Bluetooth beacon: this phone can't advertise"; return }
+        val out = a.bluetoothLeAdvertiser ?: run { adv.set(St.CANT); return }
+        if (adv.st == St.AGAIN && now() < adv.next) return
         val name = utf8(Core.myName, 14)
         val routes = myRoutes()
         val ssid = utf8(wifiSsid(), 22)
         val key = "${Core.myName}|$routes|${wifiSsid()}|$low"
         if (key == lastPayload) return
-        try { adv.stopAdvertising(advCallback) } catch (_: Exception) {}
+        try { out.stopAdvertising(advCallback) } catch (_: Exception) {}
         val main = byteArrayOf(0x56, 0x58, 2, 1, routes.toByte()) + idBytes() + name
         val data = AdvertiseData.Builder().setIncludeDeviceName(false).addManufacturerData(COMPANY, main).build()
         val resp = AdvertiseData.Builder().setIncludeDeviceName(false)
@@ -165,26 +237,28 @@ object Beacon {
             .setTxPowerLevel(if (low) AdvertiseSettings.ADVERTISE_TX_POWER_LOW else AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
             .setConnectable(true).build()
         try {
-            adv.startAdvertising(settings, data, resp, advCallback)
+            if (adv.st == St.OFF) adv.set(St.STARTING)
+            out.startAdvertising(settings, data, resp, advCallback)
             lastPayload = key
-        } catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission" }
+        } catch (e: SecurityException) { adv.set(St.DENIED) }
     }
 
     // ---------------- scanning ----------------
     private val scanCb = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) = handle(result)
         override fun onBatchScanResults(results: MutableList<ScanResult>) { results.forEach { handle(it) } }
-        override fun onScanFailed(errorCode: Int) { running = false; status.value = "Bluetooth beacon: scan failed (code $errorCode)" }
+        // Code 1, "already started": an old search still runs. It's stopped, and a clean one started.
+        override fun onScanFailed(errorCode: Int) { stopLooking(); scan.failed(errorCode) }
     }
 
     /** True if scanning started (false: retry on the next tick, e.g. after the permission is granted). */
-    private fun startScan(a: BluetoothAdapter): Boolean {
+    private fun startScan(a: BluetoothAdapter, how: Int): Boolean {
         val sc = a.bluetoothLeScanner ?: return false
         val f = ScanFilter.Builder().setManufacturerData(COMPANY, byteArrayOf(0x56, 0x58), byteArrayOf(-1, -1)).build()
         val f2 = ScanFilter.Builder().setServiceUuid(android.os.ParcelUuid(SERVICE)).build()
-        val st = ScanSettings.Builder().setScanMode(if (low) ScanSettings.SCAN_MODE_LOW_POWER else ScanSettings.SCAN_MODE_BALANCED).build()
+        val st = ScanSettings.Builder().setScanMode(how).build()
         return try { sc.startScan(listOf(f, f2), st, scanCb); true }
-        catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission"; false }
+        catch (e: SecurityException) { scan.next = now() + 3_000; scan.set(St.DENIED); false }
     }
 
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
@@ -212,7 +286,9 @@ object Beacon {
         val seen = Seen(now(), addr, plat, routes, prefix, name, ssidByAddr[addr] ?: "", m[2].toInt())
         val p = Core.peers.value.firstOrNull { it.id.replace("-", "").startsWith(prefix) && !it.id.startsWith("bt-") }
             ?: Core.peerFor("bt-$prefix").also { if (it.name == "Unknown") { it.name = name; it.plat = plat } }
-        val was = p.btNearby
+        val was = p.btShown; val t = now()
+        if (freshAt > heardAt) Dbg.log("bt", "heard $name ${SpeedState.fmt((t - freshAt) / 1000.0)} s after the fresh start")
+        heardAt = t
         p.bt = seen
         if (p.id.startsWith("bt-")) { p.name = name; p.plat = plat }
         if (!was) Core.publish()
@@ -300,7 +376,7 @@ object Beacon {
             return
         }
         if (!s.open) { s.answer(JSONObject().put("s", "no")); return }
-        val p = Core.peerFor(s.id); Dbg.with(p)
+        val p = Core.peerFor(s.id); Dbg.with(p); alive(p)
         when (op) {
             // The PC started its hotspot and sent its name and password: just join it.
             "join" -> { s.answer(JSONObject().put("s", "ok")); thread(isDaemon = true) { joinPcHotspot(p, j.optString("ssid"), j.optString("pass"), "192.168.137.1", "", "") } }
@@ -368,7 +444,7 @@ object Beacon {
                 BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE))
             srv.addService(svc)
             gattServer = srv
-        } catch (e: SecurityException) { status.value = "Bluetooth beacon: needs the Nearby devices permission" }
+        } catch (e: SecurityException) { scan.next = now() + 3_000; scan.set(St.DENIED) }
     }
 
     // ---------------- GATT client ----------------
@@ -450,7 +526,7 @@ object Beacon {
     class Talk internal constructor(private val cl: AutoCloseable, private val w: (ByteArray) -> Unit, private val r: () -> ByteArray, private val met: Crypto.Met, val p: Peer) : AutoCloseable {
         private var n = 0
         fun ask(j: JSONObject) { j.put("n", ++n); w(byteArrayOf(BOX) + Crypto.seal(met.key, j.toString().toByteArray(), "ask")) }
-        fun answer(): JSONObject? { val b = r(); return if (b.isEmpty() || b[0] != BOXED) null else Crypto.open(met.key, b.copyOfRange(1, b.size), "answer")?.let { JSONObject(String(it)) } }
+        fun answer(): JSONObject? { val b = r(); if (b.isNotEmpty()) alive(p); return if (b.isEmpty() || b[0] != BOXED) null else Crypto.open(met.key, b.copyOfRange(1, b.size), "answer")?.let { JSONObject(String(it)) } }
         override fun close() { try { cl.close() } catch (_: Exception) {} }
     }
 

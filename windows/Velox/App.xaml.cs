@@ -33,6 +33,7 @@ public partial class App : Application
     {
         // From the right-click menu: hand the files to the running Velox and end. Never a second one, never a take-over.
         if (e.Args.Length > 0 && e.Args[0].Equals("--send", StringComparison.OrdinalIgnoreCase) && Core.SendMenu.HandOver(e.Args)) Environment.Exit(0);
+        if (Core.AutoStart.MoveHome(e.Args)) Environment.Exit(0);
         Velox.MainWindow.SetAppId();
         InTray = e.Args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
         // One Velox per user: a second launch brings the first window forward and exits. A newer one takes over instead

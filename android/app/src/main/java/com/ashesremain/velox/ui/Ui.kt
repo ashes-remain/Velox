@@ -162,6 +162,8 @@ fun VeloxUi(act: MainActivity) {
         }
         BackHandler(enabled = screen != Screen.Home && !setup) { go(Screen.Home) }
         leaving?.let { (p, to) ->
+            // The link is gone, or a file is on its way now: nothing left to ask, and on to where you were going (v0.2.5.3).
+            LaunchedEffect(p, to) { while (Visit.asks(p)) delay(400); if (leaving?.first === p) { leaving = null; leaveTo(p, to) } }
             VAsk("Leave ${p.name}?", Visit.question(p), "Send another file", "Disconnect",
                 onYes = { leaving = null; Visit.pickNow.value = now() },
                 onNo = { leaving = null; leaveTo(p, to) }, onDismiss = { leaving = null })
@@ -185,7 +187,7 @@ fun VeloxUi(act: MainActivity) {
             dismissButton = { TextButton(onClick = { askQuit = false; act.moveTaskToBack(true) }) { Text("Keep running", color = Yellow) } }
         )
         // Which chat is open, so its messages don't count as unseen.
-        LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId }
+        LaunchedEffect(screen) { com.ashesremain.velox.net.Alerts.openChat = (screen as? Screen.Chat)?.peerId; Beacon.poke() }
         // The Ghost V, drawn sharp at this screen's size: brighter at home, dimmer in chats (user's pick, v0.2.1).
         LaunchedEffect(screen) { Wall.alpha.floatValue = if (screen == Screen.Home) 0.34f else 0.24f }
         // Velox needs the user to join a network: everything behind goes out of focus and one message is left (v0.2.3).
@@ -377,8 +379,8 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
         // v0.2.0: a device Velox finds over Bluetooth only is online too (marked with the Bluetooth icon); Offline is
         // only for devices Velox can't see at all.
-        val online = peers.filter { it.online || it.btNearby }
-        val offline = peers.filter { !it.online && !it.btNearby }
+        val online = peers.filter { it.online || it.btShown }
+        val offline = peers.filter { !it.online && !it.btShown }
         val prepOn by Prep.visible.collectAsState()
         var showOffline by remember { mutableStateOf(false) }
         BtAsk(online.isEmpty())
@@ -620,7 +622,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
         else VAsk("Forget ${p.name}?", "Its chat, transfer records and speed results on this phone are deleted, and it has to ask again before it can connect." +
             if (p.plat == "windows") " It may still know the hotspot password of a PC: that one is changed in Windows." else "", "Keep it", "Forget this device", { askRemove = false }, { askRemove = false; Trust.forget(p) }, { askRemove = false })
     }
-    val here = p.online || p.btNearby
+    val here = p.online || p.btShown
     // Forgotten, or never met (v0.2.5.1): said in the row, so nobody wonders why it asks.
     val stranger = remember(p, Core.rev.collectAsState().value) { Trust.state(p) }
     val unseen = p.unread > 0 || p.unreadStopped
@@ -671,12 +673,12 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     is ResumeEvent -> "Continue ${last.title}?"
                     is RouteAskEvent -> "Choose how to send"
                     else -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
-                        else if (p.btNearby) "Online · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
+                        else if (p.btShown) "Online · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = if (unseen) Color(0xFFFFC2A8) else TextLo, fontWeight = if (unseen) FontWeight.SemiBold else FontWeight.Normal,
                 fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
-            if (!p.online && p.btNearby) Text(if (Radios.wifiOn()) "Bluetooth · tap to connect" else "Bluetooth · turn on Wi-Fi to connect", color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            if (!p.online && p.btShown) Text(if (Radios.wifiOn()) "Bluetooth · tap to connect" else "Bluetooth · turn on Wi-Fi to connect", color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp))
         }
         if (running) { Spacer(Modifier.width(8.dp)); Text("${(pct * 100).toInt()}%", color = Color(0xFFFFC2A8), fontWeight = FontWeight.Bold, fontSize = 13.sp) }
@@ -691,7 +693,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
         if (running || test) {}         // the row itself says it all while a transfer or a test runs
         else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
-        else if (p.btNearby) { Spacer(Modifier.width(8.dp)); BtTag() }
+        else if (p.btShown) { Spacer(Modifier.width(8.dp)); BtTag() }
     }
 }
 
@@ -1233,6 +1235,8 @@ fun TransferCard(e: TransferEvent, p: Peer) {
     val speed = e.liveMbps()       // the last ~5 s while it runs, the average once it's done
     val moving = e.moving.isNotEmpty() && !e.finished
     var showNames by remember { mutableStateOf(false) }
+    // A file wears the colour of the way it goes, and changes it when it moves (v0.2.5.3).
+    val way = if (e.route.isEmpty()) Yellow else routeCol(e.route)
     val waiting = !e.finished && e.startMs == 0L && (e.status.startsWith("Waiting for") || e.status.startsWith("Connecting"))
 
     fun x() {
@@ -1300,7 +1304,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { pct }, modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                color = if (e.finished && !e.ok) Red else Yellow, trackColor = Line
+                color = if (e.finished && !e.ok) Red else way, trackColor = Line
             )
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1311,8 +1315,9 @@ fun TransferCard(e: TransferEvent, p: Peer) {
                     else if (e.startMs > 0) append(" · ${SpeedState.mb(speed)}")
                     if (e.finished && e.startMs > 0) append(" · ${SpeedState.dur(e.activeMs())}")
                 },
-                color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
+                color = way, fontSize = 12.sp, fontWeight = FontWeight.SemiBold
             )
+            if (waiting && e.mine && BtHint.off() && p.control == null) SmallAction("Turn on Bluetooth", Icons.Filled.Bluetooth) { BtHint.go(ctx) }
             if (!e.finished && !e.paused && e.startMs > 0 && speed > 0) {
                 val left = (e.total - shown).coerceAtLeast(0)
                 val eta = left * 8.0 / (speed * 1_000_000)
@@ -1394,7 +1399,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (r in listOf("all", "current", "router", "hotspot", "direct")) {
+                for (r in listOf("all", "current") + Rows.ORDER) {
                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                     val sel = route == r
                     Text(routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -1440,7 +1445,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
 }
 
 /** One route in the checklist: its state, its best host, its numbers each way (named), and its steps while running. */
-private data class CheckRow(val route: String, val state: String, val host: String, val up: Double, val down: Double, val why: String, val lines: List<String>)
+private data class CheckRow(val route: String, val state: String, val host: String, val up: Double, val down: Double, val why: String, val lines: List<String>, val cost: String = "", val key: String = "")
 
 @Composable
 fun RouteChecklist(p: Peer, mine: Boolean) {
@@ -1458,31 +1463,41 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
         val t = SpeedState.table(p)
         val byRoute = (0 until t.length()).map { t.getJSONObject(it) }.associateBy { it.optString("route") }
         synchronized(LiveTest.legs) {
-            listOf("router", "direct", "hotspot").mapNotNull { r ->
+            Rows.ORDER.flatMap { r ->
                 val leg = LiveTest.legs[r]
                 if ((live || justRan) && leg != null) {
-                    if (justRan && leg.state == "next") return@mapNotNull null
-                    return@mapNotNull CheckRow(r, leg.state, leg.host, if (measuredThere) leg.down else leg.up, if (measuredThere) leg.up else leg.down, leg.why, leg.lines.toList())
+                    if (justRan && leg.state == "next") return@flatMap emptyList()
+                    // Every host is a row of its own (v0.2.5.3); the one being measured comes after those that are done.
+                    val done = leg.hosts.map { h -> CheckRow(r, if (h.ok) "done" else "failed", h.host, if (measuredThere) h.down else h.up, if (measuredThere) h.up else h.down, h.why, emptyList()) }
+                    if (done.isNotEmpty() && leg.state != "running") return@flatMap done
+                    return@flatMap done + CheckRow(r, leg.state, leg.host, if (measuredThere) leg.down else leg.up, if (measuredThere) leg.up else leg.down, leg.why, leg.lines.toList())
                 }
-                val o = byRoute[r] ?: return@mapNotNull null
+                val o = byRoute[r] ?: return@flatMap emptyList()
                 var up = o.optDouble("phoneToPc", o.optDouble("out", 0.0)) / 8; var down = o.optDouble("pcToPhone", o.optDouble("in", 0.0)) / 8
                 if (up <= 0 && down <= 0) { up = o.optDouble("mbps", 0.0) / 8; down = -1.0 }
-                CheckRow(r, if (o.optBoolean("ok")) "done" else "failed", "", up, down, if (o.optBoolean("ok")) "" else "didn't work last time", emptyList())
+                listOf(CheckRow(r, if (o.optBoolean("ok")) "done" else "failed", "", up, down, if (o.optBoolean("ok")) "" else "didn't work last time", emptyList()))
             }
         }
     }
     if (rows.isEmpty()) { Text("No test with this device yet. Press Test.", color = TextLo, fontSize = 13.sp); return }
     val (a, b) = Core.myName to p.name
-    val ranked = rows.filter { it.state == "done" && (it.up > 0 || it.down > 0) }.sortedByDescending { FastMetric.score(it.up, maxOf(it.down, 0.0)) }
-    fun score(r: CheckRow) = FastMetric.score(r.up, maxOf(r.down, 0.0))
-    // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
-    val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
-    // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
-    val pick = if (live || ranked.size < 2) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", if (r.down < 0) r.up else r.down)) })
-    if (pick != null && pick.winner != winner) Text(pick.line.ifEmpty { "About the same. Auto takes ${Proto.routeLabel(pick.winner)}" }, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    // After a test: exactly what its card says, FASTEST and AUTO'S PICK once each. Before: the saved speeds, by route.
+    val evs by p.events.collectAsState()
+    val card = remember(evs, live) { if (live) null else evs.asReversed().firstNotNullOfOrNull { (it as? ResultEvent)?.data } }
+    val res = remember(card, rows) {
+        val a = org.json.JSONArray()
+        val fresh = rows.any { it.host.isNotEmpty() } && card != null
+        if (fresh) card!!.optJSONArray("routes")?.let { l -> for (i in 0 until l.length()) a.put(l.getJSONObject(i)) }
+        else for (r in rows) if (r.state == "done" && (r.up > 0 || r.down > 0)) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up * 8).put("in", (if (r.down < 0) r.up else r.down) * 8))
+        val l = Rows.of(p, a); val v = Auto.verdict(p, a); val host = (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("route") == v.winner }?.optString("host") ?: ""
+        Triple(l, Rows.fastest(l), Rows.pick(l, v.winner, host).takeIf { l.count { x -> x.ok } > 1 }) to v.line
+    }
+    val (links, top, pick) = res.first
+    if (!live && res.second.isNotEmpty()) Text(res.second, color = Cream, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    fun link(r: CheckRow) = links.firstOrNull { it.route == r.route && (r.host.isEmpty() || it.host == r.host) }
     for (row in rows) {
         val col = routeCol(row.route)
-        val win = row.route == winner
+        val lk = if (live) null else link(row); val win = lk != null && lk === top; val auto = lk != null && lk === pick
         val running = live && row.state == "running"
         Column(Modifier.fillMaxWidth().acrylic(RoundedCornerShape(14.dp), dim = row.state == "next").padding(horizontal = 12.dp, vertical = 10.dp)
             .alpha(if (row.state == "next") 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1496,9 +1511,11 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
                 when {
                     running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
-                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text((if (win) "FASTEST  " else if (row.route == pick?.winner) "AUTO'S PICK  " else "") + SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win) Yellow else if (row.route == pick?.winner) col else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text(SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win || auto) col else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            val marks = listOfNotNull(if (win) "FASTEST" else null, if (auto) "AUTO'S PICK" else null, lk?.cost?.takeIf { it.isNotEmpty() }).joinToString(" · ")
+            if (marks.isNotEmpty()) Text(marks, color = if (win || auto) TextHi else TextLo, fontSize = 11.sp, fontWeight = if (win || auto) FontWeight.ExtraBold else FontWeight.Normal, modifier = Modifier.padding(start = 28.dp))
             if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
                 if (row.down < 0) "about ${SpeedState.fmt(row.up)} MB/s (an older test, one number only)"
                 else "$a → $b ${SpeedState.fmt(row.up)} MB/s\n$b → $a ${SpeedState.fmt(row.down)} MB/s",
@@ -1802,7 +1819,7 @@ fun RoutePicker(p: Peer) {
         }
         VMenu(open, { open = false }) {
             val pc = p.plat == "windows"
-            for (r in listOf("auto", "router", "hotspot", "direct")) {
+            for (r in listOf("auto") + Rows.ORDER) {
                 val why = when {
                     r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10+"
                     else -> ""
@@ -2111,12 +2128,12 @@ fun ChatMenu(p: Peer) {
 
 
 // ---------------------------------------------------------------- speed panel (v0.1.24)
-val RouterCol = Color(0xFF2DD4C4)
-val DirectCol = Color(0xFFB79CFF)
-val HotspotCol = Color(0xFFF26B1D)
+/** The owner's three (v0.2.5.3): one shade each, for signs, bars, words and logs. */
+val RouterCol = Color(0xFFFFD21A)
+val DirectCol = Color(0xFFA07AFF)
+val HotspotCol = Color(0xFFFF8A1F)
 fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; else -> HotspotCol }
-/** Small text in the log: a little lighter, easy to read on the dark screen. */
-fun routeTextCol(r: String) = when (r) { "router" -> Color(0xFF5EE6D8); "direct" -> Color(0xFFC9B5FF); "hotspot" -> Color(0xFFFF8F4D); else -> TextLo }
+fun routeTextCol(r: String) = if (r in Rows.ORDER) routeCol(r) else TextLo
 fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct" -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
 
 /** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */

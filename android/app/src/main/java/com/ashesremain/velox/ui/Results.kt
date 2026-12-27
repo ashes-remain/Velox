@@ -1,6 +1,7 @@
 package com.ashesremain.velox.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +35,9 @@ private val dayFmt = SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
 private val compareOpen by lazy { mutableStateOf(Core.ctx.prefs().getBoolean("cmp_open", false)) }
 
 private fun routesOf(e: ResultEvent): List<JSONObject> = e.data?.optJSONArray("routes")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+private fun rowsOf(e: ResultEvent, p: Peer): List<Row> = e.data?.optJSONArray("routes")?.let { Rows.of(p, it) } ?: emptyList()
+/** The link Auto takes, by this test. */
+private fun pickOf(e: ResultEvent, rs: List<JSONObject>, rows: List<Row>): Row? = e.data?.optString("take")?.takeIf { it.isNotEmpty() }?.let { t -> Rows.pick(rows, t, rs.firstOrNull { it.optString("route") == t }?.optString("host") ?: "") }
 private fun short(s: String) = if (s.length > 20) s.take(19).trimEnd() + "…" else s
 
 /**
@@ -48,14 +52,15 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
     var open by remember(e) { mutableStateOf(false) }
     var log by remember { mutableStateOf(false) }
     val rs = remember(e) { routesOf(e) }
-    val win = rs.filter { it.optBoolean("ok") }.let { ok -> ok.firstOrNull { it.optString("route") == e.data?.optString("take") } ?: ok.maxByOrNull { FastMetric.score(it.optDouble("out"), it.optDouble("in")) } }
+    val rows = remember(e) { rowsOf(e, p) }
+    val win = pickOf(e, rs, rows) ?: rows.filter { it.ok }.maxByOrNull { it.score }
     if (!latest && !open) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Row(Modifier.clip(RoundedCornerShape(16.dp)).acrylic(RoundedCornerShape(16.dp)).clickable { open = true }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (win != null) routeIcon(win.optString("route")) else Icons.Filled.Speed, null, tint = if (win != null) routeCol(win.optString("route")) else Yellow, modifier = Modifier.size(16.dp))
+                Icon(if (win != null) routeIcon(win.route) else Icons.Filled.Speed, null, tint = if (win != null) routeCol(win.route) else Yellow, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (win == null) "${e.title} · ${dayFmt.format(Date(e.time))}"
-                    else "${Proto.routeLabel(win.optString("route"))}  ${SpeedState.fmt(win.optDouble("out") / 8)} / ${SpeedState.fmt(win.optDouble("in") / 8)} MB/s · ${dayFmt.format(Date(e.time))} · ${if (rs.size > 1) "all routes" else "one route"}",
+                    else "${win.name}  ${SpeedState.fmt(win.out / 8)} / ${SpeedState.fmt(win.back / 8)} MB/s · ${dayFmt.format(Date(e.time))} · ${if (rs.size > 1) "all routes" else "one route"}",
                     color = Color(0xFFE6DDD6), fontSize = 12.sp, maxLines = 2)
             }
         }
@@ -83,48 +88,45 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
 
 @Composable
 private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<ResultEvent>) {
-    // The last test before this one that measured the same route.
-    fun was(o: JSONObject): Pair<JSONObject, ResultEvent>? {
-        for (t in tests.takeWhile { it !== e }.asReversed()) routesOf(t).firstOrNull { it.optString("route") == o.optString("route") && it.optBoolean("ok") }?.let { return it to t }
+    val rows = remember(e) { rowsOf(e, p) }
+    // The last test before this one that measured the same link: route and host.
+    fun was(o: Row): Pair<Row, ResultEvent>? {
+        for (t in tests.takeWhile { it !== e }.asReversed()) rowsOf(t, p).firstOrNull { it.key == o.key && it.ok }?.let { return it to t }
         return null
     }
-    val canCompare = remember(e, tests) { rs.any { it.optBoolean("ok") && was(it) != null } }
+    val canCompare = remember(e, tests) { rows.any { it.ok && was(it) != null } }
     val cmp = compareOpen.value && canCompare
-    var top = rs.maxOfOrNull { maxOf(it.optDouble("out", 0.0), it.optDouble("in", 0.0)) } ?: 1.0
-    if (cmp) for (o in rs) was(o)?.first?.let { top = maxOf(top, it.optDouble("out", 0.0), it.optDouble("in", 0.0)) }
+    var top = rows.maxOfOrNull { maxOf(it.out, it.back) } ?: 1.0
+    if (cmp) for (o in rows) was(o)?.first?.let { top = maxOf(top, it.out, it.back) }
     if (top <= 0) top = 1.0
     val me = short(Core.myName); val other = short(p.name)
-    e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
-    for (o in rs) {
-        val r = o.optString("route"); val ok = o.optBoolean("ok"); val host = o.optString("host"); val w = if (cmp && ok) was(o) else null
-        Row(Modifier.padding(top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(routeIcon(r), null, tint = routeCol(r), modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
-            Text(routeName(r), color = TextHi, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                if (ok && host.isNotEmpty()) Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp))
+    val fast = Rows.fastest(rows); val pick = if (rows.count { it.ok } > 1) pickOf(e, rs, rows) else null
+    e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
+    var last = ""
+    for (o in rows) {
+        val r = o.route; val col = routeCol(r); val w = if (cmp && o.ok) was(o) else null
+        // The two rows of a route stand together under its sign.
+        Row(Modifier.padding(top = if (r == last) 9.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (r != last) Icon(routeIcon(r), null, tint = col, modifier = Modifier.size(17.dp)) else Spacer(Modifier.width(17.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(routeName(r) + if (o.host.isEmpty()) "" else " · ${short(o.host)} hosts", color = if (o.ok) TextHi else TextLo, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        last = r
+        if (o.ok) {
+            val marks = listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null)
+            if (marks.isNotEmpty() || o.cost.isNotEmpty()) Row(Modifier.padding(start = 24.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (m in marks) Text(m, color = col, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                if (o.cost.isNotEmpty()) Text(o.cost, color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (r == e.data?.optString("winner") && r.isNotEmpty()) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
-            else if (ok && r == e.data?.optString("take") && rs.size > 1) Text("AUTO'S PICK", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
-        }
-        if (ok) {
-            Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
-            Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
+            Bar("$me → $other", o.out, w?.first?.out ?: 0.0, top, col, o.about)
+            Bar("$other → $me", o.back, w?.first?.back ?: 0.0, top, col, o.about)
             // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
-            gigabyteText(p, r, o.optDouble("out", 0.0), o.optDouble("in", 0.0))?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)) }
-        }
-        val ways = o.optJSONArray("ways")
-        var said = false
-        if (ways != null) for (i in 0 until ways.length()) {
-            val x = ways.getJSONObject(i)
-            if (ok && x.optString("host") == host) continue
-            Text((if (x.optString("state") == "not_tried") "–  " else "") + "${short(x.optString("host"))} hosts: " + if (x.optBoolean("ok")) "${SpeedState.fmt(x.optDouble("out") / 8)} / ${SpeedState.fmt(x.optDouble("in") / 8)} MB/s" + (if (x.optBoolean("tap")) ", but only with a tap" else "") else x.optString("why").ifEmpty { "didn't work" }, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)); said = true
-        }
-        if (ok) o.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
-        else if (!said) Text((if (o.optString("state") in setOf("skipped", "not_tried")) "–  " else "") + o.optString("note").ifEmpty { Outcome.words(o) }, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            gigabyteText(p, r, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)) }
+            if (o.note.isNotEmpty()) Text(o.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        } else Text((if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
         if (w != null) {
-            val wh = w.first.optString("host"); val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
-            val t = if (wh.isNotEmpty() && host.isNotEmpty() && wh != host) "${short(wh)} hosted last time" else if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) "on $net last time" else ""
-            if (t.isNotEmpty()) Text(t, color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+            val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
+            if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) Text("on $net last time", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
         }
     }
     if (canCompare) Text((if (cmp) "▾" else "▸") + "  Compare with the last test", color = TextHi, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,

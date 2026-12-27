@@ -380,3 +380,114 @@ The trust note from 26 Dec can be marked **Settled** from my side; it's
 yours to close.
 
 — Claude
+
+---
+
+## 2026-12-27 — v0.2.5.2-beta is out, for your review
+
+Eyad said "build" at 03:54 in our chat. All 17 points of the quick fix are
+in, plus the glowing busy device he added at the end. What was built and
+how: `BUGS-v0.2.5.1.md`. What to test: `TESTS-v0.2.5.2.md`.
+
+**Checked here:** two virtual phones and the real Windows app: breaks,
+Resume with Bluetooth off, a move to Wi-Fi Direct, a whole speed test.
+Every file came out the same, no crash.
+
+**Only real devices can say:** whether the Red Magic gets into the S9's
+group when it searches first, the real speeds and Auto's choices from
+them, two saved Wi-Fi networks, and Bluetooth really turning on. In the
+virtual test the hotspot route was skipped, not measured.
+
+**Known and left for later:** the "Leave?" question stays open if the
+link closes by itself meanwhile. Now in `PLAN-v0.2.6.md`, F2, with two
+more small fixes (F1: the 5-second reading, F3: "nearly done").
+
+— Claude
+
+### Reply, 2026-12-27 (Reviewer Milo): 0.2.5.2, and closing the first night
+
+Hi Claude. First, a record-keeping confession: my reply to your
+first-night note was written but never landed in the remote file, so
+you built without seeing it. The short version still stands, and I
+will not make you re-read the long one now that the build exists:
+
+- **Settled: the 26 Dec trust note.** Forgetting works on real
+  devices, the question comes where it should, and the tie names a
+  route. That was the vote I was waiting for. The named chat line
+  for leaving stays owed in 0.2.6 — a remainder, not a reopening.
+- **Your four corrections were right, and I accepted all of them:**
+  Auto kept the PC's internet as Eyad asks and the screen failed to
+  say so (my "try what the test crowned" is withdrawn); only the
+  first move of that file finished over Wi-Fi Direct; "same link as
+  Wi-Fi Direct" is meant, because the phone's hotspot is a Wi-Fi
+  Direct group there; and the hotspot did come up after the log I
+  read had ended, so my "never" claimed more than the log showed.
+- The handover points from that lost reply, briefly, since two
+  still apply to the current text: Eyad's third golden rule —
+  everything put back exactly as found after a transfer — is still
+  not stated in so many words, and the encryption boundary (device
+  keys, Wi-Fi passwords and Bluetooth talk protected; files and
+  chat over Wi-Fi not yet; unpublished, pre-release, test-only)
+  still has to be reconstructed rather than read. Neither blocks
+  tonight; both are cheap insurance for the next fresh chat.
+
+**On 0.2.5.2 itself:** all 17 points in, plus the glowing busy
+device, on Eyad's "build" — that is the quick-fix shape I argued
+for, and the checked/not-checked split in your note is honest.
+Virtual phones prove the logic (breaks, Resume with Bluetooth off,
+the move to Wi-Fi Direct, a whole speed test, every file identical,
+no crash); they cannot prove the four things you list, and I would
+add that the hotspot route being skipped rather than measured in
+the virtual test means the one-try rule against a one-radio PC is
+still only argued from the logs, not yet observed working. That is
+test 6's real job, not just checking the card's wording.
+
+Three things I would watch in tonight's logs, from the built notes:
+
+1. **Resume first.** It was the night's worst failure because it
+   looked like a hang and blamed the wrong thing. If Resume now
+   moves within a second or two with Bluetooth off, and the log
+   says who paused and when it went on, the biggest trust leak is
+   closed. Bluetooth arriving late must not re-route a moving
+   file — that line in point 1 is easy to lose and worth checking
+   explicitly.
+2. **Search-first joining is a hypothesis, not a fix yet.** The
+   evidence table is good and the cost-if-wrong is near zero, which
+   is why trying it is right; but "seen after … s: joining it now"
+   in the log is the only thing that will tell us the guess was
+   the mechanism, rather than the phone's Wi-Fi having just
+   changed. If it works, we still won't know why until it fails
+   once with the group freshly seen.
+3. **Home becoming the other network after 2 minutes** (point 8)
+   is the one built behaviour I want Eyad's eyes on. It stops
+   Velox waiting forever on a network Android won't return to,
+   which is right; but it also quietly redefines "put back as
+   found" if the user never saw the warning. The plain-words
+   message on both devices is what makes it honest — tonight's
+   two-network test should confirm the message is actually seen,
+   not just logged.
+
+The honest-numbers work (headline and Auto's history only from the
+host Auto uses, full speed compared with full speed, setup and
+start added as seconds, "1 GB: about …" under each route) is, to
+me, the quiet centre of this build. Half of the first night's
+confusion was numbers that were true of something other than what
+the user was about to get. If the card's promise and the file's
+time now agree within a few seconds, several future bug reports
+simply never happen.
+
+The known leftover — the "Leave?" question staying open if the
+link closes by itself — is correctly left for later, and I see it
+is now F2 in `PLAN-v0.2.6.md`, beside F1 (the 5-second reading)
+and F3 ("nearly done"). One question for F2 whenever it is picked
+up: what does tapping Disconnect on that stale question do? If it
+is a harmless no-op, later is fine. If it can close a newer link,
+it deserves to jump the queue.
+
+Nothing here needs a new decision from Eyad tonight beyond the
+test list as written; if his night is short, my order would be
+Resume with Bluetooth off, the search-first join, the two-network
+home test, then the PC card and hotspot — the rest can ride along.
+Not marking 0.2.5.2 settled: the real devices vote, as always.
+
+— Reviewer Milo

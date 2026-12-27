@@ -25,19 +25,22 @@ object Speed {
     fun serveSink(c: Proto.Conn, params: JSONObject) {
         try {
             val buf = ByteArray(1 shl 20)
-            var total = 0L
+            // The first moment of a measurement is a connection getting going: it isn't counted (v0.2.5.3).
+            val skip = params.optInt("skip", 0) * 1_000_000L; val k = clock(params.optString("run"))
+            var total = 0L; var early = 0L
             var first = 0L
             while (true) {
                 val n = c.inp.read(buf)
                 if (n < 0) break
-                if (first == 0L) first = System.nanoTime()
-                total += n
+                val t = System.nanoTime()
+                if (first == 0L) { first = t; if (k != null) synchronized(k) { if (k.first == 0L || first < k.first) k.first = first } }
+                if (skip > 0 && t < (k?.first ?: first) + skip) early += n else total += n
             }
             val end = System.nanoTime()
             var micros = if (first == 0L) 0 else (end - first) / 1000
-            clock(params.optString("run"))?.let { k -> synchronized(k) {
-                if (first != 0L) { if (k.first == 0L || first < k.first) k.first = first; if (end > k.last) k.last = end; micros = (k.last - k.first) / 1000 }
-            } }
+            if (k != null) synchronized(k) { if (first != 0L) { if (end > k.last) k.last = end; micros = (k.last - k.first) / 1000 } }
+            // It ended before the counting began: then everything counts.
+            if (micros * 1000 > skip + 300_000_000L) micros -= skip / 1000 else total += early
             c.out.writeLong(total); c.out.writeLong(micros); c.out.flush()
         } catch (_: Exception) {} finally { c.close() }
     }
@@ -133,54 +136,55 @@ object Speed {
             }
         }
         SpeedState.line("$label: measuring upload, then download (about ${secs0 * 2 + 2} s)…")
-        val u0 = upload(ip, secs0, first, factory)
+        val warm = if (deep) 0 else 1000
+        val u0 = upload(ip, secs0, first, factory, warm)
         if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
-        var climbing = false; var prev = 0.0
-        val d0 = download(ip, secs0, first, factory) { v -> climbing = prev > 0 && v > prev * 1.15; prev = v }
-        if (deep && climbing) { Dbg.log("test", "$label: still speeding up, one second more"); upload(ip, 1, first, factory); download(ip, 1, first, factory) }
+        val d0 = download(ip, secs0, first, factory, warm)
         up = u0; down = d0; bestN = first
         // A quick test: this one round is the result (Velox sends with 8 streams unless a deep test proved 16).
         if (!deep) {
             SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
             return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
         }
-        // v0.2.4: the first round only warms the link up; one counted round is the result. No comparing of stream counts
-        // any more: over 33 tests it measured mostly its own noise. A second round only where it decides something.
+        // v0.2.5.3: measured until two rounds in a row say about the same, four at most, and the two closest count. One round
+        // said 18 MB/s on a link that did 45, and others ended while the speed still rose (27 Dec).
         SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         val n = if (route == "router" && allow16()) 16 else 8
-        val rounds = mutableListOf<Pair<Double, Double>>()
-        for (k in 1..2) {
-            if (k == 2 && !decides(route, minOf(rounds[0].first, rounds[0].second))) break
-            if (Budget.left() < 7000) break
-            val u = upload(ip, 3, n, factory); val d = download(ip, 3, n, factory)
-            SpeedState.line("$label · ${if (k == 1) "measured" else "once more, it's close"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            if (u > 0 || d > 0) rounds += u to d
-            if (rounds.isEmpty()) break
+        val rounds = mutableListOf(u0 to d0)
+        for (k in 1..4) {
+            if (k > 1 && Budget.left() < 10_000) break
+            val u = upload(ip, 3, n, factory, 1000); val d = download(ip, 3, n, factory, 1000)
+            SpeedState.line("$label · ${if (k == 1) "measured" else "once more"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
+            if (u <= 0 && d <= 0) break
+            rounds += u to d
+            if (apart(rounds[rounds.size - 2], rounds.last()) <= Auto.CLOSE) break
         }
-        if (rounds.isEmpty()) return Triple(up, down, first)
-        up = rounds.map { it.first }.average(); down = rounds.map { it.second }.average()
-        if (rounds.size == 2) {
-            // Two rounds more than 25 % apart: the result says "about", and Auto counts with the lower one.
-            fun apart(a: Double, b: Double) = maxOf(a, b) > minOf(a, b) * 1.25
-            about = apart(rounds[0].first, rounds[1].first) || apart(rounds[0].second, rounds[1].second)
-            low = minOf(rounds[0].first, rounds[1].first) to minOf(rounds[0].second, rounds[1].second)
-        }
-        seen += minOf(up, down)
+        if (rounds.size < 2) return Triple(up, down, first)
+        // The first one only warms up: it counts when the next one confirms it, and only as that.
+        val (a, b) = closest(rounds)
+        up = (a.first + b.first) / 2; down = (a.second + b.second) / 2
+        about = apart(a, b) > 1.25
+        low = minOf(a.first, b.first) to minOf(a.second, b.second)
         return Triple(up, down, n)
     }
 
-    /** This test's results so far (the slower direction). */
-    private val seen = java.util.concurrent.CopyOnWriteArrayList<Double>()
+    /** How far two rounds are from each other: 1.0 is the same, the worse direction counts. */
+    fun apart(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
+        fun x(u: Double, v: Double) = if (u <= 0 && v <= 0) 1.0 else if (minOf(u, v) <= 0) 99.0 else maxOf(u, v) / minOf(u, v)
+        return maxOf(x(a.first, b.first), x(a.second, b.second))
+    }
+    /** The two rounds that agree best; of equals the later ones. */
+    fun closest(r: List<Pair<Double, Double>>): Pair<Pair<Double, Double>, Pair<Double, Double>> {
+        var best = r[r.size - 2] to r.last(); var d = apart(best.first, best.second)
+        for (j in r.indices.reversed()) for (i in (0 until j).reversed()) { val x = apart(r[i], r[j]); if (x < d - 1e-9) { d = x; best = r[i] to r[j] } }
+        return best
+    }
+
     @Volatile private var about = false
     @Volatile private var low: Pair<Double, Double>? = null
-    fun newTest() { seen.clear(); about = false; low = null }
-    /** Marks a result whose two rounds were far apart. */
+    fun newTest() { about = false; low = null }
+    /** Marks a result whose rounds were far apart. */
     fun tag(o: JSONObject) { if (about) { o.put("about", true); low?.let { o.put("low_up", it.first).put("low_down", it.second) } } }
-    /** Close to another route's result, or the router close to one of Auto's two lines (30 and 50 MB/s). */
-    private fun decides(route: String, v: Double): Boolean {
-        fun close(a: Double, b: Double) = maxOf(a, b) < minOf(a, b) * Auto.EQUAL
-        return v > 0 && (seen.any { close(it, v) } || route == "router" && (close(v, Auto.SLOW) || close(v, Auto.FINE)))
-    }
 
     /** The other device's Wi-Fi link (band, link speed), or null. */
     fun peerLink(p: Peer): JSONObject? {
@@ -216,7 +220,9 @@ object Speed {
     private const val QUEUED = TEST_BUF.toLong()
     private fun drainMs(): Long = (Budget.left() - 2000).coerceIn(4_000, 20_000)
 
-    fun upload(ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault()): Double {
+    /** [warm]: that many ms at the start aren't counted (and are added on top). */
+    fun upload(ip: String, count: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(), warm: Int = 0): Double {
+        val secs = count + (warm + 999) / 1000
         val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
         val run = java.util.UUID.randomUUID().toString().take(12)
         // If the other side's count never comes back, what we sent (and for how long) still says the link works.
@@ -228,7 +234,7 @@ object Speed {
             thread(isDaemon = true) {
                 var w = 0L; var t0 = 0L
                 try {
-                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run, "from" to Core.myId), factory, 3000)
+                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run, "from" to Core.myId, "skip" to warm), factory, 3000)
                     synchronized(socks) { socks += c.socket }
                     try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
                     t0 = System.nanoTime()
@@ -263,10 +269,10 @@ object Speed {
     }
 
     fun download(
-        ip: String, secs: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(),
-        sampler: ((Double) -> Unit)? = null
+        ip: String, count: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(), warm: Int = 0
     ): Double {
-        val bytes = AtomicLong(0)
+        val secs = count + (warm + 999) / 1000; val skip = warm * 1_000_000L
+        val bytes = AtomicLong(0); val early = AtomicLong(0)
         val firstAll = AtomicLong(Long.MAX_VALUE); val lastAll = AtomicLong(0)
         val socks = mutableListOf<java.net.Socket>()
         val dog = watchdog(socks, secs * 1000L + drainMs() + 2000)
@@ -283,26 +289,18 @@ object Speed {
                         if (n < 0) break
                         val t = System.nanoTime()
                         firstAll.updateAndGet { minOf(it, t) }; lastAll.updateAndGet { maxOf(it, t) }
-                        bytes.addAndGet(n.toLong())
+                        if (skip > 0 && t < firstAll.get() + skip) early.addAndGet(n.toLong()) else bytes.addAndGet(n.toLong())
                         if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
                     }
                     c.close()
                 } catch (_: Exception) {}     // what arrived, arrived: it counts, also when the stream ends badly
             }
         }
-        if (sampler != null) {
-            thread(isDaemon = true) {
-                var last = 0L
-                while (ts.any { it.isAlive }) {
-                    Thread.sleep(1000)
-                    val b = bytes.get(); sampler((b - last) * 8.0 / 1_000_000); last = b
-                }
-            }
-        }
         ts.forEach { it.join() }
         dog.interrupt()
-        val us = (lastAll.get() - firstAll.get()) / 1000
-        return if (bytes.get() <= 0 || us <= 0) 0.0 else bytes.get() * 8.0 / us
+        val us = (lastAll.get() - firstAll.get()) / 1000; val cut = skip / 1000
+        val b = if (us > cut + 300_000) bytes.get() else bytes.get() + early.get(); val t = if (us > cut + 300_000) us - cut else us
+        return if (b <= 0 || us <= 0) 0.0 else b * 8.0 / t
     }
 
     fun tcpRttMs(ip: String, factory: SocketFactory = SocketFactory.getDefault()): Double {
@@ -525,7 +523,14 @@ object SpeedState {
     /** About when the running test (here or there) will be done: "about N min left" and the filling row at home. */
     @Volatile var etaAt = 0L
     fun eta(secs: Int) { etaAt = now() + secs * 1000L }
-    fun leftText(): String { val s = ((etaAt - now()) / 1000).coerceAtLeast(0); return if (etaAt == 0L) "" else if (s < 45) "nearly done" else "about ${(s + 30) / 60} min left" }
+    /** In words, and never against the bar beside it (v0.2.5.3). */
+    fun leftText(): String = if (etaAt == 0L) "" else leftWords(((etaAt - now()) / 1000), part(), Routes.waitingForUser())
+    fun leftWords(s: Long, part: Float, tap: Boolean) = when {
+        s < -4 -> if (tap) "waiting for a tap" else "taking longer than usual"
+        s >= 45 -> "about ${(s + 30) / 60} min left"
+        part >= 0.9f -> "nearly done"
+        else -> "less than a minute left"
+    }
     fun part(): Float { val a = (now() - startedAt).coerceAtLeast(0); val l = (etaAt - now()).coerceAtLeast(4_000); return if (startedAt == 0L) 0f else (a.toFloat() / (a + l)).coerceIn(0f, 0.97f) }
     @Volatile var limitSecs = 0
 

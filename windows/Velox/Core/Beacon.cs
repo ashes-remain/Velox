@@ -32,7 +32,7 @@ public static class Beacon
     static GattServiceProvider? _gatt;
     static string _payloadKey = "";
     static readonly ConcurrentDictionary<ulong, string> SsidByAddr = new();
-    public static volatile string Status = "Bluetooth beacon: starting…";
+    public static volatile string Status = "Bluetooth: starting…";
     /// <summary>Set while a hotspot started over Bluetooth waits for the phone to connect.</summary>
     public static volatile bool HotspotForBt;
     public static event Action<string, string>? Redirect;
@@ -42,10 +42,28 @@ public static class Beacon
         while (true)
         {
             try { Tick().GetAwaiter().GetResult(); }
-            catch (Exception e) { Status = "Bluetooth beacon: " + e.Message; }
-            Thread.Sleep(10_000);
+            catch (Exception e) { Trouble(e.Message); }
+            // Told the moment it's switched (v0.2.5.3), and closer looks while it isn't running yet; else every 10 s.
+            Bell.WaitOne(Status == "Bluetooth: on" ? 10_000 : Proto.NowMs() - Interlocked.Read(ref _switchedAt) < 30_000 ? 1_500 : 5_000);
         }
     }, "beacon");
+
+    static readonly AutoResetEvent Bell = new(false);
+    static long _switchedAt; static Windows.Devices.Radios.Radio? _radio; static string _trouble = "";
+    /// <summary>Plain words on the screen; what Windows said goes into the log, once.</summary>
+    static void Trouble(string why) { Status = "Bluetooth: trying again…"; if (why != _trouble) { _trouble = why; Dbg.Log("beacon", "trouble: " + why); } }
+    static void Watch(Windows.Devices.Radios.Radio r)
+    {
+        if (_radio != null) return;
+        _radio = r;
+        r.StateChanged += (s, _) =>
+        {
+            bool on = s.State == Windows.Devices.Radios.RadioState.On; Dbg.Log("beacon", $"Bluetooth was switched {(on ? "on" : "off")}");
+            Interlocked.Exchange(ref _switchedAt, Proto.NowMs()); if (on) Status = "Bluetooth: starting…"; Bell.Set();
+        };
+    }
+    /// <summary>A talk over Bluetooth that worked is a sign of life like a signal: while it's open a phone sends none (v0.2.5.3).</summary>
+    static void Alive(Peer? p) { if (p?.Bt is { } b) p.Bt = b with { At = Proto.NowMs() }; }
 
     /// <summary>
     /// Bluetooth off: Windows lets Velox turn it on directly (no dialog), just in time, when a device is needed and
@@ -71,13 +89,14 @@ public static class Beacon
     static async Task Tick()
     {
         var ad = await BluetoothAdapter.GetDefaultAsync();
-        if (ad == null) { Status = "Bluetooth beacon: no Bluetooth adapter"; BtHint.Seen(false, false); return; }
-        if (!ad.IsLowEnergySupported) { Status = "Bluetooth beacon: this adapter has no Bluetooth LE"; return; }
+        if (ad == null) { Status = "This PC has no Bluetooth"; BtHint.Seen(false, false); return; }
+        if (!ad.IsLowEnergySupported) { Status = "This PC's Bluetooth is too old for Velox (no Low Energy)"; return; }
         try
         {
             var radio = await ad.GetRadioAsync();
+            if (radio != null) Watch(radio);
             if (radio != null) BtHint.Seen(true, radio.State == Windows.Devices.Radios.RadioState.On);
-            if (radio != null && radio.State != Windows.Devices.Radios.RadioState.On) { Status = "Bluetooth beacon: Bluetooth is off (turn it on to find phones on any network)"; _payloadKey = ""; return; }
+            if (radio != null && radio.State != Windows.Devices.Radios.RadioState.On) { Status = "Bluetooth is off (turn it on to find phones on any network)"; _payloadKey = ""; return; }
         }
         catch { }
         if (_watch == null)
@@ -145,12 +164,12 @@ public static class Beacon
         if (_pub != null && key == _payloadKey)
         {
             var st = _pub.Status;
-            if (st == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth beacon: on"; return; }
+            if (st == BluetoothLEAdvertisementPublisherStatus.Started) { Status = "Bluetooth: on"; return; }
             if (st is BluetoothLEAdvertisementPublisherStatus.Created or BluetoothLEAdvertisementPublisherStatus.Waiting)
             {
                 if (Proto.NowMs() - _pubAt < (_gatt != null && !_pausedService ? 15_000 : 60_000))
                 {
-                    Status = st == BluetoothLEAdvertisementPublisherStatus.Waiting ? "Bluetooth: busy, trying again" : "Bluetooth: starting…";
+                    Status = st == BluetoothLEAdvertisementPublisherStatus.Waiting ? "Bluetooth: trying again…" : "Bluetooth: starting…";
                     return;
                 }
                 // Our own small service may hold the slot: it makes room once, and the log says whether that was it.
@@ -180,11 +199,11 @@ public static class Beacon
             if (_fights == 0 || a.Error != BluetoothError.Success) Dbg.Log("beacon", $"Windows says: {a.Status}{(a.Error != BluetoothError.Success ? $" ({a.Error})" : "")}");
             if (a.Status == BluetoothLEAdvertisementPublisherStatus.Started)
             {
-                Status = "Bluetooth beacon: on";
+                Status = "Bluetooth: on";
                 // This card has room for one of the two only: they take turns (see Turns), no fight over the slot (v0.2.4).
                 if (_pausedService && _gatt != null && _fights++ == 0) { Dbg.Log("beacon", "on again: this Bluetooth card has room for the signal or Velox's service, not both. They take turns."); Turns(); }
             }
-            else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Status = $"Bluetooth beacon: stopped ({a.Error}). Is Bluetooth on?"; _payloadKey = ""; }
+            else if (a.Status == BluetoothLEAdvertisementPublisherStatus.Aborted) { Trouble($"the signal stopped ({a.Error})"); _payloadKey = ""; }
         };
         _pub.Start();
         _pubAt = Proto.NowMs();
@@ -192,9 +211,9 @@ public static class Beacon
         // No "Started" event comes while Windows is still waiting on the adapter: say so instead of "starting…".
         Status = _pub.Status switch
         {
-            BluetoothLEAdvertisementPublisherStatus.Started => "Bluetooth beacon: on",
-            BluetoothLEAdvertisementPublisherStatus.Waiting => "Bluetooth: busy, trying again",
-            BluetoothLEAdvertisementPublisherStatus.Aborted => "Bluetooth beacon: stopped. Is Bluetooth on?",
+            BluetoothLEAdvertisementPublisherStatus.Started => "Bluetooth: on",
+            BluetoothLEAdvertisementPublisherStatus.Waiting => "Bluetooth: trying again…",
+            BluetoothLEAdvertisementPublisherStatus.Aborted => "Bluetooth: trying again…",
             _ => Status
         };
         Dbg.Log("beacon", $"advertising: {_pub.Status}");
@@ -243,7 +262,7 @@ public static class Beacon
                 SsidByAddr.TryGetValue(a.BluetoothAddress, out var s) ? s : "", b[2]);
             var p = Node.AllPeers().FirstOrDefault(x => !x.Id.StartsWith("bt-") && x.Id.Replace("-", "").StartsWith(prefix))
                     ?? Node.PeerFor("bt-" + prefix);
-            bool was = p.BtNearby;
+            bool was = p.BtShown;
             p.Bt = seen;
             if (p.Id.StartsWith("bt-")) { p.Name = name; p.Plat = plat; }
             if (!was) Node.Publish();
@@ -266,7 +285,7 @@ public static class Beacon
     static async Task StartGatt()
     {
         var r = await GattServiceProvider.CreateAsync(Service);
-        if (r.Error != BluetoothError.Success) { Status = $"Bluetooth beacon: GATT unavailable ({r.Error})"; return; }
+        if (r.Error != BluetoothError.Success) { Dbg.Log("beacon", $"no Bluetooth service: {r.Error}"); return; }
         var prov = r.ServiceProvider;
         var cr = await prov.Service.CreateCharacteristicAsync(Ctrl, new GattLocalCharacteristicParameters
         {
@@ -390,7 +409,7 @@ public static class Beacon
             return;
         }
         if (!s.Open) { s.Answer(Proto.Obj(("s", "no"))); return; }
-        var p = Node.PeerFor(s.Id); Dbg.With(p);
+        var p = Node.PeerFor(s.Id); Dbg.With(p); Alive(p);
         // It hears this PC but can't reach it: this PC calls instead.
         if (op == "call") { var ip = Proto.S(j, "ip"); if (ip.Length > 0 && p.Control == null) { Dbg.Log("bt", $"{p.Name} can't reach this PC over the router: calling it at {ip}"); p.DialFails = 0; Node.Dial(p, ip); } }
         else if (op == "smart")
@@ -463,7 +482,7 @@ public static class Beacon
             }
         }
         public void Ask(JsonObject j) { j["n"] = ++_n; Write(Crypto.Join(new[] { Box }, Crypto.Seal(Met.Key, Encoding.UTF8.GetBytes(j.ToJsonString()), "ask"))); }
-        public JsonObject? Answer() { var b = Read(); return b.Length == 0 || b[0] != Boxed || Crypto.Open(Met.Key, b[1..], "answer") is not { } o ? null : JsonNode.Parse(o) as JsonObject; }
+        public JsonObject? Answer() { var b = Read(); if (b.Length > 0) Alive(P); return b.Length == 0 || b[0] != Boxed || Crypto.Open(Met.Key, b[1..], "answer") is not { } o ? null : JsonNode.Parse(o) as JsonObject; }
     }
 
     const string Older = "update Velox on {0} to 0.2.4 or newer first: what goes over Bluetooth is locked now";

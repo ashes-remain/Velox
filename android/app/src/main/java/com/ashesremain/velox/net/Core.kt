@@ -58,20 +58,18 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
                 val o = JSONObject(rs.getJSONObject(i).toString()); turned(o)
                 o.optJSONArray("ways")?.let { a -> for (k in 0 until a.length()) turned(a.getJSONObject(k)) }
                 routes.put(o)
-                val host = o.optString("host").takeIf { it.isNotEmpty() }?.let { " · $it hosts" } ?: ""
-                val name = Proto.routeLabel(o.optString("route")) + host + if (o.optString("route") == w && !one) " ⭐" else ""
-                out += if (o.optBoolean("ok"))
-                    "$name: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" +
-                        (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
-                        (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-                else "$name: ${Outcome.words(o)}"
+                if (p != null) continue
+                out += if (o.optBoolean("ok")) "${Proto.routeLabel(o.optString("route"))}: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" else "${Proto.routeLabel(o.optString("route"))}: ${Outcome.words(o)}"
             }
+            // Every link by itself, with its host (v0.2.5.3).
+            val rows = if (p == null) emptyList() else Rows.of(p, routes); val fast = Rows.fastest(rows)
+            for (r in rows) out += r.name + (if (r === fast) " ⭐" else "") + if (r.ok) ": $me → $other ${SpeedState.mb(r.out)} · $other → $me ${SpeedState.mb(r.back)}" + (if (r.cost.isEmpty()) "" else " · ${r.cost}") + (if (r.note.isEmpty()) "" else " · ${r.note}") else ": ${r.why}"
             val win = if (p != null && !one) Auto.verdict(p, routes) else null
             (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
             val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else if (win?.fastest?.isEmpty() == true) "Speed test · about the same" else "Speed test · ${Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${fast?.said ?: Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -143,7 +141,13 @@ class TransferEvent(
     /** The link being set up for this transfer (to skip it), and that you skipped it. */
     @Volatile var setupRun: Any? = null
     @Volatile var skipSetup = false
-    /** One sample a second: time, bytes there (see [Pace]). */
+    /** From when on its speed says something about the link it's on (v0.2.5.3: a few seconds after a move). */
+    @Volatile var settleAt = 0L
+    /** The link that was set up for this file and came up at the first try: only then its start is a link's start. */
+    @Volatile var startFor = ""
+    /** How often its route changed, or it broke. */
+    @Volatile var turns = 0
+    /** One sample a second: time, bytes there, route, and 1 when it says nothing about the route (see [Pace]). */
     val pace = ArrayDeque<LongArray>()
     /** How long the streams waited for the network and for the storage (all streams together, in ns). */
     val netNs = AtomicLong(0)
@@ -247,6 +251,8 @@ class Peer(val id: String) {
     @Volatile var dialFails = 0
     @Volatile var dialSaid = 0L
     @Volatile var stuckAt = 0L
+    /** The router passes nothing between the two, and nothing has got through since. */
+    val stuck get() = stuckAt > 0 && now() - stuckAt < 300_000
     /** It was on this phone's hotspot or group as ordinary Wi-Fi, and that ended then: it should be back on its router soon (v0.2.5). */
     @Volatile var awayAt = 0L
     /** Not back 10 s after that: said on this phone too. */
@@ -265,6 +271,8 @@ class Peer(val id: String) {
 
     val online get() = control != null || now() - lastSeen < 8000
     val btNearby get() = bt?.let { now() - it.at < 15_000 } == true
+    /** For the lists on the screen (v0.2.5.3): one missed signal doesn't make a device blink. */
+    val btShown get() = bt?.let { now() - it.at < 30_000 } == true
     /** Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works). */
     val btHeard get() = bt?.let { now() - it.at < 60_000 } == true
 
@@ -383,6 +391,7 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
 object Core {
     private const val TAG = "Velox"
     lateinit var ctx: Context
+    val ready get() = ::ctx.isInitialized
     lateinit var myId: String
     /** This phone's identity for Velox, hashed (Android's ID for this app): the same after a reinstall. */
     @Volatile var myHw = ""
@@ -598,7 +607,7 @@ object Core {
         val all = peerMap.values.filter { it.id != myId && (myHw.isEmpty() || pr.getString("hw_${it.id}", "") != myHw) }
         val real = all.filter { !it.id.startsWith("bt-") }
         val list = all.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
-        peers.value = list.sortedWith(compareBy({ !(it.online || it.btNearby) }, { it.name }))
+        peers.value = list.sortedWith(compareBy({ !(it.online || it.btShown) }, { it.name }))
         rev.value = rev.value + 1
     }
 
@@ -831,7 +840,7 @@ object Core {
     }
     private fun kept(m: String?) = m != null && (m.contains("EPERM") || m.contains("not permitted", ignoreCase = true) || m.contains("EACCES"))
     private fun background(p: Peer, who: String) = p.add(InfoEvent("$who keeps Velox off the network while it isn't on screen. Open Velox there; to end it for good, allow Velox to run in the background (battery settings, \"App launch\" on Huawei)."))
-    private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."))
+    private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. " + (if (Radios.btOn()) "Files go another way meanwhile." else "Turn on Bluetooth, and files go another way.")))
 
     /** Delivers one message on a short-lived connection (used during the route race). */
     /**
@@ -952,6 +961,7 @@ object Core {
             cc.close(); return false
         }
         p.control = cc
+        if (Proto.routeOf(cc.remoteIp) == "router") p.stuckAt = 0
         if (old != null && old !== cc) old.close()
         cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it; if (Proto.routeOf(it) == "router") p.sharedAt = now() }
         p.lastSeen = now()

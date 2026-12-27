@@ -18,11 +18,17 @@ public static class Pace
         {
             try
             {
+                var on = ev.Route; int onFreq = 0;
                 int n = 0; long lastB = ev.Shown, lastAt = Proto.NowMs(), net0 = Interlocked.Read(ref ev.NetTicks), disk0 = Interlocked.Read(ref ev.DiskTicks);
                 while (!ev.Finished)
                 {
                     Thread.Sleep(1000);
-                    lock (ev.Samples) { ev.Samples.AddLast((Proto.NowMs(), ev.Shown)); while (ev.Samples.Count > 90) ev.Samples.RemoveFirst(); }
+                    // The file goes another way now: the route it left gets its own part of it (v0.2.5.3).
+                    var r = ev.Route.Length == 0 ? "router" : ev.Route; if (on.Length == 0) on = r;
+                    if (r != on) { Interlocked.Increment(ref ev.Turns); Left(p, ev, on, onFreq); on = r; }
+                    if (r == "direct" && p.LinkFreq > 0) onFreq = p.LinkFreq; else if (r == "hotspot") onFreq = 0;
+                    bool odd = ev.Paused || ev.StartMs == 0 || Proto.NowMs() < Interlocked.Read(ref ev.SettleAt) || ev.SetupRun != null;
+                    lock (ev.Samples) { ev.Samples.AddLast((Proto.NowMs(), ev.Shown, r, odd)); while (ev.Samples.Count > 90) ev.Samples.RemoveFirst(); }
                     if (ev.Paused || ev.StartMs == 0) { n = 0; lastB = ev.Shown; lastAt = Proto.NowMs(); net0 = Interlocked.Read(ref ev.NetTicks); disk0 = Interlocked.Read(ref ev.DiskTicks); continue; }
                     if (++n < 10) continue;
                     n = 0;
@@ -30,7 +36,7 @@ public static class Pace
                     long net = Interlocked.Read(ref ev.NetTicks) - net0, disk = Interlocked.Read(ref ev.DiskTicks) - disk0;
                     double all = dt / 1000.0 * System.Diagnostics.Stopwatch.Frequency * Math.Max(1, ev.Streams);
                     var w = Wlan.Current();
-                    Dbg.Log("pace", $"{Fmt.MB(Math.Max(0, b - lastB) * 8.0 / dt / 1000.0)} over {Proto.RouteLabel(ev.Route)} · {(w is { } ww ? $"Wi-Fi link {ww.RxMbps / 8} MB/s, channel {ww.Channel}" : "no Wi-Fi connection of its own")} · " +
+                    Dbg.Log("pace", $"{Fmt.MB(Math.Max(0, b - lastB) * 8.0 / dt / 1000.0)} over {Proto.RouteLabel(ev.Route)} · {(w is { } ww ? $"{(ev.Route == "hotspot" ? "link to the router" : "Wi-Fi link")} {ww.RxMbps / 8} MB/s, channel {ww.Channel}" : "no Wi-Fi connection of its own")} · " +
                         $"waiting for the network {(int)(net * 100 / all)} %, for the disk {(int)(disk * 100 / all)} %");
                     lastB = b; lastAt = t; net0 += net; disk0 += disk;
                     Node.Send(p, Proto.Obj(("t", "xfer_disk"), ("xfer", ev.Xfer), ("share", ev.DiskShare)));
@@ -41,19 +47,33 @@ public static class Pace
         }, "pace");
     }
 
+    /// <summary>After a move the old link's last pieces and the new one's first seconds say nothing yet.</summary>
+    public const long SettleMs = 5_000;
+    static void Left(Peer p, TransferItem ev, string route, int freq)
+    {
+        if (ev.DiskSlow || !ev.Mine) return;
+        List<(long, long, string r, bool)> a; lock (ev.Samples) a = ev.Samples.Where(x => x.r == route).ToList();
+        var (v, secs) = SteadyOf(a!); if (v <= 0) return;
+        Dbg.Log("auto", $"{ev.Title}: {Proto.RouteLabel(route)} did {Fmt.MB(v)} before it moved");
+        Auto.Note(p, route, true, v, secs >= 10 ? Auto.Say.All : Auto.Say.Gap, freq);
+    }
+
     /// <summary>
     /// The speed once it was running (Mbit/s), without the slow start (v0.2.5.2): from the first moment near its best on, pauses
-    /// left out. 0: too short to say.
+    /// left out, and for how many seconds. Only what ran since the last change of route (v0.2.5.3): before, Wi-Fi Direct's speed
+    /// was put down for the router. odd: says nothing (paused, just moved, a link being set up next to it). 0: too short to say.
     /// </summary>
-    public static double Steady(TransferItem ev)
+    public static (double mbps, double secs) SteadyOf(List<(long t, long s, string r, bool odd)> a)
     {
-        List<(long t, long s)> a; lock (ev.Samples) a = ev.Samples.ToList();
-        var r = a.Zip(a.Skip(1), (x, y) => y.t <= x.t ? 0 : Math.Max(0, y.s - x.s) * 8.0 / (y.t - x.t) / 1000.0).ToList();
-        if (r.Count < 5) return 0;
-        var w = Enumerable.Range(0, r.Count - 2).Select(i => (r[i] + r[i + 1] + r[i + 2]) / 3).ToList(); double top = w.Max(); if (top <= 0) return 0;
-        var good = r.Skip(w.FindIndex(x => x >= top * 0.85)).Where(x => x >= top * 0.5).ToList();
-        return good.Count >= 3 ? good.Average() : 0;
+        if (a.Count == 0) return (0, 0);
+        var b = a.Skip(a.FindLastIndex(x => x.r != a[^1].r) + 1).ToList();
+        var r = b.Zip(b.Skip(1)).Where(z => z.Second.t > z.First.t && !z.First.odd && !z.Second.odd).Select(z => (v: Math.Max(0, z.Second.s - z.First.s) * 8.0 / (z.Second.t - z.First.t) / 1000.0, d: (z.Second.t - z.First.t) / 1000.0)).ToList();
+        if (r.Count < 5) return (0, 0);
+        var w = Enumerable.Range(0, r.Count - 2).Select(i => (r[i].v + r[i + 1].v + r[i + 2].v) / 3).ToList(); double top = w.Max(); if (top <= 0) return (0, 0);
+        var good = r.Skip(w.FindIndex(x => x >= top * 0.85)).Where(x => x.v >= top * 0.5).ToList();
+        return good.Count >= 3 ? (good.Average(x => x.v), good.Sum(x => x.d)) : (0, 0);
     }
+    public static (double mbps, double secs) Steady(TransferItem ev) { List<(long, long, string, bool)> a; lock (ev.Samples) a = ev.Samples.ToList(); return SteadyOf(a); }
 
     /// <summary>The speed over the last [ms] (Mbit/s); 0 when there's nothing to go by.</summary>
     public static double Avg(TransferItem ev, long ms)
@@ -154,10 +174,11 @@ public static class Mover
     {
         RouteSwitch.LastFail = "";
         long t0 = Proto.NowMs(); bool ok;
+        Sender.SetThin(p, true);
         try { if (!Trust.AwaitOpen(p, "a faster link", ms: 120_000)) { RouteSwitch.LastFail = $"{p.Name} hasn't accepted this PC yet"; ok = false; } else ok = RouteSwitch.SetUp(p, route, sending: true, quiet, h => { if (ev != null) ev.SetupRun = h; }); }
         catch (Exception e) { RouteSwitch.LastFail = e.Message; ok = false; }
         finally { if (ev != null) ev.SetupRun = null; }
-        if (ok) p.LinkMine = true;
+        if (ok) p.LinkMine = true; else Sender.SetThin(p, false);
         Dbg.Log("mover", $"{Proto.RouteLabel(route)} {(ok ? "ready" : $"not ready ({Why()})")} after {(Proto.NowMs() - t0) / 1000.0:0.0} s");
         return ok;
     }
@@ -172,7 +193,7 @@ public static class Mover
             if (!Live(ev)) return;
             if (!move && p.ManualRoute != null && p.ManualRoute != pick) { Note(p, ev, ""); return; }     // a newer pick counts (v0.2.4)
             Note(p, ev, $"Setting up {label}{(n == 2 ? " (second try)" : "")}…{(beside ? " The file is already on its way over the router." : "")}", "skip");
-            if (Setup(p, pick, false, ev)) { Arrived(p, job, pick, false); return; }
+            if (Setup(p, pick, false, ev)) { if (n == 1 && !move) ev.StartFor = pick; Arrived(p, job, pick, false); return; }
             why = Why();
             if (Outcome.ByUser(why) || ev.SkipSetup || Hotspot.CardProblem() != null) break;
             if (n == 1) { Dbg.Log("mover", $"{label}: once more, from scratch"); Thread.Sleep(4000); }
@@ -241,19 +262,22 @@ public static class Mover
         ready.Wait(60_000);
     }
 
-    /// <summary>Waits until data flows, then 5 s more (up to 7 while it's still speeding up). The speed, or 0.</summary>
+    /// <summary>Waits until data flows, then 5 s more, and looks until two looks agree (10 s at most). The speed, or 0.</summary>
     static double Watch5(TransferItem ev)
     {
         for (long until = Proto.NowMs() + 60_000; Live(ev) && (ev.StartMs == 0 || ev.Paused || ev.Shown <= Interlocked.Read(ref ev.Skipped)) && Proto.NowMs() < until;) Thread.Sleep(200);
-        long t0 = Proto.NowMs(); double last = 0;
+        long t0 = Proto.NowMs(); var looks = new List<double>();
         Thread.Sleep(Auto.LookMs);
-        while (Live(ev))
+        while (Live(ev) && !ev.Paused)
         {
-            double v = Pace.Avg(ev, 2500);
-            if (Proto.NowMs() - t0 >= Auto.LookMs + Auto.MoreMs || last > 0 && v < last * 1.1) break;
-            last = v; Thread.Sleep(1000);
+            if (Pace.Avg(ev, 2500) is > 0 and var x) looks.Add(x);
+            if (Auto.Settled(looks) != null || Proto.NowMs() - t0 >= Auto.LookMs + Auto.MoreMs) break;
+            Thread.Sleep(1000);
         }
-        return Live(ev) && !ev.Paused ? Pace.Avg(ev, 3500) : 0;
+        if (!Live(ev) || ev.Paused || looks.Count == 0) return 0;
+        double v = Auto.Settled(looks) ?? looks.TakeLast(2).Min();
+        Dbg.Log("auto", $"{ev.Title}: {Proto.RouteLabel(ev.Route)} {Fmt.MB(v)} (looks: {string.Join(", ", looks.Select(Auto.Mb))})");
+        return v;
     }
 
     /// <summary>Step 2 without a history: the router's 5 seconds, then the table. [mine]: Router was picked by hand, so only a question.</summary>
@@ -261,7 +285,7 @@ public static class Mover
     {
         var ev = job.Ev; double v = Watch5(ev);
         if (v <= 0 || ev.Route != "router" || p.ManualRoute != (mine ? "router" : null)) return;
-        Auto.Note(p, "router", true, v, Big);
+        Auto.Note(p, "router", true, v, Auto.Say.Gap);
         if (ev.DiskSlow) { Dbg.Log("auto", $"{ev.Title}: {Fmt.MB(v)}, and the storage is the slow part: staying"); return; }
         // It was better than the router after all: back onto it.
         var no = was > v * Auto.Equal ? "" : skip; long left = Math.Max(0, ev.Total - ev.Shown);
@@ -284,7 +308,7 @@ public static class Mover
         var ev = job.Ev; if (p.ActiveRoute is not { } r) return;
         double v = Watch5(ev);
         if (v <= 0 || ev.Route != r || p.ManualRoute != null) return;
-        Auto.Note(p, r, true, v, Big);
+        Auto.Note(p, r, true, v, Auto.Say.Gap, r == "direct" ? p.LinkFreq : 0);
         if (ev.DiskSlow || !p.LinkMine) return;       // a link this PC didn't make is used, never closed by itself
         long left = Math.Max(0, ev.Total - ev.Shown); var label = Proto.RouteLabel(r);
         if (v < Auto.Slow)
@@ -322,7 +346,7 @@ public static class Mover
     {
         var what = Auto.Decide(v, left, w.Mbps, w.Cost, w.SetupS);
         Dbg.Log("auto", $"{ev.Title}: {on} {Fmt.MB(v)} ({how}) · {Fmt.Size(left)} left · {Proto.RouteLabel(w.Route)} expected {(w.Mbps > 0 ? Fmt.MB(w.Mbps) : "faster")} ({(w.Known ? "history" : w.Mbps > 0 ? "guess" : "never tried")})" +
-            (w.Mbps > 0 ? $" · saves {Auto.Time(Auto.Saves(v, left, w.Mbps, w.SetupS))}" : "") + " · " + (what == "go" ? (mine ? "asking (the route is your pick)" : "moving by itself") : what == "ask" ? "asking" : "staying"));
+            (w.Mbps <= 0 ? "" : Auto.Saves(v, left, w.Mbps, w.SetupS) is > 0 and var sv ? $" · saves {Auto.Time(sv)}" : " · would take longer") + " · " + (what == "go" ? (mine ? "asking (the route is your pick)" : "moving by itself") : what == "ask" ? "asking" : "staying"));
         return what;
     }
 
@@ -333,24 +357,24 @@ public static class Mover
         if (!Beside(p, w.Route) && ev.StartMs > 0) { Pausing(p, job, w.Route, v, true); return; }
         double s = Auto.Saves(v, Math.Max(0, ev.Total - ev.Shown), w.Mbps, w.SetupS);
         Note(p, ev, w.Mbps > 0 && s >= 1 ? $"{label}: saves about {Auto.Time(s)}" : $"{label} is probably faster: setting it up", "skip");
-        // Three tries at most, 10 s apart; the file runs all the time (v0.2.5). This PC's hotspot next to its router halves the
+        // Three tries at most; the file runs all the time (v0.2.5). The second one comes at once (v0.2.5.3), the third after 10 s. This PC's hotspot next to its router halves the
         // running file's speed with every try (v0.2.5.2): once is enough.
         var fair = ""; int tries = w.Route == "hotspot" && !Lan.HasCable() ? 1 : 3;
         for (int n = 1; n <= tries; n++)
         {
             bool ok = Setup(p, w.Route, true, ev);
             ready?.Invoke();
-            if (ok) { Arrived(p, job, w.Route, true, was: v); return; }
+            if (ok) { if (n == 1) ev.StartFor = w.Route; Arrived(p, job, w.Route, true, was: v); return; }
             var why = Why();
             if (!Bad.Unfair(p, why)) fair = why;
             if (!Live(ev)) break;
             if (Outcome.ByUser(why) || ev.SkipSetup) { Note(p, ev, $"Skipped · {Over(p)}", "again:" + w.Route); ev.SkipSetup = false; return; }
             Node.AwaitControl(p, 10_000);
             if (n == tries || ev.Total - ev.Shown < Small) { Note(p, ev, $"{label} didn't work ({why}) · {Over(p)}", "again:" + w.Route); break; }
-            Note(p, ev, $"{label} isn't up yet ({why}) · {Over(p)}, one more try in 10 s", "skip");
+            Note(p, ev, $"{label} isn't up yet ({why}) · {Over(p)}, {(n == 1 ? "trying again" : "one more try in 10 s")}", "skip");
             // Only while the file really flows: after a break it goes on first.
-            Thread.Sleep(5_000); int flowing = 0;
-            for (long until = Proto.NowMs() + 120_000; Live(ev) && Proto.NowMs() < until && flowing < 5;) { Thread.Sleep(1000); flowing = ev.StartMs > 0 && !ev.Paused && Pace.Avg(ev, 3_000) > 0 ? flowing + 1 : 0; }
+            if (n > 1) Thread.Sleep(5_000); int flowing = 0;
+            for (long until = Proto.NowMs() + 120_000; Live(ev) && Proto.NowMs() < until && flowing < (n == 1 ? 1 : 5);) { Thread.Sleep(1000); flowing = ev.StartMs > 0 && !ev.Paused && Pace.Avg(ev, 3_000) > 0 ? flowing + 1 : 0; }
             if (!Live(ev) || p.ManualRoute != null || ev.SkipSetup) { ev.SkipSetup = false; Note(p, ev, ""); break; }
             if (p.ActiveRoute is { } up) { Arrived(p, job, up, true, was: v); return; }
         }
@@ -439,9 +463,10 @@ public static class Mover
         if (byItself && was > 0) Note(p, ev, $"On {label}");
         // It broke meanwhile: that says nothing about its speed, and the file is already going on by itself (v0.2.5).
         int br = job.Cuts; bool Broke() => job.Cuts != br || ev.Route != route || p.ActiveRoute != route || !Flows();
-        for (int i = 0; i < 13; i++) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, before, label); return; } if (job.Cuts != br) return; }
+        // Nothing is judged until 5 s after the old link was let go of (v0.2.5.3).
+        while (Proto.NowMs() - t0 < 13_000 || Proto.NowMs() < Interlocked.Read(ref ev.SettleAt) + 8_000) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, before, label); return; } if (job.Cuts != br) return; }
         if (Broke()) return;
-        double v = Pace.Avg(ev, 10_000);
+        double v = Pace.Avg(ev, 8_000);
         var line = prefix + (before > 0 ? $"Moved to {label} · {Auto.Mb(before)} → {Auto.Mb(v)} MB/s" : $"On {label} · {Auto.Mb(v)} MB/s");
         var act = again.Length > 0 ? "again:" + again : "back";
         if (!byItself || before <= 0) { Note(p, ev, line, act); return; }
@@ -475,7 +500,7 @@ public static class Mover
 
     static void Back(Peer p, TransferItem ev, string route, string line)
     {
-        Bad.Slow(p, route); Auto.Note(p, route, true, Pace.Avg(ev, 10_000), Big);
+        Bad.Slow(p, route); Auto.Note(p, route, true, Pace.Avg(ev, 10_000), Auto.Say.Half, route == "direct" ? p.LinkFreq : 0);
         Note(p, ev, line);
         Around(p, "the router", () => RouteSwitch.Deactivate(p));
     }

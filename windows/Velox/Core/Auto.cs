@@ -12,8 +12,12 @@ namespace Velox.Core;
 /// </summary>
 public static class Auto
 {
-    /// <summary>How long a route may show what it can do, and up to 2 s more while it's still speeding up.</summary>
-    public const int LookMs = 5_000, MoreMs = 2_000;
+    /// <summary>How long a route may show what it can do, and up to 5 s more until two looks in a row say about the same (v0.2.5.3).</summary>
+    public const int LookMs = 5_000, MoreMs = 5_000;
+    /// <summary>Two looks this close are the same.</summary>
+    public const double Close = 1.1;
+    /// <summary>One look can be a burst (27 Dec: 20 MB/s read, 14.6 done): the lower of two that agree, or null: look again.</summary>
+    public static double? Settled(List<double> looks) { if (looks.Count < 2) return null; double a = looks[^2], b = looks[^1]; return Math.Min(a, b) > 0 && Math.Max(a, b) <= Math.Min(a, b) * Close ? Math.Min(a, b) : null; }
     /// <summary>Mbit/s. Under 30 MB/s on the router: a direct link is faster, known or not. From 50 MB/s on only big savings count.</summary>
     public const double Slow = 240, Fine = 400;
     /// <summary>Seconds the whole file has to save, setup included; leaving a slow link is only for files that still need AskMinS.</summary>
@@ -87,16 +91,25 @@ public static class Auto
     static string Slot(string route, bool outward) => $"{Place()}|{route}|{(outward ? "out" : "in")}";
     static readonly object L = new();
 
-    /// <summary>A result: [outward] this PC → the other. A test, or a file from 1 GB on, replaces what was there; a smaller file mixes in.</summary>
-    public static void Note(Peer p, string route, bool outward, double mbps, long bytes = long.MaxValue)
+    /// <summary>How much a result counts (v0.2.5.3): a first look only where nothing is known; a short file half; a test, or a file with 10 s at full speed, all of it.</summary>
+    public enum Say { Gap, Half, All }
+    /// <summary>On the router's channel, or beside it (then a radio jumps between two): two speeds, kept apart (v0.2.5.3).</summary>
+    static string Side(string route, int freq)
     {
-        if (mbps <= 0 || bytes < (200L << 20) || Place() == "none") return;
+        if (route == "router" || freq <= 0 || !int.TryParse(Place().Split('|')[^1], out var ch)) return "";
+        return Race.ChanOf(freq) == ch ? "~same" : "~hop";
+    }
+    /// <summary>A result: [outward] this PC → the other, [freq] the link's channel (0: not known).</summary>
+    public static void Note(Peer p, string route, bool outward, double mbps, Say say = Say.All, int freq = 0)
+    {
+        if (mbps <= 0 || Place() == "none") return;
         if (route != "router") Bad.Works(p, route);
+        if (say == Say.Gap && Know(p, route, outward) > 0) return;
         lock (L)
         {
-            var h = Load(Key(p)); var s = Slot(route, outward);
+            var h = Load(Key(p)); var s = Slot(route + Side(route, freq), outward);
             double old = h[s] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < 7 * Day ? Proto.D(o, "m") : 0;
-            double m = bytes >= (1L << 30) || old <= 0 ? mbps : (old + mbps) / 2;
+            double m = say != Say.Half || old <= 0 ? mbps : (old + mbps) / 2;
             h[s] = Proto.Obj(("m", m), ("at", Proto.NowMs()));
             Settings.Set(Key(p), h.ToJsonString());
             // This PC's own best per partner: what it can do with somebody it never met.
@@ -113,14 +126,22 @@ public static class Auto
     {
         if (data?["routes"] is not JsonArray a) return;
         foreach (var o in a.OfType<JsonObject>().Where(o => Proto.B(o, "ok")))
-            foreach (var k in new[] { "out", "in" }) Note(p, Proto.S(o, "route"), k == "out", Proto.D(o, "low_" + k) > 0 ? Proto.D(o, "low_" + k) : Proto.D(o, k));
+            foreach (var k in new[] { "out", "in" }) Note(p, Proto.S(o, "route"), k == "out", Proto.D(o, "low_" + k) > 0 ? Proto.D(o, "low_" + k) : Proto.D(o, k), freq: Proto.I(o, "freq"));
         Settings.Set("tested_" + p.Id, "1");
     }
     public static bool Tested(Peer p) => Settings.Get("tested_" + p.Id).Length > 0;
 
     /// <summary>What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days.</summary>
-    public static double Know(Peer p, string route, bool outward) =>
-        Load(Key(p))[Slot(route, outward)] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < (route == "router" ? 3_600_000L : 7 * Day) ? Proto.D(o, "m") : 0;
+    public static double Know(Peer p, string route, bool outward)
+    {
+        var h = Load(Key(p)); long age = route == "router" ? 3_600_000L : 7 * Day;
+        JsonObject? At(string side) => h[Slot(route + side, outward)] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < age ? o : null;
+        if (route == "router") return At("") is { } r ? Proto.D(r, "m") : 0;
+        // A phone's group goes onto the router's channel wherever that's allowed; else the newest result counts.
+        int ch = int.TryParse(Place().Split('|')[^1], out var c) ? c : 0;
+        var b = (route == "direct" && ch is >= 36 and <= 48 or >= 149 and <= 165 ? At("~same") : null) ?? new[] { At(""), At("~same"), At("~hop") }.Where(x => x != null).OrderByDescending(x => Proto.L(x!, "at")).FirstOrDefault();
+        return b == null ? 0 : Proto.D(b, "m");
+    }
     public static void Forget(Peer p) { Bad.Forget(p); foreach (var k in new[] { "auh_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); foreach (var r in new[] { "direct", "hotspot" }) Settings.Set($"aus_{p.Id}_{r}", ""); }
 
     /// <summary>Told to the other device in the hello: this PC's best per route and direction, with how many partners, and its fastest link.</summary>
@@ -205,23 +226,28 @@ public static class Auto
     /// </summary>
     public static (string winner, bool same, string line, string fastest) Verdict(Peer p, JsonArray routes, string outKey = "out", string inKey = "in")
     {
+        var v = Choose(p, routes, outKey, inKey); var rows = Links.Of(p, routes.OfType<JsonObject>(), outKey, inKey);
+        var host = routes.OfType<JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == v.winner) is { } w ? Proto.S(w, "host") : "";
+        return (v.winner, v.same, Links.Line(p, rows, Links.Pick(rows, v.winner, host)), v.fastest);
+    }
+    static (string winner, bool same, string fastest) Choose(Peer p, JsonArray routes, string outKey, string inKey)
+    {
         var rs = routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok")).ToList();
-        if (rs.Count == 0) return ("", false, "", "");
+        if (rs.Count == 0) return ("", false, "");
         var order = p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
         List<string> Near(string k, List<JsonObject>? of = null) { of ??= rs; double top = of.Max(o => Proto.D(o, k)); return top <= 0 ? new() : of.Where(o => Proto.D(o, k) * Equal > top).Select(o => Proto.S(o, "route")).OrderBy(r => Array.IndexOf(order, r)).ToList(); }
         var a = Near(outKey); var b = Near(inKey);
-        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, "", Proto.S(rs[0], "route"));
+        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, Proto.S(rs[0], "route"));
         bool Costly(string r) => p.Plat == "windows" ? r == "hotspot" && !p.Cable && !Lan.HasCable() : r == "direct" && !Lan.HasCable();
         var both = a.Where(b.Contains).ToList();
         var free = rs.Where(o => !Costly(Proto.S(o, "route"))).ToList();
         if (both.Count > 0 && both.All(Costly) && free.Count > 0 && Near(outKey, free) is { Count: > 0 } fo)
         {
             var take = fo.FirstOrDefault(Near(inKey, free).Contains) ?? fo[0];
-            return (take, true, $"{Proto.RouteLabel(both[0])} is fastest, but {(p.Plat == "windows" ? "one of the PCs" : Node.MyName)} is offline on it. Auto takes {Proto.RouteLabel(take)}", both[0]);
+            return (take, true, both[0]);
         }
-        if (both.Count > 1) return (both[0], true, $"{string.Join(" and ", both.Select(Proto.RouteLabel))}: about the same. Auto takes {Proto.RouteLabel(both[0])}", "");
-        if (both.Count == 1) return (both[0], false, "", both[0]);
-        return (a[0], true, $"{Node.MyName} → {p.Name}: {Proto.RouteLabel(a[0])} · {p.Name} → {Node.MyName}: {Proto.RouteLabel(b[0])}", "");
+        if (both.Count > 0) return (both[0], both.Count > 1, both.Count == 1 ? both[0] : "");
+        return (a.FirstOrDefault(r => !Costly(r)) ?? a[0], true, "");
     }
 
     public static string Mb(double x) => Fmt.N(x / 8);

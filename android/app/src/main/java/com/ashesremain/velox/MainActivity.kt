@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onResume() {
-        super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Routes.onAppResumed()
+        super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Beacon.poke(); com.ashesremain.velox.net.Routes.onAppResumed()
         com.ashesremain.velox.net.Logs.onResumed(this)
         com.ashesremain.velox.net.Quiet.touch()
         Core.announceNow("Velox is on screen")

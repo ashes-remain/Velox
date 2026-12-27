@@ -175,6 +175,11 @@ public static class Sender
     /// didn't carry it (the file goes on as before); null when this can't be done here (then Move).
     /// </summary>
     public static string? Shift(Peer p, TransferItem ev) => Attempts.TryGetValue(ev.Xfer, out var a) && p.Lanes && !a.Over && !ev.Paused && p.RouteIp is { } ip ? a.Add(p.Route, ip) : null;
+    /// <summary>What a router's stream may hold while a faster link is being set up.</summary>
+    public const int Thin = 512 << 10;
+    static readonly ConcurrentDictionary<string, byte> ThinFor = new();
+    public static bool IsThin(Peer p) => ThinFor.ContainsKey(p.Id);
+    public static void SetThin(Peer p, bool on) { if (on) ThinFor[p.Id] = 0; else ThinFor.TryRemove(p.Id, out _); foreach (var a in Attempts.Values) if (a.For(p)) a.Thin(on); }
     /// <summary>The other device got a whole piece over a new link.</summary>
     public static void OnLane(string xfer, int n) { if (Attempts.TryGetValue(xfer, out var a)) a.Arrived(n); }
     /// <summary>The other device says this try is over there: nothing waits for a dead connection.</summary>
@@ -312,7 +317,8 @@ public static class Sender
     public static void AutoConnect(Peer p)
     {
         // The router gets 5 s at most (v0.2.5: it was 10 s, over and over).
-        if (RouteSwitch.Home(p, "before a new link over Bluetooth", 5_000)) return;
+        // None at all when it's known to pass nothing between these two (v0.2.5.3).
+        if (!p.Stuck && RouteSwitch.Home(p, "before a new link over Bluetooth", 5_000)) return;
         if (p.Control != null || !p.BtHeard || p.Plat != "android") return;
         Beacon.ConnectSmart(p);
         if (p.ActiveRoute != null) p.LinkMine = true;
@@ -394,8 +400,8 @@ public static class Sender
             var other = Visit.BusyWith(p); bool home = Lan.All().Any(a => Proto.RouteOf(a.Ip) == "router");
             if (going is { IsAlive: true }) { Tell(home ? "Connecting over Bluetooth…" : "Router gone · connecting over the hotspot…", "connecting over Bluetooth"); continue; }
             if (other != null && !home) Tell($"Waiting: {other.Name} still has a file on its way", $"{other.Name} has a file on its way over the fast link");
-            else if (!p.BtHeard) { Tell($"Waiting for {p.Name}", (home ? "it doesn't answer on the router" : "this PC is on no router") + ", and it isn't heard over Bluetooth"); if (Proto.NowMs() - t0 > 6_000 || !home) Node.Bg(Beacon.EnsureBtOn, "bt-on"); }
-            else if (other == null && p.Plat == "android" && Proto.NowMs() >= next && (Proto.NowMs() - t0 > 3_000 || !home))
+            else if (!p.BtHeard) { Tell($"Waiting for {p.Name}", (home ? "it doesn't answer on the router" : "this PC is on no router") + ", and it isn't heard over Bluetooth"); if (Proto.NowMs() - t0 > 6_000 || !home || p.Stuck) Node.Bg(Beacon.EnsureBtOn, "bt-on"); }
+            else if (other == null && p.Plat == "android" && Proto.NowMs() >= next && (Proto.NowMs() - t0 > 3_000 || !home || p.Stuck))
             {
                 overBt();
                 going = new Thread(() => { Dbg.With(p); try { AutoConnect(p); } catch (Exception e) { Dbg.Log("route", "connecting by itself: " + e.Message); } finally { next = Proto.NowMs() + 10_000; } }) { IsBackground = true, Name = "reach" };
@@ -619,7 +625,7 @@ public static class Sender
                 if (ev.Shown - job.BreakAt > (32L << 20)) job.Breaks = 0;
                 if (!source && !ev.Cancelled && job.Breaks < 8)
                 {
-                    job.Breaks++; job.Cuts++; job.BreakAt = ev.Shown;
+                    job.Breaks++; job.Cuts++; Interlocked.Add(ref ev.Turns, 2); job.BreakAt = ev.Shown;
                     Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
                     Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
@@ -787,7 +793,7 @@ public static class Receiver
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
-        Dbg.Log("xfer", $"the link with {inc.Peer.Name} broke at {Fmt.Size(Interlocked.Read(ref ev.Done))} ({why}): waiting for it to go on");
+        Dbg.Log("xfer", $"the link with {inc.Peer.Name} {(ev.Moving.Length > 0 ? "changes" : "broke")} at {Fmt.Size(Interlocked.Read(ref ev.Done))} ({why}): waiting for it to go on");
         ev.SetPaused(false); ev.StartMs = 0;
         Parked[inc.Xfer] = (inc.Peer, ev);
         ev.Status = $"Waiting for {inc.Peer.Name}…"; ev.Detail = "";
@@ -1070,7 +1076,7 @@ public static class Receiver
                 {
                     if (Node.Send(inc.Peer, Proto.Obj(("t", "xfer_lane"), ("xfer", xfer), ("lane", lane))))
                     {
-                        if (route.Length > 0) inc.Ev.Route = route;
+                        if (route.Length > 0) { Interlocked.Exchange(ref inc.Ev.SettleAt, Proto.NowMs() + Pace.SettleMs); inc.Ev.Route = route; }
                         Dbg.Log("xfer", $"{inc.Ev.Title} arrives over {Proto.RouteLabel(inc.Ev.Route)} now, without a stop"); Ui.Run(inc.Ev.RaiseAll);
                     }
                     else inc.Lanes.TryRemove(lane, out _);

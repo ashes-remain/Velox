@@ -302,18 +302,25 @@ object Hosts {
     fun up(p: Peer, route: String, host: String, freq: Int) = put(p, route, host) {
         if (freq > 0) it.put("band", freq); it.put("fails", 0); it.put("at", now())
         // How the other one got in: 1 with Wi-Fi Direct (no tap, both keep their router), 2 as ordinary Wi-Fi.
-        if (route == "direct") it.put("how", if (p.linkHow.endsWith("_group")) 2 else 1)
+        if (route == "direct") { it.put("how", if (p.linkHow.endsWith("_group")) 2 else 1); it.remove("howUntil") }
         Bad.works(p, route)
     }
     /** With [host] hosting, somebody has to tap, or leaves the router: that one comes last (v0.2.5). It isn't a failure. */
     fun needsTap(p: Peer, route: String, host: String) { put(p, route, host) { if (it.optInt("how") != 1) it.put("how", 2) }; Dbg.log("route", "${label(route)} with ${name(p, host)} hosting needs a tap: the other way round first from now on") }
+    /** Nobody was asked: Velox didn't want to take a phone off the router for a running file. For an hour the other way round is tried first (v0.2.5.3). */
+    fun notByItself(p: Peer, route: String, host: String) {
+        put(p, route, host) { if (it.optInt("how") == 0 || it.optLong("howUntil") > 0) { it.put("how", 2); it.put("howUntil", now() + 3_600_000L) } }
+        Dbg.log("route", "${label(route)} with ${name(p, host)} hosting didn't come up by itself: the other way round first for an hour")
+    }
+    fun tapped(p: Peer, h: String) = how(p, h) == 2
     /** This setup is for a file going this way (true: from here). Null: for both ways. */
     val toward = object : InheritableThreadLocal<Boolean?>() { override fun initialValue(): Boolean? = null }
     /** 1: joined without a tap there, 2: not, 0: not known. */
     private fun how(p: Peer, h: String): Int {
         // Who never gets in as a guest has to be the host.
         if (h == "us" && p.card?.optInt("noJoin") == 1 || h == "them" && Routes.connectBroken()) return 2
-        return rec(p, "direct", h)?.optInt("how") ?: 0
+        val r = rec(p, "direct", h) ?: return 0
+        return if (r.optLong("howUntil").let { it in 1 until now() }) 0 else r.optInt("how")
     }
     /** How fast [h] as the host is for what's to be done: in the file's direction, else both ways together. */
     private fun fit(p: Peer, route: String, h: String): Double {
@@ -336,7 +343,7 @@ object Hosts {
     }
 
     /** Measured with [host] hosting: [up] this phone → the other, [down] back. The best each way is kept. */
-    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int) {
+    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int, again: Boolean = false) {
         if (up <= 0 && down <= 0) return
         put(p, route, host) { h ->
             h.put("fails", 0); if (freq > 0) h.put("band", freq); h.put("at", now())
@@ -345,7 +352,7 @@ object Hosts {
             h.put("lastFwd", up); h.put("lastBack", down)
         }
         // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
-        if (up > 0 && down > 0) {
+        if (up > 0 && down > 0 && !again) {
             val toward = if (host == "them") up else down
             val away = if (host == "them") down else up
             val pr = prefs(); val n = pr.getInt("tw_n_${p.id}", 0) + 1; val y = pr.getInt("tw_y_${p.id}", 0) + if (toward > away) 1 else 0

@@ -327,7 +327,7 @@ public static class Node
             .Where(p => !IsMe(p))
             // v0.2.0: found over Bluetooth only counts as online (marked with the Bluetooth icon).
             // The one that's busy with this PC first, the newest on top (v0.2.5.2).
-            .OrderBy(p => p.Online || p.BtNearby ? 0 : 2).ThenByDescending(p => p.BusySince).ThenBy(p => p.Name).ToList();
+            .OrderBy(p => p.Online || p.BtShown ? 0 : 2).ThenByDescending(p => p.BusySince).ThenBy(p => p.Name).ToList();
         foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
         {
@@ -580,7 +580,7 @@ public static class Node
             }
         }
         if (p.Control == null && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 10_000)
-            p.Add(new InfoItem($"{Wlan.Current()?.Profile ?? "Your router"} isn't passing anything between {MyName} and {p.Name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."));
+            p.Add(new InfoItem($"{Wlan.Current()?.Profile ?? "Your router"} isn't passing anything between {MyName} and {p.Name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. {(BtHint.Off ? "Turn on Bluetooth, and files go another way." : "Files go another way meanwhile.")}"));
     }
 
     public static bool OneShot(string ip, JsonObject j)
@@ -784,6 +784,7 @@ public static class Node
             && Proto.RouteOf(old.C.RemoteIp) == Proto.RouteOf(cc.C.RemoteIp))
         { cc.Close(); return false; }
         p0.Control = cc;
+        if (Proto.RouteOf(cc.C.RemoteIp) == "router") p0.StuckAt = 0;
         if (old != null && !ReferenceEquals(old, cc)) old.Close();
         var rip = cc.C.RemoteIp;
         if (rip.Length > 0) { p0.Addrs[Proto.RouteOf(rip)] = rip; if (Proto.RouteOf(rip) == "router") Interlocked.Exchange(ref p0.SharedAt, Proto.NowMs()); }

@@ -125,6 +125,11 @@ object Sender {
         if (!p.lanes || a.over || ev.paused) return null
         return a.add(p.route, p.routeIp ?: return null, p.factory())
     }
+    /** What a router's stream may hold while a faster link is being set up (Linux doubles it). */
+    const val THIN = 512 shl 10
+    private val thinFor = ConcurrentHashMap.newKeySet<String>()
+    fun isThin(p: Peer) = p.id in thinFor
+    fun thin(p: Peer, on: Boolean) { if (on) thinFor += p.id else thinFor -= p.id; for (a in attempts.values) if (a.p === p) a.thin(on) }
     /** The other device got a whole piece over a new link. */
     fun onLane(xfer: String, n: Int) { attempts[xfer]?.arrived(n) }
     /** The other device says this try is over there: nothing waits for a dead connection (v0.2.5). */
@@ -255,7 +260,7 @@ object Sender {
     /** Connects on its own when the device is only nearby over Bluetooth (PC: hotspot first; phone: Wi-Fi Direct). */
     fun autoConnect(p: Peer) {
         // The router gets 5 s at most, and none when it's already known to be gone (v0.2.5: it was 10 s, three times over).
-        if (Home.expected(p) && Home.both(p, "before a new link over Bluetooth", 5_000)) return
+        if (Home.expected(p) && !p.stuck && Home.both(p, "before a new link over Bluetooth", 5_000)) return
         if (p.control != null || !p.btHeard) return
         try { if (p.plat == "windows") Beacon.connectToPc(p, 0) else { if (!PhoneSwitch.activate(p, home = false) && p.control == null) PhoneSwitch.lastFail.ifEmpty { null }?.let { Dbg.log("route", "connecting by itself: $it") } } }
         catch (e: Exception) { Dbg.log("route", "connecting by itself: ${e.message}") }
@@ -484,7 +489,7 @@ object Sender {
                 // The link broke, not the file: it goes on from where it was, over whatever connects the two next (v0.2.3).
                 if (ev.shown() - job.breakAt > (32L shl 20)) job.breaks = 0
                 if (!source && !ev.cancelled && job.breaks < 8) {
-                    job.breaks++; job.cuts++; job.breakAt = ev.shown()
+                    job.breaks++; job.cuts++; ev.turns += 2; job.breakAt = ev.shown()
                     Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
@@ -584,7 +589,9 @@ object Sender {
             // Nothing waits for the answer (v0.2.5.2; seen 27 Dec: 16 s for a Bluetooth nobody needed, the router was back after 4):
             // the file goes on the moment any connection stands. A phone on its way home isn't asked for Bluetooth at all.
             if (!asked) { asked = true; Radios.askWifi() }
-            if (!askedBt && !p.btHeard && !Radios.btOn() && Radios.mayAskBt() && !Home.going && now() - t0 > (if (Home.onRouter()) 6_000 else 1_500)) { askedBt = true; Radios.needBt(0) }
+            // A router known to pass nothing between these two isn't waited for (v0.2.5.3). "Cancel" on the home screen's hint doesn't
+            // count here: a file that has no other way asks once.
+            if (!askedBt && !p.btHeard && !Radios.btOn() && !Home.going && now() - t0 > (if (p.stuck) 300 else if (Home.onRouter()) 6_000 else 1_500)) { askedBt = true; Radios.needBt(0) }
             Quiet.touch()       // Bluetooth looks at full power while a file waits
             val other = Visit.busyWith(p); val home = Home.onRouter()
             val fast = if (p.plat == "windows") "its hotspot" else "Wi-Fi Direct"
@@ -594,7 +601,7 @@ object Sender {
                 other != null && !home -> say("Waiting: ${other.name} still has a file on its way", "${other.name} has a file on its way over the fast link")
                 !p.btHeard && !Radios.btOn() -> say("Waiting for ${p.name}. Bluetooth is off: with it, Velox can find it", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and Bluetooth is off")
                 !p.btHeard -> say("Waiting for ${p.name}", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and it isn't heard over Bluetooth")
-                other == null && now() >= next && (now() - t0 > 3_000 || !home) -> {
+                other == null && now() >= next && (now() - t0 > 3_000 || !home || p.stuck) -> {
                     overBt(); going = thread(isDaemon = true, name = "velox-reach") { Dbg.with(p); try { autoConnect(p) } finally { next = now() + 10_000 } }
                 }
                 else -> say("Waiting for ${p.name}", "trying again every 10 s")
@@ -691,7 +698,8 @@ object Receiver {
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
-        Dbg.log("xfer", "the link with ${inc.peer.name} broke at ${Platform.size(ev.done.get())} ($why): waiting for it to go on")
+        // Velox changes the route itself: that's no broken link (v0.2.5.3), here or in the log file's name.
+        Dbg.log("xfer", "the link with ${inc.peer.name} ${if (ev.moving.isNotEmpty()) "changes" else "broke"} at ${Platform.size(ev.done.get())} ($why): waiting for it to go on")
         ev.applyPause(false); ev.startMs = 0
         parked[inc.xfer] = ev
         ev.status = "Waiting for ${inc.peer.name}…"; ev.detail = ""
@@ -966,7 +974,7 @@ object Receiver {
                 // The first whole piece over a new link: the sender may let go of the old one now.
                 if (lane > 0 && inc.lanes.add(lane)) {
                     if (Core.send(inc.peer, Proto.obj("t" to "xfer_lane", "xfer" to xfer, "lane" to lane))) {
-                        if (route != null) { inc.ev.route = route; inc.ev.how = howText(inc.peer, route) }
+                        if (route != null) { inc.ev.settleAt = now() + Pace.SETTLE_MS; inc.ev.route = route; inc.ev.how = howText(inc.peer, route) }
                         Dbg.log("xfer", "${inc.ev.title} arrives over ${Proto.routeLabel(inc.ev.route)} now, without a stop"); Core.tick.value = now()
                     } else inc.lanes.remove(lane)
                 }

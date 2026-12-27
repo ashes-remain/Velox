@@ -50,10 +50,11 @@ object Platform {
             Core.ctx.registerReceiver(object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context, i: android.content.Intent) {
                     val (what, on) = when (i.action) {
-                        android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0)) { android.bluetooth.BluetoothAdapter.STATE_ON -> "Bluetooth" to true; android.bluetooth.BluetoothAdapter.STATE_OFF -> "Bluetooth" to false; else -> return }
+                        android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0)) { android.bluetooth.BluetoothAdapter.STATE_ON -> "Bluetooth" to true; android.bluetooth.BluetoothAdapter.STATE_OFF -> "Bluetooth" to false; else -> { Beacon.poke(); return } }
                         android.net.wifi.WifiManager.WIFI_STATE_CHANGED_ACTION -> when (i.getIntExtra(android.net.wifi.WifiManager.EXTRA_WIFI_STATE, 0)) { android.net.wifi.WifiManager.WIFI_STATE_ENABLED -> "Wi-Fi" to true; android.net.wifi.WifiManager.WIFI_STATE_DISABLED -> "Wi-Fi" to false; else -> return }
                         else -> "Location" to Radios.locationOn()
                     }
+                    if (what == "Bluetooth") Beacon.switched(on)
                     val was = last.put(what, on); if (was != on && (was != null || !on)) Dbg.log("switches", "$what is ${if (on) "on" else "off"}")
                 }
             }, f)

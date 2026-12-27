@@ -172,3 +172,256 @@ Today it always opens the first one in the order they were sent, and doesn't say
 
 ## From 0.2.5.1/1. A line in the chat when the other device closed the link (Milo, 26 Dec)
 "Eyad RM11 left the chat: Wi-Fi Direct closed." Silent, on the device that didn't leave.
+
+# Small fixes for 0.2.6 (user, 27 Dec 05:55: "For 0.2.6, unless it's quick")
+Nothing of this is built. If a 0.2.5.3 is needed for something else, all three can ride along. Each on the phone and on the PC.
+
+**Rule for every fix (user in Pachat, 27 Dec 06:34):** for all Android devices, not just the Red Magic. The device names below only say where something was seen.
+
+## F1. The router's speed after 5 seconds reads too high
+**Seen, P30 Pro sending to the Red Magic:**
+| File | Read after 5 s | What the router did after that |
+|---|---|---|
+| 27 Dec 03:29:53 | 20.3 MB/s | 14.0 to 14.9 (whole file 14.8) |
+| 26 Dec 03:38:16 | 16.8 MB/s | 9.9 in the first 10 s, then 12.8 (Wi-Fi Direct was being set up meanwhile) |
+| 26 Dec 04:40:56 | 15.4 MB/s | no proof: Wi-Fi had gone off 0.6 s before; afterwards 14.3 and 18.9 |
+
+**Why (code):** `Mover.watch5` returns the average of only the last 3.5 s, so one burst decides. It looks again only while the speed *rises*: when the second look is much lower, it stops there and keeps the burst in its average. Seen at 03:29: about 71 MB in those 3.5 s, about 25 MB before them.
+**Not known:** whether the burst is real or the receiver's progress reports arrive late and then all at once (`shown()` on the sender is what the receiver confirmed). The fix covers both; one log line with the speed second by second would tell.
+
+**What it does to Auto:**
+- The router looks faster than it is, so a change saves less on paper. 03:29: "saves 19 s", with 14.6 MB/s it's about 35 s. That can keep a file on the router that should have moved, and the question shows a wrong number.
+- `Auto.note` keeps the reading: half old value, half new, or all of it without an old one. The end of the file corrects it only by half when the file is under 1 GiB (03:29 was 935 MB), and not at all when the file moved to another route. The router's value counts for an hour. `onLink` does the same for Wi-Fi Direct and the hotspot, and those count for 7 days.
+
+**Fix:**
+1. `watch5` goes on until two looks in a row are within 10 %, up or down, 10 s at most, and returns the lower one. A router that's clearly slow or fast still answers after 6 s.
+2. The reading decides for this file only. It's kept only when nothing is known yet, and a finished file with a steady speed over 10 s or more replaces it whole, whatever its size.
+3. A file that moved writes down the router's steady part too, from the seconds before the move.
+4. The log line shows the looks: "router 14.6 MB/s (looks: 20.3, 14.9, 14.6)".
+
+**Check:** the rule as a unit test with the 03:29 numbers, then P30 Pro to Red Magic, 1 GB on the router: the reading within 10 % of the finished file.
+
+### F1b. A finished file's speed goes to the wrong route (user, 27 Dec 06:04; from an older chat, checked in the code)
+Built into 0.2.5.2, by Claude. `Pace.steady` looks at the last 90 seconds of the file, whatever route they ran on, and `record` writes the result down for the last route only. The samples are never cleared or marked. Phone (`Mover.kt`, `PhoneRoutes.record`) and PC (`Mover.cs`, `Routes.Record`) alike.
+- **Ends on the router after Wi-Fi Direct** (put back, link broke, picked by hand). Calculated with the real formula: 20 s at 62 MB/s, then 40 s at 14.6 gives the router **62**. The slow part is even thrown out, because it's under half the best.
+- **What follows:** the next big file believes the router is as fast as Wi-Fi Direct and doesn't set it up at once. It still looks after 5 s, reads the real speed and moves then, so a wrong number costs seconds there, not the whole file. The value counts for an hour, as "a fast router" for 7 days. A new speed test replaces it.
+- **Not a bug after all (the older chat, 27 Dec 06:07; Claude had it wrong):** `noteStart` counts the router seconds while Wi-Fi Direct is being set up. They belong in there: `gigabyte` and `saves` are bytes / full speed + start, and on Auto you really wait for them. Real file, 27 Dec 03:28:54: 1.27 GB, on Wi-Fi Direct after 6.8 s, 62.3 MB/s at the end, so a start of 8.0 s; 1270 / 62.3 + 8.0 = 28.4 s, and it took 28.4 s.
+- **What does spoil the start time:** a file sent while Wi-Fi Direct is already open has no start, and is still written down, as 2 s. Same night, 03:32:34: 368.8 MB in 5.9 s at 62.8 MB/s. One such file turns 8 s into 5, a second one into 3.5, and the card then promises less time than the next first file takes.
+
+**Fix:**
+1. Every sample carries its route. `steady` uses only the ones since the last change of route, and says 0 when there are fewer than 5.
+2. `record` uses bytes and time since that change too, for the average as well as the steady speed.
+3. At a change, the route that's left gets its own steady part (this is F1, point 3).
+4. `noteStart` only for a file whose link was set up for it, and got up normally. Left out: the link was already open, the route was changed by hand, the link broke, or it needed more than one try. It keeps using the whole file's bytes and time, not those since the change (point 2 is only for the speed).
+
+**Check:** unit tests: Direct then router gives 14.6 for the router and 62 for Wi-Fi Direct; router then Direct (the 03:28 file) gives a start of 8.0 s; a file on an open link leaves the start alone. Then one file moved back to the router by hand on real phones.
+
+## F2. "Leave …?" closes by itself when the link is gone
+The question is only about closing the link. When `Visit.asks(p)` isn't true any more (link gone, or a file started meanwhile), the box closes and you go where you were going, as if there had been no question. Phone: watched in `Ui.kt` beside `leaving`. PC: `VAsk.Show` waits for a click, so it gets a "still needed?" check twice a second.
+
+## F3. "Nearly done" only when the bar is nearly full
+Today it's said whenever under 45 s are left by the estimate, so in the virtual test it stood beside a bar at about 70 %. It also stays there when a test waits minutes for a tap.
+- "Nearly done" only from 90 % of the bar on. Before that, under 45 s: "less than a minute left".
+- Past the estimate and still running: "taking longer than usual", or "waiting for a tap" when that's what it waits for.
+- One place each: `SpeedState.leftText` and `Race.LeftText`, so the home screen and the test panel say the same.
+
+## F4. Getting onto Wi-Fi Direct faster while a file runs (log 27 Dec 06:26, 0.2.5.2, P30 Pro to Red Magic; Milo and Claude)
+Not built. 913.6 MB in 51.8 s: 35 s on the router (170 MB), then 744 MB in 17 s over Wi-Fi Direct.
+- **First join: 14 s for nothing.** `looksFirst()` only searches on a phone that has failed before. The P30 Pro hadn't since the update, so it joined blind. The next try searched, saw the group after 3.1 s and was in after 2.6 s.
+- **Then two ways that can't work quietly** (as ordinary Wi-Fi, and the other way round), refused because they'd take a phone off the router, and a fixed 10 s wait in `Mover.go`.
+- **Meanwhile the router did 3.8 to 7.5 MB/s;** the same phones did 13.4 to 14.9 at 03:30 with nothing being set up. Most likely the setting up itself, not proven.
+
+**Fix:**
+1. Every phone: 5 s for the blind join, then search and join once more, in the same try. How long to search: F14. Known to need it: search first, as today. (P30 Pro logs so far: nearly every join that worked took 3.5 s or less, one took 10.3 s.)
+2. For a running file, skip a way that's known to need a tap or to leave the router, and don't write "needs a tap" for a refusal of Velox's own.
+3. After a failed join the next try comes at once when the file flows; the 10 s only from the second failure on.
+
+**Check:** P30 Pro to Red Magic, 1 GB on Auto, three times: on Wi-Fi Direct within 12 s each time.
+
+## F5. A test round that contradicts itself is repeated (same log)
+Wi-Fi Direct, P30 Pro to Red Magic: warming up 63.9, measured 18.2 MB/s, and the file then did 44.7. The other host: 8.0, then 67.4. Only the second round counts, and "once more" only runs when two *routes* are close (`decides`).
+- When two rounds in a row are more than 1.25× apart, up or down, that route is measured once more, 4 rounds at most; the two closest rounds count. Also seen rising (log 07:36, P30 Pro to the Dell's hotspot): 15.5, then 32.7, and the real file did 42 on average, up to 50.
+- Log only: a reused result ("the same link as Wi-Fi Direct") doesn't count again in "toward the host".
+
+## F6. The first file after the move is slow: the router's leftovers (Eyad's find, logs 27 Dec 06:44 and 06:55; Milo and Claude)
+Not built. P30 Pro to Red Magic, same channel (36):
+| File | Way | Overall |
+|---|---|---|
+| 06:24, 06:40, 06:42 | router, then moved to Wi-Fi Direct | 17.6 / 25.8 / 24.0 MB/s |
+| 06:41, 06:42, 06:43 | started on the open link | 64.6 / 64.0 / 59.4 MB/s |
+| 06:50, 06:51 | Wi-Fi Direct picked first, channel 149, so hopping | 38.4 / 38.4 MB/s |
+
+**Cause (code + logs):** `Attempt.arrived` only sets `drain` on the old lane. What its 8 streams hold (one 2 MB piece each, plus 4 MB in every send buffer: about 48 MB) still goes over the router, in the same air, until `goodbye` gives up after 10 s. All three slow files: "Router stopped carrying … (no goodbye at the end)" and 24, 23, 22 pieces sent again. 03:29 last night: the router finished cleanly, no such line, 47 then 62 MB/s at once.
+**Proven (the older chat, 07:22, checked):** the old pieces go on arriving after `close()`. `handleData` adds a piece's waiting time to `netNs` only when the whole piece is there, also for one it already has. The file's 8 streams alone give about 100 %. At 06:43 the router was closed at about :13; the Red Magic's window from :21 to :31, which starts 8 s later, still shows 214 %. After the clean change at 03:29: 96 %.
+**Ruled out:** an old connection's bad state (the new lane has its own connections), other stream or buffer sizes (the same), a cold link (06:50 was at speed from the start).
+
+**Fix (phone and PC):**
+1. When the new lane is proven, the old one is dropped at once with its queue: `setSoLinger(true, 0)`, then close. That is the fix; a shorter wait alone leaves the queue in the air. Only then is asked what arrived, and the rest goes over the new lane, as `lost` does today.
+1b. While a faster link is being set up, the router's streams get small send buffers (512 KB instead of 4 MB, about 4 MB in all), so there's little to throw away. Back to 4 MB when the set-up is given up. To check: a fast router (50 MB/s and more) must not get slower by it.
+2. No speed is judged or remembered from the move until 5 s after the old lane is gone (`arrived` in Mover, `onLink`, `better`, `Pace.steady`). 06:43: 13.5 MB/s was read on a link that does 60.
+**Check:** the two-phone test with a slowed router lane: no piece lost, every file the same. Then P30 Pro to Red Magic, three first files on Auto: above 40 MB/s overall.
+
+## F7. Wi-Fi Direct lands beside the router's channel (06:50, 06:00)
+After a while of rest, the Red Magic answers "internal error" twice to a group on the router's channel; the third request only names the 5 GHz band, and Android picks: 149 (hopping, 38 MB/s) or, by luck, 36 (06:40).
+1. A third request with the router's channel before Android may choose (`createGroup`, attempts -1, -1, -1, 0, 1). Not sure that it helps; the log will tell.
+2. Speeds are remembered apart: same channel, other channel.
+3. Log only: the pace line's "Wi-Fi link" is the router's, not Wi-Fi Direct's. Say so, or leave it out there.
+
+**Open:** the 18.2 MB/s round in the test at 06:20 had no file on the move. Not explained by F6.
+
+## F8. Phone to a PC's hotspot (log 27 Dec 07:36, P30 Pro to Dell; the older chat, Milo and Claude)
+6.90 GB, 9 files, all there: 39.6 MB/s overall, 42 after the change. **No leftovers (F6) here:** the phone leaves the router for the hotspot, so its sockets are cut, queue included. F6 is about two devices that both stay on the router.
+- The speed follows the phone's link rate (match 0.82 over 16 readings): 43-50 MB/s at 97 and more, 32-40 below. Nothing to fix; why the signal dipped isn't in the log.
+- **Fix:** "P30 Pro hops between the router and the hotspot" (`Routes.cs`, the hotspot step) is said without looking whether the phone kept its router. Only with `keptWifi`; otherwise only the PC hops.
+- **Fix:** the PC's `[channels]` line says channel 36 for its own hotspot, which is the router's. Ask the phone (it sees 161), or say it isn't known. The pace line's "Wi-Fi link" on the PC: the same (F7.3).
+- **Fix:** test lines sent on to the other device keep their direction (07:29:19 on the Dell: turned round). Display only, the saved number is right.
+- **Fix:** a change of route that Velox makes itself doesn't count as "broke off" in the log's name.
+- **Open:** the first join took 41.7 s, probably waiting for a tap on Android's question; asked Eyad. The second router file fell from 17 to 9 MB/s: cause unknown (no storage, no heat, the link rate explains little).
+
+### F8, the counter-test (Eyad, 27 Dec 07:43): the same 6.90 GB straight on the hotspot
+| | Auto (07:33) | Hotspot picked first (07:42) |
+|---|---|---|
+| Card | 2 min 54 s | 2 min 40 s |
+| Before the hotspot carried it | about 13.5 s for 73 MB | 0 (link made before, not on the card) |
+| On the hotspot | 6.83 GB, 42.4 MB/s | 6.90 GB, 43 MB/s |
+| Average of the 10-second readings | 42.1 (phone's link 89) | 42.3 (phone's link 88) |
+
+- **The 14 s:** about 12 are the start on the router (73 MB there take under 2 s on the hotspot), the other 2-3 are 0.6 MB/s of ordinary difference. **Nothing left for leftovers.** The first readings are alike too: 32.5 / 39.2 / 38.5 and 31.7 / 35.2 / 44.8.
+- **From the first tap it's nearly even:** picked by hand, the link took 10.6 s before the file could start, 171 s in all; Auto took 176, and 4 of those were the question waiting for its answer.
+- While the Dell's hotspot comes up, its router link crawls (6 MB/s): known, one radio.
+
+## F9. The long log on the PC scrolls with a finger (user, 27 Dec 07:53)
+"It's unlike the normal chat … it's scrollable by one hand." On a touch screen the log needs the mouse. **Why:** the chat is a list, and Windows lets lists be dragged by finger. The speed test's panel, log included (`PanelScroll`), is a bare `ScrollViewer`, and those have it off.
+- `PanningMode="VerticalOnly"` on `PanelScroll`, and the same on the three others that miss it: the list in `MainWindow.xaml.cs` 665, the Settings window (1582), and the "Send to" window.
+- Pulling past the end must not shake the whole window (`ManipulationBoundaryFeedback` handled). A tap on a button or on "Show the full log" stays a tap; "↓ Latest" and following along work as with the mouse.
+**Check:** on the Dell's or the SuperX's screen: log, Settings, "Send to".
+
+## F10. The PC app never runs from Downloads (user, 27 Dec 07:53: "even the first run, it should never run from here at all")
+He couldn't delete the downloaded file: Velox was running from it. **Today:** at the start it copies itself to `%LocalAppData%\Velox\Velox.exe` and makes the shortcuts, but goes on running from where it was opened (`AutoStart.OnStart`). Replaces "runs from anywhere, as now" of 24 Dec.
+1. Opened anywhere else: first thing, before a window, the network or the "one Velox" lock. Copy to the fixed place (an older one that's running is asked to close first), start that one with the same words (`--tray`, …), and end. The download is free after a second or two.
+2. The fixed copy is newer or the same: that one is started, or brought to the front if it runs. Nothing is copied.
+3. Copying fails (disk full, not allowed): Velox runs from where it is, as today, and says so in the log. Never no Velox at all.
+4. The right-click entry, "Start with Windows" and the shortcuts all point to the fixed copy. An update from inside the app goes the same way.
+5. **Bug found on the way:** `FileVersion` reads three numbers of four ("0.2.5" for 0.2.5.2). So an older 0.2.5.1 opened later would replace a 0.2.5.2 copy, and every start copies again. Read all four.
+6. The run-throughs start the exe from another folder: they get a `--here` that skips this.
+**Check:** open the download, then delete it while Velox runs; first start on a clean PC; update over a running older one, in the tray too; an older exe opened later; whether Windows asks again about a file from the internet.
+
+## F11. When the router keeps two devices apart (A15 and Red Magic, 27 Dec 08:24-08:34; three logs, settled 08:36)
+**Velox did ask for Bluetooth, and the file went over it.** The earlier versions of this section (Cancel; the Red Magic as the sender) were guesses, and wrong. The A15's own log:
+| Time | What |
+|---|---|
+| 08:24:24 | "isn't passing anything": three calls to the Red Magic had failed |
+| 08:24:35 | the file waits |
+| 08:24:41 | asks Android to turn on Bluetooth; on about 6 s later |
+| 08:24:58 | the Red Magic is heard over Bluetooth |
+| 08:25:02 | another 5 s of trying the router |
+| 08:25:10 | sent over Wi-Fi Direct, about 36 s after the tap |
+| **08:25:13** | **"both are on the router again": Velox closes the link that works** |
+| to 08:34:01 | not connected at all, every call fails |
+
+**The router, not Velox:** "No route to host", so the A15 got no answer from the Red Magic at the Wi-Fi level. It was over at 08:34:01 by itself. Bluetooth was switched off 3 and 8 s **after** that, so it isn't what helped.
+
+**Fix, phone (and PC where it does the same):**
+1. **BUG: the link that works is closed.** `watch` in `PhoneRoutes` takes "heard over the router" for "both are on the router". Hearing isn't reaching. It only closes when a call over the router got through; and after "isn't passing anything" the link stays until that, or until the usual 5 minutes.
+2. **No waiting for a router that's known to be stuck** (`stuckAt` in the last 5 minutes, nothing got through since): Bluetooth is asked for at once instead of after 6 s, and `autoConnect` skips its 5 s of router. About 36 s become about 20, most of it the tap and Bluetooth's own search.
+3. The card has a "Turn on Bluetooth" button for as long as the file waits and Bluetooth is off.
+4. Words: "Files go another way meanwhile" only when there is one; with Bluetooth off: "Turn on Bluetooth, and files go another way."
+5. A weakness seen in the code, not the cause here: Cancel on the home screen's hint also switches off the question for a waiting file (`Radios.mayAskBt`). A waiting file with no other way asks once anyway.
+**Check:** two phones, the router blocking them (broadcasts through, calls not): the file goes over Wi-Fi Direct, the link stays, a second file goes at once; the router works again: the link closes, the next file starts on the router.
+
+## F12. Pause stops at once (same logs, the older chat's numbers)
+**Passed on real devices:** pause and resume with Bluetooth off, A15 to Dell, three times, 1.81 GB. But after each Pause 67 to 73 MB still went out (08:21:57, 08:22:28, 08:23:10; checked), up to 9 s on the router. The same queue as F6: `stream` ends its piece, then `goodbye` waits up to 10 s for the rest.
+- After Pause a stream gets 1 s, then it's dropped with its queue (`setSoLinger(true, 0)`). The pause itself is told over the control connection, so it doesn't depend on the stream. What was thrown away is sent again after Resume: nothing is lost, a few MB go twice.
+**Check:** pause and resume ten times on a slow link, both directions, phone and PC: every file the same, the bar stands still within a second or two.
+
+## F13. Bluetooth is back at once when it's switched on, and looks faster on the home screen (user, 27 Dec 08:40)
+Red Magic, home screen: after Bluetooth was switched on, the beacon's line showed a failure with a 1 in it and stayed so. He went into a chat and out again: "on".
+**Certain (code, `Beacon.kt`):**
+- Velox only looks every 10 s whether Bluetooth is on (`tick`). It isn't told when it's switched.
+- Looking (scan) and being visible (advertise) share one line of text. "on" is only written when *advertising* starts, and that's only started again when the name, network or route changed. So one failed scan stays on the screen even when the next one works.
+- Nothing of it is in the log.
+- When Bluetooth goes off, the old scan is never stopped (`stopScan` is only called by `lowPower`).
+**Settled by his video and log (Red Magic, 08:42-08:43, 60 s):**
+| Second | What the screen shows |
+|---|---|
+| 0-8 | "Bluetooth beacon: on" |
+| 9 | "scan failed (code 1)", and it stays |
+| 34 | a message to the P30 Pro has gone over Bluetooth (3.1 s) |
+| 35-36 | **the P30 Pro is gone from the list** |
+| 37 | it's back, the line still says "failed" |
+| 43 | Wi-Fi off |
+| 55-58 | "on" again; Dell, A15 and P30 Pro all there, over Bluetooth only |
+| 59 | "failed (code 1)" again |
+
+- **The search does run:** with "failed" on the screen for most of the minute it kept hearing the P30 Pro, and with Wi-Fi off it had all three devices.
+- **Velox believes it doesn't:** the log's battery line says "beacon on 0 min" for 9 minutes, 5 of them with Bluetooth on. `running` is set to false by code 1 ("already started"), so every 10 s Velox starts it again and gets code 1 again, for good. It begins when Bluetooth is switched off and on: the old search was never stopped, and Android goes on with it. "On" only comes back when the signal is restarted (here: Wi-Fi went away), and is gone at the next 10-second look.
+- **The stumble is real too:** the P30 Pro was missing for about 2 s right after the message over Bluetooth, so no signal had been taken from it for 15 s. Most likely the message's own connection: while it's open, a phone sends no signal, and the other one listens less. Not proven.
+
+**Fix:**
+0. After code 1: stop the old search, start a clean one, once. Then it's one search that Velox knows about, and the 10-second round of failures ends.
+0a. A message, or any connection over Bluetooth that worked, counts as a sign of life like a signal does: a device never vanishes from the list right after talking to it.
+0b. **A watchman:** home screen open, Bluetooth on, and nothing at all heard for 20 s though a device was there within the last 5 minutes: the search is started afresh, once every 30 s at most. In the log: "Bluetooth heard nothing for 20 s: search started afresh", and whether that helped.
+0c. A device found over Bluetooth stays on the home screen for 30 s after its last signal, not 15, so one missed signal doesn't make it blink. Connecting over Bluetooth still wants a fresh one.
+1. Bluetooth switched on or off: known at once (`ACTION_STATE_CHANGED`, already listened to in `Platform.watchSwitches`), started within a second. Off: the scan, the signal and the service are closed properly.
+2. Before every start the old scan is stopped. After a failure: again after 1, 3 and 10 s. Never more than 4 starts in 30 s: Android silently blocks an app from 5 on.
+3. Two states, one line: "on" only when both work, and a success clears an old failure. On the screen plain words, no codes: "Bluetooth: starting…", "Bluetooth: trying again…". The code goes into the log.
+4. **Home screen open:** the strongest scan mode (`SCAN_MODE_LOW_LATENCY`, looks without breaks; today `BALANCED`, about a quarter of the time). Not during a file or a test (Bluetooth and Wi-Fi share the antenna), and back to today's mode when the screen goes off, a chat is open or after 2 minutes.
+5. PC: the same for switching on (`Radio.StateChanged` instead of every 10 s) and for the line's text.
+**Check (Eyad's dot test, 27 Dec 08:46):** Bluetooth off and on, Wi-Fi off, send a dot. It arrives, the line says "on", and nobody vanishes from the list.
+**Check:** home screen, Bluetooth off and on five times: "on" and a nearby phone found within about 3 s each time, no chat needed; the battery line of an hour with the home screen closed as before.
+
+## F14. The Red Magic gives up on the S9's group one moment too early (log 27 Dec 10:04 and two videos)
+Eyad: "It still gave me the same error of the Wi-Fi Direct." Only with the S9 as host; with the Red Magic as host it worked without a tap (0.6 s). **Claude's mistake in 0.2.5.2:**
+| Red Magic's clock | What |
+|---|---|
+| 09:59:34.2 | searches for the S9's group |
+| 09:59:39.3 | not in the list after 5 s: gives up. **Android was never asked to connect** (`joinP2pNow` throws when `seek` is false) |
+| 09:59:39.3 | goes over to joining as ordinary Wi-Fi, and searches again |
+| 09:59:44.2 | **sees the group, 4.9 s after that** |
+| 09:59:44.5 | asks for a tap |
+
+One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. When the group was in the list, a fresh one, the way that needs no tap was already given up. Earlier logs: with a fresh list the Red Magic gets in within 0.3-1.2 s.
+
+**Fix, every Android phone:**
+1. `seek` waits for two whole searches: a new one is asked for as soon as the first comes back without the group, 12 s at most. A file goes on over the router meanwhile.
+2. The ordinary Wi-Fi way sees the group (`seen after …`): first one quiet Wi-Fi Direct connect (3 s), and only then the window that asks for a tap.
+3. Android refuses the search: connect anyway, as today.
+4. The red line only when both failed.
+**Not proven** until the two are tested again. **Check:** S9 hosts, Red Magic joins, five times: no tap.
+
+## F15. The speed test now reads too low (same log; also 07:36)
+| Route | Test | Real file |
+|---|---|---|
+| Router, Red Magic to S9 | 79.5 | 101 and 96.1 |
+| Wi-Fi Direct, Red Magic hosts | 66.3 | 89.6 |
+| The Dell's hotspot, from the P30 Pro | 32.7 | 42 |
+
+0.2.5.2 took the numbers down because they were about 20 too high; now they're 20-30 % too low. The rounds are over while the speed still rises. F5's rule covers it: go on until two rounds in a row are close (1.1x here, 4 rounds at most). Also the time for 1 GB: the card said 14 s for the router, 2.40 GB took 23.6 s.
+**Check:** test, then a 2 GB file on the same route: within 10-15 % of each other, three pairs.
+**Auto was right anyway:** it stayed on the router, the fastest way here (the two talk directly over it). Nothing moved, so F6 couldn't show in this test.
+- Log only: "saves 1 s" is said for routes that are slower. Then: "would take longer".
+
+## F16. The results say who hosts (user, 27 Dec 10:15)
+"Try to separate the results of the test between who's hosting and who's joining … You can't just tell me that the hotspot was fastest. Who's the fastest? Who's hosting?" Agreed (Claude, Milo).
+**Today:** one row for each route, with the host Auto takes; the other host is one grey line below. "Hotspot is fastest" doesn't say whose. And the S9's group, joined as ordinary Wi-Fi, is measured once and stands under both Wi-Fi Direct and Hotspot.
+1. **One row for each link that was really measured**, route and host in its name, both directions:
+   - Router (direct between the phones)
+   - Wi-Fi Direct · Red Magic hosts
+   - Wi-Fi Direct · S9 Ultra hosts
+   - Hotspot · Red Magic hosts
+   - Hotspot · S9 Ultra hosts
+2. **What it costs stands on the row:** "no tap", "needs a tap", "the Red Magic leaves the router".
+3. **A link measured once is shown once.** The group joined as ordinary Wi-Fi is the hotspot row of that host; its Wi-Fi Direct row says "couldn't join without a tap", without a borrowed number.
+4. **The line on top names the host and the direction:** "Fastest: Hotspot, S9 Ultra hosts, 95 MB/s to the S9 Ultra. Auto takes the router: nobody has to tap or leave it." FASTEST and AUTO'S PICK stand on exactly one row each.
+5. The same on the PC, in the panel while the test runs, on the card in the chat, in "Compare with the last test" and in the log.
+6. Phone: the two rows of a route stay together under its colour, so the card doesn't get much longer; the time for 1 GB on each row.
+**Check:** the 10:04 test's numbers as a sample: five rows, none twice, one FASTEST, one AUTO'S PICK.
+
+## F17. The three routes: new colours and one order, already in the next build (user, 27 Dec 10:30)
+"Just those, not building any UI, anything else in the UI other than the colors of the 3 routes that we decided before." Agreed by Claude. **The rest of the new look stays in 0.2.6.**
+1. **Colours**, as picked on 25 Dec (section 0.2.5/15): Router #FFD21A (was teal), Wi-Fi Direct #A07AFF (was a paler violet), Hotspot #FF8A1F, the really bright orange (was #F26B1D). Phone (`RouterCol`, `DirectCol`, `HotspotCol`, `routeTextCol`) and PC (`RouteColors`), one shade each for signs, bars and text, logs and the busy glow too.
+2. **One order everywhere: Router, Wi-Fi Direct, Hotspot** ("Auto" or "All routes" before them). To change on the phone: the route menu at the top of the chat (`Ui.kt` 1805) and the buttons in the speed test (1397). PC: the same two. "Send to" and the results have it already. What Auto tries first with a PC is a rule, not a list: unchanged.
+3. **Comes with it (Claude; waiting for his word):** the bar on a file's card wears its route's colour. Today every bar is yellow, so with a yellow router every file would look like it went over the router. Only one colour for a file, the one it's on; the bar with two colours stays in 0.2.6.
+4. From section 15 what's needed so yellow stays clear: the router's badge is never a solid yellow area, and FASTEST and AUTO'S PICK keep their words.
+**Check:** pictures of the home screen, chat, route menu, speed test and card, phone and PC, each route once.
+**Passed (Eyad, 10:30):** the busy row's glow on the S9: "exactly the way we agreed on. Looked perfect, beautiful."

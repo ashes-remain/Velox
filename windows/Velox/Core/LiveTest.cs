@@ -64,7 +64,8 @@ public static class LiveTest
         if (!s.Contains("up ") && !s.Contains("upload")) return s;
         var o = (Race.With ?? Race.TestPeer ?? Race.LastPeer)?.Name ?? "the other device"; var me = Node.MyName;
         // Measured by the other PC: "up" is its way to this one.
-        var (a, b) = Race.RemoteWith != null && !Race.Running ? (o, me) : (me, o);
+        // So is a line that starts with its name: the phone measures this PC's hotspot itself (v0.2.5.3; seen 27 Dec turned round).
+        var (a, b) = Race.RemoteWith != null && !Race.Running || s.StartsWith(o + ": ") ? (o, me) : (me, o);
         return UpDown.Replace(s, m => $"{a} → {b} {m.Groups[1].Value} MB/s · back {m.Groups[2].Value} MB/s").Replace("measuring upload, then download", $"measuring {a} → {b}, then back");
     }
     static readonly Regex Head = new(@"^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )", RegexOptions.Compiled);
@@ -153,20 +154,18 @@ public static class FastMetric
     }
 }
 
-/// <summary>Each route's colour (v0.1.24): Router teal, Wi-Fi Direct violet, Hotspot deep orange; yellow = fastest.</summary>
+/// <summary>Each route's colour (v0.1.24): the owner's three (v0.2.5.3): Router yellow, Wi-Fi Direct violet, Hotspot bright orange, one shade each for signs, bars, words and logs.</summary>
 public static class RouteColors
 {
     static System.Windows.Media.SolidColorBrush B(byte a, byte r, byte g, byte b)
     {
         var x = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(a, r, g, b)); x.Freeze(); return x;
     }
-    public static readonly System.Windows.Media.SolidColorBrush Router = B(255, 0x2D, 0xD4, 0xC4), Direct = B(255, 0xB7, 0x9C, 0xFF), Hotspot = B(255, 0xF2, 0x6B, 0x1D);
-    public static readonly System.Windows.Media.SolidColorBrush RouterTint = B(36, 0x2D, 0xD4, 0xC4), DirectTint = B(41, 0xB7, 0x9C, 0xFF), HotspotTint = B(41, 0xF2, 0x6B, 0x1D);
-    /// <summary>For small text in the log: a little lighter, so it reads easily on the dark panel.</summary>
-    public static readonly System.Windows.Media.SolidColorBrush RouterText = B(255, 0x5E, 0xE6, 0xD8), DirectText = B(255, 0xC9, 0xB5, 0xFF), HotspotText = B(255, 0xFF, 0x8F, 0x4D);
+    public static readonly System.Windows.Media.SolidColorBrush Router = B(255, 0xFF, 0xD2, 0x1A), Direct = B(255, 0xA0, 0x7A, 0xFF), Hotspot = B(255, 0xFF, 0x8A, 0x1F);
+    public static readonly System.Windows.Media.SolidColorBrush RouterTint = B(36, 0xFF, 0xD2, 0x1A), DirectTint = B(48, 0xA0, 0x7A, 0xFF), HotspotTint = B(41, 0xFF, 0x8A, 0x1F);
     public static readonly System.Windows.Media.SolidColorBrush Yellow = B(255, 0xFF, 0xD2, 0x1A), Plain = B(255, 0xF4, 0xF2, 0xEC), Low = B(255, 0xB8, 0xAD, 0xA8), Problem = B(255, 0xFF, 0x8F, 0x80), NoRoute = B(128, 0xFF, 0xC2, 0xA8), Pale = B(255, 0xC9, 0xC4, 0xBC), Dark = B(255, 0x1A, 0x0E, 0x06);
     public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, "direct" => Direct, _ => Hotspot };
-    public static System.Windows.Media.SolidColorBrush TextOf(string route) => route switch { "router" => RouterText, "direct" => DirectText, "hotspot" => HotspotText, _ => Pale };
+    public static System.Windows.Media.SolidColorBrush TextOf(string route) => route is "router" or "direct" or "hotspot" ? Of(route) : Pale;
     public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, "direct" => DirectTint, _ => HotspotTint };
 }
 
