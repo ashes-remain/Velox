@@ -397,7 +397,11 @@
                                             <Border.Effect><DropShadowEffect Color="#FF5A2E" BlurRadius="16" ShadowDepth="0" Opacity="1"/></Border.Effect>
                                         </Border>
                                         <!-- Something is going on with it (v0.2.5.2): the whole edge glows strongly, in the route's colour. -->
-                                        <Border x:Name="busy" CornerRadius="12" BorderThickness="2.5" BorderBrush="{Binding BusyBrush}" Effect="{Binding BusyEffect}" Visibility="Collapsed"/>
+                                        <Grid x:Name="busy" Visibility="Collapsed">
+                                            <Border CornerRadius="12" BorderThickness="5" BorderBrush="{Binding BusyBrush}" Effect="{Binding BusyWide}"/>
+                                            <Border CornerRadius="12" BorderThickness="4" BorderBrush="{Binding BusyBrush}" Effect="{Binding BusyEffect}"/>
+                                            <Border CornerRadius="12" BorderThickness="2.5" BorderBrush="{Binding BusyBrush}" Effect="{Binding BusyEffect}"/>
+                                        </Grid>
                                         <Border x:Name="bd" CornerRadius="12" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
                                             <!-- A running transfer fills the row from left to right, like the taskbar during a copy. -->
                                             <Border CornerRadius="11" Background="{Binding RowFill}" Padding="10">
@@ -418,7 +422,7 @@
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding BusyNow}" Value="True">
                                                 <Setter TargetName="busy" Property="Visibility" Value="Visible"/>
-                                                <Setter TargetName="row" Property="Margin" Value="9,12,9,13"/>
+                                                <Setter TargetName="row" Property="Margin" Value="12,14,12,15"/>
                                             </DataTrigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="bd" Property="core:Glass.Kind" Value="mine"/>

@@ -21,6 +21,19 @@ class RulesTest {
         assertFalse(Auto.clearly(838_200_000, h, d)); assertFalse(Auto.clearly(2 * gb, h, d)); assertTrue(Auto.clearly(20 * gb, h, d))
     }
 
+    private fun routes(vararg r: Pair<String, Double>) = org.json.JSONArray().also { a -> for ((n, v) in r) a.put(org.json.JSONObject().put("route", n).put("ok", true).put("out", mb(v)).put("in", mb(v))) }
+    private fun with(plat: String) = Peer("id").also { it.name = "Dell AIO"; it.plat = plat }
+    @Test fun aPcKeepsItsInternet() {
+        val v = Auto.verdict(with("windows"), routes("router" to 14.0, "direct" to 80.0, "hotspot" to 50.0))
+        assertEquals("hotspot", v.winner); assertEquals("direct", v.fastest); assertEquals("Wi-Fi Direct is fastest, but Dell AIO is offline on it. Auto takes Hotspot", v.line)
+    }
+    @Test fun twoPhonesKeepTheirs() {
+        val v = Auto.verdict(with("android"), routes("router" to 14.0, "direct" to 55.0, "hotspot" to 70.0))
+        assertEquals("direct", v.winner); assertEquals("hotspot", v.fastest)
+        assertEquals("router", Auto.verdict(with("android"), routes("router" to 104.0, "direct" to 92.0, "hotspot" to 78.0)).winner)
+        assertEquals("direct", Auto.verdict(with("android"), routes("router" to 14.0, "direct" to 62.0, "hotspot" to 60.0)).winner)
+    }
+
     /** One sample a second out of speeds in MB/s. */
     private fun file(vararg v: Double) = TransferEvent("x", true, "t", 1, 1).also { e -> var b = 0L; e.pace.addLast(longArrayOf(1000, 0)); v.forEachIndexed { i, s -> b += (s * 1e6).toLong(); e.pace.addLast(longArrayOf(2000L + i * 1000, b)) } }
     @Test fun steadyLeavesTheStartOut() {

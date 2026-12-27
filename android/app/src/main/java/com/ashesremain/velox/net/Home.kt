@@ -33,6 +33,8 @@ object Home {
 
     /** The address ranges of the router this phone came from. */
     @Volatile private var fromNets: Set<String> = emptySet()
+    /** When the way back began (0: not yet). After 10 minutes this phone may simply be somewhere else. */
+    @Volatile private var backAt = 0L
     /** On a Wi-Fi network, but not the one it came from: that one's name ("" when Android hides it). Null: not so (v0.2.5.2). */
     val elsewhere = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -51,12 +53,13 @@ object Home {
         val a = addresses()
         // On the wrong one already: the right one stays the one to come back to.
         if (a.isEmpty() || !isHome()) return
-        from = Beacon.wifiSsid(); fromNets = a.map { Proto.net(it) }.toSet(); gaveUp = false; elsewhere.value = null
+        from = Beacon.wifiSsid(); fromNets = a.map { Proto.net(it) }.toSet(); gaveUp = false; elsewhere.value = null; backAt = 0L
     }
 
     /** A Wi-Fi network came up: if it's this phone's router, nobody is lost any more, however long it took. */
     fun arrived() {
         if (!onRouter()) return
+        if (backAt > 0 && now() - backAt > 10 * 60_000L && !going) from = null
         if (isHome()) { stuck.value = null; elsewhere.value = null; gaveUp = false; if (!going) from = null }
         else if (!going) wrong()
     }
@@ -80,7 +83,7 @@ object Home {
     /** Velox let go of a network it had joined: this phone should be back on its router in a moment. It's helped and watched. */
     fun comeBack() {
         val name = from ?: return
-        synchronized(this) { if (going) return; going = true; gaveUp = false }
+        synchronized(this) { if (going) return; going = true; gaveUp = false; backAt = now() }
         thread(isDaemon = true, name = "velox-home-again") {
             val t0 = now()
             try {
