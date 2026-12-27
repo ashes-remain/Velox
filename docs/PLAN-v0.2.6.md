@@ -547,3 +547,14 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - **Changing the place:** one row in Settings, "Save files in: Download/Velox · 212 GB free", tap to pick another folder, memory card or drive; "Back to Download/Velox" is always there. From the question above it counts for that transfer only. Files that are already here stay where they are and still open from the chat; half-received files finish where they began. Each device has its own place.
 - **A place is tested when it's picked:** Velox writes a small file, sets its date, reads both back. It says so when dates can't be kept there, and when a card can't take files over 4 GB (FAT32). A card or drive that's gone: a question, never silently somewhere else.
 - **Memory card on Android 10 and older (P30 Pro):** Android only lets apps write there through its own file picker, and that can't set a file's date. Internal folders are fine. Offered there only with that said in plain words; Android 11 and newer with all-files access: to be checked on a real card.
+
+**Settled with Eyad, 27 Dec, 22:35**
+- **Speed watcher: split.** 0.2.5.4: when the link a file started on goes away, Auto looks again; a slow start counts on every link, also a hand-made one; the watcher itself only writes to the log ("would have changed here: from, to, speeds, bytes left, storage share"). 0.2.6: it really changes routes, with numbers from those logs. This replaces "A drop in speed counts all through the file" for 0.2.5.4.
+- **Free space and choosing the place: in 0.2.5.4.**
+- **No build yet:** Eyad first tests the S9 Ultra and other pairs, after midnight. What comes out of that goes in here first.
+
+**Milo's four points of 27 Dec, 21:16**
+1. A hand-made link: Auto may leave it for a faster route, but never closes it. A route picked by hand closes it (Eyad's rule). Velox can't put a link back that it didn't make, so it says so in one line: "Your own Wi-Fi Direct link was closed for this."
+2. The 15 s: they only run after the picked route has *failed*, and only with a file waiting. A question that's still open while the picked route works never times out into another route.
+3. The watcher's numbers (what counts as its speed, how much must be left, how much better the other route must be): decided from the practice run, for 0.2.6. Fixed now: sustained speed, never the first seconds; the way over is counted; the other route has to be clearly better.
+4. Whose group: not "a Velox name" but *this phone's own* name. Each phone has its own (`DIRECT-vx-KVL9`, saved with its password), so another Velox nearby is never taken for ours. For a joined group: the name in the record written before joining.
