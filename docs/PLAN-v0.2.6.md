@@ -437,3 +437,25 @@ One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. Wh
 - **F16:** FASTEST is always on one row, also when others are close. The line on top says when Auto's pick does about the same.
 - **Bluetooth on the PC:** told at once when it's switched. The stronger search is only on phones; Windows has no such setting.
 
+
+# After 0.2.5.3: first notes from real devices (27 Dec, 14:52 log, Red Magic + P30 Pro)
+
+Not built. Waits for Eyad's "build".
+
+**Eyad's rules for the results (phone and PC, card and panel)**
+1. A route's name wears its route's colour, like its sign and its bar. The numbers follow the same rule on every row, not only on the marked ones.
+2. One bubble per route. The hosts are two sections inside it, never two bubbles: two bubbles read as two routes.
+3. FASTEST and AUTO'S PICK stand next to the number, not on a line of their own. As few lines as possible, so the log below stays visible.
+
+Layout: the route's sign and name once; per host one line (host, mark, number) and one line with both directions. What it costs ("needs a tap") goes on the direction line. "no tap" is the normal case and isn't written.
+
+**Auto's pick contradicted FASTEST**
+- `Hosts.auto` → `order` → `speed()` compares each host's best numbers ever (`fwd`/`back`), not this test's. The card then calls that "about the same".
+- A real file asks `fit()` with a direction and uses `lastFwd`/`lastBack`. After this test: Red Magic → P30 Pro would take Red Magic as host (40.9 to 39.4), P30 Pro → Red Magic would take the P30 Pro (33.7 to 31.7). So the mark wasn't what a file to the P30 Pro would get.
+- Fix: `auto` uses the last test's numbers. Among hosts that need no tap, FASTEST is also Auto's pick. Hosts less than 15 % apart count as the same for both directions; a bigger difference one way is said in words ("files from P30 Pro: P30 Pro hosts").
+
+**Hotspot with the P30 Pro hosting: two faults, neither is the length of the wait alone**
+- First question (group as a hotspot, 14:50:39.8): no trace of it in the P30 Pro's log, the next one is there. It was sent 0.4 s after the two heard each other again, while the P30 Pro was still reconnecting (its Wi-Fi came up 14:50:41.6 by its own clock). Probably lost with a dying connection; the log doesn't prove it. Red Magic waited 15 s for it.
+- Second question (local hotspot): it did open, 14:50:57.8 by its clock. But this phone loses its Wi-Fi when its hotspot opens, and `lohs_create` answers only over that Wi-Fi (`Core.send`). The answer has no way back, however long the other one waits.
+- After that the hotspot stayed open for its 60 s idle time, so the P30 Pro was off the router until 14:51:59 for nothing.
+- Fix, for every phone: a question gets a receipt, and is asked again after 3 s without one. A phone that can lose its Wi-Fi answers over Bluetooth; without Bluetooth the test says so instead of trying. If the answer can't be delivered, the hotspot closes at once.
