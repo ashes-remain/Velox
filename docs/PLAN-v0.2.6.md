@@ -333,3 +333,20 @@ He couldn't delete the downloaded file: Velox was running from it. **Today:** at
 **Passed on real devices:** pause and resume with Bluetooth off, A15 to Dell, three times, 1.81 GB. But after each Pause 67 to 73 MB still went out (08:21:57, 08:22:28, 08:23:10; checked), up to 9 s on the router. The same queue as F6: `stream` ends its piece, then `goodbye` waits up to 10 s for the rest.
 - After Pause a stream gets 1 s, then it's dropped with its queue (`setSoLinger(true, 0)`). The pause itself is told over the control connection, so it doesn't depend on the stream. What was thrown away is sent again after Resume: nothing is lost, a few MB go twice.
 **Check:** pause and resume ten times on a slow link, both directions, phone and PC: every file the same, the bar stands still within a second or two.
+
+## F13. Bluetooth is back at once when it's switched on, and looks faster on the home screen (user, 27 Dec 08:40)
+Red Magic, home screen: after Bluetooth was switched on, the beacon's line showed a failure with a 1 in it and stayed so. He went into a chat and out again: "on".
+**Certain (code, `Beacon.kt`):**
+- Velox only looks every 10 s whether Bluetooth is on (`tick`). It isn't told when it's switched.
+- Looking (scan) and being visible (advertise) share one line of text. "on" is only written when *advertising* starts, and that's only started again when the name, network or route changed. So one failed scan stays on the screen even when the next one works.
+- Nothing of it is in the log.
+- When Bluetooth goes off, the old scan is never stopped (`stopScan` is only called by `lowPower`).
+**Open:** was it really deaf, or was only the text old? "On" stayed after the chat, which speaks for the old text. Code 1 in Android means "already started" and would fit the scan that was never stopped; then it would come back every 10 s. The new log lines will tell.
+
+**Fix, both covered:**
+1. Bluetooth switched on or off: known at once (`ACTION_STATE_CHANGED`, already listened to in `Platform.watchSwitches`), started within a second. Off: the scan, the signal and the service are closed properly.
+2. Before every start the old scan is stopped. After a failure: again after 1, 3 and 10 s. Never more than 4 starts in 30 s: Android silently blocks an app from 5 on.
+3. Two states, one line: "on" only when both work, and a success clears an old failure. On the screen plain words, no codes: "Bluetooth: starting…", "Bluetooth: trying again…". The code goes into the log.
+4. **Home screen open:** the strongest scan mode (`SCAN_MODE_LOW_LATENCY`, looks without breaks; today `BALANCED`, about a quarter of the time). Not during a file or a test (Bluetooth and Wi-Fi share the antenna), and back to today's mode when the screen goes off, a chat is open or after 2 minutes.
+5. PC: the same for switching on (`Radio.StateChanged` instead of every 10 s) and for the line's text.
+**Check:** home screen, Bluetooth off and on five times: "on" and a nearby phone found within about 3 s each time, no chat needed; the battery line of an hour with the home screen closed as before.
