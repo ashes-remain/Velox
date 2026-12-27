@@ -95,7 +95,7 @@ goold2's Auto reconnect was off on the Red Magic: this time it came home to its 
 The Red Magic left the S9's group, joined the same one again by hand (10.5 s), and the number was then taken from before. Between two phones the hotspot *is* the other phone's Wi-Fi Direct group. **Fix:** a host whose group was already measured isn't joined again: the result is taken over at once. Only a host whose Wi-Fi Direct didn't work is tried as a hotspot. Saves about a minute and two taps in this test.
 
 # Fourth log of the night: P30 Pro and Red Magic (Test 32, 03:24-03:32)
-**Passed:** the slow P30 Pro to Red Magic (31-32 before): 62.3 steady and 62.8 for a whole file over Wi-Fi Direct. Leaving the chat: from the P30 Pro on Wi-Fi Direct (03:31:06), from the Red Magic on the hotspot (03:31:51, P30 Pro home after 1.6 s) and on Wi-Fi Direct (03:32:35). **Not tested yet:** leaving while a file runs (the 369 MB file was done 2 s before he left).
+**Passed:** the slow P30 Pro to Red Magic (31-32 before): 62.3 steady and 62.8 for a whole file over Wi-Fi Direct. Leaving the chat: from the P30 Pro on Wi-Fi Direct (03:31:06), from the Red Magic on the hotspot (03:31:51, P30 Pro home after 1.6 s) and on Wi-Fi Direct (03:32:35). Leaving while a file runs (Red Magic, 369 MB, Eyad confirms he left during it): no question, file done 03:32:33.4, link closed by itself 03:32:35.6. The log doesn't say when he left: **a line for it goes in with point 2.**
 The Red Magic failed again to join the P30 Pro's group by itself (list 319 s old, group not in it): fits section 11.
 
 ## 13. The test promises more than a file gets (Eyad: "20 MB or even more off")
