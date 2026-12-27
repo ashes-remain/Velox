@@ -584,7 +584,7 @@ object Sender {
             // Nothing waits for the answer (v0.2.5.2; seen 27 Dec: 16 s for a Bluetooth nobody needed, the router was back after 4):
             // the file goes on the moment any connection stands. A phone on its way home isn't asked for Bluetooth at all.
             if (!asked) { asked = true; Radios.askWifi() }
-            if (!askedBt && !p.btHeard && !Radios.btOn() && !Home.going && now() - t0 > (if (Home.onRouter()) 6_000 else 1_500)) { askedBt = true; Radios.needBt(0) }
+            if (!askedBt && !p.btHeard && !Radios.btOn() && Radios.mayAskBt() && !Home.going && now() - t0 > (if (Home.onRouter()) 6_000 else 1_500)) { askedBt = true; Radios.needBt(0) }
             Quiet.touch()       // Bluetooth looks at full power while a file waits
             val other = Visit.busyWith(p); val home = Home.onRouter()
             val fast = if (p.plat == "windows") "its hotspot" else "Wi-Fi Direct"
@@ -592,7 +592,7 @@ object Sender {
             when {
                 !Radios.wifiOn() -> say("Wi-Fi is off: turn it on to connect (no network needed)", "this phone's Wi-Fi is off")
                 other != null && !home -> say("Waiting: ${other.name} still has a file on its way", "${other.name} has a file on its way over the fast link")
-                !p.btHeard && !Radios.btOn() && askedBt -> say("Waiting for ${p.name}. Bluetooth is off: with it, Velox can find it", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and Bluetooth is off")
+                !p.btHeard && !Radios.btOn() -> say("Waiting for ${p.name}. Bluetooth is off: with it, Velox can find it", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and Bluetooth is off")
                 !p.btHeard -> say("Waiting for ${p.name}", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and it isn't heard over Bluetooth")
                 other == null && now() >= next && (now() - t0 > 3_000 || !home) -> {
                     overBt(); going = thread(isDaemon = true, name = "velox-reach") { Dbg.with(p); try { autoConnect(p) } finally { next = now() + 10_000 } }

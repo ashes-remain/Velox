@@ -575,6 +575,9 @@ object Radios {
         return wifiOn()
     }
 
+    /** "Cancel" on the hint about Bluetooth counts for Android's own question too (v0.2.5.2): it isn't asked again until Bluetooth was on. */
+    fun mayAskBt() = prefs().getString("bth_no", "") != Proto.VERSION && !prefs().getBoolean("bth_broken", false)
+
     /** Wi-Fi is off: asks for it, and nothing waits for the answer (v0.2.5.2). */
     fun askWifi() { if (!wifiOn()) thread(isDaemon = true, name = "velox-ask-wifi") { needWifi(30_000) } }
 
