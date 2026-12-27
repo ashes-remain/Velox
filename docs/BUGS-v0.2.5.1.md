@@ -80,7 +80,7 @@ goold2's Auto reconnect was off on the Red Magic: this time it came home to its 
 
 ## 11. The Red Magic doesn't get into the S9's group by Wi-Fi Direct (every test: 14 s, then a tap)
 - Only a test started by hand tries it (`enterGroup`: `!connectBroken() || handTest()`). For files Auto lets the Red Magic host, no tap, no 14 s. So no file hangs on it.
-- **New: it's not a "can't".** In all old logs it got in four times: S9 (21 Dec, 08:54 and 10:01), OnePlus 15 (25 Dec 01:23:57, 0.3 s), realme Pad mini (25 Dec 01:41:22, 1.2 s). For the last two the failed try stands right before, with the same group:
+- **It's not a "can't"** (the two pairs and this fix were already noted on 25 Dec, PLAN-v0.2.4 section 14; the S9 joins and tonight's three failures are added here; the P30 Pro got into the A15's group at the first try, so it's about the Red Magic). In all old logs it got in four times: S9 (21 Dec, 08:54 and 10:01), OnePlus 15 (25 Dec 01:23:57, 0.3 s), realme Pad mini (25 Dec 01:41:22, 1.2 s). For the last two the failed try stands right before, with the same group:
   | | Android's list of networks | result |
   |---|---|---|
   | OnePlus 01:20:47 | 110 s old when it had failed, group not in it | never joined, 14 s |
@@ -116,8 +116,8 @@ The Red Magic left the S9's group, joined the same one again by hand (10.5 s), a
    - **Bluetooth that's broken:** still off about 10 s after "Turn on": "Bluetooth didn't turn on." **[Open settings]** **[Cancel]**. After Cancel there: never again, not even after an update, until Bluetooth has really been on once.
    - No Bluetooth in the device: no hint at all. Permission refused: its own words, with "Open settings".
    - Never over a running file. No sound, no notification, nothing waits for it (point 1): everything works without Bluetooth over the router or a code. Phone and PC.
-8. **Home is the router it came from,** not any Wi-Fi (section 8). *Added after the log of 02:18, waits for Eyad's OK, with 9.*
+8. **Home is the router it came from,** not any Wi-Fi (section 8). **Decided (Eyad, 27 Dec 03:21).**
 9. **A test closes each link before the next step, and its winner is what Auto really uses** (sections 9 and 10).
-10. **Search first, then join** a phone's Wi-Fi Direct group; 5 s instead of 14 (section 11). *Waits for Eyad's OK, with 11.*
-11. **No second join in the hotspot step** of a test between two phones (section 12).
+10. **Search first, then join** a phone's Wi-Fi Direct group; 5 s instead of 14 (section 11). **Decided (Eyad, 27 Dec 03:21).**
+11. **No second join in the hotspot step** of a test between two phones (section 12). **Decided (Eyad, 27 Dec 03:21).**
 Everything else here goes into 0.2.6.
