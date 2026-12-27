@@ -252,11 +252,12 @@ Not built. P30 Pro to Red Magic, same channel (36):
 | 06:50, 06:51 | Wi-Fi Direct picked first, channel 149, so hopping | 38.4 / 38.4 MB/s |
 
 **Cause (code + logs):** `Attempt.arrived` only sets `drain` on the old lane. What its 8 streams hold (one 2 MB piece each, plus 4 MB in every send buffer: about 48 MB) still goes over the router, in the same air, until `goodbye` gives up after 10 s. All three slow files: "Router stopped carrying … (no goodbye at the end)" and 24, 23, 22 pieces sent again. 03:29 last night: the router finished cleanly, no such line, 47 then 62 MB/s at once.
-**Likely, not proven:** after `close()` Android goes on sending what's in the buffers (no linger set). That would explain why 06:43 stayed slow about 13 s longer.
+**Proven (the older chat, 07:22, checked):** the old pieces go on arriving after `close()`. `handleData` adds a piece's waiting time to `netNs` only when the whole piece is there, also for one it already has. The file's 8 streams alone give about 100 %. At 06:43 the router was closed at about :13; the Red Magic's window from :21 to :31, which starts 8 s later, still shows 214 %. After the clean change at 03:29: 96 %.
 **Ruled out:** an old connection's bad state (the new lane has its own connections), other stream or buffer sizes (the same), a cold link (06:50 was at speed from the start).
 
 **Fix (phone and PC):**
-1. When the new lane is proven, the old one gets 1 s to finish, then it's dropped: `setSoLinger(true, 0)` and close, so nothing of it stays in the air. What didn't arrive is asked for and sent over the new lane, as `lost` does today.
+1. When the new lane is proven, the old one is dropped at once with its queue: `setSoLinger(true, 0)`, then close. That is the fix; a shorter wait alone leaves the queue in the air. Only then is asked what arrived, and the rest goes over the new lane, as `lost` does today.
+1b. While a faster link is being set up, the router's streams get small send buffers (512 KB instead of 4 MB, about 4 MB in all), so there's little to throw away. Back to 4 MB when the set-up is given up. To check: a fast router (50 MB/s and more) must not get slower by it.
 2. No speed is judged or remembered from the move until 5 s after the old lane is gone (`arrived` in Mover, `onLink`, `better`, `Pace.steady`). 06:43: 13.5 MB/s was read on a link that does 60.
 **Check:** the two-phone test with a slowed router lane: no piece lost, every file the same. Then P30 Pro to Red Magic, three first files on Auto: above 40 MB/s overall.
 
