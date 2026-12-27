@@ -5,7 +5,7 @@ namespace Velox.Core;
 /// <summary>
 /// "Start with Windows (in the tray)" (v0.2.2). Velox stays one portable exe; while the switch is on, one copy with a fixed
 /// name lives in %LocalAppData%\\Velox\\Velox.exe and Windows starts that one. Every time a newer Velox is opened (any
-/// folder, any file name), it replaces the copy; an older one never does.
+/// folder, any file name), it replaces the copy; an older one never does. Since v0.2.5.3 only that copy ever runs.
 /// </summary>
 public static class AutoStart
 {
@@ -32,6 +32,38 @@ public static class AutoStart
     }
 
     /// <summary>
+    /// Opened anywhere else, Downloads mostly (v0.2.5.3, the owner's rule: "it should never run from here at all"): copied to its
+    /// fixed place, started there, and this one ends, before a window, the network or the lock. True: this one is done.
+    /// The copy is the same or newer: that one is started, or brought to the front. Copying fails: Velox runs from here, as before.
+    /// "--here" skips it (the run-throughs start their own exe).
+    /// </summary>
+    public static bool MoveHome(string[] args)
+    {
+        if (RunningFixed || Me.Length == 0 || args.Contains("--here")) return false;
+        try
+        {
+            if (!File.Exists(FixedExe) || Logs.NewerThan(Proto.Version, FileVersion(FixedExe)))
+            {
+                // An older one that runs is asked to close, and closes its links properly; a newer or equal one stays, and comes forward.
+                if (Runs())
+                {
+                    if (!RunningIsOlder()) { Signal("Velox.Show"); return true; }
+                    Signal("Velox.Quit");
+                    for (int i = 0; i < 125 && Runs(); i++) Thread.Sleep(200);
+                }
+                Copy();
+            }
+            var s = new ProcessStartInfo(FixedExe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(FixedExe)! };
+            foreach (var a in args) s.ArgumentList.Add(a);
+            if (Process.Start(s) == null) return false;
+            return true;
+        }
+        catch (Exception e) { Dbg.Log("autostart", $"couldn't move to {FixedExe}: {e.Message}. Running from {Me}"); return false; }
+    }
+    static bool Runs() { if (!Mutex.TryOpenExisting(@"Local\Velox.SingleInstance", out var m)) return false; m.Dispose(); return true; }
+    static void Signal(string name) { try { if (EventWaitHandle.TryOpenExisting(@"Local\" + name, out var e)) { e.Set(); e.Dispose(); } } catch { } }
+
+    /// <summary>
     /// At every start: a newer Velox replaces the copy (v0.2.4: for everybody, so there's always a way to start it), the
     /// two shortcuts are made once, and the Windows entry is put right while its switch is on.
     /// </summary>
@@ -39,7 +71,7 @@ public static class AutoStart
     {
         try
         {
-            if (!RunningFixed && !Logs.NewerThan(FileVersion(FixedExe), Proto.Version) && FileVersion(FixedExe) != Proto.Version) Copy();
+            if (!RunningFixed && !Environment.GetCommandLineArgs().Contains("--here") && !Logs.NewerThan(FileVersion(FixedExe), Proto.Version) && FileVersion(FixedExe) != Proto.Version) Copy();
             Shortcuts();
             if (!Enabled) return;
             using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
@@ -87,10 +119,10 @@ public static class AutoStart
         Dbg.Log("autostart", $"copied {Path.GetFileName(Me)} ({Proto.Version}) to {FixedExe}");
     }
 
-    /// <summary>"0.2.2" from an exe ("0" when it isn't there).</summary>
+    /// <summary>"0.2.5.3" from an exe ("0" when it isn't there). All four numbers (v0.2.5.3): with three, 0.2.5.1 replaced 0.2.5.2.</summary>
     static string FileVersion(string f)
     {
-        try { var v = FileVersionInfo.GetVersionInfo(f); return $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}"; } catch { return "0"; }
+        try { var v = FileVersionInfo.GetVersionInfo(f); return $"{v.FileMajorPart}.{v.FileMinorPart}.{v.FileBuildPart}{(v.FilePrivatePart > 0 ? "." + v.FilePrivatePart : "")}"; } catch { return "0"; }
     }
 
     // ---------------- one Velox at a time ----------------

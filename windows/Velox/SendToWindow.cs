@@ -40,7 +40,7 @@ public sealed class SendToWindow : Window
         var dock = new DockPanel();
         DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(_send, Dock.Bottom);
         dock.Children.Add(head); dock.Children.Add(_send);
-        dock.Children.Add(new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(20, 0, 20, 0) });
+        dock.Children.Add(Touch.Pan(new ScrollViewer { Content = _list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(20, 0, 20, 0) }));
         Content = dock;
         SettingsWindow.FitScreen(this, 460, 560, "sendto");
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
@@ -53,7 +53,7 @@ public sealed class SendToWindow : Window
     string _shown = "";
     void Fill()
     {
-        var peers = Node.Peers.Where(p => !p.Id.StartsWith("bt-") || p.BtNearby).OrderBy(p => ReferenceEquals(p, _first) ? 0 : p.Reachable ? 1 : 2).ThenBy(p => p.Name).ToList();
+        var peers = Node.Peers.Where(p => !p.Id.StartsWith("bt-") || p.BtShown).OrderBy(p => ReferenceEquals(p, _first) ? 0 : p.Reachable ? 1 : 2).ThenBy(p => p.Name).ToList();
         var key = string.Join("|", peers.Select(p => p.Id + p.Reachable + p.Name + p.ActiveRoute)) + _peer?.Id + _route;
         if (key == _shown) return;
         _shown = key;

@@ -200,8 +200,9 @@ public partial class MainWindow : Window
         public System.Windows.Media.Brush PillFg { get; init; } = null!;
         public bool IsWinner { get; init; }
         public string WinText { get; init; } = "FASTEST";
-        /// <summary>A clear winner in Velox's yellow; Auto's choice on a tie quieter, in its route's colour.</summary>
         public Brush WinColor { get; init; } = Brushes.Transparent;
+        public string Cost { get; init; } = "";
+        public bool HasCost => Cost.Length > 0;
         public bool ShowCheck { get; init; }
         public string StateText { get; init; } = "";
         public double Fade { get; init; } = 1;
@@ -234,6 +235,7 @@ public partial class MainWindow : Window
 
     // The open log follows its newest line until you scroll up; "Latest" brings it back (v0.2.5, as on the phone).
     bool _follow;
+    void OnPullPast(object sender, System.Windows.Input.ManipulationBoundaryFeedbackEventArgs e) => e.Handled = true;
     void OnPanelScroll(object sender, ScrollChangedEventArgs e)
     {
         bool log = LogBox.Visibility == Visibility.Visible, end = PanelScroll.VerticalOffset >= PanelScroll.ScrollableHeight - 4;
@@ -303,23 +305,17 @@ public partial class MainWindow : Window
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
-        string winner = "", same = "", pick = "";
+        string winner = "", same = "", pick = ""; var links = new List<LinkRow>();
         if (!live)
         {
-            var ranked = nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0))
-                .OrderByDescending(x => FastMetric.Score(x.Value.up, x.Value.down)).ToList();
-            if (ranked.Count > 1)
+            // Exactly what the test's card says: FASTEST and AUTO'S PICK once each, with the host (v0.2.5.3).
+            var rs = new System.Text.Json.Nodes.JsonArray(); var was = (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().ToList() ?? new();
+            foreach (var x in nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0)))
+                rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("host", was.FirstOrDefault(o => Proto.S(o, "route") == x.Key) is { } o1 ? Proto.S(o1, "host") : ""), ("out", x.Value.up * 8), ("in", x.Value.down * 8)));
+            if (rs.Count > 1)
             {
-                // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
-                double S(int i) => FastMetric.Score(ranked[i].Value.up, ranked[i].Value.down);
-                if (S(0) >= S(1) * Auto.Equal) winner = ranked[0].Key;
-                {
-                    // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
-                    var rs = new System.Text.Json.Nodes.JsonArray();
-                    foreach (var x in ranked) rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("out", x.Value.up), ("in", x.Value.down)));
-                    var v = Auto.Verdict(p, rs); pick = v.winner;
-                    if (pick != winner) same = v.line.Length > 0 ? v.line : $"About the same. Auto takes {Race.LabelFor(p, pick)}";
-                }
+                links = Links.Of(p, rs.OfType<System.Text.Json.Nodes.JsonObject>()); winner = Links.Fastest(links)?.Route ?? "";
+                var v = Auto.Verdict(p, rs); pick = v.winner; same = v.line;
             }
         }
         string pcName = Node.MyName, phone = p.Name;
@@ -341,9 +337,9 @@ public partial class MainWindow : Window
             bool running = live && n.state == "running";
             bars.Add(new RouteBar
             {
-                Route = route, Name = Race.LabelFor(p, route), Icon = Icons[route], Color = col,
-                PillBg = win ? col : RouteColors.TintOf(route), PillFg = win ? RouteColors.Dark : col,
-                IsWinner = win || route == pick, WinText = win ? "FASTEST" : "AUTO'S PICK", WinColor = win ? RouteColors.Yellow : col, ShowCheck = live && n.state == "done",
+                Route = route, Name = Race.LabelFor(p, route) + (HostOf(p, route, last) is { Length: > 0 } hn ? $" · {hn} hosts" : ""), Icon = Icons[route], Color = col,
+                PillBg = RouteColors.TintOf(route), PillFg = col,
+                IsWinner = win || route == pick, WinText = string.Join(" · ", new[] { win ? "FASTEST" : "", route == pick ? "AUTO'S PICK" : "" }.Where(x => x.Length > 0)), WinColor = col, Cost = links.FirstOrDefault(x => x.Route == route)?.Cost ?? "", ShowCheck = live && n.state == "done",
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
                 Fade = live && n.state == "next" ? 0.45 : 1,
                 Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
@@ -359,6 +355,11 @@ public partial class MainWindow : Window
         LastTestAge.Text = live ? "" : at > 0 ? Ago(at) : "";
         VerdictText.Text = "";
     }
+
+    /// <summary>Who hosts [route]: this PC its hotspot, the phone its Wi-Fi Direct group; between two PCs the test says.</summary>
+    static string HostOf(Peer p, string route, System.Text.Json.Nodes.JsonObject? last) =>
+        route == "router" ? "" : p.Plat != "windows" ? (route == "direct" ? p.Name : Node.MyName)
+        : (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == route) is { } o ? Proto.S(o, "host") : "";
 
     static string Ago(long ms)
     {
@@ -394,8 +395,8 @@ public partial class MainWindow : Window
         }
         Add("auto", "Auto", "Finds the fastest way for each file", null);
         Add("router", "Router", "Always the shared Wi-Fi", null);
-        Add("hotspot", "Hotspot", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (!pc) Add("direct", "Wi-Fi Direct", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
+        Add("hotspot", "Hotspot", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (cur != "auto")
         {
             cm.Items.Add(new Separator());
@@ -442,7 +443,7 @@ public partial class MainWindow : Window
                 _leaving = true; PeerList.SelectedItem = from; _leaving = false;
                 Dispatcher.BeginInvoke(() =>
                 {
-                    var a = VAsk.Show(this, $"Leave {from.Name}?", Visit.Question(from), "Send another file", "Disconnect");
+                    var a = VAsk.Show(this, $"Leave {from.Name}?", Visit.Question(from), "Send another file", "Disconnect", still: () => Visit.Asks(from));
                     if (a == true) { OnPickFiles(this, new RoutedEventArgs()); return; }
                     if (a != false) return;
                     Visit.Left(from);
@@ -662,7 +663,7 @@ public partial class MainWindow : Window
         var panel = new StackPanel();
         panel.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold });
         panel.Children.Add(new TextBlock { Text = "Click outside to close · select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
-        panel.Children.Add(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        panel.Children.Add(Touch.Pan(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
         var pop = new System.Windows.Controls.Primitives.Popup
         {
             StaysOpen = false, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
@@ -1579,7 +1580,7 @@ public class SettingsWindow : Window
         close.Click += (_, _) => { if (!string.IsNullOrWhiteSpace(name.Text)) Node.SetName(name.Text.Trim()); Close(); };
         // Everything scrolls; Close stays pinned at the bottom. Never taller than the screen (any display scaling).
         sp.Margin = new Thickness(20, 20, 20, 8);
-        var scroll = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var scroll = Touch.Pan(new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         close.Margin = new Thickness(0, 8, 20, 14);
         var dock = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(close, Dock.Bottom);

@@ -9,7 +9,7 @@ namespace Velox;
 public static class VAsk
 {
     /// <summary>true: the yellow button, false: the other one, null: closed (Esc, or a click beside it): nothing changes.</summary>
-    public static bool? Show(Window? owner, string title, string text, string yes, string no, string? extra = null)
+    public static bool? Show(Window? owner, string title, string text, string yes, string no, string? extra = null, Func<bool>? still = null)
     {
         var res = Application.Current.Resources; bool? answer = null;
         var w = new Window
@@ -27,7 +27,10 @@ public static class VAsk
         sp.Children.Add(a); if (no.Length > 0) sp.Children.Add(b);
         w.Content = new Border { Child = sp, Padding = new Thickness(24), CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Color.FromRgb(5, 1, 1)), BorderBrush = new SolidColorBrush(Color.FromArgb(0xB4, 0xFF, 0x8A, 0x5C)), BorderThickness = new Thickness(1) };
         w.PreviewKeyDown += (_, k) => { if (k.Key == Key.Escape) w.Close(); };
-        w.ShowDialog();
+        // Nothing left to ask (v0.2.5.3): it closes by itself, as if there had been no question.
+        System.Windows.Threading.DispatcherTimer? t = null;
+        if (still != null) { t = new() { Interval = TimeSpan.FromMilliseconds(500) }; t.Tick += (_, _) => { if (!still()) { answer = false; w.Close(); } }; t.Start(); }
+        w.ShowDialog(); t?.Stop();
         return answer;
     }
 

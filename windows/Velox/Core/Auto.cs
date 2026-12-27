@@ -226,23 +226,28 @@ public static class Auto
     /// </summary>
     public static (string winner, bool same, string line, string fastest) Verdict(Peer p, JsonArray routes, string outKey = "out", string inKey = "in")
     {
+        var v = Choose(p, routes, outKey, inKey); var rows = Links.Of(p, routes.OfType<JsonObject>(), outKey, inKey);
+        var host = routes.OfType<JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == v.winner) is { } w ? Proto.S(w, "host") : "";
+        return (v.winner, v.same, Links.Line(p, rows, Links.Pick(rows, v.winner, host)), v.fastest);
+    }
+    static (string winner, bool same, string fastest) Choose(Peer p, JsonArray routes, string outKey, string inKey)
+    {
         var rs = routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok")).ToList();
-        if (rs.Count == 0) return ("", false, "", "");
+        if (rs.Count == 0) return ("", false, "");
         var order = p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
         List<string> Near(string k, List<JsonObject>? of = null) { of ??= rs; double top = of.Max(o => Proto.D(o, k)); return top <= 0 ? new() : of.Where(o => Proto.D(o, k) * Equal > top).Select(o => Proto.S(o, "route")).OrderBy(r => Array.IndexOf(order, r)).ToList(); }
         var a = Near(outKey); var b = Near(inKey);
-        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, "", Proto.S(rs[0], "route"));
+        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, Proto.S(rs[0], "route"));
         bool Costly(string r) => p.Plat == "windows" ? r == "hotspot" && !p.Cable && !Lan.HasCable() : r == "direct" && !Lan.HasCable();
         var both = a.Where(b.Contains).ToList();
         var free = rs.Where(o => !Costly(Proto.S(o, "route"))).ToList();
         if (both.Count > 0 && both.All(Costly) && free.Count > 0 && Near(outKey, free) is { Count: > 0 } fo)
         {
             var take = fo.FirstOrDefault(Near(inKey, free).Contains) ?? fo[0];
-            return (take, true, $"{Proto.RouteLabel(both[0])} is fastest, but {(p.Plat == "windows" ? "one of the PCs" : Node.MyName)} is offline on it. Auto takes {Proto.RouteLabel(take)}", both[0]);
+            return (take, true, both[0]);
         }
-        if (both.Count > 1) return (both[0], true, $"{string.Join(" and ", both.Select(Proto.RouteLabel))}: about the same. Auto takes {Proto.RouteLabel(both[0])}", "");
-        if (both.Count == 1) return (both[0], false, "", both[0]);
-        return (a[0], true, $"{Node.MyName} → {p.Name}: {Proto.RouteLabel(a[0])} · {p.Name} → {Node.MyName}: {Proto.RouteLabel(b[0])}", "");
+        if (both.Count > 0) return (both[0], both.Count > 1, both.Count == 1 ? both[0] : "");
+        return (a.FirstOrDefault(r => !Costly(r)) ?? a[0], true, "");
     }
 
     public static string Mb(double x) => Fmt.N(x / 8);

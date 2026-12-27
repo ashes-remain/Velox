@@ -18,22 +18,23 @@ public static class Speed
         try
         {
             var buf = new byte[1 << 20];
-            long total = 0, first = 0;
+            long total = 0, first = 0, early = 0;
+            // The first moment of a measurement is a connection getting going: it isn't counted (v0.2.5.3).
+            long skipMs = Proto.I(p, "skip"), skip = skipMs * Stopwatch.Frequency / 1000;
+            foreach (var k in Clocks) if (Proto.NowMs() - k.Value.At > 180_000) Clocks.TryRemove(k.Key, out _);
+            var ck = Proto.S(p, "run") is { Length: > 0 } run ? Clocks.GetOrAdd(run, _ => new Clock()) : new Clock();
             while (true)
             {
                 int n = c.In.Read(buf, 0, buf.Length);
                 if (n <= 0) break;
-                if (first == 0) first = Stopwatch.GetTimestamp();
-                total += n;
+                long t = Stopwatch.GetTimestamp();
+                if (first == 0) { first = t; lock (ck) if (ck.First == 0 || first < ck.First) ck.First = first; }
+                if (skip > 0 && t < Interlocked.Read(ref ck.First) + skip) early += n; else total += n;
             }
-            long end = Stopwatch.GetTimestamp();
-            long micros = first == 0 ? 0 : (end - first) * 1_000_000 / Stopwatch.Frequency;
-            if (Proto.S(p, "run") is { Length: > 0 } run && first != 0)
-            {
-                foreach (var k in Clocks) if (Proto.NowMs() - k.Value.At > 180_000) Clocks.TryRemove(k.Key, out _);
-                var ck = Clocks.GetOrAdd(run, _ => new Clock());
-                lock (ck) { if (ck.First == 0 || first < ck.First) ck.First = first; if (end > ck.Last) ck.Last = end; micros = (ck.Last - ck.First) * 1_000_000 / Stopwatch.Frequency; }
-            }
+            long end = Stopwatch.GetTimestamp(), micros = 0;
+            if (first != 0) lock (ck) { if (end > ck.Last) ck.Last = end; micros = (ck.Last - ck.First) * 1_000_000 / Stopwatch.Frequency; }
+            // It ended before the counting began: then everything counts.
+            if (micros > skipMs * 1000 + 300_000) micros -= skipMs * 1000; else total += early;
             Proto.WriteInt64(c.Out, total); Proto.WriteInt64(c.Out, micros); c.Out.Flush();
         }
         catch { }
@@ -60,8 +61,10 @@ public static class Speed
     public const int TestBuf = 1 << 20;
     static int DrainMs() => (int)Math.Clamp(Budget.Left() - 2000, 4000, 20000);
 
-    public static double Upload(string ip, int secs, int streams)
+    /// <summary>[warm]: that many ms at the start aren't counted (and are added on top).</summary>
+    public static double Upload(string ip, int count, int streams, int warm = 0)
     {
+        int secs = count + (warm + 999) / 1000;
         long bytes = 0, maxUs = 0, sent = 0, sentUs = 0;
         int drain = DrainMs(); var runId = Guid.NewGuid().ToString("N")[..12];
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
@@ -69,7 +72,7 @@ public static class Speed
             long w = 0, t0 = 0;
             try
             {
-                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs), ("run", runId), ("from", Node.MyId)), 3000);
+                using var c = Proto.Connect(ip, Proto.KindSink, Proto.Obj(("secs", secs), ("run", runId), ("from", Node.MyId), ("skip", warm)), 3000);
                 // A write to a link that died must not block (that made tests hang for minutes).
                 c.Sock.SendTimeout = 4000;
                 // A small queue per test stream: plenty for full speed, and a slow link drains in a second or two.
@@ -103,9 +106,10 @@ public static class Speed
         return 0;
     }
 
-    public static double Download(string ip, int secs, int streams, Action<double>? sampler = null)
+    public static double Download(string ip, int count, int streams, int warm = 0)
     {
-        long bytes = 0, firstAll = long.MaxValue, lastAll = 0;
+        int secs = count + (warm + 999) / 1000; long skip = warm * Stopwatch.Frequency / 1000;
+        long bytes = 0, early = 0, firstAll = long.MaxValue, lastAll = 0;
         var ts = Enumerable.Range(0, streams).Select(_ => Start(() =>
         {
             long first = 0, last = 0;
@@ -118,8 +122,8 @@ public static class Speed
                 {
                     int n = c.In.Read(buf, 0, buf.Length);
                     if (n <= 0) break;
-                    last = Stopwatch.GetTimestamp(); if (first == 0) first = last;
-                    Interlocked.Add(ref bytes, n);
+                    last = Stopwatch.GetTimestamp(); if (first == 0) { first = last; lock (Payload) if (first < firstAll) firstAll = first; }
+                    if (skip > 0 && last < Interlocked.Read(ref firstAll) + skip) Interlocked.Add(ref early, n); else Interlocked.Add(ref bytes, n);
                 }
             }
             catch { }
@@ -129,20 +133,24 @@ public static class Speed
                 if (first != 0) lock (Payload) { if (first < firstAll) firstAll = first; if (last > lastAll) lastAll = last; }
             }
         })).ToList();
-        if (sampler != null)
-            Start(() =>
-            {
-                long last = 0;
-                while (ts.Any(t => t.IsAlive))
-                {
-                    Thread.Sleep(1000);
-                    long b = Interlocked.Read(ref bytes);
-                    sampler((b - last) * 8.0 / 1_000_000); last = b;
-                }
-            });
         ts.ForEach(t => t.Join());
         double us = lastAll > firstAll ? (lastAll - firstAll) * 1e6 / Stopwatch.Frequency : 0;
-        return us <= 0 ? 0 : bytes * 8.0 / us;
+        double cut = warm * 1000.0; bool full = us > cut + 300_000;
+        return us <= 0 ? 0 : (full ? bytes : bytes + early) * 8.0 / (full ? us - cut : us);
+    }
+
+    /// <summary>How far two rounds are from each other: 1.0 is the same, the worse direction counts.</summary>
+    public static double Apart((double u, double d) a, (double u, double d) b)
+    {
+        static double X(double u, double v) => u <= 0 && v <= 0 ? 1 : Math.Min(u, v) <= 0 ? 99 : Math.Max(u, v) / Math.Min(u, v);
+        return Math.Max(X(a.u, b.u), X(a.d, b.d));
+    }
+    /// <summary>The two rounds that agree best; of equals the later ones.</summary>
+    public static ((double u, double d) a, (double u, double d) b) Closest(List<(double u, double d)> r)
+    {
+        var best = (r[^2], r[^1]); double d = Apart(r[^2], r[^1]);
+        for (int j = r.Count - 1; j > 0; j--) for (int i = j - 1; i >= 0; i--) if (Apart(r[i], r[j]) is var x && x < d - 1e-9) { d = x; best = (r[i], r[j]); }
+        return best;
     }
 
     public static double TcpRttMs(string ip)

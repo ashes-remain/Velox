@@ -327,7 +327,7 @@ public static class Node
             .Where(p => !IsMe(p))
             // v0.2.0: found over Bluetooth only counts as online (marked with the Bluetooth icon).
             // The one that's busy with this PC first, the newest on top (v0.2.5.2).
-            .OrderBy(p => p.Online || p.BtNearby ? 0 : 2).ThenByDescending(p => p.BusySince).ThenBy(p => p.Name).ToList();
+            .OrderBy(p => p.Online || p.BtShown ? 0 : 2).ThenByDescending(p => p.BusySince).ThenBy(p => p.Name).ToList();
         foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
         {

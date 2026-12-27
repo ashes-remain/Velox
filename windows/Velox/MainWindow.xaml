@@ -123,14 +123,14 @@
                     <TextBlock Text="{Binding When}" FontSize="11" Foreground="{StaticResource TextLo}"/>
                     <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0" Visibility="{Binding OldKind, Converter={StaticResource Vis}}"/>
                     <TextBlock Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Orange}" Margin="0,6,0,0" Visibility="{Binding HasHint, Converter={StaticResource Vis}}"/>
-                    <TextBlock Text="{Binding Line}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource Yellow}" Margin="0,8,0,0" Visibility="{Binding HasLine, Converter={StaticResource Vis}}"/>
+                    <TextBlock Text="{Binding Line}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,8,0,0" Visibility="{Binding HasLine, Converter={StaticResource Vis}}"/>
                     <ItemsControl ItemsSource="{Binding Rows}" Visibility="{Binding HasRows, Converter={StaticResource Vis}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="0,12,0,0">
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
-                                        <TextBlock DockPanel.Dock="Right" Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                             <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"/>
@@ -139,6 +139,7 @@
                                             </Border>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="22,1,0,0" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
                                     <StackPanel Visibility="{Binding Ok, Converter={StaticResource Vis}}">
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -231,8 +232,8 @@
                     </StackPanel>
                     <Border Height="8"/>
                     <ProgressBar x:Name="bar" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="6" Background="{StaticResource Line}"
-                                 Foreground="{StaticResource Yellow}" BorderThickness="0"/>
-                    <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" Margin="0,6,0,0"/>
+                                 Foreground="{Binding WayColor, Mode=OneWay}" BorderThickness="0"/>
+                    <TextBlock Text="{Binding SpeedText}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding WayColor, Mode=OneWay}" Margin="0,6,0,0"/>
                     <TextBlock Text="{Binding DetailText}" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                     <TextBlock Text="{Binding RouteText}" FontSize="12" Foreground="{StaticResource TextLo}"/>
                     <!-- One line about the link it moves to (v0.2.3), with one button while it still means something. -->
@@ -580,8 +581,8 @@
                             <ComboBoxItem Content="All routes" Tag="all"/>
                             <ComboBoxItem Content="Current link" Tag="current"/>
                             <ComboBoxItem Content="Router" Tag="router"/>
-                            <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
                             <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
+                            <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
                         </ComboBox>
                         <DockPanel Margin="0,0,0,10">
                             <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Logs ▾" Click="OnMore" Margin="8,0,0,0">
@@ -604,13 +605,13 @@
                     </StackPanel>
                     <!-- The whole panel scrolls (v0.2.5); only the choice, Test and Logs stay in place above it. -->
                     <Grid>
-                    <ScrollViewer x:Name="PanelScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnPanelScroll" Padding="0,0,6,0">
+                    <ScrollViewer x:Name="PanelScroll" PanningMode="VerticalOnly" ManipulationBoundaryFeedback="OnPullPast" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnPanelScroll" Padding="0,0,6,0">
                     <StackPanel>
                         <Border core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,8">
                             <StackPanel>
                                 <TextBlock x:Name="BarsTitle" Text="LAST TEST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,10"/>
                                 <TextBlock x:Name="NoTestText" Text="No test with this device yet. Press Test." FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="SameText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Yellow}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
+                                <TextBlock x:Name="SameText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
                                 <ItemsControl x:Name="RouteBars">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -636,6 +637,7 @@
                                                                    Visibility="{Binding ShowCheck, Converter={StaticResource Vis}}"/>
                                                     </StackPanel>
                                                 </DockPanel>
+                                                <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="9,4,0,0" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
                                                 <ItemsControl ItemsSource="{Binding Dirs}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>

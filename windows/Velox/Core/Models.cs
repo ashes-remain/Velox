@@ -117,6 +117,9 @@ public sealed class ResultRow
     public bool Fastest { get; init; }
     /// <summary>The route Auto takes, when it isn't the fastest one.</summary>
     public bool Pick { get; init; }
+    /// <summary>What it takes from somebody: "no tap", "needs a tap", "Dell is offline on it".</summary>
+    public string Cost { get; init; } = "";
+    public bool HasCost => Ok && Cost.Length > 0;
     public string Gigabyte { get; init; } = "";
     public bool HasGigabyte => Gigabyte.Length > 0;
     public bool Ok { get; init; }
@@ -184,9 +187,9 @@ public sealed class ResultItem : EventItem
     {
         get
         {
-            var w = Data == null ? null : Routes.Where(o => Proto.B(o, "ok")).OrderByDescending(o => Proto.S(o, "route") == Proto.S(Data!, "take")).ThenByDescending(o => FastMetric.Score(Proto.D(o, "out"), Proto.D(o, "in"))).FirstOrDefault();
+            var all = Data == null ? new() : Links.Of(With, Routes); var w = PickOf(all) ?? all.Where(r => r.Ok).OrderByDescending(r => r.Score).FirstOrDefault();
             if (w == null) return $"{Title}  ·  {Time:d MMM HH:mm}";
-            return $"{Race.Label(Proto.S(w, "route"))}  {Fmt.N(Proto.D(w, "out") / 8)} / {Fmt.N(Proto.D(w, "in") / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
+            return $"{w.Name}  {Fmt.N(w.Out / 8)} / {Fmt.N(w.In / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
         }
     }
     public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
@@ -196,44 +199,39 @@ public sealed class ResultItem : EventItem
     public bool HasLine => Line.Length > 0;
 
     public static bool Compare => Settings.GetBool("cmp_open", false);
-    public bool CanCompare => Data != null && Routes.Any(o => Was(o) != null);
+    public bool CanCompare => Data != null && Links.Of(With, Routes).Any(o => o.Ok && Was(o).row != null);
     public string CompareLabel => Compare ? "▾  Compare with the last test" : "▸  Compare with the last test";
-    /// <summary>The last test before this one that measured the same route.</summary>
-    JsonObject? Was(JsonObject o)
+    /// <summary>Who the test was with, by name (for what a link costs).</summary>
+    Peer? With => Node.Peers.FirstOrDefault(p => p.Name == OtherName);
+    /// <summary>The link Auto takes, by this test.</summary>
+    LinkRow? PickOf(List<LinkRow> rows) => Data != null && Proto.S(Data, "take") is { Length: > 0 } t ? Links.Pick(rows, t, Routes.FirstOrDefault(o => Proto.S(o, "route") == t) is { } o ? Proto.S(o, "host") : "") : null;
+    /// <summary>The last test before this one that measured the same link: route and host.</summary>
+    (LinkRow? row, string wifi) Was(LinkRow o)
     {
         for (var b = Before; b != null; b = b.Before)
-            if (b.Routes.FirstOrDefault(x => Proto.S(x, "route") == Proto.S(o, "route") && Proto.B(x, "ok")) is { } y) return new JsonObject { ["o"] = y.DeepClone(), ["wifi"] = b.Data == null ? "" : Proto.S(b.Data, "wifi") };
-        return null;
+            if (Links.Of(With, b.Routes).FirstOrDefault(x => x.Key == o.Key && x.Ok) is { } y) return (y, b.Data == null ? "" : Proto.S(b.Data, "wifi"));
+        return (null, "");
     }
 
+    /// <summary>A row for every link that was measured or tried (v0.2.5.3), FASTEST and AUTO'S PICK once each.</summary>
     public List<ResultRow> Rows
     {
         get
         {
-            var rs = Routes.ToList();
-            double top = rs.Select(o => Math.Max(Proto.D(o, "out"), Proto.D(o, "in"))).DefaultIfEmpty(1).Max();
-            if (Compare) foreach (var o in rs) if (Was(o)?["o"] is JsonObject y) top = Math.Max(top, Math.Max(Proto.D(y, "out"), Proto.D(y, "in")));
-            var w = Data == null ? "" : Proto.S(Data, "winner"); var take = Data == null || rs.Count < 2 ? "" : Proto.S(Data, "take");
-            string me = Short(Node.MyName), other = Short(OtherName);
+            var rs = Links.Of(With, Routes); var fast = Links.Fastest(rs); var pick = rs.Count(r => r.Ok) > 1 ? PickOf(rs) : null;
+            double top = rs.Select(o => Math.Max(o.Out, o.In)).DefaultIfEmpty(1).Max();
+            if (Compare) foreach (var o in rs) if (Was(o).row is { } y) top = Math.Max(top, Math.Max(y.Out, y.In));
+            string me = Short(Node.MyName), other = Short(OtherName), mine = Data == null ? "" : Proto.S(Data, "wifi");
             return rs.Select(o =>
             {
-                bool ok = Proto.B(o, "ok"); var host = Proto.S(o, "host"); var note = Proto.S(o, "note");
-                var was = Compare && ok ? Was(o) : null; var y = was?["o"] as JsonObject;
-                var others = o["ways"] is JsonArray wa ? wa.OfType<JsonObject>().Where(x => Proto.S(x, "host") != host || !ok).Select(x => Proto.B(x, "ok")
-                    ? $"{Short(Proto.S(x, "host"))} hosts: {Fmt.N(Proto.D(x, "out") / 8)} / {Fmt.N(Proto.D(x, "in") / 8)} MB/s{(Proto.B(x, "tap") ? ", but only with a tap" : "")}" : $"{Short(Proto.S(x, "host"))} hosts: {Proto.S(x, "why")}").ToList() : new List<string>();
-                if (Proto.S(o, "same").Length > 0) others.Add($"{Short(Proto.S(o, "same"))} as host: same link as Wi-Fi Direct, measured once");
-                var wn = "";
-                if (y != null)
-                {
-                    if (Proto.S(y, "host") is { Length: > 0 } hh && host.Length > 0 && hh != host) wn = $"{Short(hh)} hosted last time";
-                    else if (Proto.S(was!, "wifi") is { Length: > 0 } ww && Data != null && Proto.S(Data, "wifi").Length > 0 && ww != Proto.S(Data, "wifi")) wn = $"on {ww} last time";
-                }
+                var (y, wifi) = Compare && o.Ok ? Was(o) : (null, "");
                 return new ResultRow
                 {
-                    Route = Proto.S(o, "route"), Host = ok && host.Length > 0 ? $"{Short(host)} hosts" : "", Fastest = Proto.S(o, "route") == w && w.Length > 0, Pick = ok && take.Length > 0 && take != w && Proto.S(o, "route") == take, Gigabyte = Proto.S(o, "gb"), Ok = ok,
-                    Out = Proto.D(o, "out"), In = Proto.D(o, "in"), Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
-                    Note = ok ? note : others.Count > 0 ? "" : (Outcome.StateOf(o) == "skipped" ? "–  " : "") + (note.Length > 0 ? note : Outcome.Words(o)),
-                    Others = others, About = Proto.B(o, "about"), WasOut = y == null ? 0 : Proto.D(y, "out"), WasIn = y == null ? 0 : Proto.D(y, "in"), WasNote = wn
+                    Route = o.Route, Host = o.Host.Length > 0 ? $"{Short(o.Host)} hosts" : "", Fastest = ReferenceEquals(o, fast), Pick = ReferenceEquals(o, pick), Cost = o.Cost, Ok = o.Ok,
+                    Gigabyte = o.Ok && With is { } p ? Auto.Gigabyte(p, o.Route, o.Out, o.In) : "",
+                    Out = o.Out, In = o.In, Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
+                    Note = o.Ok ? o.Note : (o.State == "skipped" ? "–  " : "") + o.Why, About = o.About, WasOut = y?.Out ?? 0, WasIn = y?.In ?? 0,
+                    WasNote = y != null && wifi.Length > 0 && mine.Length > 0 && wifi != mine ? $"on {wifi} last time" : ""
                 };
             }).ToList();
         }
@@ -263,17 +261,17 @@ public sealed class ResultItem : EventItem
                 var o = (JsonObject)n!.DeepClone(); Turn(o);
                 if (o["ways"] is JsonArray wa) foreach (var x in wa.OfType<JsonObject>()) Turn(x);
                 routes.Add(o);
-                var route = Proto.S(o, "route"); var host = Proto.S(o, "host");
-                var name = Race.Label(route) + (host.Length > 0 ? $" · {host} hosts" : "") + (route == w && !one ? " ⭐" : "");
-                lines.Add(Proto.B(o, "ok")
-                    ? $"{name}: {me} → {other} {Fmt.MB(Proto.D(o, "out"))} · {other} → {me} {Fmt.MB(Proto.D(o, "in"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
-                    : $"{name}: {Outcome.Words(o)}");
             }
+        // Every link by itself, with its host (v0.2.5.3).
+        var rows = Links.Of(p, routes.OfType<JsonObject>()); var fast = Links.Fastest(rows);
+        foreach (var x in rows)
+            lines.Add(x.Name + (ReferenceEquals(x, fast) ? " ⭐" : "") + ": " + (x.Ok
+                ? $"{me} → {other} {Fmt.MB(x.Out)} · {other} → {me} {Fmt.MB(x.In)}{(x.Cost.Length > 0 ? " · " + x.Cost : "")}{(x.Note.Length > 0 ? " · " + x.Note : "")}" : x.Why));
         var (take, same, line, fastest) = p != null && !one ? Auto.Verdict(p, routes) : (w, false, "", w);
         if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
-        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : fastest.Length == 0 ? "Speed test · about the same" : $"Speed test · {Race.Label(fastest)} fastest") : "Speed test · no working route";
+        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {fast?.Said ?? Race.Label(fastest.Length > 0 ? fastest : w)} fastest") : "Speed test · no working route";
         var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
         // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
         if (p != null) foreach (var o in routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok"))) o["gb"] = Auto.Gigabyte(p, Proto.S(o, "route"), Proto.D(o, "out"), Proto.D(o, "in"));
@@ -508,6 +506,8 @@ public sealed class TransferItem : EventItem
             return ms < 300 || sent <= 0 ? 0 : sent * 8.0 / ms / 1000.0;
         }
     }
+    /// <summary>A file wears the colour of the way it goes, and changes it when it moves (v0.2.5.3).</summary>
+    public System.Windows.Media.Brush WayColor => Route.Length == 0 ? RouteColors.Yellow : RouteColors.Of(Route);
     public string SpeedText
     {
         get
@@ -588,6 +588,8 @@ public sealed class Peer : Notify
     public long SharedAt;
     public volatile BeaconSeen? Bt;
     public bool BtNearby => Bt is { } b && Proto.NowMs() - b.At < 15_000;
+    /// <summary>For the lists on the screen (v0.2.5.3): one missed signal doesn't make a device blink.</summary>
+    public bool BtShown => Bt is { } b && Proto.NowMs() - b.At < 30_000;
     /// <summary>Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works).</summary>
     public bool BtHeard => Bt is { } b && Proto.NowMs() - b.At < 60_000;
     /// <summary>That Velox can carry one file over two links at once, and says which pieces it has when one of them dies (0.2.5).</summary>
@@ -704,9 +706,9 @@ public sealed class Peer : Notify
     public bool ViaItsHotspot => ApIp.Length > 0 && Control?.C.RemoteIp == ApIp;
     /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
     public string RouteName => ViaItsHotspot && Route == "router" ? $"{Name}'s hotspot" : Proto.RouteLabel(Route);
-    public bool Visible => Online || BtNearby;
+    public bool Visible => Online || BtShown;
     /// <summary>v0.2.0: found over Bluetooth only counts as online too (the green dot, the Bluetooth mark).</summary>
-    public bool Reachable => Online || BtNearby;
+    public bool Reachable => Online || BtShown;
     public bool Online => Control != null || Proto.NowMs() - Interlocked.Read(ref LastSeen) < 8000;
     public string DisplayName => Name;
     public string Glyph => Plat == "windows" ? "" : "";
@@ -716,13 +718,13 @@ public sealed class Peer : Notify
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).
-    public string StatusText => Switching.Length > 0 ? Switching : (Online || BtNearby) && Trust.State(this) is { Length: > 0 } st ? $"{st} · asks when you start" : Control != null
+    public string StatusText => Switching.Length > 0 ? Switching : (Online || BtShown) && Trust.State(this) is { Length: > 0 } st ? $"{st} · asks when you start" : Control != null
         ? ManualRoute == null ? $"Online · {RouteName} (Auto)"
           : ManualRoute == Route ? $"Online · {RouteName} (chosen)"
           : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
           : $"Online · {RouteName} now · {Proto.RouteLabel(ManualRoute)} chosen"
         : Online ? "Connecting…"
-        : BtNearby ? "Online over Bluetooth · " + Beacon.Describe(this) : "Offline";
+        : BtShown ? "Online over Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
     {
         get
@@ -762,7 +764,7 @@ public sealed class Peer : Notify
                 RouteAskItem => "Waits for your answer",
                 ResumeItem q => q.Text,
                 _ => Control != null ? $"Online · {RouteName}" : Online ? "Online"
-                    : BtNearby ? "Online · Bluetooth" : LastSeenText
+                    : BtShown ? "Online · Bluetooth" : LastSeenText
             });
         }
     }
