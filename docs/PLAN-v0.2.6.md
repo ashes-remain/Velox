@@ -308,22 +308,24 @@ He couldn't delete the downloaded file: Velox was running from it. **Today:** at
 
 ## F11. A file with no other way asks for Bluetooth (A15 and Red Magic, 27 Dec 08:24)
 Both on the router, Bluetooth off on the A15: the Red Magic didn't see it, and the file waited without a word.
-**CAUSE OPEN.** The older chat and Claude blamed Cancel on the Bluetooth hint. **Eyad, 08:30: he never tapped Cancel.** Claude hasn't seen the two logs (08:24, 08:26) yet. What they have to show:
-- "the hint about Bluetooth: cancelled" (then it was tapped after all, on the card or on the question "No device found, and Bluetooth is off": both have a Cancel).
-- "Bluetooth is off: asking Android to turn it on": then Velox did ask, and Android didn't show it.
-- Neither, and **the Red Magic was the sender:** its own Bluetooth was on, so `reachIt` had nothing to ask there, and the A15 never learned that a file was waiting. Fits "it wasn't visible to my Red Magic".
-- Neither, and the A15 sent: Bluetooth still counted as heard (`btHeard`, 60 s after it's switched off), or the phone was on its way home.
+**CAUSE OPEN, narrowed down with both logs (Claude, 27 Dec 08:35):**
+- **No Cancel:** the A15's lines from 08:21 to 08:24 have none, as Eyad said. The guess is off the table up to there.
+- **The A15 was the sender** (its log file, 21 KB). So Claude's second guess, the Red Magic as the sender, is wrong too.
+- The router carried one direction only: the A15 heard the Red Magic, the Red Magic never logged "heard Galaxy A15", and the A15 said "isn't passing anything". No connection could stand.
+- At 08:25:06 the A15 asked for Wi-Fi Direct **over Bluetooth**, so its Bluetooth was on by then. 2.6 s later the file was there. That way works.
+- **Missing:** the A15's own lines from 08:24 to 08:25 ("isn't connected" when the second log was made). By the code (`reachIt`) it asks about 7 s after the file was sent. They show whether it asked, and who switched Bluetooth on.
 
 A weakness in the code whatever the logs say: Cancel also switches off Android's own question for a waiting file (`Radios.mayAskBt`).
 0. The other device's side: the sender's card says "Turn on Bluetooth on Galaxy A15 too" when it isn't heard at all. A device with Bluetooth off that hears the other one but can't reach it (`callFailed`) shows the Bluetooth question itself.
 1. A file that has no other way (`reachIt`: nothing on the router after 6 s, no Bluetooth heard) asks once per file, Cancel or not. Cancel goes on counting for the hint on the home screen.
 2. Its card gets a "Turn on Bluetooth" button for as long as it waits and Bluetooth is off. That's also what stays when Bluetooth was marked as broken: no question then, only the button.
 3. The same on the PC.
+3b. "Files go another way meanwhile" isn't said while Bluetooth is off and no other way is there: "Turn on Bluetooth, and the file goes another way."
 4. "They hear each other" is only said when both do. One side only: "Eyad RM11 hears nothing from Galaxy A15 on <router>", with what helps: Wi-Fi off and on, on either one, then the router's restart. (`Core.stuck`, `Node.cs`.)
 **Not Velox's:** why the router passed nothing from the A15 to the Red Magic. Seen before on 24 Dec; only a restart of the router helped then.
 **Check:** two phones, the router blocking one direction, Cancel tapped before: question once, button there, the file goes on when Bluetooth is on.
 
 ## F12. Pause stops at once (same logs, the older chat's numbers)
-**Passed on real devices:** pause and resume with Bluetooth off, A15 to Dell, three times, 1.81 GB. But after each Pause about 70 MB still went out, up to 9 s on the router. The same queue as F6: `stream` ends its piece, then `goodbye` waits up to 10 s for the rest.
+**Passed on real devices:** pause and resume with Bluetooth off, A15 to Dell, three times, 1.81 GB. But after each Pause 67 to 73 MB still went out (08:21:57, 08:22:28, 08:23:10; checked), up to 9 s on the router. The same queue as F6: `stream` ends its piece, then `goodbye` waits up to 10 s for the rest.
 - After Pause a stream gets 1 s, then it's dropped with its queue (`setSoLinger(true, 0)`). The pause itself is told over the control connection, so it doesn't depend on the stream. What was thrown away is sent again after Resume: nothing is lost, a few MB go twice.
 **Check:** pause and resume ten times on a slow link, both directions, phone and PC: every file the same, the bar stands still within a second or two.
