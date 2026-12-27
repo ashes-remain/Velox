@@ -85,6 +85,14 @@ class MainActivity : ComponentActivity() {
     /** A notification was tapped: open that device's chat. */
     private fun hook(i: Intent?) { val s = i?.getStringExtra("vx") ?: return; i.removeExtra("vx"); kotlin.concurrent.thread {
         val l = s.split("|"); val p = Core.peers.value.first { it.name == l[0] }
+        if (l[1] == "card") {
+            fun w(h: String, u: Double, d: Double, tap: Boolean = false, why: String = "") = org.json.JSONObject().put("host", h).put("ok", true).put("up", u * 8).put("down", d * 8).put("tap", tap).put("why", why)
+            fun r(r: String, x: org.json.JSONObject, vararg ways: org.json.JSONObject) = org.json.JSONObject(x.toString()).put("route", r).put("note", x.optString("why")).also { if (ways.isNotEmpty()) it.put("ways", org.json.JSONArray(ways.toList())) else it.remove("host") }
+            val me = Core.myName; val o = p.name
+            for (k in 0..1) { val f = 1.0 - k * 0.1; p.add(com.ashesremain.velox.net.ResultEvent.from(org.json.JSONObject().put("winner", "hotspot").put("secs", 160).put("routes", org.json.JSONArray(listOf(
+                r("router", w("", 79.5 * f, 81.0, why = "direct between the phones")), r("direct", w(me, 66.3, 70.0, why = "5 GHz, channel 36"), w(o, 95.0, 90.0, true), w(me, 66.3, 70.0)), r("hotspot", w(o, 95.0 * f, 90.0, why = "Wi-Fi Direct group as a hotspot"), w(o, 95.0 * f, 90.0), w(me, 60.0, 58.0))))), listOf("log"), p)) }
+            return@thread
+        }
         val items = l[1].split(";").map { val f = java.io.File(it); com.ashesremain.velox.net.Src(f.name, f.length(), f.lastModified(), false, null, f) }
         com.ashesremain.velox.net.Sender.enqueue(p, "test ${items.size} files", items) } }
     private fun openFrom(i: Intent?) { hook(i); i?.getStringExtra("peer")?.let { com.ashesremain.velox.net.QrPair.open.value = it } }
