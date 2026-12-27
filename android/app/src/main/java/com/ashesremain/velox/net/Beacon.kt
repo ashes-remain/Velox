@@ -530,8 +530,18 @@ object Beacon {
         override fun close() { try { cl.close() } catch (_: Exception) {} }
     }
 
-    /** Calls [p] over Bluetooth, proves who this phone is, checks who it is there, and waits until it's accepted. */
+    /**
+     * One talk at a time (v0.2.5.3). Two at once run over the same Bluetooth connection, and the other side takes the second for
+     * the first: both ended in "couldn't prove who it is", and the caller waited three minutes (seen on two virtual phones).
+     */
+    private val line = java.util.concurrent.Semaphore(1)
     private fun talk(p: Peer, what: String): Talk {
+        if (!line.tryAcquire(if (what == "calling back") 1L else 45L, TimeUnit.SECONDS)) throw IllegalStateException("Bluetooth is busy with another talk")
+        try { return talkNow(p, what) } catch (e: Throwable) { line.release(); throw e }
+    }
+
+    /** Calls [p] over Bluetooth, proves who this phone is, checks who it is there, and waits until it's accepted. */
+    private fun talkNow(p: Peer, what: String): Talk {
         if (p.bt?.ver == 1) throw IllegalStateException("update Velox on ${p.name} to 0.2.4 or newer first: what goes over Bluetooth is locked now")
         val cl = open(p)
         try {
@@ -549,11 +559,15 @@ object Beacon {
             val owes = Trust.owes(id)
             Trust.calling(id, p.name, them.pub)?.let { throw IllegalStateException(it) }
             val real = Core.peerFor(id); real.name = p.name; real.plat = p.bt?.plat ?: p.plat; if (real !== p) real.bt = p.bt
-            val t = Talk({ cl.close() }, { cl.writeAll(it) }, { cl.read() }, met, real)
+            val free = java.util.concurrent.atomic.AtomicBoolean(false)
+            val t = Talk({ cl.close(); if (free.compareAndSet(false, true)) line.release() }, { cl.writeAll(it) }, { cl.read() }, met, real)
             t.ask(JSONObject().put("op", "hi").put("id", Core.myId).put("name", Core.myName).put("plat", "android").put("what", what).also { if (owes) it.put("forgot", true) })
-            val end = now() + 180_000; var said = false
+            val end = now() + 180_000; var said = false; var heard = now()
             while (now() < end && !Budget.stopped) {
-                when (t.answer()?.optString("s")) {
+                val a = t.answer(); if (a != null) heard = now()
+                // It doesn't know this talk any more: a new one, not three minutes of asking.
+                else if (now() - heard > 10_000) throw IllegalStateException("${p.name} lost the thread over Bluetooth")
+                when (a?.optString("s")) {
                     "open" -> { Trust.paid(id); return t }
                     "no" -> throw IllegalStateException("${p.name} said not now")
                     "asked" -> { Budget.hold(); if (!said) { said = true; p.add(InfoEvent("Waiting for ${p.name} to accept · code ${met.code}", remote = true)) } }

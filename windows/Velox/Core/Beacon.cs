@@ -463,7 +463,8 @@ public static class Beacon
     {
         public BluetoothLEDevice Dev = null!; public GattDeviceService? Svc; public GattCharacteristic Ch = null!;
         public Crypto.Met Met = null!; public Peer P = null!; int _n;
-        public void Dispose() { try { Svc?.Dispose(); } catch { } try { Dev?.Dispose(); } catch { } }
+        int _free;
+        public void Dispose() { try { Svc?.Dispose(); } catch { } try { Dev?.Dispose(); } catch { } if (Interlocked.Exchange(ref _free, 1) == 0) Line.Release(); }
         public byte[] Read()
         {
             var rr = Ch.ReadValueAsync(BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
@@ -487,16 +488,27 @@ public static class Beacon
 
     const string Older = "update Velox on {0} to 0.2.4 or newer first: what goes over Bluetooth is locked now";
 
-    /// <summary>Calls the phone over Bluetooth, proves who this PC is, checks who it is there, and waits until it's accepted.</summary>
+    /// <summary>
+    /// One talk at a time (v0.2.5.3). Two at once run over the same Bluetooth connection, and the other side takes the second for
+    /// the first: both ended in "couldn't prove who it is", and the caller waited three minutes.
+    /// </summary>
+    static readonly SemaphoreSlim Line = new(1, 1);
     static Talk OpenTalk(Peer p, string what)
+    {
+        if (!Line.Wait(what == "calling back" ? 1_000 : 45_000)) throw new IOException("Bluetooth is busy with another talk");
+        var l = new Talk();
+        try { return Open(l, p, what); } catch { l.Dispose(); throw; }
+    }
+
+    /// <summary>Calls the phone over Bluetooth, proves who this PC is, checks who it is there, and waits until it's accepted.</summary>
+    static Talk Open(Talk l, Peer p, string what)
     {
         var b = p.Bt ?? throw new IOException($"{p.Name} isn't seen over Bluetooth right now");
         if (b.Ver == 1) throw new IOException(string.Format(Older, p.Name));
         var dev = BluetoothLEDevice.FromBluetoothAddressAsync(b.Address, BluetoothAddressType.Random).AsTask().GetAwaiter().GetResult()
                   ?? BluetoothLEDevice.FromBluetoothAddressAsync(b.Address).AsTask().GetAwaiter().GetResult()
                   ?? throw new IOException("could not reach the phone over Bluetooth");
-        var l = new Talk { Dev = dev };
-        try
+        l.Dev = dev;
         {
             var sr = dev.GetGattServicesForUuidAsync(Service, BluetoothCacheMode.Uncached).AsTask().GetAwaiter().GetResult();
             l.Svc = sr.Services.FirstOrDefault() ?? throw new IOException("Velox service not found on the phone (is Velox open?)");
@@ -520,17 +532,21 @@ public static class Beacon
             l.P = Node.PeerFor(id); l.P.Name = p.Name; l.P.Plat = b.Plat; if (!ReferenceEquals(l.P, p)) l.P.Bt = p.Bt;
             var hi = Proto.Obj(("op", "hi"), ("id", Node.MyId), ("name", Node.MyName), ("plat", "windows"), ("what", what)); if (owes) hi["forgot"] = true;
             l.Ask(hi);
-            bool said = false;
+            bool said = false; long heard = Proto.NowMs();
             for (long until = Proto.NowMs() + 180_000; Proto.NowMs() < until && !Budget.Stopped; Thread.Sleep(said ? 700 : 120))
-                switch (Proto.S(l.Answer() ?? new(), "s"))
+            {
+                var ans = l.Answer(); if (ans != null) heard = Proto.NowMs();
+                // It doesn't know this talk any more: a new one, not three minutes of asking.
+                else if (Proto.NowMs() - heard > 10_000) throw new IOException($"{p.Name} lost the thread over Bluetooth");
+                switch (Proto.S(ans ?? new(), "s"))
                 {
                     case "open": Trust.Paid(id); return l;
                     case "no": throw new IOException($"{p.Name} said not now");
                     case "asked": Budget.Hold(); if (!said) { said = true; p.Add(new InfoItem($"Waiting for {p.Name} to accept · code {l.Met.Code}", true)); } break;
                 }
+            }
             throw new IOException($"{p.Name} didn't accept in time");
         }
-        catch { l.Dispose(); throw; }
     }
 
     /// <summary>"I hear you, but I can't reach you: call me at [ip]."</summary>

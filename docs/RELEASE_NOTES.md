@@ -1,45 +1,40 @@
-**Velox 0.2.5.2 beta: files go on at once, the test says what you really get, and a new icon**
+**Velox 0.2.5.3 beta: fast from the first file, and results that say who hosts**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
-- Windows 10/11 (64-bit): download the `.exe` and open it (SmartScreen: "More info" → "Run anyway"). It closes an older Velox by itself.
+- Windows 10/11 (64-bit): download the `.exe` and open it (SmartScreen: "More info" → "Run anyway"). It closes an older Velox by itself, moves to its own place, and you can delete the download right away.
 - Update every device, so both sides follow the same rules.
 
 **Done (in this build)**
 
-- **Files go on at once** after Resume or a break. Nothing waits for Bluetooth any more, and a file you paused stays paused.
-- **Honest speed tests:** the result is what Auto really uses, and each route says how long a 1 GB file takes.
-- **Wi-Fi Direct before the hotspot** between two phones. With a PC, the hotspot comes right after the router, so the PC keeps its internet.
-- **The device that's busy with you stands first and glows,** in the colour of the route it uses.
-- **A new icon,** on Android and Windows.
+- **The first file is fast too.** When a file moves from the router to a faster link, what was still waiting at the router is dropped and sent over the new link. Before, it went on in the same air and slowed the new link to a third.
+- **Pause stops at once.** Before, up to 70 MB still went out after it.
+- **Speed test results say who hosts:** one row for every link that was really measured, with what it costs ("no tap", "needs a tap", "leaves the router").
+- **New colours for the three routes:** Router yellow, Wi-Fi Direct violet, Hotspot bright orange. A file's bar wears the colour of the way it goes. The order is the same everywhere: Router, Wi-Fi Direct, Hotspot.
+- **On Windows, Velox never runs from Downloads,** not even the first time.
 
 *Routes*
-- Fixed: Velox offered the hotspot because its number was higher, without looking at who loses the internet. It's only offered now when it saves at least 30 seconds and a quarter of the time.
-- Home is the router a phone came from, not just any Wi-Fi. If Android picks another network, Velox says so and offers one tap back.
-- A phone that didn't get into another phone's Wi-Fi Direct group now searches for it first, then joins, and gives up after seconds instead of 14.
-- Changing from the hotspot to Wi-Fi Direct lets the file go on over the router meanwhile.
-- Velox's self-check never runs in the middle of a route change any more.
-- With a PC, a hotspot that doesn't come up is tried once per file, not three times: every try slowed the running file down.
+- Fixed: a phone gave up on another phone's Wi-Fi Direct group one moment too early, and asked for a tap. It searches properly now, and tries the quiet way once more before it asks.
+- Fixed: Velox closed the only link that worked, because it heard the other device over a router that passes nothing else. Now a real call has to get through first.
+- A router that's known to keep two devices apart isn't waited for. The file's card has a "Turn on Bluetooth" button.
+- For a running file, ways that need a tap are left out, and the second try comes at once.
 
-*Speed tests*
-- A host that needs your tap no longer decides the result. It stands below, "only with a tap".
-- Between two phones you join the same link only once, which saves about a minute and two taps.
-- The route Auto takes says "Auto's pick" when another one is faster but takes somebody off the internet.
+*Speeds*
+- A test goes on until two rounds agree (four at most), and leaves out the first second of each.
+- One burst no longer decides what the router can do. After a change of route, every route gets its own speed.
+- "Nearly done" only when the bar is nearly full.
 
 *Bluetooth*
-- With Bluetooth off, a card offers to turn it on, and "Velox works better with Bluetooth" glows until it's on. Cancel makes the card go away. Nothing waits for it.
-
-*Logs*
-- Log files say what's in them: `03.32.27.Dec-Eyad.RM11+P30.Pro-1.test+6.files-Velox.0.2.5.2.txt`.
-- Fixed: Google Files didn't show a saved log until the phone was restarted.
-- Pause and Resume stand in the log, with the device where they were pressed.
+- Switching it on is noticed at once. Fixed: after switching it off and on, the search could fail every 10 seconds for good.
+- On the home screen it searches harder for two minutes, and a device doesn't vanish right after a message.
 
 *Small things*
-- Fixed: the line in the chat was violet for every route. It has its route's colour now.
+- "Leave …?" closes by itself when the link is already gone.
+- On a touch screen, the long log on Windows scrolls with a finger.
 
 *Thanks* to the independent reviewer, who reads logs at three in the morning and always finds the line that matters.
 
-**From 0.2.5.1** (all in here): both sides accept each other before anything starts, "Forget" tells the other device, and leaving a chat closes its fast link on both.
+**From 0.2.5.2** (all in here): files go on at once after a break, the busy device stands first and glows, the Bluetooth hint, logs with speaking names, and the new icon.
 
 **Planned (next builds)**
 - **0.2.6, the new look:** the file list with pause, skip and order, sections per folder, new file and message icons.

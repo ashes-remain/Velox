@@ -449,7 +449,7 @@ public static class Mover
             else if (r.Length > 0)
             {
                 // Up, and nothing gets through: closed again. The file never noticed.
-                Dbg.Log("mover", $"{label} came up but didn't carry the file ({r})");
+                Dbg.Log("mover", $"{label} came up but didn't carry the file ({r})"); Sender.SetThin(p, false);
                 if (Live(ev) && r != "the file stopped") Bad.Failed(p, route, r);
                 if (p.ActiveRoute == route && ev.Route != route) RouteSwitch.Deactivate(p);
                 Note(p, ev, prefix + $"{label} came up, but nothing got through · {Over(p)}", "again:" + route); return;

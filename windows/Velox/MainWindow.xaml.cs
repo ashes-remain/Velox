@@ -309,9 +309,9 @@ public partial class MainWindow : Window
         if (!live)
         {
             // Exactly what the test's card says: FASTEST and AUTO'S PICK once each, with the host (v0.2.5.3).
-            var rs = new System.Text.Json.Nodes.JsonArray(); var was = (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().ToList() ?? new();
+            var rs = new System.Text.Json.Nodes.JsonArray();
             foreach (var x in nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0)))
-                rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("host", was.FirstOrDefault(o => Proto.S(o, "route") == x.Key) is { } o1 ? Proto.S(o1, "host") : ""), ("out", x.Value.up * 8), ("in", x.Value.down * 8)));
+                rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("host", HostOf(p, x.Key, last)), ("out", x.Value.up * 8), ("in", x.Value.down * 8)));
             if (rs.Count > 1)
             {
                 links = Links.Of(p, rs.OfType<System.Text.Json.Nodes.JsonObject>()); winner = Links.Fastest(links)?.Route ?? "";
