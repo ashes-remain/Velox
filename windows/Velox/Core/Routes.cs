@@ -1582,6 +1582,7 @@ public static class Race
         return _plink.id == p.Id && StrongLink(_plink.w);
     }
 
+    public static int ChanOf(int f) => Chan(f);
     static int Chan(int f) => f >= 5925 ? (f - 5950) / 5 : f >= 4900 ? (f - 5000) / 5 : f == 2484 ? 14 : f > 0 ? (f - 2407) / 5 : 0;
     /// <summary>Radar-shared 5 GHz channels (52–144): no PC or phone may host a hotspot or group there.</summary>
     public static bool IsDfs(int channel) => channel >= 52 && channel <= 144;
@@ -1921,9 +1922,9 @@ public static class Race
             if (Band(Proto.I(r, "freq")) is { Length: > 0 } band) notes.Add(band);
             // This PC keeps the router and serves the hotspot on one radio: different channels make it hop.
             if (ChannelVerdict(Wlan.Current()?.Channel ?? 0, Proto.I(r, "freq")) is { Length: > 0 } cv) { notes.Add(cv); Progress(p, "Hotspot: " + cv); }
-            // The phone keeps its router link too: on another channel, its one radio hops between the two.
+            // If the phone kept its router too: on another channel, its one radio hops between the two.
             int pf = PhoneFreq(p), hf = Proto.I(r, "freq");
-            if (pf > 0 && hf > 0 && Chan(pf) != Chan(hf))
+            if (Proto.B(r, "keptWifi") && pf > 0 && hf > 0 && Chan(pf) != Chan(hf))
             {
                 var ph = $"{p.Name} hops between the router (channel {Chan(pf)}) and the hotspot (channel {Chan(hf)})";
                 notes.Add(ph); Progress(p, "Hotspot: " + ph + "; long transfers can be slower than this test");
@@ -2078,18 +2079,22 @@ public static class RouteSwitch
     public static void Record(Peer p, string route, long bytes, long ms, bool outward, bool slowDisk, TransferItem ev)
     {
         // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
-        double all = ms > 0 ? bytes * 8.0 / ms / 1000.0 : 0, full = Pace.Steady(ev); var r0 = route.Length == 0 ? "router" : route;
-        if (ms > 0 && !slowDisk)
+        // On more than one route (v0.2.5.3): only the part since the last change belongs to this one.
+        var (full, secs) = Pace.Steady(ev); double all = ms > 0 && Volatile.Read(ref ev.Turns) == 0 ? bytes * 8.0 / ms / 1000.0 : 0; var r0 = route.Length == 0 ? "router" : route;
+        if (ms > 0 && !slowDisk && Math.Max(all, full) > 0)
         {
+            int freq = r0 == "direct" ? p.LinkFreq : 0;
             // Too short to have a full speed: it only counts when it did better than what's known.
-            if (full > 0 || all > Auto.Know(p, r0, outward)) Auto.Note(p, r0, outward, Math.Max(all, full), bytes);
-            if (full > 0 && ms < 85_000 && bytes >= (200L << 20)) Auto.NoteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6));
+            if (secs >= 10) Auto.Note(p, r0, outward, Math.Max(all, full), Auto.Say.All, freq);
+            else if (bytes >= (200L << 20) && (full > 0 || all > Auto.Know(p, r0, outward))) Auto.Note(p, r0, outward, Math.Max(all, full), Auto.Say.Half, freq);
+            // A link's start: only one that was made for this file, came up at the first try and carried it to the end.
+            if (full > 0 && ev.StartFor == r0 && Volatile.Read(ref ev.Turns) <= 1 && ms < 85_000 && bytes >= (200L << 20)) Auto.NoteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6));
         }
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (bytes < (1L << 30) || ms <= 0) return;
         var last = Ui.Get(() => p.Events.OfType<TransferItem>().LastOrDefault(e => e.Finished), null);
         if (last != null && last.DiskSlow) { Dbg.Log("route", $"{Race.Label(route)} with {p.Name}: the storage was the slow part ({last.DiskShare} % / {last.OtherDisk} %), so nothing is learned about the route"); return; }
-        double mbps = Math.Max(all, full);
+        double mbps = Math.Max(all, full); if (mbps <= 0) return;
         if (route == "router" || route == "")
         {
             var old = Load(RouterKey(p));
@@ -2268,7 +2273,7 @@ public static class RouteSwitch
         try
         {
             int router = Wlan.Current()?.Channel ?? 0;
-            Dbg.Log("channels", $"this PC: {(Lan.HasCable() ? "on a cable · " : "")}Wi-Fi {(router > 0 ? $"on {Wlan.Current()?.Profile} channel {router}" : "not on a router")} · {Race.Label(p.ActiveRoute)}{(p.LinkFreq > 0 ? " on " + Race.Band(p.LinkFreq) : p.ActiveRoute == "hotspot" ? " (Windows doesn't say its channel; the phone's log does)" : "")}");
+            Dbg.Log("channels", $"this PC: {(Lan.HasCable() ? "on a cable · " : "")}Wi-Fi {(router > 0 ? $"on {Wlan.Current()?.Profile} channel {router}" : "not on a router")} · {Race.Label(p.ActiveRoute)}{(p.ActiveRoute != "hotspot" && p.LinkFreq > 0 ? " on " + Race.Band(p.LinkFreq) : p.ActiveRoute == "hotspot" ? " (Windows doesn't say its channel; the phone's log does)" : "")}");
         }
         catch { }
     }
@@ -2464,7 +2469,8 @@ public static class RouteSwitch
             long sum = files.Sum(e => Interlocked.Read(ref e.Done));
             if (sum != bytes) { bytes = sum; movedAt = Proto.NowMs(); }
             // Made over Bluetooth because there was no router (v0.2.4): both are on one again, so it isn't needed any more.
-            if (_btHold && files.Count == 0 && p.ManualRoute == null && Lan.HasCable() && HasRouter(p)) { if (++homeN >= 6) { Dbg.Log("home", "both are on the router again: the link made without it closes"); Deactivate(p); return; } }
+            if (_btHold && files.Count == 0 && p.ManualRoute == null && Lan.HasCable() && HasRouter(p)) { if (++homeN >= 6 && !(p.Addrs.TryGetValue("router", out var rip) && Sender.Answers(rip))) homeN = -60;     // hearing isn't reaching (v0.2.5.3): a call has to get through first
+                if (homeN >= 6) { Dbg.Log("home", "both are on the router again: the link made without it closes"); Deactivate(p); return; } }
             else homeN = 0;
             // Made over Bluetooth for something small, and it costs this PC its Wi-Fi (seen: offline for 41 KB): it closes right after.
             foreach (var e in files) if (had.Add(e.Xfer)) carried += e.Total;

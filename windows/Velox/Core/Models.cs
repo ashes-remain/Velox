@@ -405,7 +405,11 @@ public sealed class TransferItem : EventItem
     public volatile object? SetupRun;
     public volatile bool SkipSetup;
     /// <summary>One sample a second: time, bytes there (see Pace); and how long the streams waited for the network and the disk.</summary>
-    public readonly LinkedList<(long t, long s)> Samples = new();
+    public readonly LinkedList<(long t, long s, string r, bool odd)> Samples = new();
+    /// <summary>From when on its speed says something about the link it's on (v0.2.5.3); how often its route changed, or it broke.</summary>
+    public long SettleAt; public int Turns;
+    /// <summary>The link that was set up for this file and came up at the first try: only then its start is a link's start.</summary>
+    public volatile string StartFor = "";
     public long NetTicks, DiskTicks;
     /// <summary>The other device's streams waited this much of the time for its storage, in % (it says so every 10 s).</summary>
     public volatile int OtherDisk;
@@ -692,6 +696,8 @@ public sealed class Peer : Notify
     public volatile bool StayPicked;
     /// <summary>Calls to it that failed in a row, when that was said last, and when the router was found to be stuck.</summary>
     public int DialFails; public long DialSaid, StuckAt;
+    /// <summary>The router passes nothing between the two, and nothing has got through since.</summary>
+    public bool Stuck => StuckAt > 0 && Proto.NowMs() - StuckAt < 300_000;
     /// <summary>The last test lines sent, for after a reconnect: one written into a dying connection counts as sent.</summary>
     public readonly System.Collections.Concurrent.ConcurrentQueue<(long at, string line)> SentLines = new();
     /// <summary>This PC is connected to the phone's own hotspot: the "router" is the phone itself.</summary>

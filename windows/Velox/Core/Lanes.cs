@@ -25,8 +25,14 @@ public sealed class Lane
     public readonly long BornAt = Proto.NowMs();
     /// <summary>When the network last took bytes.</summary>
     public long At = Proto.NowMs();
-    /// <summary>[Proven]: the other device got a whole piece over it. [Drain]: the other link has taken over. </summary>
-    public volatile bool Proven, Drain, Dead;
+    /// <summary>[Proven]: the other device got a whole piece over it.</summary>
+    public volatile bool Proven, Dead;
+
+    /// <summary>
+    /// Lets go of this link with everything still queued in it (v0.2.5.3). An ordinary close hands the queue on: up to 48 MB went
+    /// out over the router after a file had moved, in the same air as the new link (seen 27 Dec: 13 MB/s on a link that does 60).
+    /// </summary>
+    public void Cut() { foreach (var c in Conns.Keys) { try { c.Sock.LingerState = new System.Net.Sockets.LingerOption(true, 0); } catch { } c.Dispose(); } }
 }
 
 /// <summary>One try at sending a job: its pieces, and the links they go over.</summary>
@@ -96,16 +102,27 @@ public sealed class Attempt
         return l.Proven || Delivered || _ended && !Over ? "" : l.Dead ? "no data got through on it" : Why.Length > 0 ? Why : "the file stopped";
     }
 
-    /// <summary>The other device has a whole piece from link [n]: the others finish what they hold and end.</summary>
+    /// <summary>The other device has a whole piece from link [n]: the others are let go of at once, and what they still held goes over [n].</summary>
     public void Arrived(int n)
     {
         if (List.FirstOrDefault(x => x.No == n) is not { } l || l.Proven || l.Dead || Over) return;
         l.Proven = true;
         Ev.Route = l.Route; Ev.Streams = l.Streams;
-        foreach (var o in List) if (!ReferenceEquals(o, l)) o.Drain = true;
+        Interlocked.Increment(ref _asking);        // the new link's streams don't end while the old ones' pieces are on their way back
+        List<Lane> old;
+        lock (this) { old = List.Where(x => !ReferenceEquals(x, l) && !x.Dead).ToList(); foreach (var o in old) o.Dead = true; }
+        foreach (var o in old) o.Cut();
+        Interlocked.Exchange(ref Ev.SettleAt, Proto.NowMs() + Pace.SettleMs);
         Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} carries {Ev.Title} now, without a stop ({(Proto.NowMs() - l.BornAt) / 1000.0:0.0} s after it joined)");
         RouteSwitch.LogChannels(_p); Ui.Run(Ev.RaiseAll);
+        foreach (var o in old) Missing(o, "");
+        Interlocked.Decrement(ref _asking); Wake();
     }
+
+    static void Buffer(Conn c, int bytes) { if (!Proto.AutoBuffers) try { c.Sock.SendBufferSize = bytes; } catch { } }
+    /// <summary>The router's streams hold little while a faster link is being set up, so there's little to throw away when it's there (v0.2.5.3).</summary>
+    public void Thin(bool on) { foreach (var l in List) if (l.Route == "router") foreach (var c in l.Conns.Keys) Buffer(c, on ? Sender.Thin : Proto.SockBuf); }
+    public bool For(Peer p) => ReferenceEquals(_p, p);
 
     /// <summary>This try is over (the link broke, on this side or the other).</summary>
     public void Broke(string reason)
@@ -118,19 +135,35 @@ public sealed class Attempt
     /// <summary>One link died. Another one still runs: the file goes on there, with the pieces that didn't arrive.</summary>
     void Lost(Lane l, string reason)
     {
+        Interlocked.Increment(ref _asking);
+        try { LostNow(l, reason); } finally { Interlocked.Decrement(ref _asking); Wake(); }
+    }
+    void LostNow(Lane l, string reason)
+    {
         lock (this) { if (l.Dead || Over || _ended) return; l.Dead = true; }
         foreach (var c in l.Conns.Keys) c.Dispose();
         if (Delivered || Ev.Paused || PausedStop || Ev.Cancelled) { Wake(); return; }
         var others = List.Where(x => !ReferenceEquals(x, l) && !x.Dead && Volatile.Read(ref x.Running) > 0).ToList();
         if (others.Count == 0 || !_p.Lanes) { Broke(reason); return; }
         Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} stopped carrying {Ev.Title} ({reason}): going on over {Proto.RouteLabel(others[0].Route)}");
-        foreach (var o in others) o.Drain = false;
-        if (l.Proven && Ev.Route == l.Route) Ev.Route = others[0].Route;
+        Interlocked.Add(ref Ev.Turns, 2);
+        if (l.Proven && Ev.Route == l.Route) { Interlocked.Exchange(ref Ev.SettleAt, Proto.NowMs() + Pace.SettleMs); Ev.Route = others[0].Route; }
+        Missing(l, reason);
+    }
+
+    /// <summary>What didn't arrive over [l] goes back in the queue, once none of its streams holds a piece any more.</summary>
+    void Missing(Lane l, string reason)
+    {
         Interlocked.Increment(ref _asking);
         Node.Bg(() =>
         {
             Dbg.With(_p);
-            try { var have = Have() ?? Have(); if (have == null) Broke($"{reason}, and {_p.Name} doesn't say what arrived"); else Again(l, have); }
+            try
+            {
+                for (long until = Proto.NowMs() + 5_000; Volatile.Read(ref l.Running) > 0 && Proto.NowMs() < until;) Thread.Sleep(20);
+                Thread.Sleep(200);          // what had arrived over there is being written
+                if (Over || Delivered || Ev.Paused || PausedStop || Ev.Cancelled) return;
+                var have = Have() ?? Have(); if (have == null) Broke($"{(reason.Length > 0 ? reason : "the link changed")}, and {_p.Name} doesn't say what arrived"); else Again(l, have); }
             catch (Exception e) { Broke(e.Message); }
             finally { Interlocked.Decrement(ref _asking); Wake(); }
         }, "xfer-have");
@@ -162,10 +195,18 @@ public sealed class Attempt
     /// <summary>Nothing goes through for 5 s: the link is closed, never waited for (before v0.2.5 a dead one held a file for minutes).</summary>
     void Watch()
     {
-        long conf = Interlocked.Read(ref Ev.Confirmed), confAt = Proto.NowMs();
+        long conf = Interlocked.Read(ref Ev.Confirmed), confAt = Proto.NowMs(), pausedAt = 0;
         while (!_ended && !Over)
         {
-            Thread.Sleep(500);
+            Thread.Sleep(Ev.Paused ? 100 : 500);
+            // Pause (v0.2.5.3): a second to end well, then the streams go with their queues. Before, 70 MB still went out after it.
+            // What's lost with them comes again after Resume.
+            if (Ev.Paused || PausedStop)
+            {
+                if (pausedAt == 0) pausedAt = Proto.NowMs();
+                if (Proto.NowMs() - pausedAt > 1_000) { PausedStop = true; foreach (var l in List) if (Volatile.Read(ref l.Running) > 0) l.Cut(); }
+            }
+            else pausedAt = 0;
             // The end of a file: all of it is in Windows' own buffer, nothing writes any more, and a dead link would go unnoticed.
             // What counts then is what the other device says it has (seen in the run-through: 43 s of nothing).
             long c0 = Interlocked.Read(ref Ev.Confirmed); if (c0 != conf || Ev.Paused || Volatile.Read(ref _asking) > 0) { conf = c0; confAt = Proto.NowMs(); }
@@ -197,6 +238,7 @@ public sealed class Attempt
     {
         var c = Proto.Connect(l.Ip, Proto.KindData, Proto.Obj(("xfer", Ev.Xfer), ("from", Node.MyId), ("try", No), ("lane", l.No)));
         l.Conns[c] = 0; Interlocked.Exchange(ref l.At, Proto.NowMs());
+        if (l.Route == "router" && Sender.IsThin(_p)) Buffer(c, Sender.Thin);
         bool idle = false; var hdr = new byte[20];
         void Word(uint w) { Array.Clear(hdr); BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(0), w); c.Out.Write(hdr); c.Out.Flush(); c.Sock.Shutdown(System.Net.Sockets.SocketShutdown.Send); }
         try
@@ -209,9 +251,10 @@ public sealed class Attempt
                 if (Ev.Paused || PausedStop)
                 {
                     // Tell the receiver this stream ends because of a pause (not an error), then stop.
-                    PausedStop = true; Word(Proto.PauseIndex); Goodbye(c, l, 10_000); return;
+                    PausedStop = true; Word(Proto.PauseIndex);
+                    if (!Goodbye(c, l, 1_000)) try { c.Sock.LingerState = new System.Net.Sockets.LingerOption(true, 0); } catch { }
+                    return;
                 }
-                if (l.Drain) break;
                 if (!_chunks.TryDequeue(out var ck))
                 {
                     if (!idle) { idle = true; Interlocked.Decrement(ref l.Active); }
@@ -262,9 +305,8 @@ public sealed class Attempt
                 if (_remaining.AddOrUpdate(ck.Index, 0, (_, v) => v - 1) == 0 && _handles.TryRemove(ck.Index, out var done)) done.Dispose();
             }
             Word(Proto.EndIndex);
-            // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when other
-            // links go on without this one: then what's missing has to be asked for.
-            if (!Goodbye(c, l, l.Drain ? 10_000 : 30_000) && l.Drain && !Delivered) throw new IOException("no goodbye at the end");
+            // Its last bytes are there when the receiver closes the connection.
+            Goodbye(c, l, 30_000);
         }
         finally { if (!idle) Interlocked.Decrement(ref l.Active); l.Conns.TryRemove(c, out _); c.Dispose(); }
     }
@@ -276,10 +318,10 @@ public sealed class Attempt
         {
             try
             {
-                if (!c.Sock.Poll(1_000_000, System.Net.Sockets.SelectMode.SelectRead)) { if (Delivered) return true; continue; }
+                if (!c.Sock.Poll(Math.Min(1_000_000, ms * 1000), System.Net.Sockets.SelectMode.SelectRead)) { if (Delivered) return true; continue; }
                 if (c.In.ReadByte() < 0) return true;
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { if (l.Drain && !Delivered) throw new IOException(e.Message); return false; }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { return false; }
         }
         return false;
     }
