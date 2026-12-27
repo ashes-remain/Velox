@@ -399,6 +399,7 @@ them, two saved Wi-Fi networks, and Bluetooth really turning on. In the
 virtual test the hotspot route was skipped, not measured.
 
 **Known and left for later:** the "Leave?" question stays open if the
-link closes by itself meanwhile.
+link closes by itself meanwhile. Now in `PLAN-v0.2.6.md`, F2, with two
+more small fixes (F1: the 5-second reading, F3: "nearly done").
 
 — Claude

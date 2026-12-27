@@ -172,3 +172,38 @@ Today it always opens the first one in the order they were sent, and doesn't say
 
 ## From 0.2.5.1/1. A line in the chat when the other device closed the link (Milo, 26 Dec)
 "Eyad RM11 left the chat: Wi-Fi Direct closed." Silent, on the device that didn't leave.
+
+# Small fixes for 0.2.6 (user, 27 Dec 05:55: "For 0.2.6, unless it's quick")
+Nothing of this is built. If a 0.2.5.3 is needed for something else, all three can ride along. Each on the phone and on the PC.
+
+## F1. The router's speed after 5 seconds reads too high
+**Seen, P30 Pro sending to the Red Magic:**
+| File | Read after 5 s | What the router did after that |
+|---|---|---|
+| 27 Dec 03:29:53 | 20.3 MB/s | 14.0 to 14.9 (whole file 14.8) |
+| 26 Dec 03:38:16 | 16.8 MB/s | 9.9 in the first 10 s, then 12.8 (Wi-Fi Direct was being set up meanwhile) |
+| 26 Dec 04:40:56 | 15.4 MB/s | no proof: Wi-Fi had gone off 0.6 s before; afterwards 14.3 and 18.9 |
+
+**Why (code):** `Mover.watch5` returns the average of only the last 3.5 s, so one burst decides. It looks again only while the speed *rises*: when the second look is much lower, it stops there and keeps the burst in its average. Seen at 03:29: about 71 MB in those 3.5 s, about 25 MB before them.
+**Not known:** whether the burst is real or the receiver's progress reports arrive late and then all at once (`shown()` on the sender is what the receiver confirmed). The fix covers both; one log line with the speed second by second would tell.
+
+**What it does to Auto:**
+- The router looks faster than it is, so a change saves less on paper. 03:29: "saves 19 s", with 14.6 MB/s it's about 35 s. That can keep a file on the router that should have moved, and the question shows a wrong number.
+- `Auto.note` keeps the reading: half old value, half new, or all of it without an old one. The end of the file corrects it only by half when the file is under 1 GiB (03:29 was 935 MB), and not at all when the file moved to another route. The router's value counts for an hour. `onLink` does the same for Wi-Fi Direct and the hotspot, and those count for 7 days.
+
+**Fix:**
+1. `watch5` goes on until two looks in a row are within 10 %, up or down, 10 s at most, and returns the lower one. A router that's clearly slow or fast still answers after 6 s.
+2. The reading decides for this file only. It's kept only when nothing is known yet, and a finished file with a steady speed over 10 s or more replaces it whole, whatever its size.
+3. A file that moved writes down the router's steady part too, from the seconds before the move.
+4. The log line shows the looks: "router 14.6 MB/s (looks: 20.3, 14.9, 14.6)".
+
+**Check:** the rule as a unit test with the 03:29 numbers, then P30 Pro to Red Magic, 1 GB on the router: the reading within 10 % of the finished file.
+
+## F2. "Leave …?" closes by itself when the link is gone
+The question is only about closing the link. When `Visit.asks(p)` isn't true any more (link gone, or a file started meanwhile), the box closes and you go where you were going, as if there had been no question. Phone: watched in `Ui.kt` beside `leaving`. PC: `VAsk.Show` waits for a click, so it gets a "still needed?" check twice a second.
+
+## F3. "Nearly done" only when the bar is nearly full
+Today it's said whenever under 45 s are left by the estimate, so in the virtual test it stood beside a bar at about 70 %. It also stays there when a test waits minutes for a tap.
+- "Nearly done" only from 90 % of the bar on. Before that, under 45 s: "less than a minute left".
+- Past the estimate and still running: "taking longer than usual", or "waiting for a tap" when that's what it waits for.
+- One place each: `SpeedState.leftText` and `Race.LeftText`, so the home screen and the test panel say the same.
