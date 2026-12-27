@@ -176,6 +176,8 @@ Today it always opens the first one in the order they were sent, and doesn't say
 # Small fixes for 0.2.6 (user, 27 Dec 05:55: "For 0.2.6, unless it's quick")
 Nothing of this is built. If a 0.2.5.3 is needed for something else, all three can ride along. Each on the phone and on the PC.
 
+**Rule for every fix (user in Pachat, 27 Dec 06:34):** for all Android devices, not just the Red Magic. The device names below only say where something was seen.
+
 ## F1. The router's speed after 5 seconds reads too high
 **Seen, P30 Pro sending to the Red Magic:**
 | File | Read after 5 s | What the router did after that |
