@@ -129,8 +129,6 @@
                             <DataTemplate>
                                 <StackPanel Margin="0,12,0,0">
                                     <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
-                                        <TextBlock DockPanel.Dock="Right" Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                             <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"/>
@@ -139,7 +137,12 @@
                                             </Border>
                                         </StackPanel>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="22,1,0,0" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
+                                    <!-- The marks have a line of their own, so no name is cut (v0.2.5.3). -->
+                                    <WrapPanel Margin="22,2,0,0">
+                                        <TextBlock Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
+                                        <TextBlock Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
+                                        <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" VerticalAlignment="Center" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
+                                    </WrapPanel>
                                     <StackPanel Visibility="{Binding Ok, Converter={StaticResource Vis}}">
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -618,8 +621,6 @@
                                             <StackPanel Margin="0,0,0,14" Opacity="{Binding Fade}">
                                                 <DockPanel>
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding WinText}" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding WinColor}" Margin="8,0,0,0"
-                                                                   Visibility="{Binding IsWinner, Converter={StaticResource Vis}}"/>
                                                         <TextBlock Text="{Binding StateText}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding Color}" Margin="8,0,0,0"/>
                                                     </StackPanel>
                                                     <StackPanel Orientation="Horizontal">
@@ -630,14 +631,17 @@
                                                                         <Path Data="{Binding Icon}" Stroke="{Binding PillFg}" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                                                     </Canvas>
                                                                 </Viewbox>
-                                                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="{Binding PillFg}" TextTrimming="CharacterEllipsis" MaxWidth="190"/>
+                                                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Bold" Foreground="{Binding PillFg}" TextTrimming="CharacterEllipsis" MaxWidth="250"/>
                                                             </StackPanel>
                                                         </Border>
                                                         <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="8,0,0,0"
                                                                    Visibility="{Binding ShowCheck, Converter={StaticResource Vis}}"/>
                                                     </StackPanel>
                                                 </DockPanel>
-                                                <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="9,4,0,0" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
+                                                <WrapPanel Margin="9,4,0,0">
+                                                    <TextBlock Text="{Binding WinText}" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding WinColor}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding IsWinner, Converter={StaticResource Vis}}"/>
+                                                    <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" VerticalAlignment="Center" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
+                                                </WrapPanel>
                                                 <ItemsControl ItemsSource="{Binding Dirs}">
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
