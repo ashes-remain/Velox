@@ -208,9 +208,9 @@ object Routes {
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
                 // The router's channel failed because Wi-Fi Direct was still busy: once more on it, after a pause.
-                if (attempt == -1 && routerRetried < 1 && (r == 0 || r == 2)) {
+                if (attempt == -1 && routerRetried < 2 && (r == 0 || r == 2)) {
                     routerRetried++; attempts.add(0, -1)
-                    Dbg.log("p2p", "trying the router's channel once more in 2 s")
+                    Dbg.log("p2p", "trying the router's channel once more in 2 s (${routerRetried + 1} of 3)")
                     Budget.sleep(2000); continue
                 }
                 // "Wi-Fi is busy" (v0.2.0): wait for Wi-Fi to settle (up to ~8 s) instead of failing in 3 s.
@@ -407,6 +407,8 @@ object Routes {
      * stays on its normal Wi-Fi. One try, within the time budget. Returns the group owner's address.
      */
     fun joinP2p(ssid: String, pass: String, freq: Int = 0): String = WifiLocks.letGo("joining $ssid") { joinP2pNow(ssid, pass, freq) }
+    /** The last [joinP2p] had seen its group (then the other way of joining needn't try Wi-Fi Direct again). */
+    @Volatile var sawGroup = false; private set
 
     /**
      * This phone once didn't get into a group (v0.2.5.2): it only gets in when Android has seen the group a moment ago (the
@@ -414,23 +416,30 @@ object Routes {
      */
     private fun looksFirst() = Core.ctx.prefs().getString("p2p_look", "") == Prep.stamp().substringAfter('|') || connectBroken()
 
-    /** Searches for [ssid], 5 s at most. True: seen just now. Null: Android doesn't let Velox search. */
+    /**
+     * Searches for [ssid]: two whole searches, 12 s at most (v0.2.5.3; one takes about 5 s on some phones, and 5 s was a moment too
+     * short: 27 Dec, seen 4.9 s after giving up). True: seen just now. Null: Android doesn't let Velox search.
+     */
     @Suppress("DEPRECATION")
     private fun seek(ssid: String): Boolean? {
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        val t0 = now(); val up0 = android.os.SystemClock.elapsedRealtime() * 1000
+        fun up() = android.os.SystemClock.elapsedRealtime() * 1000
+        val t0 = now(); val up0 = up(); var from = up0; var n = 1
         val asked = try { wm.startScan() } catch (_: Exception) { false }
-        while (now() - t0 < 5_000 && !Budget.stopped) {
+        while (now() - t0 < (if (asked) 12_000 else 4_000) && !Budget.stopped) {
             val s = lookFor(ssid, wm)
             if (s != null && s.timestamp >= up0 - 2_000_000) { Dbg.log("p2p", "$ssid seen after ${SpeedState.fmt((now() - t0) / 1000.0)} s: joining it now"); return true }
+            // This search is back without it: the next one at once.
+            if (asked && n < 2 && try { wm.scanResults.any { it.timestamp > from } } catch (_: Exception) { false }) { n++; from = up(); try { wm.startScan() } catch (_: Exception) {} }
             Budget.hold(); Thread.sleep(200)
         }
         val old = lookFor(ssid, wm) != null
-        Dbg.log("p2p", "$ssid ${if (old) "is only in Android's older list" else "isn't in Android's list"} after 5 s of searching${if (asked) "" else " (Android refused the search)"}")
+        Dbg.log("p2p", "$ssid ${if (old) "is only in Android's older list" else "isn't in Android's list"} after ${(now() - t0) / 1000} s of searching${if (asked) "" else " (Android refused the search)"}")
         return if (!asked) null else old
     }
 
-    private fun joinP2pNow(ssid: String, pass: String, freq: Int): String {
+    /** [quick]: it's in the list this moment: one short try, 3 s. */
+    private fun joinP2pNow(ssid: String, pass: String, freq: Int, quick: Boolean = false): String {
         if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("joining Wi-Fi Direct needs Android 10 or newer on this phone")
         var m = ensure().first; var c = ensure().second
         p2pBusy = true
@@ -454,44 +463,59 @@ object Routes {
                 return Budget.await(done, 10_000) ?: throw IllegalStateException(if (Budget.stopped) "stopped" else "no answer from Android in time")
             }
             try {
-                val look = looksFirst()
-                if (look && seek(ssid) == false) { noteConnectError(); throw IllegalStateException("Android doesn't see the group") }
-                var r = connect(freq)
-                if (r != -1 && freq > 0) { Dbg.log("p2p", "Android refused to join on $freq MHz (code $r): once more without the channel"); Budget.sleep(1000); r = connect(0) }
-                if (r == 0) noteConnectError()
-                if (r != -1) throw IllegalStateException("Wi-Fi Direct connect failed (" + when (r) { 0 -> "internal error"; 1 -> "not supported"; 2 -> "Wi-Fi Direct is busy"; else -> "code $r" } + ")")
-                joinedP2p = true
-                // Two waits, told apart (v0.2.3): until Android is in the group (14 s; then it never will be, and the
-                // group is joined as ordinary Wi-Fi), and from there until the address (24 s in all).
-                val t0 = now(); var groupAt = 0L
-                var seen = ""
-                while (!Budget.stopped && now() - t0 < (if (groupAt == 0L) (if (look) 5_000L else 14_000L) else 24_000L)) {
-                    val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
-                    m.requestConnectionInfo(c) { inf.complete(it) }
-                    val i = try { inf.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
-                    if (groupAt == 0L && i?.groupFormed == true) groupAt = now()
-                    val gip = i?.groupOwnerAddress?.hostAddress
-                    val mineNow = gip?.let { ipNear(it) }
-                    val st = "group formed: ${i?.groupFormed ?: "?"} · owner ${gip ?: "none yet"} · this phone ${mineNow ?: v4s().filter { it.first.startsWith("p2p") }.joinToString("/") { it.second }.ifEmpty { "no address yet" }}"
-                    if (st != seen) { seen = st; Dbg.log("p2p", "${(now() - t0) / 1000} s: $st") }
-                    // Any address on our side of the group counts (newer phones don't use 192.168.49.x).
-                    if (i != null && i.groupFormed && !i.isGroupOwner && gip != null && mineNow != null) {
-                        Proto.learn(gip, "direct")
-                        Core.ctx.prefs().edit().remove("p2pc_err").apply()
-                        Dbg.log("p2p", "joined $ssid: owner $gip, us $mineNow · in the group after ${SpeedState.fmt((groupAt - t0) / 1000.0)} s, address ${SpeedState.fmt((now() - groupAt) / 1000.0)} s later")
-                        return gip
+                fun askJoin() {
+                    var r = connect(freq)
+                    if (r != -1 && freq > 0) { Dbg.log("p2p", "Android refused to join on $freq MHz (code $r): once more without the channel"); Budget.sleep(1000); r = connect(0) }
+                    if (r == 0) noteConnectError()
+                    if (r != -1) throw IllegalStateException("Wi-Fi Direct connect failed (" + when (r) { 0 -> "internal error"; 1 -> "not supported"; 2 -> "Wi-Fi Direct is busy"; else -> "code $r" } + ")")
+                    joinedP2p = true
+                }
+                // Two waits, told apart (v0.2.3): until Android is in the group, and from there until the address (24 s in all).
+                /** The owner's address, or null: never in the group within [ms]. */
+                fun waitIn(ms: Long): String? {
+                    val t0 = now(); var groupAt = 0L
+                    var seen = ""
+                    while (!Budget.stopped && now() - t0 < (if (groupAt == 0L) ms else 24_000L)) {
+                        val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
+                        m.requestConnectionInfo(c) { inf.complete(it) }
+                        val i = try { inf.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
+                        if (groupAt == 0L && i?.groupFormed == true) groupAt = now()
+                        val gip = i?.groupOwnerAddress?.hostAddress
+                        val mineNow = gip?.let { ipNear(it) }
+                        val st = "group formed: ${i?.groupFormed ?: "?"} · owner ${gip ?: "none yet"} · this phone ${mineNow ?: v4s().filter { it.first.startsWith("p2p") }.joinToString("/") { it.second }.ifEmpty { "no address yet" }}"
+                        if (st != seen) { seen = st; Dbg.log("p2p", "${(now() - t0) / 1000} s: $st") }
+                        // Any address on our side of the group counts (newer phones don't use 192.168.49.x).
+                        if (i != null && i.groupFormed && !i.isGroupOwner && gip != null && mineNow != null) {
+                            Proto.learn(gip, "direct")
+                            Core.ctx.prefs().edit().remove("p2pc_err3").apply()
+                            Dbg.log("p2p", "joined $ssid: owner $gip, us $mineNow · in the group after ${SpeedState.fmt((groupAt - t0) / 1000.0)} s, address ${SpeedState.fmt((now() - groupAt) / 1000.0)} s later")
+                            return gip
+                        }
+                        Thread.sleep(300)
                     }
-                    Thread.sleep(300)
+                    if (Budget.stopped) throw IllegalStateException("stopped")
+                    if (groupAt == 0L) { Dbg.log("p2p", "not in the group after ${SpeedState.fmt((now() - t0) / 1000.0)} s"); return null }
+                    Dbg.log("p2p", "in the group, but no address after ${(now() - groupAt) / 1000} s")
+                    throw IllegalStateException("joined the group but got no address in time")
                 }
-                if (Budget.stopped) throw IllegalStateException("stopped")
-                if (groupAt == 0L) {
-                    noteConnectError()
-                    Core.ctx.prefs().edit().putString("p2p_look", Prep.stamp().substringAfter('|')).apply()
-                    Dbg.log("p2p", "never in the group after ${(now() - t0) / 1000} s")
-                    throw IllegalStateException("Android never joined the group")
+                // Android gets in within about 3 s or not at all (v0.2.5.3; it had 14): 5 s, then a fresh search and once more in the
+                // same try. A phone that's known to need the search does it first. Android is always asked, seen or not.
+                val look = !quick && looksFirst()
+                var seen: Boolean? = if (look) seek(ssid) else quick.takeIf { it }
+                sawGroup = seen == true
+                askJoin()
+                var gip = waitIn(if (quick) 3_000 else 5_000)
+                if (gip == null && !quick && (!look || seen != false)) {
+                    try { m.cancelConnect(c, null) } catch (_: Exception) {}
+                    Budget.sleep(400)
+                    if (!look) { Core.ctx.prefs().edit().putString("p2p_look", Prep.stamp().substringAfter('|')).apply(); seen = seek(ssid); sawGroup = seen == true }
+                    askJoin(); gip = waitIn(6_000)
                 }
-                Dbg.log("p2p", "in the group, but no address after ${(now() - groupAt) / 1000} s")
-                throw IllegalStateException("joined the group but got no address in time")
+                if (gip == null) {
+                    if (seen == true) noteConnectError()        // it was there, and this phone didn't get in
+                    throw IllegalStateException(if (seen == false) "Android doesn't see the group" else "Android never joined the group")
+                }
+                return gip
             } catch (e: Exception) {
                 Dbg.log("p2p", "join $ssid failed: ${e.message}")
                 joinedP2p = false
@@ -508,15 +532,15 @@ object Routes {
      */
     private fun noteConnectError() {
         val pr = Core.ctx.prefs()
-        val old = pr.getString("p2pc_err", "") ?: ""
+        val old = pr.getString("p2pc_err3", "") ?: ""
         val n = if (sameAndroid(old)) (old.substringAfterLast('#').toIntOrNull() ?: 0) + 1 else 1
-        pr.edit().putString("p2pc_err", Prep.stamp() + "#" + n).apply()
+        pr.edit().putString("p2pc_err3", Prep.stamp() + "#" + n).apply()
         if (n == 2) { Dbg.log("p2p", "Wi-Fi Direct connect failed twice: this phone joins groups as Wi-Fi from now on, and hosts first (tried again in a test, and after an Android update)"); Prep.announce() }
     }
     /** A new Velox changes nothing about what Android can do (v0.2.5): only a new Android starts the count again. */
     private fun sameAndroid(old: String) = old.contains('#') && old.substringBeforeLast('#').substringAfter('|') == Prep.stamp().substringAfter('|')
     fun connectBroken(): Boolean {
-        val old = Core.ctx.prefs().getString("p2pc_err", "") ?: ""
+        val old = Core.ctx.prefs().getString("p2pc_err3", "") ?: ""
         return sameAndroid(old) && (old.substringAfterLast('#').toIntOrNull() ?: 0) >= 2
     }
 
@@ -966,6 +990,11 @@ object Routes {
     private fun joinPatiently(ssid: String, pass: String, pc: Boolean, before: Set<String>, auto: Boolean = true): Joined =
         WifiLocks.letGo("joining $ssid") { joinNow(ssid, pass, pc, before, auto) }
 
+    /** The group's channel, when what's joined as ordinary Wi-Fi is a Wi-Fi Direct group that wasn't seen yet: once it is, Wi-Fi Direct gets a last quiet try, before anybody is asked to tap (v0.2.5.3). */
+    val lastTry = object : ThreadLocal<Int?>() { override fun initialValue(): Int? = null }
+    /** In the group with Wi-Fi Direct after all; [gip] is its owner. */
+    class InByDirect(val gip: String) : Exception("in the group with Wi-Fi Direct")
+
     @Suppress("DEPRECATION")
     private fun joinNow(ssid: String, pass: String, pc: Boolean, before: Set<String>, auto: Boolean): Joined {
         joinStopped = false; skippedThere = ""; dialogUp = false; joinNote.value = ""; cameBack = false
@@ -986,6 +1015,7 @@ object Routes {
         val scans = ArrayDeque(listOf(0L, 5_000L, 15_000L, 30_000L)); var age0 = listAge(wm)
         Dbg.log("join", "$ssid: Velox ${if (Alerts.foreground) "is" else "isn't"} on screen, Wi-Fi lock off, Android's list is ${if (age0 < 0) "empty" else "$age0 s old"}")
         val quiet = quietJoin.get() == true
+        var direct = lastTry.get().takeIf { !pc && Build.VERSION.SDK_INT >= 29 }
         // Moving by itself never asks anyone anything: not approved yet, or not found by itself, means "not now".
         if (quiet && (!approved(ssid) || !canAsk || !Alerts.foreground)) throw IllegalStateException("it needs your tap to join $ssid")
         fun showPopup(why: String) {
@@ -1028,6 +1058,16 @@ object Routes {
                 if (seen == null) seen = lookFor(ssid, wm)
                 if (seen != null && !seenSaid) { seenSaid = true; Dbg.log("join", "$ssid seen after ${secs()} s (list now ${listAge(wm)} s old)") }
 
+                direct?.let { ch ->
+                    if (seenSaid) {
+                        direct = null
+                        val gip = try { joinP2pNow(ssid, pass, ch, quick = true) } catch (e: Exception) { Dbg.log("join", "Wi-Fi Direct didn't get in now either (${e.message}): as ordinary Wi-Fi"); null }
+                        if (gip != null) throw InByDirect(gip)
+                    } else if (t - t0 > 7_000) direct = null
+                    last = now()
+                    if (direct != null) { Budget.hold(); Thread.sleep(200) }
+                }
+                if (direct != null) continue
                 ask?.let { a -> if (a.refused && refusedAt == 0L) {
                     refusedAt = t; Dbg.log("join", "Android didn't join $ssid (closed, or not found)"); a.leave()
                     // The first answer of a hotspot is sometimes "full", and the second try connects at once: asked again once, before any message.

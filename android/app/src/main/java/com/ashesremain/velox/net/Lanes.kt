@@ -32,9 +32,13 @@ class Lane(val no: Int, val route: String, val ip: String, val factory: SocketFa
     @Volatile var at = now()
     /** The other device got a whole piece over it. */
     @Volatile var proven = no == 0
-    /** The other link has taken over: every stream ends after its piece. */
-    @Volatile var drain = false
     @Volatile var dead = false
+
+    /**
+     * Lets go of this link with everything still queued in it (v0.2.5.3). An ordinary close hands the queue on: up to 48 MB went
+     * out over the router after a file had moved, in the same air as the new link (seen 27 Dec: 13 MB/s on a link that does 60).
+     */
+    fun cut() { for (c in conns) { try { c.socket.setSoLinger(true, 0) } catch (_: Exception) {}; c.close() } }
 }
 
 /** One try at sending a job: its pieces, and the links they go over. */
@@ -98,16 +102,25 @@ class Attempt(
         return if (l.proven || delivered() || ended && !over) "" else if (l.dead) "no data got through on it" else why.ifEmpty { "the file stopped" }
     }
 
-    /** The other device has a whole piece from link [n]: the others finish what they hold and end. */
+    /** The other device has a whole piece from link [n]: the others are let go of at once, and what they still held goes over [n]. */
     fun arrived(n: Int) {
         val l = list.firstOrNull { it.no == n } ?: return
         if (l.proven || l.dead || over) return
         l.proven = true
         ev.route = l.route; ev.streams = l.streams; ev.how = howText(p, l.route)
-        for (o in list) if (o !== l) o.drain = true
+        asking.incrementAndGet()        // the new link's streams don't end while the old ones' pieces are on their way back
+        val old = synchronized(this) { list.filter { it !== l && !it.dead }.onEach { it.dead = true } }
+        for (o in old) o.cut()
+        ev.settleAt = now() + Pace.SETTLE_MS
         Dbg.log("xfer", "${Proto.routeLabel(l.route)} carries ${ev.title} now, without a stop (${SpeedState.fmt((now() - l.bornAt) / 1000.0)} s after it joined)")
         Hop.log(p); Core.tick.value = now()
+        for (o in old) missing(o, "")
+        asking.decrementAndGet(); wake()
     }
+
+    private fun buffer(c: Proto.Conn, bytes: Int) { if (!Proto.autoBuffers) try { c.socket.sendBufferSize = bytes } catch (_: Exception) {} }
+    /** The router's streams hold little while a faster link is being set up, so there's little to throw away when it's there (v0.2.5.3). */
+    fun thin(on: Boolean) { for (l in list) if (l.route == "router") for (c in l.conns) buffer(c, if (on) Sender.THIN else Proto.SOCK_BUF) }
 
     /** This try is over (the link broke, on this side or the other). */
     fun broke(reason: String) {
@@ -118,20 +131,33 @@ class Attempt(
 
     /** One link died. Another one still runs: the file goes on there, with the pieces that didn't arrive. */
     private fun lost(l: Lane, reason: String) {
+        asking.incrementAndGet()
+        try { lostNow(l, reason) } finally { asking.decrementAndGet(); wake() }
+    }
+    private fun lostNow(l: Lane, reason: String) {
         synchronized(this) { if (l.dead || over || ended) return; l.dead = true }
         for (c in l.conns) c.close()
         if (delivered() || ev.paused || pausedStop || ev.cancelled) { wake(); return }
         val others = list.filter { it !== l && !it.dead && it.running.get() > 0 }
         if (others.isEmpty() || !p.lanes) { broke(reason); return }
         Dbg.log("xfer", "${Proto.routeLabel(l.route)} stopped carrying ${ev.title} ($reason): going on over ${Proto.routeLabel(others[0].route)}")
-        for (o in others) o.drain = false
-        if (l.proven && ev.route == l.route) { ev.route = others[0].route; ev.how = howText(p, ev.route) }
+        ev.turns += 2
+        if (l.proven && ev.route == l.route) { ev.settleAt = now() + Pace.SETTLE_MS; ev.route = others[0].route; ev.how = howText(p, ev.route) }
+        missing(l, reason)
+    }
+
+    /** What didn't arrive over [l] goes back in the queue, once none of its streams holds a piece any more. */
+    private fun missing(l: Lane, reason: String) {
         asking.incrementAndGet()
         thread(isDaemon = true) {
             Dbg.with(p)
             try {
+                val until = now() + 5_000
+                while (l.running.get() > 0 && now() < until) Thread.sleep(20)
+                Thread.sleep(200)           // what had arrived over there is being written
+                if (over || delivered() || ev.paused || pausedStop || ev.cancelled) return@thread
                 val have = have() ?: have()
-                if (have == null) broke("$reason, and ${p.name} doesn't say what arrived") else again(l, have)
+                if (have == null) broke("${reason.ifEmpty { "the link changed" }}, and ${p.name} doesn't say what arrived") else again(l, have)
             } catch (e: Throwable) { broke(e.message ?: e.toString()) } finally { asking.decrementAndGet(); wake() }
         }
     }
@@ -161,9 +187,15 @@ class Attempt(
 
     /** Nothing goes through for 5 s: the link is closed, never waited for (v0.2.5; before, a dead one held a file for minutes). */
     private fun watch() {
-        var conf = ev.confirmed.get(); var confAt = now()
+        var conf = ev.confirmed.get(); var confAt = now(); var pausedAt = 0L
         while (!ended && !over) {
-            Thread.sleep(500)
+            Thread.sleep(if (ev.paused) 100 else 500)
+            // Pause (v0.2.5.3): a second to end well, then the streams go with their queues. Before, 70 MB still went out after it.
+            // What's lost with them comes again after Resume.
+            if (ev.paused || pausedStop) {
+                if (pausedAt == 0L) pausedAt = now()
+                if (now() - pausedAt > 1_000) { pausedStop = true; for (l in list) if (l.running.get() > 0) l.cut() }
+            } else pausedAt = 0L
             // The end of a file: all of it is in Android's own buffer, nothing writes any more, and a dead link would go unnoticed.
             // What counts then is what the other device says it has (seen on the PC's run-through: 43 s of nothing).
             val c = ev.confirmed.get(); if (c != conf || ev.paused || asking.get() > 0) { conf = c; confAt = now() }
@@ -190,6 +222,7 @@ class Attempt(
     private fun stream(l: Lane) {
         val c = Proto.connect(l.ip, Proto.KIND_DATA, Proto.obj("xfer" to ev.xfer, "from" to Core.myId, "try" to no, "lane" to l.no), l.factory)
         l.conns += c; l.at = now()
+        if (l.route == "router" && Sender.isThin(p)) buffer(c, Sender.THIN)
         var idle = false
         fun word(w: Long) { c.out.writeInt(w.toInt()); c.out.writeLong(0); c.out.writeInt(0); c.out.writeInt(0); c.out.flush() }
         // Memory runs low: this stream bows out (its piece goes back in the queue) while others carry on.
@@ -209,9 +242,10 @@ class Attempt(
                 if (ev.paused || pausedStop) {
                     // Tell the receiver this stream ends because of a pause (not an error), then stop.
                     pausedStop = true
-                    word(Proto.PAUSE_INDEX); c.socket.shutdownOutput(); goodbye(c, l, 10_000); return
+                    word(Proto.PAUSE_INDEX); c.socket.shutdownOutput()
+                    if (!goodbye(c, l, 1_000)) try { c.socket.setSoLinger(true, 0) } catch (_: Exception) {}
+                    return
                 }
-                if (l.drain) break
                 val ck = chunks.poll()
                 if (ck == null) {
                     if (!idle) { idle = true; l.busy.decrementAndGet() }
@@ -252,19 +286,18 @@ class Attempt(
                 if (remaining[idx]?.decrementAndGet() == 0) readers.remove(idx)?.close()
             }
             word(Proto.END_INDEX); c.socket.shutdownOutput()
-            // Its last bytes are there when the receiver closes the connection. If it doesn't, that's only a problem when
-            // other links go on without this one: then what's missing has to be asked for.
-            if (!goodbye(c, l, if (l.drain) 10_000 else 30_000) && l.drain && !delivered()) throw java.io.IOException("no goodbye at the end")
+            // Its last bytes are there when the receiver closes the connection.
+            goodbye(c, l, 30_000)
         } finally { if (!idle) l.busy.decrementAndGet(); l.conns -= c; c.close() }
     }
 
     /** Waits until the other side has read everything and closes. */
     private fun goodbye(c: Proto.Conn, l: Lane, ms: Long): Boolean {
-        c.socket.soTimeout = 1000
+        c.socket.soTimeout = minOf(1000L, ms).toInt()
         val until = now() + ms
         while (now() < until && !l.dead && !over) {
             try { if (c.inp.read() < 0) return true } catch (_: java.net.SocketTimeoutException) { if (delivered()) return true }
-            catch (e: java.io.IOException) { if (l.drain && !delivered()) throw e; return false }
+            catch (_: java.io.IOException) { return false }
         }
         return false
     }

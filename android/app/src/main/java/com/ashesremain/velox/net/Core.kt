@@ -143,7 +143,13 @@ class TransferEvent(
     /** The link being set up for this transfer (to skip it), and that you skipped it. */
     @Volatile var setupRun: Any? = null
     @Volatile var skipSetup = false
-    /** One sample a second: time, bytes there (see [Pace]). */
+    /** From when on its speed says something about the link it's on (v0.2.5.3: a few seconds after a move). */
+    @Volatile var settleAt = 0L
+    /** The link that was set up for this file and came up at the first try: only then its start is a link's start. */
+    @Volatile var startFor = ""
+    /** How often its route changed, or it broke. */
+    @Volatile var turns = 0
+    /** One sample a second: time, bytes there, route, and 1 when it says nothing about the route (see [Pace]). */
     val pace = ArrayDeque<LongArray>()
     /** How long the streams waited for the network and for the storage (all streams together, in ns). */
     val netNs = AtomicLong(0)
@@ -247,6 +253,8 @@ class Peer(val id: String) {
     @Volatile var dialFails = 0
     @Volatile var dialSaid = 0L
     @Volatile var stuckAt = 0L
+    /** The router passes nothing between the two, and nothing has got through since. */
+    val stuck get() = stuckAt > 0 && now() - stuckAt < 300_000
     /** It was on this phone's hotspot or group as ordinary Wi-Fi, and that ended then: it should be back on its router soon (v0.2.5). */
     @Volatile var awayAt = 0L
     /** Not back 10 s after that: said on this phone too. */
@@ -831,7 +839,7 @@ object Core {
     }
     private fun kept(m: String?) = m != null && (m.contains("EPERM") || m.contains("not permitted", ignoreCase = true) || m.contains("EACCES"))
     private fun background(p: Peer, who: String) = p.add(InfoEvent("$who keeps Velox off the network while it isn't on screen. Open Velox there; to end it for good, allow Velox to run in the background (battery settings, \"App launch\" on Huawei)."))
-    private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. Files go another way meanwhile."))
+    private fun stuck(p: Peer) = p.add(InfoEvent("${Beacon.wifiSsid().ifEmpty { "Your router" }} isn't passing anything between $myName and ${p.name}: they hear each other, but nothing gets through. Restart the router, or look for \"AP isolation\" in it. " + (if (Radios.btOn()) "Files go another way meanwhile." else "Turn on Bluetooth, and files go another way.")))
 
     /** Delivers one message on a short-lived connection (used during the route race). */
     /**
@@ -952,6 +960,7 @@ object Core {
             cc.close(); return false
         }
         p.control = cc
+        if (Proto.routeOf(cc.remoteIp) == "router") p.stuckAt = 0
         if (old != null && old !== cc) old.close()
         cc.remoteIp?.let { p.addrs[Proto.routeOf(it)] = it; if (Proto.routeOf(it) == "router") p.sharedAt = now() }
         p.lastSeen = now()

@@ -12,9 +12,13 @@ import org.json.JSONObject
  * Everything below only fills in numbers, and they all stand here (the PC has the same ones in Auto.cs).
  */
 object Auto {
-    /** How long a route may show what it can do, and up to 2 s more while it's still speeding up. */
+    /** How long a route may show what it can do, and up to 5 s more until two looks in a row say about the same (v0.2.5.3). */
     const val LOOK_MS = 5_000L
-    const val MORE_MS = 2_000L
+    const val MORE_MS = 5_000L
+    /** Two looks this close are the same. */
+    const val CLOSE = 1.1
+    /** One look can be a burst (27 Dec: 20 MB/s read, 14.6 done): the lower of two that agree, or null: look again. */
+    fun settled(looks: List<Double>): Double? { if (looks.size < 2) return null; val (a, b) = looks.takeLast(2); return if (minOf(a, b) > 0 && maxOf(a, b) <= minOf(a, b) * CLOSE) minOf(a, b) else null }
     /** Mbit/s. Under 30 MB/s on the router: a direct link is faster, known or not. From 50 MB/s on only big savings count. */
     const val SLOW = 240.0
     const val FINE = 400.0
@@ -66,13 +70,21 @@ object Auto {
     private fun key(p: Peer) = "auh_${p.id}"
     private fun slot(route: String, out: Boolean) = "${place()}|$route|${if (out) "out" else "in"}"
 
-    /** A result: [out] this phone → the other. A test, or a file from 1 GB on, replaces what was there; a smaller file mixes in. */
-    fun note(p: Peer, route: String, out: Boolean, mbps: Double, bytes: Long = Long.MAX_VALUE) {
-        if (mbps <= 0 || bytes < (200L shl 20) || place() == "none") return
+    /** How much a result counts (v0.2.5.3): a first look only where nothing is known; a short file half; a test, or a file with 10 s at full speed, all of it. */
+    enum class Say { GAP, HALF, ALL }
+    /** On the router's channel, or beside it (then the radio jumps between two): two speeds, kept apart (v0.2.5.3). */
+    private fun side(route: String, freq: Int): String {
+        val ch = place().substringAfterLast('|').toIntOrNull() ?: return ""
+        return if (route == "router" || freq <= 0) "" else if (PhoneSwitch.chan(freq) == ch) "~same" else "~hop"
+    }
+    /** A result: [out] this phone → the other, [freq] the link's channel (0: not known). */
+    fun note(p: Peer, route: String, out: Boolean, mbps: Double, say: Say = Say.ALL, freq: Int = 0) {
+        if (mbps <= 0 || place() == "none") return
         if (route != "router") Bad.works(p, route)
-        val h = load(key(p)); val s = slot(route, out)
+        if (say == Say.GAP && know(p, route, out) > 0) return
+        val h = load(key(p)); val s = slot(route + side(route, freq), out)
         val old = h.optJSONObject(s)?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0) ?: 0.0
-        val m = if (bytes >= (1L shl 30) || old <= 0) mbps else (old + mbps) / 2
+        val m = if (say != Say.HALF || old <= 0) mbps else (old + mbps) / 2
         h.put(s, JSONObject().put("m", m).put("at", now()))
         prefs().edit().putString(key(p), h.toString()).apply()
         // This phone's own best per partner: what it can do with somebody it never met.
@@ -84,8 +96,13 @@ object Auto {
 
     /** What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days. */
     fun know(p: Peer, route: String, out: Boolean): Double {
-        val o = load(key(p)).optJSONObject(slot(route, out)) ?: return 0.0
-        return if (now() - o.optLong("at") < (if (route == "router") 3_600_000L else 7 * DAY)) o.optDouble("m", 0.0) else 0.0
+        val h = load(key(p)); val age = if (route == "router") 3_600_000L else 7 * DAY
+        fun at(side: String) = h.optJSONObject(slot(route + side, out))?.takeIf { now() - it.optLong("at") < age }
+        if (route == "router") return at("")?.optDouble("m", 0.0) ?: 0.0
+        // Wi-Fi Direct goes onto the router's channel wherever that's allowed; else the newest result counts.
+        val ch = place().substringAfterLast('|').toIntOrNull() ?: 0
+        val o = (if (route == "direct" && (ch in 36..48 || ch in 149..165)) at("~same") else null) ?: listOfNotNull(at(""), at("~same"), at("~hop")).maxByOrNull { it.optLong("at") }
+        return o?.optDouble("m", 0.0) ?: 0.0
     }
     // ---------------- the start of a link ----------------
     /**
@@ -109,7 +126,7 @@ object Auto {
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
             if (!o.optBoolean("ok")) continue
-            for (out in listOf(true, false)) { val k = if (out) "out" else "in"; note(p, o.optString("route"), out, o.optDouble("low_$k", 0.0).takeIf { it > 0 } ?: o.optDouble(k, 0.0)) }
+            for (out in listOf(true, false)) { val k = if (out) "out" else "in"; note(p, o.optString("route"), out, o.optDouble("low_$k", 0.0).takeIf { it > 0 } ?: o.optDouble(k, 0.0), freq = o.optInt("freq")) }
         }
         prefs().edit().putBoolean("tested_${p.id}", true).apply()
     }

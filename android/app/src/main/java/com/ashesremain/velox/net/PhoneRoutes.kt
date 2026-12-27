@@ -192,18 +192,22 @@ object PhoneSwitch {
     /** Every finished transfer is also a measurement of the route it used. */
     fun record(p: Peer, route: String, bytes: Long, ms: Long, out: Boolean, slowDisk: Boolean, ev: TransferEvent) {
         // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
-        val all = if (ms > 0) bytes * 8.0 / ms / 1000.0 else 0.0; val full = Pace.steady(ev); val r0 = route.ifEmpty { "router" }
-        if (ms > 0 && !slowDisk) {
+        // On more than one route (v0.2.5.3): only the part since the last change belongs to this one.
+        val s = Pace.steady(ev); val full = s.mbps; val r0 = route.ifEmpty { "router" }
+        val all = if (ms > 0 && ev.turns == 0) bytes * 8.0 / ms / 1000.0 else 0.0
+        if (ms > 0 && !slowDisk && maxOf(all, full) > 0) {
             // Too short to have a full speed: it only counts when it did better than what's known.
-            if (full > 0 || all > Auto.know(p, r0, out)) Auto.note(p, r0, out, maxOf(all, full), bytes)
-            if (full > 0 && ms < 85_000 && bytes >= (200L shl 20)) Auto.noteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6))
+            if (s.secs >= 10) Auto.note(p, r0, out, maxOf(all, full), Auto.Say.ALL, Hop.linkFreq(p))
+            else if (bytes >= (200L shl 20) && (full > 0 || all > Auto.know(p, r0, out))) Auto.note(p, r0, out, maxOf(all, full), Auto.Say.HALF, Hop.linkFreq(p))
+            // A link's start: only one that was made for this file, came up at the first try and carried it to the end.
+            if (full > 0 && ev.startFor == r0 && ev.turns <= 1 && ms < 85_000 && bytes >= (200L shl 20)) Auto.noteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6))
         }
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         p.events.value.lastOrNull { it is TransferEvent && it.finished }?.let { it as TransferEvent }?.let { ev ->
             if (ev.diskSlow()) { Dbg.log("route", "${Proto.routeLabel(route)} with ${p.name}: the storage was the slow part (${ev.diskShare()} % / ${ev.otherDisk} %), so nothing is learned about the route"); return }
         }
-        val mbps = maxOf(all, full)
+        val mbps = maxOf(all, full); if (mbps <= 0) return
         if (route == "direct" || route == "hotspot") {
             // v0.2.0: the transfer refines the host's record too (this phone's direction only).
             val host = if (p.linkHow.startsWith("us")) "us" else if (p.linkHow.startsWith("them")) "them" else ""
@@ -329,14 +333,15 @@ object PhoneSwitch {
                 if (only == "us") throw IllegalStateException("the devices weren't connected yet")
                 return activateOverBt(p)
             }
-            val plans = if (only != null) listOf(only) else Hosts.order(p, "direct")
+            // For a file that's running, a way that's known to need a tap isn't tried at all (v0.2.5.3): it can't work, and costs time.
+            val plans = if (only != null) listOf(only) else Hosts.order(p, "direct").let { l -> if (Routes.quietJoin.get() != true) l else l.filter { !Hosts.tapped(p, it) }.ifEmpty { l.take(1) } }
             var why = ""
             fun attempt(plan: String, share: Long): Boolean = try {
                 Budget.step(share) { if (plan == "them") directThem(p) else directUs(p) }
             } catch (e: Exception) {
                 why = e.message ?: e.toString(); Dbg.log("route", "direct, ${Hosts.name(p, plan)} hosting, failed: $why")
                 // Skipped or stopped by you: not a failure of the route (v0.2.2).
-                if (why.contains("your tap") || why.contains("off the router")) Hosts.needsTap(p, "direct", plan)
+                if (why.contains("your tap")) Hosts.needsTap(p, "direct", plan) else if (why.contains("off the router")) Hosts.notByItself(p, "direct", plan)
                 else if (!Outcome.byUser(why) && !Budget.stopped && !Bad.unfair(p, why)) { if (why.contains("couldn't host")) justFailed["direct:$plan"] = now(); Hosts.failed(p, "direct", plan); noAddress(p, e) }
                 false
             }
@@ -406,14 +411,16 @@ object PhoneSwitch {
             groupWifi = p to jn
             return Triple(host, jn.myIp, jn)
         }
+        var notSeen = Routes.connectBroken()
         Routes.onGroupAsWifi(ssid)?.let { Dbg.log("p2p", "already on $ssid as ordinary Wi-Fi: using that link (no second join)"); return asWifi(it) }
         if (Build.VERSION.SDK_INT >= 29 && (!Routes.connectBroken() || handTest())) try {
             val gip = Routes.joinP2p(ssid, pass, freq)
             return Triple(gip, Routes.ipNear(gip), null)
         } catch (e: Exception) {
             if (Budget.stopped || Outcome.byUser(e.message ?: "")) throw e
-            if (SpeedState.running.value) SpeedState.line("Wi-Fi Direct connect didn't work (${e.message}): joining the group as Wi-Fi…")
-            else p.add(InfoEvent("Wi-Fi Direct connect didn't work (${e.message}); joining the group as Wi-Fi…"))
+            Dbg.log("p2p", "Wi-Fi Direct connect didn't get in (${e.message})")
+            if (SpeedState.running.value) SpeedState.line("Joining the group as ordinary Wi-Fi…")
+            notSeen = !Routes.sawGroup
         } else Dbg.log("p2p", "this phone's Wi-Fi Direct connect fails: joining $ssid as Wi-Fi right away")
         // By itself, Velox never takes a phone off the router for this (v0.2.5): the file is running over it.
         if (Routes.quietJoin.get() == true && Home.onRouter()) throw IllegalStateException("that would take ${Core.myName} off the router")
@@ -426,7 +433,10 @@ object PhoneSwitch {
             reopen()?.takeIf { it.optString("t") == "p2p_ready" }?.let { s = it.getString("ssid"); pw = it.getString("pass") }
         }
         Routes.joinPeer = p.id
-        return asWifi(try { Routes.joinWifi(s, pw, pc = false) } finally { Routes.joinPeer = null })
+        if (notSeen) Routes.lastTry.set(freq)
+        return try { asWifi(Routes.joinWifi(s, pw, pc = false)) }
+            catch (e: Routes.InByDirect) { Triple(e.gip, Routes.ipNear(e.gip), null) }
+            finally { Routes.joinPeer = null; Routes.lastTry.set(null) }
     }
 
     /** They host, we join with Wi-Fi Direct connect (or as Wi-Fi). */
@@ -708,13 +718,20 @@ object PhoneSwitch {
         Core.publish()
     }
 
+    /** A real call to [p] over the router, whatever link is open. */
+    private fun throughRouter(p: Peer): Boolean {
+        val ip = p.addrs["router"] ?: return false
+        val f = Home.addresses().firstOrNull { Proto.net(it) == Proto.net(ip) }?.let { Routes.factoryOf(it) } ?: return false
+        return Speed.probe(ip, f) == null
+    }
+
     private fun watch(p: Peer) {
         if (watching) return
         watching = true
         thread(isDaemon = true, name = "route-watch") {
             try {
                 var n = 0; var misses = 0
-                var bytes = -1L; var movedAt = now(); var homeN = 0
+                var bytes = -1L; var movedAt = now(); var homeN = 0; var saidDeaf = false
                 while (p.activeRoute != null) {
                     Thread.sleep(1000)
                     val files = Mover.liveWith(p)
@@ -724,7 +741,10 @@ object PhoneSwitch {
                     if (SpeedState.running.value || (Core.activeBulk.get() > 0 || p.queue.isNotEmpty()) && now() - movedAt < 30_000) { busy(); KeepAlive.touch(p); misses = 0; continue }
                     // Made only because there was no router (v0.2.4): both are back on one, so it isn't needed any more.
                     if (p.noRouter && files.isEmpty() && p.manualRoute == null && p.linkHow != "external" && p.addrs["router"]?.let { r -> now() - (p.seen["router"] ?: 0L) < 10_000 && Home.addresses().any { Proto.net(it) == Proto.net(r) } } == true) {
-                        if (++homeN >= 3) { Dbg.log("home", "both are on the router again: the ${Proto.routeLabel(p.activeRoute ?: "direct")} link made without it closes"); deactivate(p); break }
+                        // Hearing each other isn't reaching each other (v0.2.5.3; 27 Dec: the only link that worked was closed 3 s after it
+                        // came up, because the router passed broadcasts and nothing else). A call has to get through first.
+                        if (++homeN >= 3 && !throughRouter(p)) { homeN = -30; if (!saidDeaf) { saidDeaf = true; Dbg.log("home", "${p.name} is heard over the router, but a call doesn't get through: the ${Proto.routeLabel(p.activeRoute ?: "direct")} link stays") } }
+                        if (homeN >= 3) { Dbg.log("home", "both are on the router again: the ${Proto.routeLabel(p.activeRoute ?: "direct")} link made without it closes"); deactivate(p); break }
                     } else homeN = 0
                     // Closed 5 min after the last file or message (v0.2.3: one rule for every link).
                     if (KeepAlive.check(p) { deactivate(p, say = false) }) break
