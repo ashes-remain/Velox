@@ -565,3 +565,19 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - A chosen folder is remembered with its volume, not only its path. Before each batch: same volume, still writable. If not: ask, never silently the internal storage.
 - The date is read back after writing; a place that takes the date and drops it gets the same warning.
 - To test after the build: two senders to one receiver, receiver nearly full in the middle, card pulled out, permission taken away, a file over 4 GB on FAT32, the same name already in the new folder, an older Velox on one side.
+
+**Searching for a group: two review points sent by Eyad (27 Dec, 23:48), checked against the logs and the code. For 0.2.5.4, not a "build".**
+
+1. **`Routes.seek` stops at 7 s instead of 12 s, with one condition.**
+   - Right: three searches on the Red Magic ran the full 12 s (15:21:40, 15:45:59, 15:51:29) and it was in the group 0.6, 0.9 and 0.6 s after asking. All six searches of `seek` that found something took 2.7 to 6.4 s. It saves about 5 s each time.
+   - The condition: `joinP2pNow` asks a second time only when `seen != false`. After a search that found nothing, one failed join ends in "Android doesn't see the group", and then a tap. The S9 Ultra's group in the 09:59 log was seen about 9.9 s after the first look. With a plain 7 s cap that one gets a single try without having been seen.
+   - So: 7 s, `askJoin`, and Velox goes on looking while it waits (up to 12 s in all). Not in after 5 s: once more as soon as it's seen, or at 12 s. A slow phone loses nothing, a quick one gains 5 s.
+   - Not before the first search is back: twice (14:48:37, 15:41:56) the Red Magic asked without searching at all and didn't get in within 5.2 s. Asking after a search that finds nothing seems to work, asking without one doesn't. So the search may matter more than the list; the reason isn't known.
+   - The other search (`joinNow`, as ordinary Wi-Fi) isn't touched: it saw a group after 10.1 s (15:23:46).
+2. **One counter for all Wi-Fi searches of the app.**
+   - Right: `seek` (up to 2), `joinNow` (0, 5, 15, 30 s: up to 4) and `Home` (1, 8, 20 s: up to 3) each count alone, 9 together; Android allows an app on screen four in two minutes. All four refusals are in the logs (P30 Pro 15:23:21, 15:23:34, 15:51:26 going home; Red Magic 15:44:22 joining).
+   - `Scans.ask(why)`: the only place that calls `startScan`. It keeps the times of the last two minutes, holds one back for going home, and a refusal by Android counts more than its own sum (another start of Velox may have used some). A result younger than 5 s is shared instead of asking again. In the background Android allows far fewer: only coming home asks there.
+   - When none is left: no waiting for a search that won't come; go on with the list as it is and with the join itself.
+   - Every search gets one log line with who asked, how many are left, and "refused" when it is. `seek`'s first refusal is only said at the end when nothing was found, its second one never: both are said at once.
+   - What to expect: in the three refusals on the way home an earlier search had gone through, so this alone won't bring the P30 Pro home without a tap.
+3. Test: the counter with a clock of its own (unit test); `seek` on the two virtual phones with a group that shows up at 3, 9 and never; on real phones the S9 Ultra as host for the Red Magic, the pair the longer search was made for.
