@@ -530,3 +530,11 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 2. **Late arrivals.** Every attempt has a number. An answer for an older number (hotspot, group, join, also the PC's) is closed the moment it arrives, whatever the route.
 3. **One starting line for two devices.** The attempt's number goes along in the handshake: both say "clean for attempt N" before either creates or joins anything for N. An older Velox, or no answer in 3 s: this side goes on alone, and the log says so.
 4. **A leftover that can't be closed:** the file goes anyway (the file has to get there), over the router or whatever works, and the log says it loudly: what is open, whose, how often it was tried. In a test the route is marked as "not measured cleanly" instead of getting a number.
+
+**A leftover that won't close (Eyad's question, 27 Dec, 21:18): the steps, in this order**
+1. Velox tries twice, the second time another way (group: `removeGroup`, then `cancelConnect` and a new channel to Android's Wi-Fi Direct; hotspot: close the reservation, then cancel the request). 10 s in all, never an endless loop.
+2. The file doesn't wait for that. It goes over the router when that works; else over the leftover itself, if it really connects the two and answers a call. Only when nothing connects them it waits, says so, and goes on by itself as soon as something does.
+3. The user is asked once, on the device it's about, in plain words with one button to the right page (opened fresh): "P30 Pro's hotspot is still on and Velox can't switch it off. Switch it off here." For a Wi-Fi Direct group: "Turn Wi-Fi off and on once." Always with a way out ("Not now"). The other device says "Look at P30 Pro". Velox watches, and the message goes away by itself when the leftover is gone.
+4. Until it's gone, only the routes it blocks are out: no hotspot or Wi-Fi Direct on that device. They come back by themselves. A route picked by hand: Velox says why it can't, and offers the others.
+5. In a test: the blocked routes say "not measured: P30 Pro's hotspot is still on". No number, and Auto learns nothing from it.
+6. The log says it loudly: what, since when, whose, what was tried, what Android answered.
