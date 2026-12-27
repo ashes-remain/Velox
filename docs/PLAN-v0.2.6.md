@@ -203,15 +203,16 @@ Nothing of this is built. If a 0.2.5.3 is needed for something else, all three c
 Built into 0.2.5.2, by Claude. `Pace.steady` looks at the last 90 seconds of the file, whatever route they ran on, and `record` writes the result down for the last route only. The samples are never cleared or marked. Phone (`Mover.kt`, `PhoneRoutes.record`) and PC (`Mover.cs`, `Routes.Record`) alike.
 - **Ends on the router after Wi-Fi Direct** (put back, link broke, picked by hand). Calculated with the real formula: 20 s at 62 MB/s, then 40 s at 14.6 gives the router **62**. The slow part is even thrown out, because it's under half the best.
 - **What follows:** the next big file believes the router is as fast as Wi-Fi Direct and doesn't set it up at once. It still looks after 5 s, reads the real speed and moves then, so a wrong number costs seconds there, not the whole file. The value counts for an hour, as "a fast router" for 7 days. A new speed test replaces it.
-- **Also, and more often:** `noteStart` takes the whole file's time. A file that starts on the router and moves to Wi-Fi Direct (every normal Auto file between phones) books its seconds on the router as "slow start" of Wi-Fi Direct: 15 s of router in a 2 GB file count as about 12 s too many. That goes into "A 1 GB file: about …", which then looks too long, and into Auto's sum as the set-up time, so a move to Wi-Fi Direct looks less worth it than it is.
+- **Not a bug after all (the older chat, 27 Dec 06:07; Claude had it wrong):** `noteStart` counts the router seconds while Wi-Fi Direct is being set up. They belong in there: `gigabyte` and `saves` are bytes / full speed + start, and on Auto you really wait for them. Real file, 27 Dec 03:28:54: 1.27 GB, on Wi-Fi Direct after 6.8 s, 62.3 MB/s at the end, so a start of 8.0 s; 1270 / 62.3 + 8.0 = 28.4 s, and it took 28.4 s.
+- **What does spoil the start time:** a file sent while Wi-Fi Direct is already open has no start, and is still written down, as 2 s. Same night, 03:32:34: 368.8 MB in 5.9 s at 62.8 MB/s. One such file turns 8 s into 5, a second one into 3.5, and the card then promises less time than the next first file takes.
 
 **Fix:**
 1. Every sample carries its route. `steady` uses only the ones since the last change of route, and says 0 when there are fewer than 5.
 2. `record` uses bytes and time since that change too, for the average as well as the steady speed.
 3. At a change, the route that's left gets its own steady part (this is F1, point 3).
-4. `noteStart` only for a file that ran on one route from start to end.
+4. `noteStart` only for a file whose link was set up for it, and got up normally. Left out: the link was already open, the route was changed by hand, the link broke, or it needed more than one try. It keeps using the whole file's bytes and time, not those since the change (point 2 is only for the speed).
 
-**Check:** unit tests: Direct then router gives 14.6 for the router and 62 for Wi-Fi Direct; router then Direct leaves the start time alone. Then one file moved back to the router by hand on real phones.
+**Check:** unit tests: Direct then router gives 14.6 for the router and 62 for Wi-Fi Direct; router then Direct (the 03:28 file) gives a start of 8.0 s; a file on an open link leaves the start alone. Then one file moved back to the router by hand on real phones.
 
 ## F2. "Leave …?" closes by itself when the link is gone
 The question is only about closing the link. When `Visit.asks(p)` isn't true any more (link gone, or a file started meanwhile), the box closes and you go where you were going, as if there had been no question. Phone: watched in `Ui.kt` beside `leaving`. PC: `VAsk.Show` waits for a click, so it gets a "still needed?" check twice a second.
