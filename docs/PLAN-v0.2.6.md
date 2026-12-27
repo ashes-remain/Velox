@@ -367,4 +367,5 @@ Red Magic, home screen: after Bluetooth was switched on, the beacon's line showe
 3. Two states, one line: "on" only when both work, and a success clears an old failure. On the screen plain words, no codes: "Bluetooth: starting…", "Bluetooth: trying again…". The code goes into the log.
 4. **Home screen open:** the strongest scan mode (`SCAN_MODE_LOW_LATENCY`, looks without breaks; today `BALANCED`, about a quarter of the time). Not during a file or a test (Bluetooth and Wi-Fi share the antenna), and back to today's mode when the screen goes off, a chat is open or after 2 minutes.
 5. PC: the same for switching on (`Radio.StateChanged` instead of every 10 s) and for the line's text.
+**Check (Eyad's dot test, 27 Dec 08:46):** Bluetooth off and on, Wi-Fi off, send a dot. It arrives, the line says "on", and nobody vanishes from the list.
 **Check:** home screen, Bluetooth off and on five times: "on" and a nearby phone found within about 3 s each time, no chat needed; the battery line of an hour with the home screen closed as before.
