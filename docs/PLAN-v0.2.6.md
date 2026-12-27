@@ -581,3 +581,9 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
    - Every search gets one log line with who asked, how many are left, and "refused" when it is. `seek`'s first refusal is only said at the end when nothing was found, its second one never: both are said at once.
    - What to expect: in the three refusals on the way home an earlier search had gone through, so this alone won't bring the P30 Pro home without a tap.
 3. Test: the counter with a clock of its own (unit test); `seek` on the two virtual phones with a group that shows up at 3, 9 and never; on real phones the S9 Ultra as host for the Red Magic, the pair the longer search was made for.
+
+**A speed test from a third device cuts a running file's link (found by the old Claude chat, 27 Dec; confirmed in the code, for 0.2.5.4)**
+- S9 Ultra starts a test with the Red Magic while the P30 Pro sends it a file over Wi-Fi Direct. The test's first step sends `clean_slate`; the Red Magic answers with `PhoneSwitch.cleanSlate`, which closes the fast links with *every* phone. Nobody asks whether a file is running (`activeBulk`).
+- Rule: **a running file is never a leftover.** The clean start (above) leaves alone what a file uses, on this device and on the other.
+- A device with a file on its way answers a test, or a set-up for somebody else, with "busy": the asking one shows "Red Magic is receiving a file from P30 Pro. The test can start when it's done." with "Start then" and "Cancel". The test's number would be worthless anyway while a file is running.
+- Test on the virtual phones: `clean_slate` and `p2p_create` from a third side while a file runs. The file has to stay on its link without a stop.
