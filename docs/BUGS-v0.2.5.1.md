@@ -1,5 +1,5 @@
 # Found in v0.2.5.1 (night of 26-27 Dec, first real devices)
-Four logs from Eyad (00:41, 00:43, 00:44, 00:58): Red Magic, Galaxy A15, Dell AIO. Read by Milo first, then by Claude, checked in the code. **Nothing is built.**
+Four logs from Eyad (00:41, 00:43, 00:44, 00:58): Red Magic, Galaxy A15, Dell AIO. Read by Milo first, then by Claude, checked in the code. Built in 0.2.5.2.
 
 **Works:** forgetting (Red Magic with the Dell, A15 with the Red Magic: known on both sides at once, the question comes, the test runs). The tie between the two phones names a route. Every phone-to-phone route 38-43 MB/s.
 
@@ -120,7 +120,7 @@ The Red Magic failed again to join the P30 Pro's group by itself (list 319 s old
 ## 16. Google Files doesn't find a saved log
 Received files are reported to Android (`MediaScannerConnection`, `Transfer.kt` 1030), logs never (`Logs.save`). So the file is there, but unknown until a restart. **Fix:** the same call after a log is written, and for the downloaded update.
 
-# The quick fix, 0.2.5.2 (proposal by Claude and Milo, waits for Eyad's "build")
+# The quick fix, 0.2.5.2: BUILT ("go ahead and build", Eyad, 27 Dec 03:54; all 17 points)
 1. **Resume goes on within seconds,** on whatever connects the two, router first. Bluetooth (and Wi-Fi) is asked for, but nothing waits for the answer: the file goes on the moment any connection stands. Bluetooth coming on late never interrupts or re-routes a file that's moving (Milo). Checked on two virtual phones with Bluetooth off: pause, change the route, resume, again and again; the PC's code is looked at for the same wait. A file paused by hand stays paused, and no route change waits for it or blames the route.
 2. **Pause, resume and "Reconnecting" stand in the log,** with who pressed it and on which device.
 3. **No self-check during a route change** or away from the router; for a PC only a 192.168.137.x address counts (section 1).
@@ -146,10 +146,23 @@ Received files are reported to Android (`MediaScannerConnection`, `Transfer.kt` 
 9. **A test closes each link before the next step, and its winner is what Auto really uses** (sections 9 and 10).
 10. **Search first, then join** a phone's Wi-Fi Direct group; 5 s instead of 14 (section 11). **Decided (Eyad, 27 Dec 03:21).**
 11. **No second join in the hotspot step** of a test between two phones (section 12). **Decided (Eyad, 27 Dec 03:21).**
-12. **Honest numbers in the test** (section 13). *12 to 15: reported by Eyad (27 Dec 03:36), the way of fixing waits for his OK.*
+12. **Honest numbers in the test** (section 13). **12 to 15 decided with "build" (Eyad, 27 Dec 03:54).**
 13. **Never the hotspot where Wi-Fi Direct does about the same** (section 14).
 14. **The chat line has its route's colour** (section 15).
 15. **Logs show up in Google Files at once** (section 16). **Decided (Eyad, 27 Dec 03:51).**
 16. **The new app icon** (A, Android and Windows; PLAN-v0.2.6 section 5) comes forward into this build. **Decided (Eyad, 27 Dec 03:51).** The rest of the new look stays in 0.2.6.
-17. **The device that's busy with this one stands first and glows** (Eyad, 27 Dec 03:53, for this build). While the other device runs a speed test, its row on the home screen goes to the top, its outline glows strongly and it says "Speed test running". Today the list is sorted by reachable, then by name (`Core.kt` 597). Back to its place a few seconds after the end. Phone and PC. *Proposed by Claude, waits for his OK:* the same for a running file, in the colour of its route; two busy at once: both on top, the newest first; the list never jumps while a finger is on it.
+17. **The device that's busy with this one stands first and glows** (Eyad, 27 Dec 03:53, for this build). While the other device runs a speed test, its row on the home screen goes to the top, its outline glows strongly and it says "Speed test running". Today the list is sorted by reachable, then by name (`Core.kt` 597). Back to its place a few seconds after the end. Phone and PC. **Decided with "build":** the same for a running file, in the colour of its route; two busy at once: both on top, the newest first; the list never jumps while a finger is on it.
 Everything else here goes into 0.2.6.
+
+## How it was built (for whoever reads the code)
+- **1, 2:** `Sender.reachIt` asks and goes on; Bluetooth only after 6 s without a connection (1.5 s without a router), never on the way home. `TransferEvent.byHand` = paused by somebody: `Mover.arrived` and `Sender.move` don't wait for it. "paused / resumed by hand on …" and "goes on over … · 0.3 s after Resume" in the log.
+- **3:** `Prep.quietRecheck` waits for 30 calm seconds on the phone's own router. The saved channels of older checks (`cd_…`) are thrown away with the update.
+- **4:** from a fast link to Wi-Fi Direct: back onto the router first. To a hotspot between two phones the file still stops for the join: one of them leaves the router. A PC's hotspot: one try per file.
+- **8:** `Home.isHome()` (name or address range), `Home.elsewhere`. After 2 minutes on the other network that's home; the same when the way back began over 10 minutes ago.
+- **10:** `Routes.seek`, only on a phone that once never got in (`p2p_look`) or whose connect fails. Others join as before, so nobody gets slower.
+- **5, 9, 12, 13:** `Auto.verdict` tells the route Auto takes from the fastest one; `Hosts.auto` = the host without a tap; `Hosts.dir` no longer mixes hosts. `Pace.steady` is the full speed, `Auto.noteStart` the seconds before it (8 s for Wi-Fi Direct until real files say otherwise). A question that costs somebody the internet needs 30 s and a quarter of the time. A router within 15 % keeps a big file.
+- **6:** `Logs.nameOf` (both sides). **7:** `BtHint`. **16:** `tools/icon/make.py`. **17:** `busyWith` / `Peer.LookBusy`.
+- Rules that need no phone are tested in `android/app/src/test` (`gradle :app:testReleaseUnitTest`).
+- Also: the phone's mobile address is gone from the log's header, and "isn't passing anything" isn't said within 10 s of coming home (section 6).
+
+**Not provable here, only on Eyad's devices:** whether the Red Magic gets in when it searches first, real speeds, the wrong Wi-Fi with two saved networks, Bluetooth really being turned on.
