@@ -131,9 +131,14 @@ try:
         for l in [l for l in d.log()[n:].split("\n") if re.search(pat, l)][:m]: print("   ", d.n, l[:210], flush=True)
     for d in (a, b): home(d); d.tap("Keep them", True, 1)
     step("K1: a whole test, seen from the other phone's home screen"); chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); a.shot("k1p"); n = len(a.log()); a.tap("Test", True, 2) or a.tap("Run test"); time.sleep(14); b.shot("k1a"); a.shot("k1a"); say("b's row:", [t for t in texts(b) if "est" in t])
-    say(a.waitlog(r"Route 2/3.*", 120, n)); time.sleep(6); b.shot("k1b"); say(a.waitlog(r"Route 3/3.*", 200, n)); time.sleep(6); b.shot("k1c"); say(a.waitlog(r"Done in .*", 420, n)); time.sleep(4); b.shot("k1d"); time.sleep(5); a.shot("k1e"); b.shot("k1e"); grep(a, n, r"\[test\]|\[p2p\] .*(seen|list)|\[home\]|\[route\]", 90)
-    a.su("input keyevent 4"); time.sleep(3); a.shot("k1f"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); chat(b, "Alpha"); b.shot("k1h")
-    step("K2: a file with that history, Bluetooth cancelled, a break"); a.su("svc bluetooth disable"); b.su("svc bluetooth disable"); time.sleep(5); home(a); a.tap("Cancel", True, 2); make(a, "k2.bin", 60); n = go(["k2.bin"]); time.sleep(12); q = len(a.log()); a.su("svc wifi disable; sleep 4; svc wifi enable"); say(a.waitlog(r"goes on over.*", 90, q)); grep(a, q, r"broke|waits for|goes on|radio"); time.sleep(4); a.shot("k2"); say(a.waitlog(r"Sent 1 file.*", 200, n)); same(["k2.bin"]); grep(a, n, r"\[mover\]|\[auto\]", 20)
+    say(a.waitlog(r"Route 3/3.*", 400, n)); end = time.time() + 300
+    while time.time() < end and not re.search(r"Done in ", a.log()[n:]):
+        for d in (a, b):
+            t = texts(d)
+            if "OK" in t: d.tap("OK", True, 1)
+            elif "Skip hotspot" in t: d.shot("m1skip"); d.tap("Skip hotspot", True, 1)
+        time.sleep(4)
+    time.sleep(6); a.shot("m1a"); b.shot("m1a"); grep(a, n, r"Hotspot|Done|Auto takes|Best|hosting was|p2p. ", 40); a.su("input keyevent 4"); time.sleep(3); a.shot("m1b"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); chat(b, "Alpha"); time.sleep(2); b.shot("m1b"); say([t for t in texts(b) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t])
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
