@@ -289,3 +289,19 @@ After a while of rest, the Red Magic answers "internal error" twice to a group o
 - **The 14 s:** about 12 are the start on the router (73 MB there take under 2 s on the hotspot), the other 2-3 are 0.6 MB/s of ordinary difference. **Nothing left for leftovers.** The first readings are alike too: 32.5 / 39.2 / 38.5 and 31.7 / 35.2 / 44.8.
 - **From the first tap it's nearly even:** picked by hand, the link took 10.6 s before the file could start, 171 s in all; Auto took 176, and 4 of those were the question waiting for its answer.
 - While the Dell's hotspot comes up, its router link crawls (6 MB/s): known, one radio.
+
+## F9. The long log on the PC scrolls with a finger (user, 27 Dec 07:53)
+"It's unlike the normal chat … it's scrollable by one hand." On a touch screen the log needs the mouse. **Why:** the chat is a list, and Windows lets lists be dragged by finger. The speed test's panel, log included (`PanelScroll`), is a bare `ScrollViewer`, and those have it off.
+- `PanningMode="VerticalOnly"` on `PanelScroll`, and the same on the three others that miss it: the list in `MainWindow.xaml.cs` 665, the Settings window (1582), and the "Send to" window.
+- Pulling past the end must not shake the whole window (`ManipulationBoundaryFeedback` handled). A tap on a button or on "Show the full log" stays a tap; "↓ Latest" and following along work as with the mouse.
+**Check:** on the Dell's or the SuperX's screen: log, Settings, "Send to".
+
+## F10. The PC app never runs from Downloads (user, 27 Dec 07:53: "even the first run, it should never run from here at all")
+He couldn't delete the downloaded file: Velox was running from it. **Today:** at the start it copies itself to `%LocalAppData%\Velox\Velox.exe` and makes the shortcuts, but goes on running from where it was opened (`AutoStart.OnStart`). Replaces "runs from anywhere, as now" of 24 Dec.
+1. Opened anywhere else: first thing, before a window, the network or the "one Velox" lock. Copy to the fixed place (an older one that's running is asked to close first), start that one with the same words (`--tray`, …), and end. The download is free after a second or two.
+2. The fixed copy is newer or the same: that one is started, or brought to the front if it runs. Nothing is copied.
+3. Copying fails (disk full, not allowed): Velox runs from where it is, as today, and says so in the log. Never no Velox at all.
+4. The right-click entry, "Start with Windows" and the shortcuts all point to the fixed copy. An update from inside the app goes the same way.
+5. **Bug found on the way:** `FileVersion` reads three numbers of four ("0.2.5" for 0.2.5.2). So an older 0.2.5.1 opened later would replace a 0.2.5.2 copy, and every start copies again. Read all four.
+6. The run-throughs start the exe from another folder: they get a `--here` that skips this.
+**Check:** open the download, then delete it while Velox runs; first start on a clean PC; update over a running older one, in the tray too; an older exe opened later; whether Windows asks again about a file from the internet.
