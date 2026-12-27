@@ -127,14 +127,26 @@ try:
         say(d.n, "FORGOT", other, "" if gap is None else f"(row tapped {gap} s later)")
     ROW = {}
     for d, o in ((a, "Beta"), (b, "Alpha")): home(d); ROW[d.n] = d.find(o)[1]
-    step("F1: forgotten on a, at once back in; a test from a, stopped"); forget3(a, "Beta", 0.1); time.sleep(5); a.shot("g1")
-    if not a.find("Speed test", True): chat(a, "Beta")
-    chat(b, "Alpha"); a.tap("Speed test", True); ask_test(a, "Beta", "g1"); time.sleep(12); b.shot("g1stopped"); say("b after the stop:", [t for t in texts(b) if "measuring" in t or "Running" in t or "Stop" in t])
-    step("F2: a tie on the screen"); a.su(f"am force-stop {P}"); f = f"/data/data/{P}/shared_prefs/velox.xml"; x = a.su(f"cat {f}"); bid = re.search(r'name="tr_([0-9a-f-]{36})"', x)[1]; t = int(time.time() * 1000)
-    js = json.dumps({"direct": {"ok": True, "score": 533.0, "at": t, "everOk": True, "lastOk": 533.0}, "hotspot": {"ok": True, "score": 541.0, "at": t, "everOk": True, "lastOk": 541.0}}).replace('"', "&quot;")
-    x = re.sub(r'\s*<string name="rs_[^<]*</string>', "", x).replace("</map>", f'<string name="rs_{bid}">{js}</string></map>'); open("shots/p.xml", "w").write(x); uid = a.su(f"stat -c %u /data/data/{P}").strip(); a.sh("push", "shots/p.xml", f); a.su(f"chown {uid}:{uid} {f}; restorecon {f}; am start -n {P}/.MainActivity"); os.remove("shots/p.xml"); time.sleep(14)
-    chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); a.shot("g2"); say([t for t in texts(a) if "PICK" in t or "FASTEST" in t or "Auto takes" in t])
-    step("F3: a file after all that"); make(a, "g3.bin", 20); n = go(["g3.bin"]); b.tap("Accept", True, 3); say(a.waitlog(r"Sent 1 file.*", 60, n)); same(["g3.bin"])
+    def grep(d, n, pat, m=14):
+        for l in [l for l in d.log()[n:].split("\n") if re.search(pat, l)][:m]: print("   ", d.n, l[:210], flush=True)
+    step("H0: the icon"); a.su("input keyevent 3"); time.sleep(2); a.su("input swipe 540 1900 540 500 200"); time.sleep(3); a.shot("h0"); a.su(f"am start -n {P}/.MainActivity"); time.sleep(2)
+    step("H1: Bluetooth off"); a.su("svc bluetooth disable"); b.su("svc bluetooth disable"); time.sleep(8); home(a); a.shot("h1a"); time.sleep(3); a.shot("h1b"); say("hint:", [t for t in texts(a) if "luetooth" in t]); a.tap("Turn on", True); time.sleep(4); a.shot("h1c"); say("prompt:", texts(a)[:6]); a.su("input keyevent 4"); time.sleep(12); a.shot("h1d"); say("after 12 s:", [t for t in texts(a) if "luetooth" in t or t in ("Open settings", "Cancel")]); a.tap("Cancel", True); time.sleep(2); say("after Cancel:", [t for t in texts(a) if "luetooth" in t]); a.shot("h1e")
+    step("H2: pause, resume, Bluetooth off, again and again"); make(a, "h2.bin", 90); n = go(["h2.bin"]); nb = len(b.log()); time.sleep(6); home(b); b.shot("h2busy"); chat(a, "Beta"); a.shot("h2")
+    for k in range(3):
+        if not a.tap("Pause", True, 2): break
+        time.sleep(5); a.shot(f"h2p{k}"); q = len(a.log()); a.tap("Resume", True, 2); r = a.waitlog(r"s after Resume", 40, q); say("resume", k, "goes on:", bool(r)); time.sleep(5)
+    grep(a, n, r"by hand|goes on over|Bluetooth|waits for|radio|mover|auto"); grep(b, nb, r"by hand|goes on")
+    step("H3: Wi-Fi gone for 5 s in the middle, Bluetooth off"); q = len(a.log()); a.su("svc wifi disable; sleep 5; svc wifi enable"); say(a.waitlog(r"goes on over.*", 90, q)); grep(a, q, r"broke|waits for|goes on|radio|home|wifi")
+    step("H4: another route picked while it runs, then paused by hand"); a.shot("h4"); q = len(a.log())
+    a.tap("Auto", True, 1); time.sleep(1); a.tap("Wi-Fi Direct", True, 2); time.sleep(20); a.shot("h4b"); grep(a, q, r"picked|by hand|goes on|mover|carries|p2p. (joined|never)|route", 30)
+    if a.tap("Pause", True, 2): time.sleep(2); q = len(a.log()); a.tap("Resume", True, 2); say(a.waitlog(r"s after Resume", 40, q))
+    say(a.waitlog(r"Sent 1 file.*", 240, n)); same(["h2.bin"]); grep(a, n, r"\[mover\]|\[auto\]", 20)
+    step("H5: a whole test, seen from the other phone's home screen"); home(b); chat(a, "Beta"); a.tap("Speed test", True); n = len(a.log()); nb = len(b.log()); a.tap("Test", True, 2); time.sleep(14); b.shot("h5a"); say("b's row:", [t for t in texts(b) if "est" in t]); time.sleep(45); b.shot("h5b")
+    say(a.waitlog(r"Done in .*", 420, n)); time.sleep(5); a.shot("h5c"); b.shot("h5d"); grep(a, n, r"\[test\]|p2p. .*(seen|list)|home\]", 70)
+    a.su("input keyevent 4"); time.sleep(3); a.shot("h5e"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t])
+    step("H6: the logs' names, and does Android know the file"); chat(a, "Beta"); menu(a); a.shot("h6m"); a.tap("Both logs: last hour", True); time.sleep(8); print(a.su(f"ls -la {D}")); f = a.su(f"ls {D} | grep Velox.0").strip().split("\n")[0]; say(a.su(f"head -4 '{D}/{f}'")); time.sleep(3); say("Android knows:", a.su("content query --uri content://media/external/file --projection _display_name | grep -a Velox.0"))
+    step("H7: big file on Auto, with a history"); make(a, "h7.bin", 260); n = go(["h7.bin"]); time.sleep(25); a.shot("h7"); say(a.waitlog(r"Sent 1 file.*", 300, n)); same(["h7.bin"]); grep(a, n, r"\[mover\]|\[auto\]|visit", 20)
+    step("H8: off the chat while it runs"); chat(a, "Beta"); make(a, "h8.bin", 60); n = go(["h8.bin"]); time.sleep(5); a.su("input keyevent 4"); time.sleep(1); a.shot("h8"); say(a.waitlog(r"Sent 1 file.*", 120, n)); time.sleep(6); grep(a, n, r"visit|home"); a.shot("h8b")
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
