@@ -232,7 +232,7 @@ Not built. 913.6 MB in 51.8 s: 35 s on the router (170 MB), then 744 MB in 17 s 
 - **Meanwhile the router did 3.8 to 7.5 MB/s;** the same phones did 13.4 to 14.9 at 03:30 with nothing being set up. Most likely the setting up itself, not proven.
 
 **Fix:**
-1. Every phone: 5 s for the blind join, then search (5 s at most) and join once more, in the same try. Known to need it: search first, as today. (P30 Pro logs so far: nearly every join that worked took 3.5 s or less, one took 10.3 s.)
+1. Every phone: 5 s for the blind join, then search and join once more, in the same try. How long to search: F14. Known to need it: search first, as today. (P30 Pro logs so far: nearly every join that worked took 3.5 s or less, one took 10.3 s.)
 2. For a running file, skip a way that's known to need a tap or to leave the router, and don't write "needs a tap" for a refusal of Velox's own.
 3. After a failed join the next try comes at once when the file flows; the 10 s only from the second failure on.
 
@@ -369,3 +369,34 @@ Red Magic, home screen: after Bluetooth was switched on, the beacon's line showe
 5. PC: the same for switching on (`Radio.StateChanged` instead of every 10 s) and for the line's text.
 **Check (Eyad's dot test, 27 Dec 08:46):** Bluetooth off and on, Wi-Fi off, send a dot. It arrives, the line says "on", and nobody vanishes from the list.
 **Check:** home screen, Bluetooth off and on five times: "on" and a nearby phone found within about 3 s each time, no chat needed; the battery line of an hour with the home screen closed as before.
+
+## F14. The Red Magic gives up on the S9's group one moment too early (log 27 Dec 10:04 and two videos)
+Eyad: "It still gave me the same error of the Wi-Fi Direct." Only with the S9 as host; with the Red Magic as host it worked without a tap (0.6 s). **Claude's mistake in 0.2.5.2:**
+| Red Magic's clock | What |
+|---|---|
+| 09:59:34.2 | searches for the S9's group |
+| 09:59:39.3 | not in the list after 5 s: gives up. **Android was never asked to connect** (`joinP2pNow` throws when `seek` is false) |
+| 09:59:39.3 | goes over to joining as ordinary Wi-Fi, and searches again |
+| 09:59:44.2 | **sees the group, 4.9 s after that** |
+| 09:59:44.5 | asks for a tap |
+
+One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. When the group was in the list, a fresh one, the way that needs no tap was already given up. Earlier logs: with a fresh list the Red Magic gets in within 0.3-1.2 s.
+
+**Fix, every Android phone:**
+1. `seek` waits for two whole searches: a new one is asked for as soon as the first comes back without the group, 12 s at most. A file goes on over the router meanwhile.
+2. The ordinary Wi-Fi way sees the group (`seen after …`): first one quiet Wi-Fi Direct connect (3 s), and only then the window that asks for a tap.
+3. Android refuses the search: connect anyway, as today.
+4. The red line only when both failed.
+**Not proven** until the two are tested again. **Check:** S9 hosts, Red Magic joins, five times: no tap.
+
+## F15. The speed test now reads too low (same log; also 07:36)
+| Route | Test | Real file |
+|---|---|---|
+| Router, Red Magic to S9 | 79.5 | 101 and 96.1 |
+| Wi-Fi Direct, Red Magic hosts | 66.3 | 89.6 |
+| The Dell's hotspot, from the P30 Pro | 32.7 | 42 |
+
+0.2.5.2 took the numbers down because they were about 20 too high; now they're 20-30 % too low. The rounds are over while the speed still rises. F5's rule covers it: go on until two rounds in a row are close (1.1x here, 4 rounds at most). Also the time for 1 GB: the card said 14 s for the router, 2.40 GB took 23.6 s.
+**Check:** test, then a 2 GB file on the same route: within 10-15 % of each other, three pairs.
+**Auto was right anyway:** it stayed on the router, the fastest way here (the two talk directly over it). Nothing moved, so F6 couldn't show in this test.
+- Log only: "saves 1 s" is said for routes that are slower. Then: "would take longer".
