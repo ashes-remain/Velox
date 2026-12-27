@@ -1245,7 +1245,8 @@ public static class Race
         var rounds = new List<(double u, double d)> { (u0, d0) };
         for (int k = 1; k <= 4; k++)
         {
-            if (k > 1 && Budget.Left() < 10_000) break;
+            // A slow link would eat the other routes' time: a third and fourth round only on one that's worth it.
+            if (k > 1 && Budget.Left() < 10_000 || k > 2 && Math.Max(u0, d0) < 40) break;
             double u = Speed.Upload(ip, 3, n, 1000), d = Speed.Download(ip, 3, n, 1000);
             Progress(p, $"{Label(route)} · {(k == 1 ? "measured" : "once more")}: up {Fmt.MB(u)} / down {Fmt.MB(d)}");
             if (u <= 0 && d <= 0) break;
