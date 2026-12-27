@@ -520,3 +520,7 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - What the user picked is what every place calls it, on both devices: the file's line, the chat's steps, the test's card and panel, the notification, the log. Hotspot is Hotspot, Wi-Fi Direct is Wi-Fi Direct, Router is Router.
 - Gone from everything the user reads: "Wi-Fi Direct · joined as Wi-Fi" (`howText`), "Opening a Wi-Fi Direct group as a hotspot on this phone…", "Asking … to open a Wi-Fi Direct group as a hotspot…", "Wi-Fi Direct group as a hotspot" on the card. Instead: "Opening the hotspot on this phone…", "Asking P30 Pro to open its hotspot…", "Hotspot · RM11 hosts".
 - How the hotspot is made (a group, or Android's own) stands only in the full log, as a small addition after the right name: "Hotspot (made as a group)". The tag at the start of a log line follows the picked route too: no [Direct] on a hotspot's lines.
+
+**A drop in speed counts all through the file, on any route (Auto)**
+- Today only a link Auto moved to by itself is watched to the end (`Mover`, 15 s in a row clearly under the router). A file that starts on the router or on a link that's already open is looked at once, in its first 5 to 10 seconds, and never again.
+- So: the same watch for every file in Auto, whatever it started on. Clearly slower than it was (under 80 %) for 15 s in a row, no storage in the way, and enough of the file left: Auto weighs the other routes again. Once per route and file, so it never hops back and forth.
