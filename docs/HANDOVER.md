@@ -5,7 +5,7 @@ For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIE
 - **Out:** v0.2.5.1-beta (26 Dec), a quick fix for accepting and forgetting. Not tested on real devices yet.
 - **Next step:** Eyad tests in the night of 26 Dec (`docs/TESTS-v0.2.5.1.md`), sends logs, we analyse. Small bugs go into 0.2.6. **A file that gets lost or hangs gets its own quick fix.**
 - **Then 0.2.6:** the new look, closed and drawn. **Then 0.2.7:** send apps, send to several devices.
-- **Open:** P30 Pro to Red Magic only 31-32 MB/s over Wi-Fi Direct, 53-79 before. The Red Magic was at 15 % battery. Milo's fair comparison: the steady speed after the first 10 s, Auto against Router by hand.
+- **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.
 - **Owed in 0.2.6:** the chat line "Eyad RM11 left the chat: Wi-Fi Direct closed".
 

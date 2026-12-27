@@ -94,6 +94,32 @@ goold2's Auto reconnect was off on the Red Magic: this time it came home to its 
 ## 12. The hotspot step between two phones asks for taps it doesn't need (Milo)
 The Red Magic left the S9's group, joined the same one again by hand (10.5 s), and the number was then taken from before. Between two phones the hotspot *is* the other phone's Wi-Fi Direct group. **Fix:** a host whose group was already measured isn't joined again: the result is taken over at once. Only a host whose Wi-Fi Direct didn't work is tried as a hotspot. Saves about a minute and two taps in this test.
 
+# Fourth log of the night: P30 Pro and Red Magic (Test 32, 03:24-03:32)
+**Passed:** the slow P30 Pro to Red Magic (31-32 before): 62.3 steady and 62.8 for a whole file over Wi-Fi Direct. Leaving the chat: from the P30 Pro on Wi-Fi Direct (03:31:06), from the Red Magic on the hotspot (03:31:51, P30 Pro home after 1.6 s) and on Wi-Fi Direct (03:32:35). **Not tested yet:** leaving while a file runs (the 369 MB file was done 2 s before he left).
+The Red Magic failed again to join the P30 Pro's group by itself (list 319 s old, group not in it): fits section 11.
+
+## 13. The test promises more than a file gets (Eyad: "20 MB or even more off")
+| P30 Pro to Red Magic, Wi-Fi Direct | MB/s |
+|---|---|
+| Test, P30 Pro hosts (needs his tap): the headline, and what Auto expected | 69.0 |
+| Test, Red Magic hosts: what Auto really uses | 55.6 |
+| Real file, at full speed | 62.3 / 62.8 |
+| Real file from the first byte, 1.27 GB | 44.8 |
+- For the same host the test isn't too high. The headline belongs to a host no file uses (section 10).
+- The rest is the start: the file moved over at 03:29:01 and did 9 → 47 → 62 in about 20 s. A file that starts on a link that's already up has 62.8 at once. Why the start is that slow isn't known yet.
+- **Fix:** headline, winner and Auto's history only from the host Auto uses; one that needs a tap stands below, small, "with a tap". Under it what a file gets: "1 GB: about 25 s", setup and start included, corrected by real files.
+
+## 14. Auto offers the hotspot though Wi-Fi Direct costs nobody the internet
+- 03:29:53, Router picked by hand: "Hotspot expected 69.0, saves 19 s, asking". Not a tie and not the order: `Mover.look(mine = true)` takes the way with the highest number and **never looks at what it costs** (`listOfNotNull(w, c).maxByOrNull { it.mbps }`). `better()` does the same, and the PC has both (`Mover.cs` 256, 294).
+- Wi-Fi Direct lost on numbers because the first real file had just replaced its 69.0 with 44.8 (whole file, start included; `PhoneRoutes` 191), while the hotspot kept the 69.0 of a test with the P30 Pro hosting. By the sum the hotspot saved 19 s, Wi-Fi Direct 18 s.
+- **Fix:** a way that costs nobody the internet is offered first. One that does only if it saves at least 30 s *and* a quarter of the time more. Full speed is compared with full speed; setup and start are added as seconds. Phone and PC.
+
+## 15. The line in the chat is always violet
+`StepsLine` uses `DirectCol` for every live line. **Fix:** the colour of the route the line is about (`routeCol`), hotspot orange, router its own; none named: neutral.
+
+## 16. Google Files doesn't find a saved log
+Received files are reported to Android (`MediaScannerConnection`, `Transfer.kt` 1030), logs never (`Logs.save`). So the file is there, but unknown until a restart. **Fix:** the same call after a log is written, and for the downloaded update.
+
 # The quick fix, 0.2.5.2 (proposal by Claude and Milo, waits for Eyad's "build")
 1. **Resume goes on within seconds,** on whatever connects the two, router first. Bluetooth (and Wi-Fi) is asked for, but nothing waits for the answer: the file goes on the moment any connection stands. Bluetooth coming on late never interrupts or re-routes a file that's moving (Milo). Checked on two virtual phones with Bluetooth off: pause, change the route, resume, again and again; the PC's code is looked at for the same wait. A file paused by hand stays paused, and no route change waits for it or blames the route.
 2. **Pause, resume and "Reconnecting" stand in the log,** with who pressed it and on which device.
@@ -120,4 +146,8 @@ The Red Magic left the S9's group, joined the same one again by hand (10.5 s), a
 9. **A test closes each link before the next step, and its winner is what Auto really uses** (sections 9 and 10).
 10. **Search first, then join** a phone's Wi-Fi Direct group; 5 s instead of 14 (section 11). **Decided (Eyad, 27 Dec 03:21).**
 11. **No second join in the hotspot step** of a test between two phones (section 12). **Decided (Eyad, 27 Dec 03:21).**
+12. **Honest numbers in the test** (section 13). *12 to 15: reported by Eyad (27 Dec 03:36), the way of fixing waits for his OK.*
+13. **Never the hotspot where Wi-Fi Direct does about the same** (section 14).
+14. **The chat line has its route's colour** (section 15).
+15. **Logs show up in Google Files at once** (section 16).
 Everything else here goes into 0.2.6.
