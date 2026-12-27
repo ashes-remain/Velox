@@ -149,5 +149,6 @@ Received files are reported to Android (`MediaScannerConnection`, `Transfer.kt` 
 12. **Honest numbers in the test** (section 13). *12 to 15: reported by Eyad (27 Dec 03:36), the way of fixing waits for his OK.*
 13. **Never the hotspot where Wi-Fi Direct does about the same** (section 14).
 14. **The chat line has its route's colour** (section 15).
-15. **Logs show up in Google Files at once** (section 16).
+15. **Logs show up in Google Files at once** (section 16). **Decided (Eyad, 27 Dec 03:51).**
+16. **The new app icon** (A, Android and Windows; PLAN-v0.2.6 section 5) comes forward into this build. **Decided (Eyad, 27 Dec 03:51).** The rest of the new look stays in 0.2.6.
 Everything else here goes into 0.2.6.

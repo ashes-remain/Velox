@@ -63,6 +63,7 @@ This is what he meant with "drag" at 05:46; the reordering (section 3) stays too
 - **Proof before the release:** the PC run-through drags a finished file into an Explorer window and compares the two byte by byte.
 
 ## 5. App icon from the fire V (user, 26 Dec 21:53: "you can make the icon based on that photo as well")
+**Moved up: built in 0.2.5.2 (Eyad, 27 Dec 03:51).**
 - His two original pictures (made with Muse) are now in the repo: `docs/art/fire-v/`.
 - Drafts, 1024 px, the loose sparks taken out: `icon-A-picked` (whole emblem on pure black), `icon-draft-B` (closer, arrow tips cut in a round icon), `icon-draft-C` (as A, with a dark red glow behind it).
 - **PICKED (user, 26 Dec 21:56): A,** "since it matches the whole theme". Built in 0.2.6, the full way (next line), not before. B and C are history.
