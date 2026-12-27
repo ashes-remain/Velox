@@ -188,7 +188,7 @@ public static class Sender
     public static void Move(Peer p, TransferItem ev, string label, string route)
     {
         // It may be between two links right now (a join cost a device its router): then it goes on over the new one by itself.
-        for (long until = Proto.NowMs() + 30_000; !ev.Finished && Proto.NowMs() < until && ev.StartMs == 0 && ev.Route != route;) Thread.Sleep(200);
+        for (long until = Proto.NowMs() + 30_000; !ev.Finished && Proto.NowMs() < until && ev.StartMs == 0 && !ev.ByHand && ev.Route != route;) Thread.Sleep(200);
         if (ev.Finished || ev.Paused || ev.Route == route) return;
         UserPause(p, ev, true, moving: label);
         for (long end = Proto.NowMs() + 15_000; !IsParked(ev.Xfer) && !ev.Finished && Proto.NowMs() < end;) Thread.Sleep(100);
@@ -206,7 +206,15 @@ public static class Sender
             if (!on && Resume.HasOut(xfer)) Resume.ContinueNow(p, xfer);
             return;
         }
+        if (ev.Moving.Length == 0 && ev.Paused != on) Said(ev, on, "on " + p.Name);
         if (on) ev.SetPaused(true); else Unpark(ev);
+    }
+
+    /// <summary>Who pressed Pause or Resume, and where, stands in the log (v0.2.5.2): without it a pause looked like a fault.</summary>
+    public static void Said(TransferItem ev, bool on, string where)
+    {
+        if (!on) Interlocked.Exchange(ref ev.ResumedAt, Proto.NowMs());
+        Dbg.Log("xfer", $"{(on ? "paused" : "resumed")} by hand {where}: {ev.Title} at {Fmt.Size(ev.Shown)}");
     }
 
     /// <summary>A resume for a job that is still here (parked or running): use it instead of starting a second one.</summary>
@@ -224,6 +232,7 @@ public static class Sender
             if (!on && Resume.CanContinue(ev.Xfer)) Resume.ContinueNow(p, ev.Xfer);
             return;
         }
+        if (moving.Length == 0 && ev.Moving.Length == 0 && ev.Paused != on) Said(ev, on, "on this PC");
         ev.Moving = on ? moving : "";
         Node.Send(p, Proto.Obj(("t", "pause"), ("xfer", ev.Xfer), ("on", on), ("moving", ev.Moving)));
         if (ev.Mine) { if (on) ev.SetPaused(true); else Unpark(ev); }
@@ -385,7 +394,7 @@ public static class Sender
             var other = Visit.BusyWith(p); bool home = Lan.All().Any(a => Proto.RouteOf(a.Ip) == "router");
             if (going is { IsAlive: true }) { Tell(home ? "Connecting over Bluetooth…" : "Router gone · connecting over the hotspot…", "connecting over Bluetooth"); continue; }
             if (other != null && !home) Tell($"Waiting: {other.Name} still has a file on its way", $"{other.Name} has a file on its way over the fast link");
-            else if (!p.BtHeard) { Tell($"Waiting for {p.Name}", (home ? "it doesn't answer on the router" : "this PC is on no router") + ", and it isn't heard over Bluetooth"); Beacon.EnsureBtOn(); }
+            else if (!p.BtHeard) { Tell($"Waiting for {p.Name}", (home ? "it doesn't answer on the router" : "this PC is on no router") + ", and it isn't heard over Bluetooth"); if (Proto.NowMs() - t0 > 6_000 || !home) Node.Bg(Beacon.EnsureBtOn, "bt-on"); }
             else if (other == null && p.Plat == "android" && Proto.NowMs() >= next && (Proto.NowMs() - t0 > 3_000 || !home))
             {
                 overBt();
@@ -562,6 +571,8 @@ public static class Sender
         }
         ev.Status = "Sending";
         ev.Begin();
+        if (job.Tries > 1) Dbg.Log("xfer", $"{ev.Title} goes on over {Proto.RouteLabel(p.Route)} at {Fmt.Size(ev.Shown)}" + (ev.ResumedAt > 0 ? $" · {(Proto.NowMs() - ev.ResumedAt) / 1000.0:0.0} s after Resume" : ""));
+        Interlocked.Exchange(ref ev.ResumedAt, 0);
         // Named after the address the data really goes to (v0.2.4: "Sent · Router" once stood on a file that went over Wi-Fi Direct).
         ev.Route = p.RouteIp != null ? p.Route : Proto.RouteOf(p.Ip);
         // Velox went against the pick, because the file comes first: said once, quietly, on its card.
@@ -636,7 +647,7 @@ public static class Sender
             // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
             if (ev.Ok && Proto.L(r, "active") > 0) { ev.StartMs = ev.EndMs - Proto.L(r, "active"); ev.PausedMs = 0; ev.PauseStart = 0; }
             if (ev.Ok) { Interlocked.Exchange(ref ev.Confirmed, ev.Total); Resume.DeleteOut(xfer); }
-            if (ev.Ok) { RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, true, ev.DiskSlow); ev.Whole(Proto.L(r, "whole")); }
+            if (ev.Ok) { RouteSwitch.Record(p, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), ev.ActiveMs, true, ev.DiskSlow, ev); ev.Whole(Proto.L(r, "whole")); }
             ev.Finished = true;
             ev.Status = ev.Ok ? "Delivered" : "Failed: " + Proto.S(r, "error");
             if (ev.Ok) Files.Summary(ev, p.Name); else Dbg.Log("xfer", $"sending {ev.Title} to {p.Name} failed: {Proto.S(r, "error")}");
@@ -722,10 +733,11 @@ public static class Receiver
     /// <summary>A transfer that's running or paused (its half-files mustn't be cleaned up).</summary>
     public static bool Busy(string xfer) => Active.ContainsKey(xfer) || Parked.ContainsKey(xfer);
 
-    public static void SetPaused(string xfer, bool on)
+    public static void SetPaused(string xfer, bool on, string who = "the other device")
     {
         TransferItem? ev = Active.TryGetValue(xfer, out var inc) ? inc.Ev : Parked.TryGetValue(xfer, out var pk) ? pk.ev : null;
         if (ev == null) return;
+        if (ev.Moving.Length == 0 && ev.Paused != on && ev.StartMs > 0) Sender.Said(ev, on, "on " + who);
         ev.SetPaused(on);
         if (!on && Parked.ContainsKey(xfer)) ev.Status = "Continuing…";
     }
@@ -1129,7 +1141,7 @@ public static class Receiver
         ev.SetPaused(false);
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
         long active = ev.ActiveMs, span = ev.EndMs - ev.StartMs;
-        if (ok) { RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), active, false, ev.DiskSlow); ev.Whole(); }
+        if (ok) { RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), active, false, ev.DiskSlow, ev); ev.Whole(); }
         if (ok) Files.Summary(ev, inc.Peer.Name); else Dbg.Log("xfer", $"receiving {ev.Title} from {inc.Peer.Name} ended incomplete");
         History.Touch();
         RouteSwitch.Idle(inc.Peer);

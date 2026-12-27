@@ -71,11 +71,12 @@ public static class Beacon
     static async Task Tick()
     {
         var ad = await BluetoothAdapter.GetDefaultAsync();
-        if (ad == null) { Status = "Bluetooth beacon: no Bluetooth adapter"; return; }
+        if (ad == null) { Status = "Bluetooth beacon: no Bluetooth adapter"; BtHint.Seen(false, false); return; }
         if (!ad.IsLowEnergySupported) { Status = "Bluetooth beacon: this adapter has no Bluetooth LE"; return; }
         try
         {
             var radio = await ad.GetRadioAsync();
+            if (radio != null) BtHint.Seen(true, radio.State == Windows.Devices.Radios.RadioState.On);
             if (radio != null && radio.State != Windows.Devices.Radios.RadioState.On) { Status = "Bluetooth beacon: Bluetooth is off (turn it on to find phones on any network)"; _payloadKey = ""; return; }
         }
         catch { }

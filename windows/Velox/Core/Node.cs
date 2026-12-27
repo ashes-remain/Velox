@@ -315,6 +315,8 @@ public static class Node
     public static Peer PeerFor(string id) => PeerMap.GetOrAdd(id, i => new Peer(i));
     public static IEnumerable<Peer> AllPeers() => PeerMap.Values.ToList();
 
+    /// <summary>A mouse button is down on the list: nothing changes its place there meanwhile.</summary>
+    public static volatile bool HoldOrder;
     public static void Publish() => Ui.Run(() =>
     {
         // Bluetooth placeholders ("bt-<prefix>") disappear once the real device is known.
@@ -324,12 +326,14 @@ public static class Node
             // Never list this PC itself (an old identity of it, an old name, or its own Bluetooth signal).
             .Where(p => !IsMe(p))
             // v0.2.0: found over Bluetooth only counts as online (marked with the Bluetooth icon).
-            .OrderBy(p => p.Online || p.BtNearby ? 0 : 2).ThenBy(p => p.Name).ToList();
+            // The one that's busy with this PC first, the newest on top (v0.2.5.2).
+            .OrderBy(p => p.Online || p.BtNearby ? 0 : 2).ThenByDescending(p => p.BusySince).ThenBy(p => p.Name).ToList();
         foreach (var gone in Peers.Where(p => !sorted.Contains(p)).ToList()) Peers.Remove(gone);
         for (int i = 0; i < sorted.Count; i++)
         {
+            if (HoldOrder && Peers.Contains(sorted[i])) continue;      // never moves under a pressed mouse button
             int at = Peers.IndexOf(sorted[i]);
-            if (at < 0) Peers.Insert(i, sorted[i]);
+            if (at < 0) Peers.Insert(Math.Min(i, Peers.Count), sorted[i]);
             else if (at != i) Peers.Move(at, i);
         }
         foreach (var p in Peers) p.RaiseAll();
@@ -965,11 +969,13 @@ public static class Node
             case "race_stop": Race.Stop(p); break;
             case "pause":
             {
-                var px = Proto.S(j, "xfer"); var mv = Proto.B(j, "on") ? Proto.S(j, "moving") : "";
-                Ui.Run(() => { if (p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == px) is { } mt) { mt.Moving = mv; mt.RaiseAll(); } });
-            }
+                var px = Proto.S(j, "xfer"); bool pon = Proto.B(j, "on");
+                var mt = Ui.Get(() => p.Events.OfType<TransferItem>().FirstOrDefault(x => x.Xfer == px), null);
+                if (pon && mt != null) mt.Moving = Proto.S(j, "moving");
                 Sender.SetPaused(p, Proto.S(j, "xfer"), Proto.B(j, "on"));
-                Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"));
+                Receiver.SetPaused(Proto.S(j, "xfer"), Proto.B(j, "on"), p.Name);
+                if (mt != null) { if (!pon) mt.Moving = ""; Ui.Run(mt.RaiseAll); }
+            }
                 break;
             case "route_hold": RouteSwitch.Hold(p, Proto.L(j, "ms")); break;
             case "route_skip": RouteSwitch.OnSkip(p); break;

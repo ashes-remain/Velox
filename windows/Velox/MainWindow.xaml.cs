@@ -39,6 +39,8 @@ public partial class MainWindow : Window
         // Clean up after a crash or power cut: Velox's own leftover Wi-Fi profiles and temp files only.
         Task.Run(() => { try { Wlan.Sweep(); } catch (Exception ex) { Dbg.Log("wlan", "sweep: " + ex.Message); } Wlan.Guard(); });
         PeerList.ItemsSource = Node.Peers;
+        PeerList.PreviewMouseDown += (_, _) => Node.HoldOrder = true;
+        PreviewMouseUp += (_, _) => Node.HoldOrder = false; Deactivated += (_, _) => Node.HoldOrder = false;
         PreviewMouseDown += (_, e) => { if (_hBox is { } t && !t.IsMouseOver) { t.Select(0, 0); HideHandles(); } };
         EventList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.VerticalChange != 0) HideHandles(); }));
         ShowOld(); Race.LogSecondWifi();
@@ -97,6 +99,9 @@ public partial class MainWindow : Window
                 ConnectBtn.Visibility = _peer.CanBtConnect ? Visibility.Visible : Visibility.Collapsed;
             }
             BtText.Text = Beacon.Status;
+            ShowBt(n);
+            // Who's busy with this PC stands first and glows (v0.2.5.2).
+            if (n % 2 == 0) { bool moved = false; foreach (var p in Node.Peers.ToList()) moved |= p.LookBusy(); if (moved) Node.Publish(); }
             PortBanner.Visibility = Node.PortBusy ? Visibility.Visible : Visibility.Collapsed;
             if (n % 10 == 0)
             {
@@ -112,6 +117,35 @@ public partial class MainWindow : Window
         };
         timer.Start();
     }
+
+    // ---------------- Bluetooth is off (v0.2.5.2) ----------------
+    long _nobodyAt; bool _btAsked, _btShown;
+    void ShowBt(int n)
+    {
+        bool off = BtHint.Off;
+        if (off != _btShown)
+        {
+            _btShown = off; BtGlow.Visibility = off ? Visibility.Visible : Visibility.Collapsed; BtText.Visibility = off ? Visibility.Collapsed : Visibility.Visible;
+            // Breathes for a few seconds, then stands still. With animations off in Windows it never moves.
+            if (off && SystemParameters.ClientAreaAnimation) BtGlowBack.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, 0.45, TimeSpan.FromSeconds(1.1)) { AutoReverse = true, RepeatBehavior = new System.Windows.Media.Animation.RepeatBehavior(3), FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop });
+        }
+        if (n % 4 != 0) return;
+        bool want = BtHint.Wanted;
+        BtBar.Visibility = want ? Visibility.Visible : Visibility.Collapsed;
+        if (want) { BtTitle.Text = BtHint.Title; BtWhy.Text = BtHint.Text; BtYes.Content = BtHint.Yes; }
+        // Nobody found for about 10 s: asked once, only while you look at Velox.
+        if (Node.Peers.Any(p => p.Reachable)) { _nobodyAt = 0; return; }
+        if (_nobodyAt == 0) _nobodyAt = Proto.NowMs();
+        if (!want || _btAsked || !IsActive || Proto.NowMs() - _nobodyAt < 10_000) return;
+        _btAsked = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            var a = VAsk.Show(this, BtHint.Failed ? BtHint.Title : "No device found, and Bluetooth is off", BtHint.Text, BtHint.Yes, "Cancel");
+            if (a == true) BtHint.Go(); else if (a == false) BtHint.Cancel();
+        });
+    }
+    void OnBtYes(object sender, RoutedEventArgs e) => BtHint.Go();
+    void OnBtNo(object sender, RoutedEventArgs e) { BtHint.Cancel(); BtBar.Visibility = Visibility.Collapsed; }
 
     readonly List<SpeedLine> _older = new();
     void OnShowPrevLogs(object sender, RoutedEventArgs e)
@@ -279,13 +313,12 @@ public partial class MainWindow : Window
                 // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
                 double S(int i) => FastMetric.Score(ranked[i].Value.up, ranked[i].Value.down);
                 if (S(0) >= S(1) * Auto.Equal) winner = ranked[0].Key;
-                else
                 {
                     // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
                     var rs = new System.Text.Json.Nodes.JsonArray();
                     foreach (var x in ranked) rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("out", x.Value.up), ("in", x.Value.down)));
                     var v = Auto.Verdict(p, rs); pick = v.winner;
-                    same = v.line.Length > 0 ? v.line : $"About the same. Auto takes {Race.LabelFor(p, pick)}";
+                    if (pick != winner) same = v.line.Length > 0 ? v.line : $"About the same. Auto takes {Race.LabelFor(p, pick)}";
                 }
             }
         }

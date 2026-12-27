@@ -1488,10 +1488,10 @@ public static class Race
                 if (AskedHands.ContainsKey(p.Id) && Hotspot.AnyOn() && !Hotspot.OursOn)
                     p.Add(new InfoItem($"{p.Name} is still on {Node.MyName}'s hotspot, joined by hand. Put it back on your own Wi-Fi in its Wi-Fi settings."));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
-                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : win.same ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
+                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : win.line.Length > 0 ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
                 // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
                 // goes back to its router (and can't hop onto it later).
-                if (winner != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
+                if ((win.fastest.Length > 0 ? win.fastest : winner) != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
                 {
                     Node.Say("Closing this PC's hotspot (it didn't win): back to the router");
                     if (p.ActiveRoute == "hotspot") RouteSwitch.Deactivate(p);
@@ -2072,17 +2072,24 @@ public static class RouteSwitch
     }
 
     /// <summary>Forgets every speed result and learned setting with this phone (Clear chat's checkbox).</summary>
-    public static void Forget(Peer p) => Settings.RemoveWhere(k => k.Contains(p.Id) && new[] { "rs_", "rt_", "bs2_", "bs_", "tbl_", "auh_", "tested_", "autotest_" }.Any(k.StartsWith));
+    public static void Forget(Peer p) => Settings.RemoveWhere(k => k.Contains(p.Id) && new[] { "aus_", "rs_", "rt_", "bs2_", "bs_", "tbl_", "auh_", "tested_", "autotest_" }.Any(k.StartsWith));
 
     /// <summary>Every finished transfer is also a measurement of the route it used.</summary>
-    public static void Record(Peer p, string route, long bytes, long ms, bool outward, bool slowDisk)
+    public static void Record(Peer p, string route, long bytes, long ms, bool outward, bool slowDisk, TransferItem ev)
     {
-        if (ms > 0 && !slowDisk) Auto.Note(p, route.Length == 0 ? "router" : route, outward, bytes * 8.0 / ms / 1000.0, bytes);
+        // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
+        double all = ms > 0 ? bytes * 8.0 / ms / 1000.0 : 0, full = Pace.Steady(ev); var r0 = route.Length == 0 ? "router" : route;
+        if (ms > 0 && !slowDisk)
+        {
+            // Too short to have a full speed: it only counts when it did better than what's known.
+            if (full > 0 || all > Auto.Know(p, r0, outward)) Auto.Note(p, r0, outward, Math.Max(all, full), bytes);
+            if (full > 0 && ms < 85_000 && bytes >= (200L << 20)) Auto.NoteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6));
+        }
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (bytes < (1L << 30) || ms <= 0) return;
         var last = Ui.Get(() => p.Events.OfType<TransferItem>().LastOrDefault(e => e.Finished), null);
         if (last != null && last.DiskSlow) { Dbg.Log("route", $"{Race.Label(route)} with {p.Name}: the storage was the slow part ({last.DiskShare} % / {last.OtherDisk} %), so nothing is learned about the route"); return; }
-        double mbps = bytes * 8.0 / ms / 1000.0;
+        double mbps = Math.Max(all, full);
         if (route == "router" || route == "")
         {
             var old = Load(RouterKey(p));
@@ -2581,6 +2588,12 @@ public static class RouteSwitch
         {
             // A file on its way goes on: over the router while the link is made next to it, or stopped for a moment.
             void Make() => ok = SetUp(p, route, true, false, _ => { });
+            // From one fast link to one that leaves everybody on the router (v0.2.5.2): back onto the router first, so the file runs while the new one is made.
+            if (p.ActiveRoute != null && !Mover.CostsInternet(p, route) && Mover.LiveWith(p).Count > 0 && HasRouterNow(p))
+            {
+                Mover.Around(p, "the router", () => { Deactivate(p, true, quiet: true); Home(p, "the router carries the file meanwhile"); });
+                if (Volatile.Read(ref _pickNo) != no) return;
+            }
             if (p.ActiveRoute != null || Mover.CostsInternet(p, route)) Mover.Around(p, Race.Label(route), Make);
             else { Make(); if (ok) Mover.Follow(p); }
         }

@@ -115,6 +115,10 @@ public sealed class ResultRow
     public string Host { get; init; } = "";
     public bool HasHost => Host.Length > 0;
     public bool Fastest { get; init; }
+    /// <summary>The route Auto takes, when it isn't the fastest one.</summary>
+    public bool Pick { get; init; }
+    public string Gigabyte { get; init; } = "";
+    public bool HasGigabyte => Gigabyte.Length > 0;
     public bool Ok { get; init; }
     public bool NotOk => !Ok;
     public double Out { get; init; }
@@ -209,14 +213,14 @@ public sealed class ResultItem : EventItem
             var rs = Routes.ToList();
             double top = rs.Select(o => Math.Max(Proto.D(o, "out"), Proto.D(o, "in"))).DefaultIfEmpty(1).Max();
             if (Compare) foreach (var o in rs) if (Was(o)?["o"] is JsonObject y) top = Math.Max(top, Math.Max(Proto.D(y, "out"), Proto.D(y, "in")));
-            var w = Data == null ? "" : Proto.S(Data, "winner");
+            var w = Data == null ? "" : Proto.S(Data, "winner"); var take = Data == null || rs.Count < 2 ? "" : Proto.S(Data, "take");
             string me = Short(Node.MyName), other = Short(OtherName);
             return rs.Select(o =>
             {
                 bool ok = Proto.B(o, "ok"); var host = Proto.S(o, "host"); var note = Proto.S(o, "note");
                 var was = Compare && ok ? Was(o) : null; var y = was?["o"] as JsonObject;
                 var others = o["ways"] is JsonArray wa ? wa.OfType<JsonObject>().Where(x => Proto.S(x, "host") != host || !ok).Select(x => Proto.B(x, "ok")
-                    ? $"{Short(Proto.S(x, "host"))} hosts: {Fmt.N(Proto.D(x, "out") / 8)} / {Fmt.N(Proto.D(x, "in") / 8)} MB/s" : $"{Short(Proto.S(x, "host"))} hosts: {Proto.S(x, "why")}").ToList() : new List<string>();
+                    ? $"{Short(Proto.S(x, "host"))} hosts: {Fmt.N(Proto.D(x, "out") / 8)} / {Fmt.N(Proto.D(x, "in") / 8)} MB/s{(Proto.B(x, "tap") ? ", but only with a tap" : "")}" : $"{Short(Proto.S(x, "host"))} hosts: {Proto.S(x, "why")}").ToList() : new List<string>();
                 if (Proto.S(o, "same").Length > 0) others.Add($"{Short(Proto.S(o, "same"))} as host: same link as Wi-Fi Direct, measured once");
                 var wn = "";
                 if (y != null)
@@ -226,7 +230,7 @@ public sealed class ResultItem : EventItem
                 }
                 return new ResultRow
                 {
-                    Route = Proto.S(o, "route"), Host = ok && host.Length > 0 ? $"{Short(host)} hosts" : "", Fastest = Proto.S(o, "route") == w && w.Length > 0, Ok = ok,
+                    Route = Proto.S(o, "route"), Host = ok && host.Length > 0 ? $"{Short(host)} hosts" : "", Fastest = Proto.S(o, "route") == w && w.Length > 0, Pick = ok && take.Length > 0 && take != w && Proto.S(o, "route") == take, Gigabyte = Proto.S(o, "gb"), Ok = ok,
                     Out = Proto.D(o, "out"), In = Proto.D(o, "in"), Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
                     Note = ok ? note : others.Count > 0 ? "" : (Outcome.StateOf(o) == "skipped" ? "–  " : "") + (note.Length > 0 ? note : Outcome.Words(o)),
                     Others = others, About = Proto.B(o, "about"), WasOut = y == null ? 0 : Proto.D(y, "out"), WasIn = y == null ? 0 : Proto.D(y, "in"), WasNote = wn
@@ -265,12 +269,14 @@ public sealed class ResultItem : EventItem
                     ? $"{name}: {me} → {other} {Fmt.MB(Proto.D(o, "out"))} · {other} → {me} {Fmt.MB(Proto.D(o, "in"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
-        var (take, same, line) = p != null && !one ? Auto.Verdict(p, routes) : (w, false, "");
+        var (take, same, line, fastest) = p != null && !one ? Auto.Verdict(p, routes) : (w, false, "", w);
         if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
-        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : same ? "Speed test · about the same" : $"Speed test · {Race.Label(w)} fastest") : "Speed test · no working route";
-        var data = Proto.Obj(("routes", routes), ("winner", one || same ? "" : w), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
+        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : fastest.Length == 0 ? "Speed test · about the same" : $"Speed test · {Race.Label(fastest)} fastest") : "Speed test · no working route";
+        var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
+        // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
+        if (p != null) foreach (var o in routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok"))) o["gb"] = Auto.Gigabyte(p, Proto.S(o, "route"), Proto.D(o, "out"), Proto.D(o, "in"));
         return new ResultItem(title, lines, log.TakeLast(400).ToList(), data) { OtherName = other };
     }
 }
@@ -288,13 +294,27 @@ public sealed class InfoItem : EventItem
     public System.Windows.Visibility Shown => _hidden ? System.Windows.Visibility.Collapsed : System.Windows.Visibility.Visible;
     List<InfoItem> _run = new();
     /// <summary>The whole run this line ends (itself included), oldest first.</summary>
-    public List<InfoItem> Run { get => _run; set { _run = value; On(); On(nameof(Summary)); On(nameof(IsFailed)); } }
+    public List<InfoItem> Run { get => _run; set { _run = value; On(); On(nameof(LiveDot)); On(nameof(LiveBack)); On(nameof(LiveEdge)); On(nameof(LiveText)); On(nameof(Summary)); On(nameof(IsFailed)); } }
     bool _live;
     /// <summary>The newest line at the end of the chat, still happening: shown as the one live line.</summary>
     public bool Live { get => _live; set { if (_live == value) return; _live = value; On(); On(nameof(Summary)); On(nameof(IsFailed)); } }
     public string Summary => Text + (_run.Count > 1 && !_live ? $" · {_run.Count} steps  ›" : _live ? "" : "  ›");
     public bool IsFailed => !_live && new[] { "failed", "couldn't", "didn't", "error", "doesn't answer", "not in time" }.Any(w => Text.Contains(w, StringComparison.OrdinalIgnoreCase));
     public string StepTime => Time.ToString("HH:mm:ss");
+    /// <summary>The colour of the route the line is about (v0.2.5.2: it was violet for all of them).</summary>
+    System.Windows.Media.Color LiveCol
+    {
+        get
+        {
+            var r = LiveTest.RouteOf(Text); for (int i = _run.Count - 1; r.Length == 0 && i >= 0; i--) r = LiveTest.RouteOf(_run[i].Text);
+            return r.Length == 0 ? System.Windows.Media.Color.FromRgb(0xF4, 0xE3, 0xD7) : RouteColors.Of(r).Color;
+        }
+    }
+    System.Windows.Media.Brush Tint(byte a) { var c = LiveCol; var b = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(a, c.R, c.G, c.B)); b.Freeze(); return b; }
+    public System.Windows.Media.Brush LiveDot => Tint(255);
+    public System.Windows.Media.Brush LiveBack => Tint(0x29);
+    public System.Windows.Media.Brush LiveEdge => Tint(0x80);
+    public System.Windows.Media.Brush LiveText { get { var c = LiveCol; byte L(byte v) => (byte)(v + (255 - v) * 0.6); var b = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(L(c.R), L(c.G), L(c.B))); b.Freeze(); return b; } }
 
     /// <summary>Folds every run of status lines in [events]: only each run's newest line shows.</summary>
     public static void Fold(IList<EventItem> events)
@@ -370,6 +390,10 @@ public sealed class TransferItem : EventItem
     public string Folder = "";
     /// <summary>v0.2.2: being moved to this route right now ("Wi-Fi Direct"): paused by Velox for a few seconds, not by you.</summary>
     public volatile string Moving = "";
+    /// <summary>Paused by somebody, not by Velox for a change of route: nothing waits for it (v0.2.5.2).</summary>
+    public bool ByHand => Paused && Moving.Length == 0;
+    /// <summary>When Resume was pressed (0: not waiting to go on after one).</summary>
+    public long ResumedAt;
     /// <summary>The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does.</summary>
     public volatile string MoveNote = "", MoveAct = "";
     /// <summary>A question about this file, on its card (v0.2.4).</summary>
@@ -583,6 +607,28 @@ public sealed class Peer : Notify
         : x.Ok ? (Proto.NowMs() - x.EndMs < 800 ? "done" : "none") : "failed";
     public string RowPercent => RowItem is { Finished: false } x ? $"{(int)x.Percent}%" : "";
     public string LastRowState = "none";
+    // Something is going on with it (v0.2.5.2): it stands first and its edge glows strongly, in the colour of the route.
+    /// <summary>The route it goes over right now ("" not known yet); null: nothing is going on.</summary>
+    string? BusyRoute => RowItem is { Finished: false, ByHand: false, StartMs: > 0 } x ? x.Route : RowTest ? LiveTest.Current ?? "" : null;
+    /// <summary>Since when (0: not), and when it was last so: it goes back to its place a few seconds after the end.</summary>
+    public long BusySince, BusyLast;
+    public bool BusyNow { get; private set; }
+    public System.Windows.Media.Brush? BusyBrush { get; private set; }
+    public System.Windows.Media.Effects.Effect? BusyEffect { get; private set; }
+    /// <summary>Looks again. True: its place in the list changed.</summary>
+    public bool LookBusy()
+    {
+        var r = BusyRoute; long t = Proto.NowMs(), was = BusySince;
+        if (r != null) { if (BusySince == 0) BusySince = t; BusyLast = t; } else if (BusySince > 0 && t - BusyLast > 4_000) BusySince = 0;
+        var b = r == null ? null : r.Length == 0 ? RouteColors.Yellow : RouteColors.Of(r);
+        if (BusyNow != (r != null) || r != null && !ReferenceEquals(b, BusyBrush))
+        {
+            BusyNow = r != null;
+            if (b != null) { BusyBrush = b; var e = new System.Windows.Media.Effects.DropShadowEffect { Color = b.Color, BlurRadius = 26, ShadowDepth = 0, Opacity = 1 }; e.Freeze(); BusyEffect = e; }
+            On(nameof(BusyNow)); On(nameof(BusyBrush)); On(nameof(BusyEffect));
+        }
+        return was > 0 != BusySince > 0;
+    }
     /// <summary>The row's fill: ember up to where the transfer is (dimmed when paused, red for a moment when it stopped).</summary>
     public System.Windows.Media.Brush? RowFill
     {
@@ -693,7 +739,7 @@ public sealed class Peer : Notify
                 var left = v > 0 ? $" · {System.Text.RegularExpressions.Regex.Replace(Fmt.Dur((long)(Math.Max(0, run.Total - run.Shown) * 8.0 / (v * 1000))), @"\.\d s$", " s")} left" : "";
                 return $"{(run.Mine ? "Sending" : "Receiving")} {(run.Files == 1 ? run.Title : $"{run.Files} files")} · {(int)run.Percent} % · {Fmt.MB(v)}{left}";
             }
-            if (RowTest) return "Running a speed test" + (Race.LeftText.Length > 0 ? " · " + Race.LeftText : "");
+            if (RowTest) return (Race.Running ? "Running a speed test" : "Speed test running") + (Race.LeftText.Length > 0 ? " · " + Race.LeftText : "");
             // The last file or message, or a question that holds something up. Never a speed test's result or a route
             // question (v0.2.3): the route is said once, by the icons below.
             if (JoinWait.PeerId == Id) return "Waiting for it to join " + (JoinWait.Ssid ?? "the hotspot");

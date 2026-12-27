@@ -9,6 +9,7 @@ val ksPass: String? = System.getenv("KEY_PASSWORD")
 val hasKey = !ksPath.isNullOrBlank() && file(ksPath!!).exists() && !ksPass.isNullOrBlank()
 
 android {
+    testOptions { unitTests.isReturnDefaultValues = true }
     namespace = "com.ashesremain.velox"
     compileSdk = 36
 
@@ -48,6 +49,8 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     val bom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(bom)
     implementation("androidx.core:core-ktx:1.15.0")
