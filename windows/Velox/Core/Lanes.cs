@@ -160,7 +160,7 @@ public sealed class Attempt
             Dbg.With(_p);
             try
             {
-                for (long until = Proto.NowMs() + 5_000; Volatile.Read(ref l.Running) > 0 && Proto.NowMs() < until;) Thread.Sleep(20);
+                for (long until = Proto.NowMs() + 20_000; Volatile.Read(ref l.Running) > 0 && Proto.NowMs() < until;) Thread.Sleep(20);
                 Thread.Sleep(200);          // what had arrived over there is being written
                 if (Over || Delivered || Ev.Paused || PausedStop || Ev.Cancelled) return;
                 var have = Have() ?? Have(); if (have == null) Broke($"{(reason.Length > 0 ? reason : "the link changed")}, and {_p.Name} doesn't say what arrived"); else Again(l, have); }

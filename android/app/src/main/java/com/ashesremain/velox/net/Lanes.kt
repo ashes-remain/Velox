@@ -152,7 +152,7 @@ class Attempt(
         thread(isDaemon = true) {
             Dbg.with(p)
             try {
-                val until = now() + 5_000
+                val until = now() + 20_000
                 while (l.running.get() > 0 && now() < until) Thread.sleep(20)
                 Thread.sleep(200)           // what had arrived over there is being written
                 if (over || delivered() || ev.paused || pausedStop || ev.cancelled) return@thread
