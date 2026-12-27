@@ -400,3 +400,19 @@ One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. Wh
 **Check:** test, then a 2 GB file on the same route: within 10-15 % of each other, three pairs.
 **Auto was right anyway:** it stayed on the router, the fastest way here (the two talk directly over it). Nothing moved, so F6 couldn't show in this test.
 - Log only: "saves 1 s" is said for routes that are slower. Then: "would take longer".
+
+## F16. The results say who hosts (user, 27 Dec 10:15)
+"Try to separate the results of the test between who's hosting and who's joining … You can't just tell me that the hotspot was fastest. Who's the fastest? Who's hosting?" Agreed (Claude, Milo).
+**Today:** one row for each route, with the host Auto takes; the other host is one grey line below. "Hotspot is fastest" doesn't say whose. And the S9's group, joined as ordinary Wi-Fi, is measured once and stands under both Wi-Fi Direct and Hotspot.
+1. **One row for each link that was really measured**, route and host in its name, both directions:
+   - Router (direct between the phones)
+   - Wi-Fi Direct · Red Magic hosts
+   - Wi-Fi Direct · S9 Ultra hosts
+   - Hotspot · Red Magic hosts
+   - Hotspot · S9 Ultra hosts
+2. **What it costs stands on the row:** "no tap", "needs a tap", "the Red Magic leaves the router".
+3. **A link measured once is shown once.** The group joined as ordinary Wi-Fi is the hotspot row of that host; its Wi-Fi Direct row says "couldn't join without a tap", without a borrowed number.
+4. **The line on top names the host and the direction:** "Fastest: Hotspot, S9 Ultra hosts, 95 MB/s to the S9 Ultra. Auto takes the router: nobody has to tap or leave it." FASTEST and AUTO'S PICK stand on exactly one row each.
+5. The same on the PC, in the panel while the test runs, on the card in the chat, in "Compare with the last test" and in the log.
+6. Phone: the two rows of a route stay together under its colour, so the card doesn't get much longer; the time for 1 GB on each row.
+**Check:** the 10:04 test's numbers as a sample: five rows, none twice, one FASTEST, one AUTO'S PICK.
