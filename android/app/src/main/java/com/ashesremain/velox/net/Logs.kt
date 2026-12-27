@@ -93,8 +93,8 @@ object Logs {
     fun collectTest(p: Peer, e: ResultEvent): Pair<File?, String> {
         val mine = around(Dbg.all().joinToString("\n") { Dbg.plain(it.text) }, e.time); val raw = theirs(p, "all"); val th = if (raw.startsWith("(")) raw else around(raw, e.time)
         if (mine.isEmpty() && (th.isEmpty() || th.startsWith("(")))
-            return save("===== ${Core.myName}, saved with the card =====\n${(listOf(e.title) + e.lines + "" + e.log).joinToString("\n")}\n") to "that test isn't in the logs any more: the one saved with the card was used"
-        return save("===== ${Core.myName} =====\n${mine.ifEmpty { "(that test isn't in this log any more)" }}\n\n===== ${p.name} =====\n${th.ifEmpty { "(that test isn't in this log any more)" }}\n") to if (th.startsWith("(")) th.trim('(', ')') else ""
+            return save("===== ${Core.myName}, saved with the card =====\n${(listOf(e.title) + e.lines + "" + e.log).joinToString("\n")}\n", p.name, test = e.title) to "that test isn't in the logs any more: the one saved with the card was used"
+        return save("===== ${Core.myName} =====\n${mine.ifEmpty { "(that test isn't in this log any more)" }}\n\n===== ${p.name} =====\n${th.ifEmpty { "(that test isn't in this log any more)" }}\n", p.name, test = "test") to if (th.startsWith("(")) th.trim('(', ')') else ""
     }
 
     /** The other device's part, already sorted there; it may be between two networks right now, so up to 20 s for the connection. */
@@ -116,7 +116,8 @@ object Logs {
         val sb = StringBuilder(part(kind, if (both) p else null))
         if (both && p != null) { sb.append("\n").append(theirs(p, if (kind == "hour2" && !p.lanes) "hour" else kind).let { if (it.startsWith("(")) "===== ${p.name} =====\n$it\n" else it }) }
         else for (q in Core.peers.value.filter { it.control != null || it === p }) sb.append("\n").append(theirs(q, kind, 5_000).let { if (it.startsWith("(")) "===== ${q.name} =====\n$it\n" else it })
-        return save(sb.toString())
+        val n = Core.peers.value.count { it.control != null || it === p }
+        return save(sb.toString(), if (both) p?.name else if (n == 1 && !both) Core.peers.value.first { it.control != null || it === p }.name else null, n)
     }
     /** The other device asks for this phone's part. */
     fun answer(cc: ControlConn, p: Peer, j: org.json.JSONObject) {
@@ -126,15 +127,44 @@ object Logs {
         Dbg.log("logs", "sent this phone's log to ${p.name} ($kind)")
     }
 
-    private fun save(text: String): File? {
+    /**
+     * What a log's file is called (v0.2.5.2, the owner's rule): the time it was taken, the two devices, what's in it, Velox last.
+     * No spaces: dots, a dash between the parts, a plus between things that belong together. [test]: the log of one test.
+     */
+    fun nameOf(text: String, me: String, other: String?, others: Int, test: String?, at: Date = Date()): Pair<String, String> {
+        fun clean(s: String) = s.replace(Regex("[\\s\\-+/\\\\:*?\"<>|']+"), ".").replace(Regex("[^\\p{L}\\p{N}._()]"), "").replace(Regex("\\.{2,}"), ".").trim('.').take(20).trimEnd('.').ifEmpty { "device" }
+        fun f(p: String) = SimpleDateFormat(p, Locale.US).format(at)
+        fun n(k: Int, w: String) = "$k.$w${if (k == 1) "" else "s"}"
+        val parts = text.split(Regex("(?m)^===== ")).filter { it.isNotBlank() }; val mine = parts.firstOrNull() ?: ""; val lines = mine.lines()
+        val tests = lines.count { it.contains("$DIVIDER Test ") }
+        val files = lines.sumOf { l -> Regex("\\[xfer] (?:Received|Sent) (\\d+) files? ").find(l)?.takeIf { !Regex("velox-logs-|-Velox\\.\\d|Velox-\\d").containsMatchIn(l) }?.groupValues?.get(1)?.toInt() ?: 0 }
+        val broke = lines.count { Regex("link( with .+)? broke at ").containsMatchIn(it) }
+        val what = if (test != null) Regex("$DIVIDER (Test \\d+) · [\\d:]+ · (.+?) $DIVIDER").find(text)?.let { clean("${it.groupValues[1]} ${it.groupValues[2]}") } ?: "1.test"
+            else listOfNotNull(if (tests > 0) n(tests, "test") else null, if (files > 0) n(files, "file") else null, if (broke > 0) "$broke.broke.off" else null).joinToString("+").ifEmpty { "no.tests.or.files" }
+        val vers = parts.mapNotNull { Regex("(?m)^Velox (\\d+(?:\\.\\d+)+)").find(it)?.groupValues?.get(1) }.ifEmpty { listOf(Proto.VERSION) }.distinct()
+        val who = clean(me) + (if (other != null) "+" + clean(other) else if (others > 0) "+${n(others, "other")}" else "")
+        val stamps = lines.mapNotNull { Regex("^(?:\\d{8} )?(\\d\\d:\\d\\d):\\d\\d\\.\\d{3} ").find(it)?.groupValues?.get(1) }
+        val head = "Velox log · taken ${f("d MMM yyyy, HH:mm")} · $me" + (if (other != null) " and $other" else if (others > 0) " and $others other${if (others == 1) "" else "s"}" else "") + " · ${what.replace("+", ", ").replace('.', ' ')}" +
+            (if (stamps.isNotEmpty()) " · from ${stamps.first()} to ${stamps.last()}" else "") + " · Velox ${vers.joinToString(" and ")}"
+        return "${f("HH.mm.dd.MMM")}-$who-$what-Velox.${vers.joinToString("+")}" to head
+    }
+    /** Velox's own logs, under the old name or the new one. */
+    fun isLog(name: String) = name.startsWith("velox-logs-") || Regex("^\\d\\d\\.\\d\\d\\.\\d\\d\\.\\w{3}-.*-Velox\\.[\\d.+]+\\.txt$").matches(name)
+
+    /** Android is told about a file Velox wrote (v0.2.5.2): without it Google Files showed it only after a restart. */
+    fun tell(f: File) { try { android.media.MediaScannerConnection.scanFile(Core.ctx, arrayOf(f.path), null, null) } catch (e: Exception) { Dbg.log("logs", "Android wasn't told about ${f.name}: ${e.message}") } }
+
+    private fun save(body: String, other: String?, others: Int = 0, test: String? = null): File? {
+        val (base, head) = nameOf(body, Core.myName, other, others, test); val text = head + "\n\n" + body
         try {
             val cm = Core.ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             android.os.Handler(android.os.Looper.getMainLooper()).post { try { cm.setPrimaryClip(ClipData.newPlainText("Velox logs", text)) } catch (e: Throwable) { Dbg.log("logs", "too long to copy (${text.length} characters), it's in the file") } }
         } catch (_: Exception) {}
         return try {
             val dir = Platform.receiveRoot().also { it.mkdirs() }
-            val name = "velox-logs-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
-            File(dir, name).also { it.writeText(text) }
+            var f = File(dir, "$base.txt"); var k = 2
+            while (f.exists()) f = File(dir, "$base.${k++}.txt")
+            f.also { it.writeText(text); tell(it) }
         } catch (e: Exception) { Dbg.log("logs", e.message ?: ""); null }
     }
 
@@ -244,7 +274,7 @@ object Logs {
                         if (round == 1) throw IllegalStateException("the file isn't the one GitHub published, so it wasn't kept")
                         Dbg.log("update", "the file wasn't right: once more from the start")
                     }
-                    f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it")
+                    f.delete(); if (!part.renameTo(f)) throw IllegalStateException("couldn't save it"); tell(f)
                     wrongWith(f)?.let { w -> f.delete(); Dbg.log("update", "$name was downloaded, but $w"); updating.value = "Downloaded, but not installed: $w."; failed.value = true; return@thread }
                     Dbg.log("update", "$name is here and right")
                 }

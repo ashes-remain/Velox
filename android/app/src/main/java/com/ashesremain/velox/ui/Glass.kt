@@ -177,6 +177,16 @@ fun Modifier.glass(shape: Shape, mine: Boolean = false, dim: Boolean = false): M
 val EmberHot = Color(0xFFFF5A2E)
 val EmberEdge = Color(0xFFFF8A5C)
 
+/** A strong glow around a card that's busy (v0.2.5.2): tight and bright at the edge, wide and soft outside. */
+fun Modifier.busyGlow(k: Float, col: Color, radius: androidx.compose.ui.unit.Dp = 16.dp): Modifier = this.drawBehind {
+    if (k <= 0.02f) return@drawBehind
+    for ((n, step, a) in listOf(Triple(9, 1.7f, 0.055f), Triple(5, 1.1f, 0.13f))) for (i in n downTo 1) {
+        val o = i * step.dp.toPx()
+        drawRoundRect(col.copy(alpha = a * k), topLeft = Offset(-o, -o), size = androidx.compose.ui.geometry.Size(size.width + 2 * o, size.height + 2 * o),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx() + o))
+    }
+}
+
 /** A soft ember glow around a card, outside its edge ([k] 0..1 pulses it). Put before [glass]. */
 fun Modifier.emberGlow(k: Float, radius: androidx.compose.ui.unit.Dp = 16.dp): Modifier = this.drawBehind {
     if (k <= 0f) return@drawBehind

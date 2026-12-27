@@ -130,6 +130,7 @@
                                 <StackPanel Margin="0,12,0,0">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
+                                        <TextBlock DockPanel.Dock="Right" Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
                                         <StackPanel Orientation="Horizontal">
                                             <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                                             <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"/>
@@ -165,6 +166,7 @@
                                         <Border Background="{Binding Color}" Width="{Binding InWidth}" HorizontalAlignment="Left" CornerRadius="4"/>
                                         <Border Background="White" Width="3" HorizontalAlignment="Left" Margin="{Binding InMark}" Visibility="{Binding HasWas, Converter={StaticResource Vis}}"/>
                                     </Grid>
+                                    <TextBlock Text="{Binding Gigabyte}" FontSize="12" Margin="0,5,0,0" Visibility="{Binding HasGigabyte, Converter={StaticResource Vis}}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding Note}" FontSize="11.5" TextWrapping="Wrap" Foreground="{StaticResource TextLo}" Margin="0,4,0,0" Visibility="{Binding HasNote, Converter={StaticResource Vis}}"/>
                                     <ItemsControl ItemsSource="{Binding Others}" Visibility="{Binding HasOthers, Converter={StaticResource Vis}}" Margin="0,2,0,0">
@@ -188,16 +190,16 @@
             <Border x:Name="pill" Visibility="{Binding Shown}" HorizontalAlignment="Center" CornerRadius="14" Padding="12,5" Margin="4,4"
                     Background="#A80E0806" BorderBrush="#24FFFFFF" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="OnStepsClick">
                 <StackPanel Orientation="Horizontal">
-                    <Ellipse x:Name="dot" Width="8" Height="8" Fill="#B79CFF" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                    <Ellipse x:Name="dot" Width="8" Height="8" Fill="{Binding LiveDot}" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                     <TextBlock x:Name="txt" Text="{Binding Summary}" Foreground="#C9C4BC" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560"/>
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
                 <DataTrigger Binding="{Binding Live}" Value="True">
                     <Setter TargetName="dot" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="pill" Property="Background" Value="#29B79CFF"/>
-                    <Setter TargetName="pill" Property="BorderBrush" Value="#66B79CFF"/>
-                    <Setter TargetName="txt" Property="Foreground" Value="#E2D7FF"/>
+                    <Setter TargetName="pill" Property="Background" Value="{Binding LiveBack}"/>
+                    <Setter TargetName="pill" Property="BorderBrush" Value="{Binding LiveEdge}"/>
+                    <Setter TargetName="txt" Property="Foreground" Value="{Binding LiveText}"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsFailed}" Value="True">
                     <Setter TargetName="txt" Property="Foreground" Value="#FF8F80"/>
@@ -302,6 +304,25 @@
                             </DockPanel>
                             <TextBlock x:Name="LinkText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                             <TextBlock x:Name="BtText" Text="" FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
+                            <!-- Bluetooth is off: a glowing line in the beacon line's place, for as long as it is (v0.2.5.2). -->
+                            <Grid x:Name="BtGlow" Visibility="Collapsed" Margin="0,6,0,2" Cursor="Hand" Background="Transparent" MouseLeftButtonUp="OnBtYes" ToolTip="Click to turn Bluetooth on">
+                                <Grid x:Name="BtGlowBack">
+                                    <TextBlock Text="Velox works better with Bluetooth" FontSize="14.5" FontWeight="Bold" Foreground="#FF8200" TextWrapping="Wrap"><TextBlock.Effect><DropShadowEffect Color="#FF8200" BlurRadius="34" ShadowDepth="0" Opacity="0.9"/></TextBlock.Effect></TextBlock>
+                                    <TextBlock Text="Velox works better with Bluetooth" FontSize="14.5" FontWeight="Bold" Foreground="#FFA00A" TextWrapping="Wrap"><TextBlock.Effect><DropShadowEffect Color="#FFA00A" BlurRadius="20" ShadowDepth="0" Opacity="1"/></TextBlock.Effect></TextBlock>
+                                    <TextBlock Text="Velox works better with Bluetooth" FontSize="14.5" FontWeight="Bold" Foreground="#FFC814" TextWrapping="Wrap"><TextBlock.Effect><DropShadowEffect Color="#FFC814" BlurRadius="9" ShadowDepth="0" Opacity="1"/></TextBlock.Effect></TextBlock>
+                                </Grid>
+                                <TextBlock Text="Velox works better with Bluetooth" FontSize="14.5" FontWeight="Bold" Foreground="#FFE672" TextWrapping="Wrap"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="BtBar" Visibility="Collapsed" core:Glass.Kind="card" BorderBrush="{StaticResource Yellow}" BorderThickness="1.5" CornerRadius="14" Padding="14,12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock x:Name="BtTitle" Foreground="{StaticResource Yellow}" FontWeight="ExtraBold" FontSize="17" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="BtWhy" Foreground="{StaticResource TextHi}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="BtYes" Style="{StaticResource YellowBtn}" Content="Turn on" Click="OnBtYes" Margin="0,0,8,0"/>
+                                <Button Style="{StaticResource Btn}" Content="Cancel" Click="OnBtNo"/>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <!-- A new Velox (v0.2.2): big, until it's installed or put off with Later. -->
@@ -370,11 +391,13 @@
                                                    Visibility="{Binding HasFold, Converter={StaticResource Vis}}" PreviewMouseLeftButtonDown="OnFold">
                                             <Run Text="{Binding FoldText, Mode=OneWay}"/><Run Text="{Binding FoldNew, Mode=OneWay}" Foreground="#FF5A2E" FontWeight="SemiBold"/>
                                         </TextBlock>
-                                        <Grid Margin="7,4,7,5" Visibility="{Binding InList, Converter={StaticResource Vis}}">
+                                        <Grid x:Name="row" Margin="7,4,7,5" Visibility="{Binding InList, Converter={StaticResource Vis}}">
                                         <!-- Something unseen: the ember edge glows, gently pulsing (v0.2.2). -->
                                         <Border x:Name="glow" CornerRadius="12" BorderThickness="2" BorderBrush="#FF8A5C" Visibility="Collapsed" Opacity="0.5">
                                             <Border.Effect><DropShadowEffect Color="#FF5A2E" BlurRadius="16" ShadowDepth="0" Opacity="1"/></Border.Effect>
                                         </Border>
+                                        <!-- Something is going on with it (v0.2.5.2): the whole edge glows strongly, in the route's colour. -->
+                                        <Border x:Name="busy" CornerRadius="12" BorderThickness="2.5" BorderBrush="{Binding BusyBrush}" Effect="{Binding BusyEffect}" Visibility="Collapsed"/>
                                         <Border x:Name="bd" CornerRadius="12" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
                                             <!-- A running transfer fills the row from left to right, like the taskbar during a copy. -->
                                             <Border CornerRadius="11" Background="{Binding RowFill}" Padding="10">
@@ -392,6 +415,10 @@
                                                     </Storyboard></BeginStoryboard>
                                                 </DataTrigger.EnterActions>
                                                 <DataTrigger.ExitActions><StopStoryboard BeginStoryboardName="pulse"/></DataTrigger.ExitActions>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding BusyNow}" Value="True">
+                                                <Setter TargetName="busy" Property="Visibility" Value="Visible"/>
+                                                <Setter TargetName="row" Property="Margin" Value="9,12,9,13"/>
                                             </DataTrigger>
                                             <Trigger Property="IsSelected" Value="True">
                                                 <Setter TargetName="bd" Property="core:Glass.Kind" Value="mine"/>

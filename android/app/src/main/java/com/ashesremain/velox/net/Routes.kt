@@ -131,6 +131,9 @@ object Routes {
     fun dropLinkless(p: Peer) { if (p.activeRoute == null && joinedP2p && Core.peers.value.none { it.activeRoute == "direct" }) leaveP2p() }
 
     /** Creates (or reuses) this phone's Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
+    /** This phone is still on another phone's group, joined as ordinary Wi-Fi. */
+    fun onOtherGroup() = wifiNets().any { it.ip.startsWith("192.168.49.") && it.ip != "192.168.49.1" }
+
     fun hostP2p(wpa2: Boolean = false, out: (JSONObject) -> Unit) {
         val fail = { why: String -> Dbg.log("p2p", "host failed: $why"); out(Proto.obj("t" to "p2p_failed", "reason" to why)) }
         try {
@@ -139,7 +142,7 @@ object Routes {
             // On another phone's group as ordinary Wi-Fi: two hosts would share 192.168.49.1 (seen: this phone called itself).
             if (Core.peers.value.none { it.activeRoute != null }) PhoneSwitch.dropGroupWifi()
             // (192.168.49.1 is this phone's own group, still open: that's no other phone's, seen 26 Dec.)
-            fun onOther() = wifiNets().any { it.ip.startsWith("192.168.49.") && it.ip != "192.168.49.1" }
+            fun onOther() = onOtherGroup()
             if (onOther()) { Home.await(); if (onOther()) { fail("${Core.myName} is on another phone's group"); return } }
             // On the way back to the router: the group goes on the router's channel only when the phone is there (v0.2.5; seen
             // 26 Dec: asked 0.6 s too early, and the hotspot landed on 149, at half the speed).
@@ -405,6 +408,28 @@ object Routes {
      */
     fun joinP2p(ssid: String, pass: String, freq: Int = 0): String = WifiLocks.letGo("joining $ssid") { joinP2pNow(ssid, pass, freq) }
 
+    /**
+     * This phone once didn't get into a group (v0.2.5.2): it only gets in when Android has seen the group a moment ago (the
+     * Red Magic: 14 s for nothing with an old list, 0.3-1.2 s with a fresh one). So it looks first. Other phones just join.
+     */
+    private fun looksFirst() = Core.ctx.prefs().getString("p2p_look", "") == Prep.stamp().substringAfter('|') || connectBroken()
+
+    /** Searches for [ssid], 5 s at most. True: seen just now. Null: Android doesn't let Velox search. */
+    @Suppress("DEPRECATION")
+    private fun seek(ssid: String): Boolean? {
+        val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        val t0 = now(); val up0 = android.os.SystemClock.elapsedRealtime() * 1000
+        val asked = try { wm.startScan() } catch (_: Exception) { false }
+        while (now() - t0 < 5_000 && !Budget.stopped) {
+            val s = lookFor(ssid, wm)
+            if (s != null && s.timestamp >= up0 - 2_000_000) { Dbg.log("p2p", "$ssid seen after ${SpeedState.fmt((now() - t0) / 1000.0)} s: joining it now"); return true }
+            Budget.hold(); Thread.sleep(200)
+        }
+        val old = lookFor(ssid, wm) != null
+        Dbg.log("p2p", "$ssid ${if (old) "is only in Android's older list" else "isn't in Android's list"} after 5 s of searching${if (asked) "" else " (Android refused the search)"}")
+        return if (!asked) null else old
+    }
+
     private fun joinP2pNow(ssid: String, pass: String, freq: Int): String {
         if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("joining Wi-Fi Direct needs Android 10 or newer on this phone")
         var m = ensure().first; var c = ensure().second
@@ -429,6 +454,8 @@ object Routes {
                 return Budget.await(done, 10_000) ?: throw IllegalStateException(if (Budget.stopped) "stopped" else "no answer from Android in time")
             }
             try {
+                val look = looksFirst()
+                if (look && seek(ssid) == false) { noteConnectError(); throw IllegalStateException("Android doesn't see the group") }
                 var r = connect(freq)
                 if (r != -1 && freq > 0) { Dbg.log("p2p", "Android refused to join on $freq MHz (code $r): once more without the channel"); Budget.sleep(1000); r = connect(0) }
                 if (r == 0) noteConnectError()
@@ -438,7 +465,7 @@ object Routes {
                 // group is joined as ordinary Wi-Fi), and from there until the address (24 s in all).
                 val t0 = now(); var groupAt = 0L
                 var seen = ""
-                while (!Budget.stopped && now() - t0 < (if (groupAt == 0L) 14_000L else 24_000L)) {
+                while (!Budget.stopped && now() - t0 < (if (groupAt == 0L) (if (look) 5_000L else 14_000L) else 24_000L)) {
                     val inf = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>()
                     m.requestConnectionInfo(c) { inf.complete(it) }
                     val i = try { inf.get(2, TimeUnit.SECONDS) } catch (_: Exception) { null }
@@ -459,6 +486,7 @@ object Routes {
                 if (Budget.stopped) throw IllegalStateException("stopped")
                 if (groupAt == 0L) {
                     noteConnectError()
+                    Core.ctx.prefs().edit().putString("p2p_look", Prep.stamp().substringAfter('|')).apply()
                     Dbg.log("p2p", "never in the group after ${(now() - t0) / 1000} s")
                     throw IllegalStateException("Android never joined the group")
                 }
@@ -681,6 +709,8 @@ object Routes {
                 else -> { if (wrongHotspot != name) Dbg.log("join", "on another PC's hotspot ($name), not $ssid: not using it"); wrongHotspot = name }
             }
         }
+        // A PC's hotspot is always 192.168.137.x (v0.2.5.2): any other address belongs to something else.
+        if (pc) return null
         if (Beacon.wifiSsid() == ssid) nets.firstOrNull { cm().getNetworkCapabilities(it.net)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == false || nets.size == 1 }
             ?.let { return bound(it, "already on $ssid") }
         return null

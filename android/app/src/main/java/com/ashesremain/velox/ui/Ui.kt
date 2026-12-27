@@ -355,7 +355,9 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             color = if (band.isNotEmpty()) TextLo else Yellow, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 34.dp, end = 18.dp)
         )
-        if (bts.isNotEmpty()) Text(bts, color = TextLo, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 34.dp, end = 18.dp))
+        remember(tick / 1000) { BtHint.look() }
+        if (BtHint.off()) BtLine(Modifier.padding(start = 34.dp, end = 18.dp))
+        else if (bts.isNotEmpty()) Text(bts, color = TextLo, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 34.dp, end = 18.dp))
         if (qrStatus.isNotEmpty() && !showMine) Text(qrStatus, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         val cleaning by Visit.status.collectAsState()
         if (cleaning.isNotEmpty()) Row(Modifier.padding(horizontal = 18.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -366,7 +368,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         lostHome?.let { n ->
             val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
             Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(notHomeText(n), color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
             }
         }
@@ -379,8 +381,18 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
         val offline = peers.filter { !it.online && !it.btNearby }
         val prepOn by Prep.visible.collectAsState()
         var showOffline by remember { mutableStateOf(false) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+        BtAsk(online.isEmpty())
+        // The device that's busy with this one stands first (v0.2.5.2), and goes back a few seconds after the end. The list never
+        // moves while a finger is on it.
+        val busy = remember { mutableMapOf<String, LongArray>() }; var held by remember { mutableStateOf(false) }; val order = remember { mutableStateOf(emptyList<String>()) }
+        for (p in online) if (busyWith(p) != null) busy.getOrPut(p.id) { longArrayOf(now(), 0) }[1] = now() else busy[p.id]?.let { if (now() - it[1] > 4_000) busy.remove(p.id) }
+        val first = busy.entries.sortedByDescending { it.value[0] }.map { it.key }
+        SideEffect { if (!held && order.value != first) order.value = first }
+        val rows = online.sortedBy { p -> order.value.indexOf(p.id).let { if (it < 0) Int.MAX_VALUE else it } }
+        LazyColumn(Modifier.pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial); held = true
+                try { do { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial) } while (e.changes.any { it.pressed }) } finally { held = false } } }.weight(1f).fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 720.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
             item { UpdateCard(peers) }
+            item { BtCard() }
             item { OnceCards(act = LocalContext.current) }
             if (prepOn) item { PrepCard() }
             item { SectionLabel("Online now") }
@@ -391,7 +403,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                         modifier = Modifier.padding(top = 3.dp))
                 }
             }
-            items(online, key = { it.id }) { PeerRow(it) { onOpen(it.id) } }
+            items(rows, key = { it.id }) { Box(Modifier.animateItem()) { PeerRow(it) { onOpen(it.id) } } }
             // Offline devices fold away behind one plain line (always folded at first).
             if (offline.isNotEmpty()) {
                 item {
@@ -581,6 +593,13 @@ fun SectionLabel(s: String) = Text(
     modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 6.dp)
 )
 
+/** What this device is doing with [p] right now, as the route it goes over ("" not known yet); null: nothing (v0.2.5.2). */
+fun busyWith(p: Peer): String? {
+    val x = p.events.value.lastOrNull { it is TransferEvent && it.startMs > 0 && !it.finished && !it.byHand } as? TransferEvent
+    if (x != null) return x.route
+    return if (SpeedState.testingWith() == p.id) LiveTest.current ?: "" else null
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun PeerRow(p: Peer, onClick: () -> Unit) {
@@ -625,10 +644,14 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
         t.animateFloat(0.45f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1300), androidx.compose.animation.core.RepeatMode.Reverse), label = "glow").value
     } else 0f
     val shape = RoundedCornerShape(16.dp)
+    // Something is going on with it (v0.2.5.2): the whole edge glows strongly, in the colour of the route it goes over.
+    val active = busyWith(p)
+    val busyA by androidx.compose.animation.core.animateFloatAsState(if (active != null) 1f else 0f, androidx.compose.animation.core.tween(600), label = "busy")
+    val busyCol by androidx.compose.animation.animateColorAsState(if (active.isNullOrEmpty()) Yellow else routeCol(active), androidx.compose.animation.core.tween(500), label = "busyCol")
     Row(
-        Modifier.padding(horizontal = 14.dp, vertical = 5.dp).fillMaxWidth().emberGlow(pulse).acrylic(shape, dim = !here && !unseen)
+        Modifier.padding(horizontal = 14.dp + 4.dp * busyA, vertical = 5.dp + 9.dp * busyA).fillMaxWidth().busyGlow(busyA, busyCol).emberGlow(pulse).acrylic(shape, dim = !here && !unseen)
             .drawBehind { if (test) drawRect(EmberHot.copy(alpha = 0.28f), size = androidx.compose.ui.geometry.Size(size.width * SpeedState.part(), size.height)) else if (fillA > 0.005f && fillTo > 0f) drawRect(fillCol.copy(alpha = fillA), size = androidx.compose.ui.geometry.Size(size.width * fillTo, size.height)) }
-            .then(if (unseen) Modifier.border(1.8.dp, EmberEdge.copy(alpha = 0.55f + 0.45f * pulse), shape) else Modifier)
+            .then(if (busyA > 0.02f) Modifier.border(2.4.dp, busyCol.copy(alpha = busyA), shape) else if (unseen) Modifier.border(1.8.dp, EmberEdge.copy(alpha = 0.55f + 0.45f * pulse), shape) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = { if (blocked || Trust.something(p)) askRemove = true }).padding(horizontal = 12.dp, vertical = 10.dp)
             .alpha(if (here || unseen) 1f else 0.7f),
         verticalAlignment = Alignment.CenterVertically
@@ -641,7 +664,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
             Text(
-                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) "Running a speed test" + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
+                if (blocked) "Blocked · hold to unblock" else if (running && x != null) rowText(x) else if (test) (if (SpeedState.remoteOn()) "Speed test running" else "Running a speed test") + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" }
                 else if (waits.isNotEmpty()) waits else if (stranger.isNotEmpty() && here && p.unread == 0) stranger else (if (p.unread > 1) "${p.unread} new · " else "") + when (last) {
                     is TextEvent -> (if (last.mine) "You: " else "") + last.text
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
@@ -746,17 +769,19 @@ fun StepsLine(lines: List<InfoEvent>, last: Boolean, tick: Long, p: Peer) {
     val newest = lines.last()
     val live = last && tick - newest.time < 15_000
     val failed = !live && failedLine(newest.text)
+    // The colour of the route the line is about (v0.2.5.2: it was violet for all of them).
+    val col = LiveTest.routeOf(newest.text.removePrefix("${p.name}: ")).ifEmpty { lines.asReversed().firstNotNullOfOrNull { l -> LiveTest.routeOf(l.text).ifEmpty { null } } ?: "" }.let { if (it.isEmpty()) Cream else routeCol(it) }
     val text = newest.text + if (lines.size > 1 && !live) " · ${lines.size} steps" else ""
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
             Modifier.widthIn(max = 330.dp).clip(RoundedCornerShape(16.dp))
-                .background(if (live) DirectCol.copy(alpha = 0.16f) else Color(0xA80E0806))
-                .border(1.dp, if (live) DirectCol.copy(alpha = 0.4f) else GlassLine, RoundedCornerShape(16.dp))
+                .background(if (live) col.copy(alpha = 0.16f) else Color(0xA80E0806))
+                .border(1.dp, if (live) col.copy(alpha = 0.5f) else GlassLine, RoundedCornerShape(16.dp))
                 .clickable { open = true }.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (live) { Box(Modifier.size(8.dp).clip(CircleShape).background(DirectCol)); Spacer(Modifier.width(8.dp)) }
-            Text(text, color = if (failed) Color(0xFFFF8F80) else if (live) Color(0xFFE2D7FF) else Color(0xFFC9C4BC),
+            if (live) { Box(Modifier.size(8.dp).clip(CircleShape).background(col)); Spacer(Modifier.width(8.dp)) }
+            Text(text, color = if (failed) Color(0xFFFF8F80) else if (live) androidx.compose.ui.graphics.lerp(col, Color.White, 0.6f) else Color(0xFFC9C4BC),
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (!live) Text("  ›", color = TextLo, fontSize = 13.sp)
         }
@@ -1453,8 +1478,8 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     // Less than 15 % apart is the same: then nobody is "fastest" (v0.2.4).
     val winner = if (!live && ranked.size > 1 && score(ranked[0]) >= score(ranked[1]) * Auto.EQUAL) ranked[0].route else ""
     // Nobody is clearly faster: the card Auto takes says so (v0.2.5.1), or the test looks as if it had no result.
-    val pick = if (live || ranked.size < 2 || winner.isNotEmpty()) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", if (r.down < 0) r.up else r.down)) })
-    if (pick != null) Text(pick.line.ifEmpty { "About the same. Auto takes ${Proto.routeLabel(pick.winner)}" }, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+    val pick = if (live || ranked.size < 2) null else Auto.verdict(p, org.json.JSONArray().also { a -> for (r in ranked) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up).put("in", if (r.down < 0) r.up else r.down)) })
+    if (pick != null && pick.winner != winner) Text(pick.line.ifEmpty { "About the same. Auto takes ${Proto.routeLabel(pick.winner)}" }, color = Yellow, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     for (row in rows) {
         val col = routeCol(row.route)
         val win = row.route == winner
@@ -2005,6 +2030,14 @@ fun ManualJoinBanner() {
     }
 }
 
+/** Not on its router: on none, or on another one that Android picked (v0.2.5.2). */
+@Composable
+private fun notHomeText(n: String): String {
+    val on = com.ashesremain.velox.net.Home.elsewhere.collectAsState().value
+    val back = if (n.isEmpty()) "your own network in the list" else n
+    return if (on != null) "This phone went to ${on.ifEmpty { "another Wi-Fi" }}. Tap $back to get back" else if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back"
+}
+
 /** The way home didn't work by itself: here, or on the other phone (v0.2.5: in the chat and over the speed test too). */
 @Composable
 fun NotHome(p: Peer?) {
@@ -2014,7 +2047,7 @@ fun NotHome(p: Peer?) {
     val m = Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
     val n = here
     if (n != null) Row(m, verticalAlignment = Alignment.CenterVertically) {
-        Text(if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(notHomeText(n), color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
         SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
     } else if (p != null && p.notHome) Row(m, verticalAlignment = Alignment.CenterVertically) {
         Text("${p.name} isn't back on its Wi-Fi yet. Tap its network there; a file goes over Wi-Fi Direct meanwhile", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 4.dp))

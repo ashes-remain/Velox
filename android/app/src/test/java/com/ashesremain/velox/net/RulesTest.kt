@@ -1,0 +1,54 @@
+package com.ashesremain.velox.net
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.util.Date
+
+/** The rules that need no phone: what Auto decides, what a file's speed was, what a log is called. */
+class RulesTest {
+    private fun mb(x: Double) = x * 8
+    private val gb = 1L shl 30
+
+    @Test fun costsNothingGoesByItself() = assertEquals("go", Auto.decide(mb(14.4), gb, mb(55.6), false, 8.0))
+    @Test fun aQuestionNeedsThirtySeconds() {
+        // The case of 27 Dec 03:29: 838 MB left, router 20.3, hotspot 69: 19 s aren't worth the internet.
+        assertEquals("stay", Auto.decide(mb(20.3), 838_200_000, mb(69.0), true, 10.0))
+        assertEquals("ask", Auto.decide(mb(14.4), 4 * gb, mb(69.0), true, 10.0))
+    }
+    @Test fun sameSpeedStays() = assertEquals("stay", Auto.decide(mb(60.0), 20 * gb, mb(66.0), false, 8.0))
+    @Test fun directBeforeHotspot() {
+        val d = Auto.Way("direct", mb(44.8), true, false, 8.0); val h = Auto.Way("hotspot", mb(69.0), true, true, 12.0)
+        assertFalse(Auto.clearly(838_200_000, h, d)); assertFalse(Auto.clearly(2 * gb, h, d)); assertTrue(Auto.clearly(20 * gb, h, d))
+    }
+
+    /** One sample a second out of speeds in MB/s. */
+    private fun file(vararg v: Double) = TransferEvent("x", true, "t", 1, 1).also { e -> var b = 0L; e.pace.addLast(longArrayOf(1000, 0)); v.forEachIndexed { i, s -> b += (s * 1e6).toLong(); e.pace.addLast(longArrayOf(2000L + i * 1000, b)) } }
+    @Test fun steadyLeavesTheStartOut() {
+        val s = Pace.steady(file(7.0, 7.0, 7.0, 9.0, 9.0, 20.0, 35.0, 47.0, 50.0, 60.0, 62.0, 63.0, 62.0, 61.0, 62.0, 62.0)) / 8
+        assertTrue("$s", s in 57.0..63.0)
+    }
+    @Test fun steadyIgnoresABurstAndAPause() {
+        val s = Pace.steady(file(20.0, 20.0, 20.0, 15.0, 14.0, 0.0, 0.0, 15.0, 14.0, 15.0, 14.0, 15.0, 14.0)) / 8
+        assertTrue("$s", s in 14.0..17.0)
+    }
+    @Test fun tooShortSaysNothing() = assertEquals(0.0, Pace.steady(file(60.0, 60.0)), 0.0)
+
+    private val log = "===== Eyad RM11 =====\nVelox 0.2.5.1 · nubia\n\n00:29:01.000 [test] ━━━━━━ Test 11 · 00:29 · All routes ━━━━━━\n00:30:00.000 [Direct] [xfer] Received 1 file (1.72 GB) from Galaxy A15 in 40 s\n" +
+        "00:44:00.000 [xfer] Sent 1 file (16.0 MB) to Galaxy A15 in 1 s · Velox-0.2.5.1-beta.apk\n\n===== Galaxy A15 =====\nVelox 0.2.5.1 · samsung\n\n00:30:00.000 [Direct] [xfer] Sent 1 file (1.72 GB) to Eyad RM11\n"
+    private val at = Date(126, 11, 27, 0, 44)
+    @Test fun logName() {
+        val (n, h) = Logs.nameOf(log, "Eyad RM11", "Galaxy A15", 0, null, at)
+        assertEquals("00.44.27.Dec-Eyad.RM11+Galaxy.A15-1.test+1.file-Velox.0.2.5.1", n)
+        assertEquals("Velox log · taken 27 Dec 2026, 00:44 · Eyad RM11 and Galaxy A15 · 1 test, 1 file · from 00:29 to 00:44 · Velox 0.2.5.1", h)
+        assertTrue(Logs.isLog("$n.txt")); assertTrue(Logs.isLog("velox-logs-20261227-004455.txt")); assertFalse(Logs.isLog("holiday.txt"))
+    }
+    @Test fun logNameOdd() {
+        assertEquals("00.44.27.Dec-Dr.Eyad.s.Tab.S9.Ult+2.others-no.tests.or.files-Velox.${Proto.VERSION}", Logs.nameOf("===== x =====\n", "Dr. Eyad's Tab S9 Ultra", null, 2, null, at).first)
+        assertEquals("00.44.27.Dec-A+B-Test.11.All.routes-Velox.0.2.5.1", Logs.nameOf(log, "A", "B", 0, "test", at).first)
+        assertTrue(Logs.nameOf(log + "", "A", "B/C:D", 0, null, at).first.contains("A+B.C.D-"))
+    }
+    @Test fun whoseColour() {
+        assertEquals("hotspot", LiveTest.routeOf("Opening a Wi-Fi Direct group as a hotspot on this phone…")); assertEquals("hotspot", LiveTest.routeOf("Route: Hotspot (chosen)"))
+        assertEquals("direct", LiveTest.routeOf("Route: Wi-Fi Direct (chosen)")); assertEquals("router", LiveTest.routeOf("Route: Router (chosen)")); assertEquals("", LiveTest.routeOf("Route: Auto"))
+    }
+}

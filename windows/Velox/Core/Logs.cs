@@ -94,12 +94,43 @@ public static class Logs
         return Proto.I(r, "v") >= 2 ? text : $"===== {p.Name} (an older Velox: it sends everything) =====\n{text}";
     }
 
-    static string? Save(string text)
+    /// <summary>
+    /// What a log's file is called (v0.2.5.2, the owner's rule): the time it was taken, the two devices, what's in it, Velox last.
+    /// No spaces: dots, a dash between the parts, a plus between things that belong together. [test]: the log of one test.
+    /// </summary>
+    public static (string name, string head) NameOf(string text, string me, string? other, int others, bool test, DateTime at)
+    {
+        var R = System.Globalization.CultureInfo.InvariantCulture;
+        static string Rx(string s, string p, string by) => System.Text.RegularExpressions.Regex.Replace(s, p, by);
+        static string Clean(string s)
+        {
+            s = Rx(Rx(Rx(s, @"[\s\-+/\\:*?""<>|']+", "."), @"[^\p{L}\p{N}._()]", ""), @"\.{2,}", ".").Trim('.');
+            s = (s.Length > 20 ? s[..20] : s).TrimEnd('.'); return s.Length == 0 ? "device" : s;
+        }
+        static string N(int k, string w) => $"{k}.{w}{(k == 1 ? "" : "s")}";
+        var parts = System.Text.RegularExpressions.Regex.Split(text.Replace("\r\n", "\n"), "(?m)^===== ").Where(x => x.Trim().Length > 0).ToList(); var lines = (parts.FirstOrDefault() ?? "").Split('\n');
+        int tests = lines.Count(l => l.Contains(Divider + " Test "));
+        int files = lines.Sum(l => System.Text.RegularExpressions.Regex.Match(l, @"\[xfer\] (?:Received|Sent) (\d+) files? ") is { Success: true } m && !System.Text.RegularExpressions.Regex.IsMatch(l, @"velox-logs-|-Velox\.\d|Velox-\d") ? int.Parse(m.Groups[1].Value) : 0);
+        int broke = lines.Count(l => System.Text.RegularExpressions.Regex.IsMatch(l, "link( with .+)? broke at "));
+        var t = System.Text.RegularExpressions.Regex.Match(text, Divider + @" (Test \d+) · [\d:]+ · (.+?) " + Divider);
+        var bits = new[] { tests > 0 ? N(tests, "test") : "", files > 0 ? N(files, "file") : "", broke > 0 ? $"{broke}.broke.off" : "" }.Where(x => x.Length > 0).ToList();
+        var what = test ? (t.Success ? Clean($"{t.Groups[1].Value} {t.Groups[2].Value}") : "1.test") : bits.Count > 0 ? string.Join("+", bits) : "no.tests.or.files";
+        var vers = parts.Select(p => System.Text.RegularExpressions.Regex.Match(p, @"(?m)^Velox (\d+(?:\.\d+)+)")).Where(m => m.Success).Select(m => m.Groups[1].Value).Distinct().ToList(); if (vers.Count == 0) vers.Add(Proto.Version);
+        var who = Clean(me) + (other != null ? "+" + Clean(other) : others > 0 ? "+" + N(others, "other") : "");
+        var stamps = lines.Select(l => System.Text.RegularExpressions.Regex.Match(l, @"^(?:\d{8} )?(\d\d:\d\d):\d\d\.\d{3} ")).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+        var head = $"Velox log · taken {at.ToString("d MMM yyyy, HH:mm", R)} · {me}{(other != null ? " and " + other : others > 0 ? $" and {others} other{(others == 1 ? "" : "s")}" : "")} · {what.Replace("+", ", ").Replace('.', ' ')}" +
+            (stamps.Count > 0 ? $" · from {stamps[0]} to {stamps[^1]}" : "") + $" · Velox {string.Join(" and ", vers)}";
+        return ($"{at.ToString("HH.mm.dd.MMM", R)}-{who}-{what}-Velox.{string.Join("+", vers)}", head);
+    }
+
+    static string? Save(ref string text, string? other, int others = 0, bool test = false)
     {
         try
         {
+            var (name, head) = NameOf(text, Node.MyName, other, others, test, DateTime.Now); text = head + "\n\n" + text;
             Directory.CreateDirectory(Files.ReceiveRoot);
-            var f = Path.Combine(Files.ReceiveRoot, $"velox-logs-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var f = Path.Combine(Files.ReceiveRoot, name + ".txt");
+            for (int k = 2; File.Exists(f); k++) f = Path.Combine(Files.ReceiveRoot, $"{name}.{k}.txt");
             File.WriteAllText(f, text);
             return f;
         }
@@ -113,9 +144,10 @@ public static class Logs
         var sb = new System.Text.StringBuilder(Part(kind, both ? p : null));
         void Add(Peer q, int wait) { var x = Theirs(q, kind == "hour2" && !q.Lanes ? "hour" : kind, wait); sb.Append('\n').Append(x.StartsWith("(") ? $"===== {q.Name} =====\n{x}\n" : x); }
         if (both && p != null) { Add(p, 20_000); }
-        else foreach (var q in Node.AllPeers().Where(q => q.Control != null || ReferenceEquals(q, p)).ToList()) Add(q, 5_000);
+        var all = both && p != null ? new List<Peer>() : Node.AllPeers().Where(q => q.Control != null || ReferenceEquals(q, p)).ToList();
+        foreach (var q in all) Add(q, 5_000);
         text = sb.ToString();
-        return Save(text);
+        return Save(ref text, both && p != null ? p.Name : all.Count == 1 ? all[0].Name : null, all.Count);
     }
 
     /// <summary>The test on one card, from both devices' logs ("" when it's in neither).</summary>
@@ -124,7 +156,7 @@ public static class Logs
         var mine = Around(string.Join("\n", Dbg.All().Select(x => Dbg.Plain(x.text))), at); var raw = Theirs(p, "all"); var th = raw.StartsWith("(") ? raw : Around(raw, at);
         text = mine.Length == 0 && (th.Length == 0 || th.StartsWith("(")) ? ""
             : $"===== {Node.MyName} =====\n{(mine.Length > 0 ? mine : "(that test isn't in this log any more)")}\n\n===== {p.Name} =====\n{(th.Length > 0 ? th : "(that test isn't in this log any more)")}\n";
-        return text.Length > 0 ? Save(text) : null;
+        return text.Length > 0 ? Save(ref text, p.Name, test: true) : null;
     }
 
     /// <summary>The other device asks for this PC's part.</summary>

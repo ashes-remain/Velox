@@ -69,9 +69,9 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             val win = if (p != null && !one) Auto.verdict(p, routes) else null
             (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
-            val data = JSONObject().put("routes", routes).put("winner", if (one || win?.same == true) "" else w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
+            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else if (win?.same == true) "Speed test · about the same" else "Speed test · ${Proto.routeLabel(w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else if (win?.fastest?.isEmpty() == true) "Speed test · about the same" else "Speed test · ${Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -127,6 +127,10 @@ class TransferEvent(
     @Volatile var skipped = 0L
     /** v0.2.2: being moved to this route right now ("Wi-Fi Direct"): paused by Velox for a few seconds, not by you. */
     @Volatile var moving = ""
+    /** Paused by somebody, not by Velox for a change of route: nothing waits for it, and no route is blamed for it (v0.2.5.2). */
+    val byHand get() = paused && moving.isEmpty()
+    /** When Resume was pressed (0: not waiting to go on after one). */
+    @Volatile var resumedAt = 0L
     /** How the link was made, when the route's name alone would mislead ("Wi-Fi Direct · joined as Wi-Fi"). */
     @Volatile var how = ""
     /** The files' names (the first 200), so the card can say what was sent. */
@@ -813,7 +817,7 @@ object Core {
         val t = now(); p.dialFails++
         if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed (${p.dialFails}×): ${e.message}") }
         if (Proto.routeOf(ip) != "router" || p.dialFails < 3 || p.control != null || t - (p.seen["router"] ?: 0L) > 8_000 || !Home.onRouter()) return
-        if (t - p.stuckAt < 300_000) return
+        if (t - p.stuckAt < 300_000 || Home.going || t - Platform.wifiUpAt < 10_000) return
         p.stuckAt = t
         // This phone's own Android refuses the call: that's no router (v0.2.5; seen 26 Dec on a Huawei, just off the screen).
         if (kept(e.message)) { background(p, myName); return }
@@ -899,11 +903,14 @@ object Core {
     }
 
     /** Waits up to [ms] for a live control connection. */
+    /** No calls to a router address of another network than this phone's, unless the device was heard there just now (v0.2.5.2). */
+    private fun near(p: Peer, ip: String) = Proto.routeOf(ip) != "router" || now() - (p.seen["router"] ?: 0L) < 20_000 || Home.addresses().any { Proto.net(it) == Proto.net(ip) }
+
     fun awaitControl(p: Peer, ms: Long): Boolean {
         val end = now() + ms
         while (now() < end) {
             if (p.control != null) return true
-            p.ip?.let { if (shouldDial(p) || (p.control == null && !p.dialing && now() - p.lostAt > 2000)) dial(p, it) }
+            p.ip?.takeIf { near(p, it) }?.let { if (shouldDial(p) || (p.control == null && !p.dialing && now() - p.lostAt > 2000)) dial(p, it) }
             Thread.sleep(500)
         }
         return p.control != null
@@ -1085,8 +1092,10 @@ object Core {
             "progress" -> Sender.onProgress(j)
             "pause" -> {
                 val on = j.optBoolean("on")
-                (p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent)?.moving = if (on) j.optString("moving") else ""
-                Sender.setPaused(p, xfer, on); Receiver.setPaused(xfer, on)
+                val te = p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent
+                if (on) te?.moving = j.optString("moving")
+                Sender.setPaused(p, xfer, on); Receiver.setPaused(xfer, on, p.name)
+                if (!on) te?.moving = ""
             }
             "cancel" -> {
                 Receiver.cancel(xfer, notify = false)

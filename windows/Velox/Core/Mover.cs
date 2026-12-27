@@ -41,6 +41,20 @@ public static class Pace
         }, "pace");
     }
 
+    /// <summary>
+    /// The speed once it was running (Mbit/s), without the slow start (v0.2.5.2): from the first moment near its best on, pauses
+    /// left out. 0: too short to say.
+    /// </summary>
+    public static double Steady(TransferItem ev)
+    {
+        List<(long t, long s)> a; lock (ev.Samples) a = ev.Samples.ToList();
+        var r = a.Zip(a.Skip(1), (x, y) => y.t <= x.t ? 0 : Math.Max(0, y.s - x.s) * 8.0 / (y.t - x.t) / 1000.0).ToList();
+        if (r.Count < 5) return 0;
+        var w = Enumerable.Range(0, r.Count - 2).Select(i => (r[i] + r[i + 1] + r[i + 2]) / 3).ToList(); double top = w.Max(); if (top <= 0) return 0;
+        var good = r.Skip(w.FindIndex(x => x >= top * 0.85)).Where(x => x >= top * 0.5).ToList();
+        return good.Count >= 3 ? good.Average() : 0;
+    }
+
     /// <summary>The speed over the last [ms] (Mbit/s); 0 when there's nothing to go by.</summary>
     public static double Avg(TransferItem ev, long ms)
     {
@@ -200,21 +214,22 @@ public static class Mover
         if (w?.Route == "direct" && left >= Big && Beside(p, "direct"))
         {
             double fast = Auto.FastRouter(p, true);
-            if (fast > 0 && w.Mbps < fast * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(fast)} here: no Wi-Fi Direct for it");
+            if (v > 0 && w.Known && w.Mbps < v * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(v)} here, Wi-Fi Direct {Fmt.MB(w.Mbps)}: about the same, so it stays there");
+            else if (fast > 0 && w.Mbps < fast * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(fast)} here: no Wi-Fi Direct for it");
             else
             {
                 Dbg.Log("auto", $"{ev.Title}: {Fmt.Size(left)} · starts over the router{(v > 0 ? $" ({Fmt.MB(v)})" : "")}, and Wi-Fi Direct is set up at once{(w.Mbps > 0 ? $" (expected {Fmt.MB(w.Mbps)}, {(w.Known ? "history" : "guess")})" : "")}");
                 Work(p, ev, () => Go(p, job, w, v)); return;
             }
         }
-        if (v > 0 && w is { Known: true } && Weigh(p, ev, v, w, left, true, "known") == "go")
+        if (v > 0 && w is { Known: true } && Weigh(p, ev, v, w, left, "known") == "go")
         {
             // A PC that has to leave the router ("Always") can't carry the file over it at the same time.
             if (Beside(p, w.Route)) Work(p, ev, () => Go(p, job, w, v)); else First(p, job, w, v);
             return;
         }
         var c = Auto.Paid(p, true);
-        if (v > 0 && c is { Known: true } && !p.StayPicked && Weigh(p, ev, v, c, left, false, "known") == "ask") { Work(p, ev, () => Free(ev, () => Offer(p, job, c, v))); return; }
+        if (v > 0 && c is { Known: true } && !p.StayPicked && Weigh(p, ev, v, c, left, "known") == "ask") { Work(p, ev, () => Free(ev, () => Offer(p, job, c, v))); return; }
         Work(p, ev, () => Look(p, job));
     }
 
@@ -253,13 +268,14 @@ public static class Mover
         Auto.Way? w = Auto.Free(p, true, no), c = Auto.Paid(p, true, no);
         if (mine)
         {
-            var b = new[] { w, c }.Where(x => x != null).OrderByDescending(x => x!.Mbps).FirstOrDefault();
-            if (b != null && Weigh(p, ev, v, b, left, false, "after 5 s") == "ask") Free(ev, () => Offer(p, job, b, v, true));
+            // Never by the number alone (v0.2.5.2): what costs nobody the internet comes first, the other only when it's clearly faster.
+            var b = w != null && (c == null || !Auto.Clearly(left, c, w)) ? w : c;
+            if (b != null && Weigh(p, ev, v, b, left, "after 5 s", mine: true) != "stay") Free(ev, () => Offer(p, job, b, v, true));
             return;
         }
         if (w == null && c == null) { Dbg.Log("auto", $"{ev.Title}: router {Fmt.MB(v)}, and no other route between these two right now"); return; }
-        if (w != null && Weigh(p, ev, v, w, left, true, "after 5 s") == "go") { Go(p, job, w, v); return; }
-        if (c != null && !p.StayPicked && Weigh(p, ev, v, c, left, false, "after 5 s") == "ask") Free(ev, () => Offer(p, job, c, v));
+        if (w != null && Weigh(p, ev, v, w, left, "after 5 s") == "go") { Go(p, job, w, v); return; }
+        if (c != null && !p.StayPicked && Weigh(p, ev, v, c, left, "after 5 s") == "ask") Free(ev, () => Offer(p, job, c, v));
     }
 
     /// <summary>A link is open already: the file starts on it, and it gets the same 5 seconds.</summary>
@@ -291,9 +307,10 @@ public static class Mover
     static void Better(Peer p, OutgoingJob job, double v, long left, string on)
     {
         var ev = job.Ev; if (p.StayPicked) return;
-        var w = new[] { Auto.Free(p, true, on), Auto.Paid(p, true, on) }.Where(x => x is { Known: true }).OrderByDescending(x => x!.Mbps).FirstOrDefault();
+        Auto.Way? f = Auto.Free(p, true, on) is { Known: true } a ? a : null, c = Auto.Paid(p, true, on) is { Known: true } b ? b : null;
+        var w = f != null && (c == null || !Auto.Clearly(left, c, f)) ? f : c;
         if (w == null) return;
-        var what = Weigh(p, ev, v, w, left, !w.Cost, "after 5 s", Proto.RouteLabel(on));
+        var what = Weigh(p, ev, v, w, left, "after 5 s", Proto.RouteLabel(on));
         if (what == "go") Pausing(p, job, w.Route, v, true); else if (what == "ask") Free(ev, () => Offer(p, job, w, v));
     }
 
@@ -301,11 +318,11 @@ public static class Mover
     static bool RouterThere(Peer p) => p.Addrs.TryGetValue("router", out var r) && Proto.NowMs() - p.Seen.GetValueOrDefault("router") < 15_000 && Lan.All().Any(a => a.Net == Proto.Net(r));
 
     /// <summary>The sum, and its one line in the log.</summary>
-    static string Weigh(Peer p, TransferItem ev, double v, Auto.Way w, long left, bool free, string how, string on = "router")
+    static string Weigh(Peer p, TransferItem ev, double v, Auto.Way w, long left, string how, string on = "router", bool mine = false)
     {
-        var what = Auto.Decide(v, left, w.Mbps, !free, w.SetupS);
+        var what = Auto.Decide(v, left, w.Mbps, w.Cost, w.SetupS);
         Dbg.Log("auto", $"{ev.Title}: {on} {Fmt.MB(v)} ({how}) · {Fmt.Size(left)} left · {Proto.RouteLabel(w.Route)} expected {(w.Mbps > 0 ? Fmt.MB(w.Mbps) : "faster")} ({(w.Known ? "history" : w.Mbps > 0 ? "guess" : "never tried")})" +
-            (w.Mbps > 0 ? $" · saves {Auto.Time(Auto.Saves(v, left, w.Mbps, w.SetupS))}" : "") + " · " + (what == "go" ? "moving by itself" : what == "ask" ? "asking" : "staying"));
+            (w.Mbps > 0 ? $" · saves {Auto.Time(Auto.Saves(v, left, w.Mbps, w.SetupS))}" : "") + " · " + (what == "go" ? (mine ? "asking (the route is your pick)" : "moving by itself") : what == "ask" ? "asking" : "staying"));
         return what;
     }
 
@@ -316,9 +333,10 @@ public static class Mover
         if (!Beside(p, w.Route) && ev.StartMs > 0) { Pausing(p, job, w.Route, v, true); return; }
         double s = Auto.Saves(v, Math.Max(0, ev.Total - ev.Shown), w.Mbps, w.SetupS);
         Note(p, ev, w.Mbps > 0 && s >= 1 ? $"{label}: saves about {Auto.Time(s)}" : $"{label} is probably faster: setting it up", "skip");
-        // Three tries at most, 10 s apart; the file runs all the time (v0.2.5).
-        var fair = "";
-        for (int n = 1; n <= 3; n++)
+        // Three tries at most, 10 s apart; the file runs all the time (v0.2.5). This PC's hotspot next to its router halves the
+        // running file's speed with every try (v0.2.5.2): once is enough.
+        var fair = ""; int tries = w.Route == "hotspot" && !Lan.HasCable() ? 1 : 3;
+        for (int n = 1; n <= tries; n++)
         {
             bool ok = Setup(p, w.Route, true, ev);
             ready?.Invoke();
@@ -328,7 +346,7 @@ public static class Mover
             if (!Live(ev)) break;
             if (Outcome.ByUser(why) || ev.SkipSetup) { Note(p, ev, $"Skipped · {Over(p)}", "again:" + w.Route); ev.SkipSetup = false; return; }
             Node.AwaitControl(p, 10_000);
-            if (n == 3 || ev.Total - ev.Shown < Small) { Note(p, ev, $"{label} didn't work ({why}) · {Over(p)}", "again:" + w.Route); break; }
+            if (n == tries || ev.Total - ev.Shown < Small) { Note(p, ev, $"{label} didn't work ({why}) · {Over(p)}", "again:" + w.Route); break; }
             Note(p, ev, $"{label} isn't up yet ({why}) · {Over(p)}, one more try in 10 s", "skip");
             // Only while the file really flows: after a break it goes on first.
             Thread.Sleep(5_000); int flowing = 0;
@@ -393,9 +411,13 @@ public static class Mover
         double before = Pace.Avg(ev, 10_000); if (before <= 0) before = was;
         if (!Live(ev)) return;
         bool Flows() => ev.StartMs > 0 && !ev.Paused;
+        // Paused by hand (v0.2.5.2): nothing waits for it, and no route is blamed for it. It goes on over this link after Resume.
+        bool Held() { if (!ev.ByHand) return false; Note(p, ev, $"Paused · {label} is ready for it"); return true; }
+        if (Held()) return;
         // Set up before any data flowed, in the job's own turn (the tries came first): the file simply starts there.
         if (!byItself && ev.StartMs == 0 && !Sender.IsParked(ev.Xfer)) { Note(p, ev, prefix.Length > 0 ? prefix + $"sending over {label}" : "", again.Length > 0 ? "again:" + again : ""); return; }
-        for (long until = Proto.NowMs() + 20_000; Live(ev) && !Flows() && p.ActiveRoute == route && Proto.NowMs() < until;) Thread.Sleep(200);
+        for (long until = Proto.NowMs() + 20_000; Live(ev) && !Flows() && !ev.ByHand && p.ActiveRoute == route && Proto.NowMs() < until;) Thread.Sleep(200);
+        if (Held()) return;
         if (Live(ev) && ev.Route != route)
         {
             var r = Sender.Shift(p, ev);
@@ -409,8 +431,9 @@ public static class Mover
                 Note(p, ev, prefix + $"{label} came up, but nothing got through · {Over(p)}", "again:" + route); return;
             }
         }
-        for (long until = Proto.NowMs() + 40_000; Live(ev) && Proto.NowMs() < until && !(ev.Route == route && Flows());) Thread.Sleep(200);
+        for (long until = Proto.NowMs() + 40_000; Live(ev) && Proto.NowMs() < until && !ev.ByHand && !(ev.Route == route && Flows());) Thread.Sleep(200);
         if (!Live(ev)) { Note(p, ev, ""); return; }
+        if (Held()) return;
         if (ev.Route != route) { Note(p, ev, prefix + $"{label} didn't carry the file · {Over(p)}", "again:" + route); return; }
         long t0 = Proto.NowMs(), left0 = Math.Max(0, ev.Total - ev.Shown);
         if (byItself && was > 0) Note(p, ev, $"On {label}");

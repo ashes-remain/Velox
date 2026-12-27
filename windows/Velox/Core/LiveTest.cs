@@ -38,6 +38,7 @@ public static class LiveTest
     /// <summary>The route a line is about, from its words ("" when none).</summary>
     public static string RouteOf(string s)
     {
+        if (s.Contains("as a hotspot")) return "hotspot";       // a phone's group used as one (v0.2.5.2)
         if (s.Contains("Wi-Fi Direct") || s.Contains("DIRECT-") || s.Contains("group")) return "direct";
         if (s.Contains("otspot") || s.Contains("_HS") || s.Contains("192.168.137.")) return "hotspot";
         if (s.Contains("Router") || s.Contains("router")) return "router";

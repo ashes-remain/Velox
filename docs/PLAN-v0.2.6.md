@@ -62,6 +62,13 @@ This is what he meant with "drag" at 05:46; the reordering (section 3) stays too
 - **Android:** the same exists between two apps side by side (split screen, tablets), if the other app takes it. Looked at later, tried on the S9 Ultra first.
 - **Proof before the release:** the PC run-through drags a finished file into an Explorer window and compares the two byte by byte.
 
+## 5. App icon from the fire V (user, 26 Dec 21:53: "you can make the icon based on that photo as well")
+**Moved up: built in 0.2.5.2 (Eyad, 27 Dec 03:51).**
+- His two original pictures (made with Muse) are now in the repo: `docs/art/fire-v/`.
+- Drafts, 1024 px, the loose sparks taken out: `icon-A-picked` (whole emblem on pure black), `icon-draft-B` (closer, arrow tips cut in a round icon), `icon-draft-C` (as A, with a dark red glow behind it).
+- **PICKED (user, 26 Dec 21:56): A,** "since it matches the whole theme". Built in 0.2.6, the full way (next line), not before. B and C are history.
+- To build with it: an adaptive icon for Android (today there is only the plain square one, no `mipmap-anydpi`), so round and rounded launchers cut it properly; `velox.ico` for Windows from the same picture. The small sign in the notifications is not part of this.
+
 ---
 
 # Moved here from 0.2.5 on 26 Dec, with their old numbers
@@ -126,6 +133,10 @@ Replaces the line in section 8 ("Wi-Fi 6 · 5 GHz · Bluetooth beacon on").
 - The Bluetooth sign alone: blue = the beacon is on, grey = off (his words). My addition, drawn that way: off is also **crossed out**, so it doesn't hang on the colour alone. The same for Wi-Fi off: crossed out, no numbers. This grey is his own exception to "no grey".
 - A tap on a sign that's off opens the way to turn it on, and says why if something else is wrong (a missing permission, the phone can't send a beacon). Without that, a grey sign wouldn't tell the reason.
 - The PC's corner the same; a cable gets its own sign.
+- **Added (user, 27 Dec 01:36):** while Bluetooth is off, "Velox works better with Bluetooth" stands under the signs in glowing yellow letters until it's on again (built in 0.2.5.2, point 7, and kept in the new look).
+  - **PICKED (user, 27 Dec 01:58): the strong glow,** drawn in `docs/art/v0.2.6/home-bluetooth-off.png` and `home-bluetooth-three.png` (Bluetooth on; off; off when Velox is opened, with the bar).
+  - Under the signs, starting where they start: 16.5 sp, bold, #FFE672, with a glow in four layers (3 dp #FFD21A; 9 dp rgb(255,200,20) 95 %; 20 dp rgb(255,160,10) 85 %; 34 dp rgb(255,130,0) 50 %). The crossed-out sign stays above it. Bluetooth on: no line, no empty space.
+  - On a small phone or with large text it takes two lines, it's never cut off.
 
 ## 0.2.5/15. The router becomes yellow, calmer buttons in the speed test (user, 25 Dec 16:55)
 Teal doesn't fit the fire. "The router is our safe choice, therefore it can go with the original theming of Velox."
@@ -158,3 +169,6 @@ Today it always opens the first one in the order they were sent, and doesn't say
 - Many files (over 50): the list scrolls, with a search line on top. A received folder: the same list, with the folders' names.
 - The same on the card of the device that sent them, and on the PC.
 - The list is the same piece as "The folder inside Velox" (0.2.6, section 2): built once, for this card's files now, for the whole folder later.
+
+## From 0.2.5.1/1. A line in the chat when the other device closed the link (Milo, 26 Dec)
+"Eyad RM11 left the chat: Wi-Fi Direct closed." Silent, on the device that didn't leave.

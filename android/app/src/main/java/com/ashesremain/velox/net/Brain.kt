@@ -39,7 +39,9 @@ object Prep {
     fun onStart() {
         if (!due()) return
         val e = prefs().edit()
-        for (k in prefs().all.keys) if (k.startsWith("jf_") || k == "join_fails2" || k == "p2p_noaddr") e.remove(k)
+        val rf = Platform.linkInfo().optInt("freq")
+        // Channels from checks that ran while the phone was on a hotspot (up to v0.2.5.1): measured again.
+        for (k in prefs().all.keys) if (k.startsWith("cd_") && k != "cd_$rf" ||  k.startsWith("jf_") || k == "join_fails2" || k == "p2p_noaddr") e.remove(k)
         e.apply()
         Dbg.log("prep", "new Velox or Android (${stamp()}): join counters reset; this phone checks itself again")
     }
@@ -249,9 +251,17 @@ object Prep {
     /** A check that couldn't be answered (Wi-Fi Direct not ready): when it runs again (0: not needed). */
     @Volatile private var againAt = 0L
     private var againN = 0
+    @Volatile private var calmAt = 0L
+    /** Something is being set up, or a file is on its way or waits to go on. */
+    private fun changing() = PhoneSwitch.settingUp() || Home.going || Routes.waitingForUser() || RouteSwitch.hasLeftover() ||
+        Core.peers.value.any { it.activeRoute != null || it.queue.isNotEmpty() || Mover.liveWith(it).isNotEmpty() }
     fun quietRecheck() {
         if (SpeedState.testingWith() != null) return
         if (running.value || busyNow() || Build.VERSION.SDK_INT < 29 || !Radios.wifiOn()) return
+        // Never in the middle of a change of route, while a file waits, or away from the router (v0.2.5.2; seen 27 Dec: it took the
+        // PC hotspot's channel for the router's and its own group for the hotspot).
+        if (changing()) { calmAt = now(); return }
+        if (now() - calmAt < 30_000 || !Home.isHome()) return
         val rf = Platform.linkInfo().optInt("freq")
         if (againAt > 0L) { if (now() < againAt) return; againAt = 0L; if (++againN > 5) return; Dbg.log("prep", "checking Wi-Fi Direct again (it wasn't ready before)") }
         else if (rf <= 0 || prefs().contains("cd_$rf") || now() - quietAt < 10 * 60_000L) return
@@ -313,6 +323,12 @@ object Hosts {
         return if (now() - r.optLong("at") > 30 * 86_400_000L) 0.0 else r.optDouble(if (out) "lastFwd" else "lastBack", 0.0).takeIf { it > 0 } ?: r.optDouble(if (out) "fwd" else "back", 0.0)
     }
 
+    /** The host Auto takes for a file, when nobody is asked to tap (v0.2.5.2): a test's result is what it does with this one. */
+    fun auto(p: Peer, route: String): String {
+        val q = Routes.quietJoin.get(); Routes.quietJoin.set(true)
+        try { return order(p, route, say = false).first() } finally { Routes.quietJoin.set(q) }
+    }
+
     fun failed(p: Peer, route: String, host: String) {
         var n = 0
         put(p, route, host) { n = it.optInt("fails") + 1; it.put("fails", n); it.put("failAt", now()) }
@@ -367,7 +383,7 @@ object Hosts {
     }
 
     /** The order to try hosts in ("us" / "them"), with the reason in the log. Same rules in Auto and by hand. */
-    fun order(p: Peer, route: String): List<String> {
+    fun order(p: Peer, route: String, say: Boolean = true): List<String> {
         val rf = Platform.linkInfo().optInt("freq")
         var first: String? = null; var why = ""
         val their = p.card
@@ -410,15 +426,20 @@ object Hosts {
             first = other(first)
         }
         val text = "${if (route == "direct") "Wi-Fi Direct" else "Hotspot"} host: ${name(p, first)} first ($why)"
-        Dbg.log("route", text)
-        if (SpeedState.running.value) SpeedState.line(text)
+        if (say) { Dbg.log("route", text); if (SpeedState.running.value) SpeedState.line(text) }
         return listOf(first, other(first))
     }
 
-    /** The last measured speed in one direction ([mine]: this phone sends), over the hosts that work; 0 if unknown. */
-    fun dir(p: Peer, route: String, mine: Boolean): Double = listOf("us", "them").maxOf { h ->
-        if (!usable(p, route, h)) 0.0 else rec(p, route, h)?.let { it.optDouble(if (mine) "lastFwd" else "lastBack", 0.0).takeIf { v -> v > 0 } ?: it.optDouble(if (mine) "fwd" else "back", 0.0) } ?: 0.0
+    /**
+     * The last measured speed in one direction ([mine]: this phone sends); 0 if unknown. With the host Velox would use by itself:
+     * one that needs a tap only counts when there's no other (v0.2.5.2: its number was promised, and no file ever got it).
+     */
+    fun dir(p: Peer, route: String, mine: Boolean): Double {
+        val v = listOf("us", "them").associateWith { one(p, route, it, mine) }.filterValues { it > 0 }
+        return (v.filterKeys { route != "direct" || how(p, it) != 2 }.ifEmpty { v }).values.maxOrNull() ?: 0.0
     }
+    private fun one(p: Peer, route: String, h: String, mine: Boolean): Double =
+        if (!usable(p, route, h)) 0.0 else rec(p, route, h)?.let { it.optDouble(if (mine) "lastFwd" else "lastBack", 0.0).takeIf { v -> v > 0 } ?: it.optDouble(if (mine) "fwd" else "back", 0.0) } ?: 0.0
 
     fun forget(p: Peer) { prefs().edit().remove(key(p)).remove("tw_n_${p.id}").remove("tw_y_${p.id}").apply() }
 }
@@ -553,6 +574,9 @@ object Radios {
         } finally { Alerts.wifiOffDone() }
         return wifiOn()
     }
+
+    /** Wi-Fi is off: asks for it, and nothing waits for the answer (v0.2.5.2). */
+    fun askWifi() { if (!wifiOn()) thread(isDaemon = true, name = "velox-ask-wifi") { needWifi(30_000) } }
 
     /** Bluetooth is off: Android's one-tap "Allow" prompt (no silent switching on Android 13+). True if it's on. */
     @android.annotation.SuppressLint("MissingPermission")
