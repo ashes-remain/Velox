@@ -24,8 +24,8 @@ import kotlin.concurrent.thread
  */
 object PhoneSwitch {
     /** About how long a test's parts take, for "about N min left" (s). */
-    private const val ROUTER_S = 20
-    private const val WAY_S = 25
+    private const val ROUTER_S = 28
+    private const val WAY_S = 35
     @Volatile private var restWays = 0
     private const val SLOW = 160.0                 // Mbit/s = 20 MB/s
     private const val ROUTER_FRESH = 3_600_000L
@@ -935,7 +935,7 @@ object PhoneSwitch {
         var lastWhy = ""; var state = "not_set_up"
         val ways = JSONArray()
         val tapped = HashSet<String>(); val got = LinkedHashMap<String, JSONObject>()
-        fun way(h: String, ok: Boolean, u: Double, d: Double, why: String, st: String) { ways.put(JSONObject().put("tap", h in tapped).put("host", Hosts.name(p, h)).put("ok", ok).put("up", u).put("down", d).put("why", why).put("state", st)) }
+        fun way(h: String, ok: Boolean, u: Double, d: Double, why: String, st: String) { ways.put(JSONObject().put("tap", h in tapped).put("host", Hosts.name(p, h)).put("ok", ok).put("up", u).put("down", d).put("why", why).put("state", st).also { e -> if (ok) Speed.tag(e) }) }
         for ((i, h) in hosts.withIndex()) {
             if (Budget.stopped) break
             val hn = Hosts.name(p, h)
@@ -945,7 +945,7 @@ object PhoneSwitch {
                 val (u, d) = had.second
                 SpeedState.line("$label · $hn hosts: the same link as Wi-Fi Direct joined as Wi-Fi, so its result counts")
                 val ch = listOf("Wi-Fi Direct group as a hotspot", bandText(had.first)).joinToString(" · ")
-                Hosts.up(p, route, h, had.first); Hosts.measured(p, route, h, u, d, had.first); way(h, true, u, d, ch, "ok")
+                Hosts.up(p, route, h, had.first); Hosts.measured(p, route, h, u, d, had.first, again = true); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)} · $ch")
                 got[h] = entry(route, true, u, d, -1.0, ch, had.third).put("host", hn).put("hostKey", h).put("freq", had.first)
                 continue
@@ -989,7 +989,8 @@ object PhoneSwitch {
             if (ok) {
                 Hosts.measured(p, route, h, u, d, p.linkFreq); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
-                got[h] = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> Speed.tag(e) }
+                if (h in tapped) SpeedState.line("$label · $hn hosts: ${Rows.ONLY_TAP}")
+                got[h] = entry(route, true, u, d, rtt, ch, n).put("tap", h in tapped).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> Speed.tag(e) }
             } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible"; way(h, false, 0.0, 0.0, lastWhy, state) }
             else { lastWhy = "no data got through"; state = "no_data"; way(h, false, 0.0, 0.0, lastWhy, state); SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
             if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)

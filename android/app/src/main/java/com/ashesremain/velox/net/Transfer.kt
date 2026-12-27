@@ -698,7 +698,8 @@ object Receiver {
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
-        Dbg.log("xfer", "the link with ${inc.peer.name} broke at ${Platform.size(ev.done.get())} ($why): waiting for it to go on")
+        // Velox changes the route itself: that's no broken link (v0.2.5.3), here or in the log file's name.
+        Dbg.log("xfer", "the link with ${inc.peer.name} ${if (ev.moving.isNotEmpty()) "changes" else "broke"} at ${Platform.size(ev.done.get())} ($why): waiting for it to go on")
         ev.applyPause(false); ev.startMs = 0
         parked[inc.xfer] = ev
         ev.status = "Waiting for ${inc.peer.name}…"; ev.detail = ""

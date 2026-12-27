@@ -125,7 +125,7 @@ object Auto {
         val a = data?.optJSONArray("routes") ?: return
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
-            if (!o.optBoolean("ok")) continue
+            if (!o.optBoolean("ok") || o.optString("route") == "direct" && o.optBoolean("tap")) continue      // a file never gets that one by itself
             for (out in listOf(true, false)) { val k = if (out) "out" else "in"; note(p, o.optString("route"), out, o.optDouble("low_$k", 0.0).takeIf { it > 0 } ?: o.optDouble(k, 0.0), freq = o.optInt("freq")) }
         }
         prefs().edit().putBoolean("tested_${p.id}", true).apply()
@@ -140,6 +140,11 @@ object Auto {
      * A route that takes somebody off the internet can be the fastest, but it isn't the one Auto takes (v0.2.5.2).
      */
     fun verdict(p: Peer, routes: org.json.JSONArray, outKey: String = "out", inKey: String = "in"): Verdict {
+        val v = decide(p, routes, outKey, inKey); val rows = Rows.of(p, routes, outKey, inKey)
+        val host = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.firstOrNull { it.optString("route") == v.winner }?.optString("host") ?: ""
+        return Verdict(v.winner, v.same, Rows.line(p, rows, Rows.pick(rows, v.winner, host)), v.fastest)
+    }
+    private fun decide(p: Peer, routes: org.json.JSONArray, outKey: String, inKey: String): Verdict {
         val rs = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.filter { it.optBoolean("ok") }
         if (rs.isEmpty()) return Verdict("", false, "")
         val order = if (p.plat == "windows" && !p.cable) listOf("router", "hotspot", "direct") else listOf("router", "direct", "hotspot")
@@ -147,18 +152,18 @@ object Auto {
         val o = near(outKey); val i = near(inKey)
         if (rs.size == 1 || o.isEmpty() || i.isEmpty()) return Verdict(rs[0].optString("route"), false, "", rs[0].optString("route"))
         val both = o.filter { it in i }
-        val label = { r: String -> Proto.routeLabel(r) }
-        val free = rs.filter { !costly(p, it.optString("route")) }
-        if (both.isNotEmpty() && both.all { costly(p, it) } && free.isNotEmpty()) {
+        val dear = rs.filter { costly(p, it.optString("route")) || it.optBoolean("tap") }.map { it.optString("route") }
+        val free = rs.filter { it.optString("route") !in dear }
+        if (both.isNotEmpty() && both.all { it in dear } && free.isNotEmpty()) {
             fun best(k: String): List<String> { val top = free.maxOf { it.optDouble(k, 0.0) }; return free.filter { it.optDouble(k, 0.0) * EQUAL > top }.map { it.optString("route") }.sortedBy { order.indexOf(it) } }
             val fo = best(outKey); val fi = best(inKey); val take = fo.firstOrNull { it in fi } ?: fo.first()
-            return Verdict(take, true, "${label(both[0])} is fastest, but ${if (p.plat == "windows") "${p.name} is offline on it" else "one phone leaves the router for it"}. Auto takes ${label(take)}", both[0])
+            return Verdict(take, true, "", both[0])
         }
         if (both.isNotEmpty()) {
             val same = both.filter { it != both[0] }
-            return Verdict(both[0], same.isNotEmpty(), if (same.isEmpty()) "" else "${both.joinToString(" and ") { label(it) }}: about the same. Auto takes ${label(both[0])}", if (same.isEmpty()) both[0] else "")
+            return Verdict(both[0], same.isNotEmpty(), "", if (same.isEmpty()) both[0] else "")
         }
-        return Verdict(o[0], true, "${Core.myName} → ${p.name}: ${label(o[0])} · ${p.name} → ${Core.myName}: ${label(i[0])}")
+        return Verdict(o.firstOrNull { it !in dear } ?: o[0], true, "")
     }
 
     /** These two went through a speed test at some point. */

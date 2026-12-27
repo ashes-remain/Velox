@@ -50,6 +50,16 @@ class RulesTest {
         assertEquals(60.0, Pace.steadyOf(a).mbps / 8, 0.5); assertTrue(Pace.steadyOf(a).secs in 13.0..16.0)
         assertEquals(0.0, Pace.steadyOf(way(*(secs(9, 14.0, 0) + secs(4, 60.0, 1)).toTypedArray())).mbps, 0.0)
     }
+    /** 27 Dec 06:20: 63.9, then 18.2; the file did 44.7. And 07:36: 15.5, then 32.7 and rising. */
+    @Test fun theTwoClosestRoundsCount() {
+        assertEquals(60.0 to 63.9, Speed.closest(listOf(63.9 to 63.9, 18.2 to 18.2, 44.0 to 44.0, 60.0 to 60.0)).let { minOf(it.first.first, it.second.first) to maxOf(it.first.first, it.second.first) })
+        assertEquals(41.0 to 42.0, Speed.closest(listOf(15.5 to 25.0, 32.7 to 30.0, 41.0 to 31.0, 42.0 to 31.0)).let { it.first.first to it.second.first })
+        assertTrue(Speed.apart(20.0 to 20.0, 21.0 to 30.0) > 1.4); assertTrue(Speed.apart(10.0 to 0.0, 10.0 to 5.0) > 50)
+    }
+    @Test fun theWordsFitTheBar() {
+        assertEquals("about 2 min left", SpeedState.leftWords(100, 0.2f, false)); assertEquals("less than a minute left", SpeedState.leftWords(30, 0.7f, false))
+        assertEquals("nearly done", SpeedState.leftWords(5, 0.95f, false)); assertEquals("taking longer than usual", SpeedState.leftWords(-20, 0.97f, false)); assertEquals("waiting for a tap", SpeedState.leftWords(-20, 0.97f, true))
+    }
     /** 27 Dec 03:29: 20.3 was read after 5 s, and the router did 14.6. */
     @Test fun oneBurstDoesNotDecide() {
         assertEquals(null, Auto.settled(listOf(20.3))); assertEquals(null, Auto.settled(listOf(20.3, 14.9)))

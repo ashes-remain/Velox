@@ -58,20 +58,18 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
                 val o = JSONObject(rs.getJSONObject(i).toString()); turned(o)
                 o.optJSONArray("ways")?.let { a -> for (k in 0 until a.length()) turned(a.getJSONObject(k)) }
                 routes.put(o)
-                val host = o.optString("host").takeIf { it.isNotEmpty() }?.let { " · $it hosts" } ?: ""
-                val name = Proto.routeLabel(o.optString("route")) + host + if (o.optString("route") == w && !one) " ⭐" else ""
-                out += if (o.optBoolean("ok"))
-                    "$name: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" +
-                        (if (o.optDouble("rtt", -1.0) > 0) " · %.1f ms".format(o.optDouble("rtt")) else "") +
-                        (o.optString("note").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
-                else "$name: ${Outcome.words(o)}"
+                if (p != null) continue
+                out += if (o.optBoolean("ok")) "${Proto.routeLabel(o.optString("route"))}: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" else "${Proto.routeLabel(o.optString("route"))}: ${Outcome.words(o)}"
             }
+            // Every link by itself, with its host (v0.2.5.3).
+            val rows = if (p == null) emptyList() else Rows.of(p, routes); val fast = Rows.fastest(rows)
+            for (r in rows) out += r.name + (if (r === fast) " ⭐" else "") + if (r.ok) ": $me → $other ${SpeedState.mb(r.out)} · $other → $me ${SpeedState.mb(r.back)}" + (if (r.cost.isEmpty()) "" else " · ${r.cost}") + (if (r.note.isEmpty()) "" else " · ${r.note}") else ": ${r.why}"
             val win = if (p != null && !one) Auto.verdict(p, routes) else null
             (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
             val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else if (win?.fastest?.isEmpty() == true) "Speed test · about the same" else "Speed test · ${Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${fast?.said ?: Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -273,6 +271,8 @@ class Peer(val id: String) {
 
     val online get() = control != null || now() - lastSeen < 8000
     val btNearby get() = bt?.let { now() - it.at < 15_000 } == true
+    /** For the lists on the screen (v0.2.5.3): one missed signal doesn't make a device blink. */
+    val btShown get() = bt?.let { now() - it.at < 30_000 } == true
     /** Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works). */
     val btHeard get() = bt?.let { now() - it.at < 60_000 } == true
 
@@ -606,7 +606,7 @@ object Core {
         val all = peerMap.values.filter { it.id != myId && (myHw.isEmpty() || pr.getString("hw_${it.id}", "") != myHw) }
         val real = all.filter { !it.id.startsWith("bt-") }
         val list = all.filter { p -> !p.id.startsWith("bt-") || real.none { it.id.startsWith(p.id.removePrefix("bt-")) } }
-        peers.value = list.sortedWith(compareBy({ !(it.online || it.btNearby) }, { it.name }))
+        peers.value = list.sortedWith(compareBy({ !(it.online || it.btShown) }, { it.name }))
         rev.value = rev.value + 1
     }
 

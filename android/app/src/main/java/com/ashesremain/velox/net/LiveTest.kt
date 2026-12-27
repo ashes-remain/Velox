@@ -11,7 +11,10 @@ class Leg(val route: String) {
     /** The host that gave the best result ("S9"), when the test names it. */
     @Volatile var host = ""
     val lines = mutableListOf<String>()
+    /** Every host that was tried (v0.2.5.3), in this order. */
+    val hosts = mutableListOf<LegHost>()
 }
+class LegHost(val host: String, val ok: Boolean, val up: Double, val down: Double, val why: String)
 
 /**
  * Follows a speed test from its log lines (both devices see the same lines), so the panel can show each route live:
@@ -32,6 +35,8 @@ object LiveTest {
     private val routeStart = Regex("Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
     private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\(([^)]*)\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
     private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped|impossible result thrown out) \\((.*)\\)(?: · [^()]*)?\\s*$")
+    private val hostDone = Regex("^(?:.+?: )?(Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: .+ → .+? ([\\d.]+) MB/s · .+ → .+? ([\\d.]+) MB/s")
+    private val hostFail = Regex("^(?:.+?: )?(Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: (?:didn't work \\((.*?)\\)(?: · now with.*)?|(couldn't join without a tap))$")
     private val streams = Regex(" · \\d+ streams|\\s*\\(best with \\d+ streams\\)")
 
     fun key(label: String) = when (label) { "Router" -> "router"; "Wi-Fi Direct" -> "direct"; else -> "hotspot" }
@@ -65,6 +70,8 @@ object LiveTest {
         current = null; active = true; peerId = SpeedState.linesFor; tick.value = now()
     }
 
+    private fun Leg.put(h: LegHost) { hosts.removeAll { it.host == h.host }; hosts += h }
+
     fun end() { synchronized(legs) {
         // Stopped in the middle of a route: its card says so and doesn't go on turning (v0.2.5.1).
         if (active) for (l in legs.values) if (l.state == "running") { l.state = "failed"; l.why = "stopped before it was measured" }
@@ -82,6 +89,8 @@ object LiveTest {
                 }
                 tick.value = now(); return
             }
+            hostDone.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.put(LegHost(m.groupValues[2], true, m.groupValues[3].toDoubleOrNull() ?: 0.0, m.groupValues[4].toDoubleOrNull() ?: 0.0, "")) }
+                ?: hostFail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.put(LegHost(m.groupValues[2], false, 0.0, 0.0, m.groupValues[3].ifEmpty { m.groupValues[4] })) }
             fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = (if (raw.contains("impossible result")) "impossible result thrown out: " else if (raw.contains(": skipped (")) "skipped: " else "") + m.groupValues[2] }; tick.value = now(); return }
             if (raw.startsWith("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:") || raw.startsWith("Done in ")) {
                 active = false; current = null; endedAt = now(); tick.value = now(); return

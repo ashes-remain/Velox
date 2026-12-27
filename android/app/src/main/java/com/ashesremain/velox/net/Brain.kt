@@ -343,7 +343,7 @@ object Hosts {
     }
 
     /** Measured with [host] hosting: [up] this phone → the other, [down] back. The best each way is kept. */
-    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int) {
+    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int, again: Boolean = false) {
         if (up <= 0 && down <= 0) return
         put(p, route, host) { h ->
             h.put("fails", 0); if (freq > 0) h.put("band", freq); h.put("at", now())
@@ -352,7 +352,7 @@ object Hosts {
             h.put("lastFwd", up); h.put("lastBack", down)
         }
         // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
-        if (up > 0 && down > 0) {
+        if (up > 0 && down > 0 && !again) {
             val toward = if (host == "them") up else down
             val away = if (host == "them") down else up
             val pr = prefs(); val n = pr.getInt("tw_n_${p.id}", 0) + 1; val y = pr.getInt("tw_y_${p.id}", 0) + if (toward > away) 1 else 0
