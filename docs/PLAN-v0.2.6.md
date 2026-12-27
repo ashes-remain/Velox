@@ -199,6 +199,20 @@ Nothing of this is built. If a 0.2.5.3 is needed for something else, all three c
 
 **Check:** the rule as a unit test with the 03:29 numbers, then P30 Pro to Red Magic, 1 GB on the router: the reading within 10 % of the finished file.
 
+### F1b. A finished file's speed goes to the wrong route (user, 27 Dec 06:04; from an older chat, checked in the code)
+Built into 0.2.5.2, by Claude. `Pace.steady` looks at the last 90 seconds of the file, whatever route they ran on, and `record` writes the result down for the last route only. The samples are never cleared or marked. Phone (`Mover.kt`, `PhoneRoutes.record`) and PC (`Mover.cs`, `Routes.Record`) alike.
+- **Ends on the router after Wi-Fi Direct** (put back, link broke, picked by hand). Calculated with the real formula: 20 s at 62 MB/s, then 40 s at 14.6 gives the router **62**. The slow part is even thrown out, because it's under half the best.
+- **What follows:** the next big file believes the router is as fast as Wi-Fi Direct and doesn't set it up at once. It still looks after 5 s, reads the real speed and moves then, so a wrong number costs seconds there, not the whole file. The value counts for an hour, as "a fast router" for 7 days. A new speed test replaces it.
+- **Also, and more often:** `noteStart` takes the whole file's time. A file that starts on the router and moves to Wi-Fi Direct (every normal Auto file between phones) books its seconds on the router as "slow start" of Wi-Fi Direct: 15 s of router in a 2 GB file count as about 12 s too many. That goes into "A 1 GB file: about …", which then looks too long.
+
+**Fix:**
+1. Every sample carries its route. `steady` uses only the ones since the last change of route, and says 0 when there are fewer than 5.
+2. `record` uses bytes and time since that change too, for the average as well as the steady speed.
+3. At a change, the route that's left gets its own steady part (this is F1, point 3).
+4. `noteStart` only for a file that ran on one route from start to end.
+
+**Check:** unit tests: Direct then router gives 14.6 for the router and 62 for Wi-Fi Direct; router then Direct leaves the start time alone. Then one file moved back to the router by hand on real phones.
+
 ## F2. "Leave …?" closes by itself when the link is gone
 The question is only about closing the link. When `Visit.asks(p)` isn't true any more (link gone, or a file started meanwhile), the box closes and you go where you were going, as if there had been no question. Phone: watched in `Ui.kt` beside `leaving`. PC: `VAsk.Show` waits for a click, so it gets a "still needed?" check twice a second.
 
