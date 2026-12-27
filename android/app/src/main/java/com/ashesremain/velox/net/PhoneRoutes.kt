@@ -91,6 +91,9 @@ object PhoneSwitch {
             if (Routes.hosting && !directInUse) { Routes.removeP2p(); closed += "Wi-Fi Direct group" }
             if (Routes.joinedP2p && !directInUse) { Routes.leaveP2p(); closed += "joined Wi-Fi Direct group" }
             if (groupWifi != null && !directInUse) { leaveGroupWifi(); closed += "joined group (as Wi-Fi)" }
+            // Really off the other phone's group before anything new is opened (v0.2.5.2).
+            val until = now() + 5_000
+            while (!directInUse && Routes.onOtherGroup() && now() < until && !Budget.stopped) Thread.sleep(200)
         } catch (e: Exception) { Dbg.log("test", "clean: ${e.message}") }
         if (closed.isNotEmpty()) {
             SpeedState.line("Closed leftovers: ${closed.joinToString(", ")}")
@@ -187,14 +190,20 @@ object PhoneSwitch {
     }
 
     /** Every finished transfer is also a measurement of the route it used. */
-    fun record(p: Peer, route: String, bytes: Long, ms: Long, out: Boolean, slowDisk: Boolean) {
-        if (ms > 0 && !slowDisk) Auto.note(p, route.ifEmpty { "router" }, out, bytes * 8.0 / ms / 1000.0, bytes)
+    fun record(p: Peer, route: String, bytes: Long, ms: Long, out: Boolean, slowDisk: Boolean, ev: TransferEvent) {
+        // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
+        val all = if (ms > 0) bytes * 8.0 / ms / 1000.0 else 0.0; val full = Pace.steady(ev); val r0 = route.ifEmpty { "router" }
+        if (ms > 0 && !slowDisk) {
+            // Too short to have a full speed: it only counts when it did better than what's known.
+            if (full > 0 || all > Auto.know(p, r0, out)) Auto.note(p, r0, out, maxOf(all, full), bytes)
+            if (full > 0 && ms < 85_000 && bytes >= (200L shl 20)) Auto.noteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6))
+        }
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         p.events.value.lastOrNull { it is TransferEvent && it.finished }?.let { it as TransferEvent }?.let { ev ->
             if (ev.diskSlow()) { Dbg.log("route", "${Proto.routeLabel(route)} with ${p.name}: the storage was the slow part (${ev.diskShare()} % / ${ev.otherDisk} %), so nothing is learned about the route"); return }
         }
-        val mbps = bytes * 8.0 / ms / 1000.0
+        val mbps = maxOf(all, full)
         if (route == "direct" || route == "hotspot") {
             // v0.2.0: the transfer refines the host's record too (this phone's direction only).
             val host = if (p.linkHow.startsWith("us")) "us" else if (p.linkHow.startsWith("them")) "them" else ""
@@ -553,8 +562,11 @@ object PhoneSwitch {
             Home.await(); Home.both(p, "before the hotspot")
             // In a test the way home isn't on the clock (v0.2.5): the last part was given up while the phone was still looking for its router.
             if (handTest() && p.control == null) {
-                val until = now() + 120_000; var said = false
+                val until = now() + 120_000; var said = false; var wrong = false
                 while (p.control == null && now() < until && !Budget.stopped) {
+                    // On another network than the other phone: said, with Android's Wi-Fi window, not two minutes of silence (v0.2.5.2).
+                    val on = Home.elsewhere.value
+                    if (on != null && !wrong) { wrong = true; said = true; SpeedState.line("${Core.myName} is on ${on.ifEmpty { "another Wi-Fi network" }}: tap ${Home.stuck.value?.ifEmpty { null } ?: "your own network"} in the list to go on"); if (Alerts.foreground) Routes.wifiPanel(Home.stuck.value ?: "") }
                     if (!said) { said = true; SpeedState.line(if (Home.onRouter()) "Waiting for ${p.name} to be back on its Wi-Fi…" else "Waiting for ${Core.myName} to be back on its Wi-Fi…") }
                     Budget.hold(); Core.awaitControl(p, 1_000)
                 }
@@ -838,6 +850,11 @@ object PhoneSwitch {
                 var ok = p.activeRoute == route && Core.reachable(p)
                 if (!ok) {
                     // A file on its way goes on: over the router while the link is made next to it, or stopped for a moment.
+                    // From one fast link to Wi-Fi Direct (v0.2.5.2): back onto the router first, so the file runs while the new one is made.
+                    if (p.activeRoute != null && route == "direct" && Mover.liveWith(p).isNotEmpty() && !p.noRouter && Home.expected(p)) {
+                        Mover.around(p, "the router") { deactivate(p, say = false); Home.await(); Home.both(p, "the router carries the file meanwhile") }
+                        if (pickNo.get() != no) return
+                    }
                     if (p.activeRoute != null) Mover.around(p, Proto.routeLabel(route)) { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) } }
                     else { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }; if (ok) Mover.follow(p) }
                 }
@@ -895,12 +912,24 @@ object PhoneSwitch {
             noRouter -> Hosts.order(p, route).take(1)      // no router to come back to: one host only
             else -> Hosts.order(p, route)
         }
-        var best: JSONObject? = null; var bestScore = -1.0; var lastWhy = ""; var state = "not_set_up"
+        var lastWhy = ""; var state = "not_set_up"
         val ways = JSONArray()
-        fun way(h: String, ok: Boolean, u: Double, d: Double, why: String, st: String) { ways.put(JSONObject().put("host", Hosts.name(p, h)).put("ok", ok).put("up", u).put("down", d).put("why", why).put("state", st)) }
+        val tapped = HashSet<String>(); val got = LinkedHashMap<String, JSONObject>()
+        fun way(h: String, ok: Boolean, u: Double, d: Double, why: String, st: String) { ways.put(JSONObject().put("tap", h in tapped).put("host", Hosts.name(p, h)).put("ok", ok).put("up", u).put("down", d).put("why", why).put("state", st)) }
         for ((i, h) in hosts.withIndex()) {
             if (Budget.stopped) break
             val hn = Hosts.name(p, h)
+            // Between two phones the hotspot is the other one's group (v0.2.5.2): already measured, joined as Wi-Fi, so nobody joins it a second time.
+            val had = asWifi[h]?.takeIf { route == "hotspot" && it.first > 0 }
+            if (had != null) {
+                val (u, d) = had.second
+                SpeedState.line("$label · $hn hosts: the same link as Wi-Fi Direct joined as Wi-Fi, so its result counts")
+                val ch = listOf("Wi-Fi Direct group as a hotspot", bandText(had.first)).joinToString(" · ")
+                Hosts.up(p, route, h, had.first); Hosts.measured(p, route, h, u, d, had.first); way(h, true, u, d, ch, "ok")
+                SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)} · $ch")
+                got[h] = entry(route, true, u, d, -1.0, ch, had.third).put("host", hn).put("hostKey", h).put("freq", had.first)
+                continue
+            }
             if (i > 0) { cleanBoth(p); settle() }
             SpeedState.eta((hosts.size - i) * WAY_S + restWays * WAY_S)
             SpeedState.line("$label · $hn hosts: setting up…")
@@ -925,16 +954,14 @@ object PhoneSwitch {
             val ip = p.ip ?: continue
             val f = p.factory()
             val rtt = Speed.tcpRttMs(ip, f)
-            // The same link once: the same host's group, joined as ordinary Wi-Fi both times, on the same channel.
-            val same = asWifi[h]?.takeIf { route == "hotspot" && p.linkHow.endsWith("_group") && it.first == p.linkFreq && p.linkFreq > 0 }
-            if (same != null) SpeedState.line("$label · $hn hosts: the same link as Wi-Fi Direct joined as Wi-Fi, measured once")
-            val (u, d, n) = if (same != null) Triple(same.second.first, same.second.second, same.third) else try { Speed.measure(ip, route, true, "$label · $hn hosts", f, p.id) }
+            val (u, d, n) = try { Speed.measure(ip, route, true, "$label · $hn hosts", f, p.id) }
                 catch (e: OutOfTime) { if (Budget.stopped) throw e; Triple(0.0, 0.0, 8) }
             val kind = when {
                 route == "hotspot" && p.linkHow.endsWith("lohs") -> "Android's local hotspot"
                 route == "hotspot" -> "Wi-Fi Direct group as a hotspot"
                 else -> ""
             }
+            if (route == "direct" && p.linkHow.endsWith("_group")) tapped += h
             if (route == "direct" && p.linkHow.endsWith("_group") && (u > 0 || d > 0)) asWifi[h] = Triple(p.linkFreq, u to d, n)
             val slow24 = if (route == "hotspot" && p.linkFreq in 1..4899) "2.4 GHz, slow" else ""
             val ch = listOf(kind, if (route == "direct" && p.linkHow.endsWith("_group")) "joined as Wi-Fi" else "", slow24.ifEmpty { bandText(p.linkFreq) }, hopText(p)).filter { it.isNotEmpty() }.joinToString(" · ")
@@ -942,13 +969,15 @@ object PhoneSwitch {
             if (ok) {
                 Hosts.measured(p, route, h, u, d, p.linkFreq); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
-                val sc = FastMetric.score(u, d)
-                if (sc > bestScore) { bestScore = sc; best = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> if (same == null) Speed.tag(e) } }
+                got[h] = entry(route, true, u, d, rtt, ch, n).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> Speed.tag(e) }
             } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible"; way(h, false, 0.0, 0.0, lastWhy, state) }
             else { lastWhy = "no data got through"; state = "no_data"; way(h, false, 0.0, 0.0, lastWhy, state); SpeedState.line("$label · $hn hosts: didn't work (no data got through)$then") }
             if (!was && !noRouter && p.manualRoute != route) deactivate(p, say = false)
         }
-        val b = best
+        // The result is what a file gets (v0.2.5.2): with the host Auto takes, not with a faster one that needs somebody's tap.
+        val b = if (got.size < 2) got.values.firstOrNull() else got[Hosts.auto(p, route)] ?: got.values.first()
+        if (b != null && got.size > 1) got.values.firstOrNull { it !== b && FastMetric.score(it.optDouble("up"), it.optDouble("down")) > FastMetric.score(b.optDouble("up"), b.optDouble("down")) }?.let {
+            Dbg.log("test", "$label: ${it.optString("host")} hosting was faster, but Auto lets ${b.optString("host")} host${if (it.optString("hostKey") in tapped) " (no tap)" else ""}: that one is the result") }
         if (b != null) {
             // The one line the panel reads (best host only).
             SpeedState.line("$label (${b.optString("host")} hosts): up ${SpeedState.fmt(b.optDouble("up") / 8)} MB/s / down ${SpeedState.fmt(b.optDouble("down") / 8)} MB/s")

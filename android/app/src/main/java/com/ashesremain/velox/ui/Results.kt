@@ -104,17 +104,20 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
                 if (ok && host.isNotEmpty()) Text("${short(host)} hosts", color = Color(0xFFC9BDB7), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Surface2).padding(horizontal = 7.dp, vertical = 2.dp))
             }
             if (r == e.data?.optString("winner") && r.isNotEmpty()) Text("FASTEST", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
+            else if (ok && r == e.data?.optString("take") && rs.size > 1) Text("AUTO'S PICK", color = Yellow, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp)
         }
         if (ok) {
             Bar("$me → $other", o.optDouble("out", 0.0), w?.first?.optDouble("out", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
             Bar("$other → $me", o.optDouble("in", 0.0), w?.first?.optDouble("in", 0.0) ?: 0.0, top, routeCol(r), o.optBoolean("about"))
+            // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
+            gigabyteText(p, r, o.optDouble("out", 0.0), o.optDouble("in", 0.0))?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)) }
         }
         val ways = o.optJSONArray("ways")
         var said = false
         if (ways != null) for (i in 0 until ways.length()) {
             val x = ways.getJSONObject(i)
             if (ok && x.optString("host") == host) continue
-            Text((if (x.optString("state") == "not_tried") "–  " else "") + "${short(x.optString("host"))} hosts: " + if (x.optBoolean("ok")) "${SpeedState.fmt(x.optDouble("out") / 8)} / ${SpeedState.fmt(x.optDouble("in") / 8)} MB/s" else x.optString("why").ifEmpty { "didn't work" }, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)); said = true
+            Text((if (x.optString("state") == "not_tried") "–  " else "") + "${short(x.optString("host"))} hosts: " + if (x.optBoolean("ok")) "${SpeedState.fmt(x.optDouble("out") / 8)} / ${SpeedState.fmt(x.optDouble("in") / 8)} MB/s" + (if (x.optBoolean("tap")) ", but only with a tap" else "") else x.optString("why").ifEmpty { "didn't work" }, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)); said = true
         }
         if (ok) o.optString("note").takeIf { it.isNotEmpty() }?.let { Text(it, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
         else if (!said) Text((if (o.optString("state") in setOf("skipped", "not_tried")) "–  " else "") + o.optString("note").ifEmpty { Outcome.words(o) }, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -127,6 +130,13 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     if (canCompare) Text((if (cmp) "▾" else "▸") + "  Compare with the last test", color = TextHi, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 13.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface2)
             .clickable { compareOpen.value = !compareOpen.value; Core.ctx.prefs().edit().putBoolean("cmp_open", compareOpen.value).apply() }.padding(horizontal = 12.dp, vertical = 9.dp))
+}
+
+/** "A 1 GB file: about 25 s", or both ways when they differ. */
+private fun gigabyteText(p: Peer, r: String, out: Double, back: Double): String? {
+    val a = com.ashesremain.velox.net.Auto.gigabyte(p, r, out); val b = com.ashesremain.velox.net.Auto.gigabyte(p, r, back)
+    fun t(x: Double) = com.ashesremain.velox.net.Auto.time(x)
+    return if (a <= 0 && b <= 0) null else if (a <= 0 || b <= 0) "A 1 GB file: about ${t(maxOf(a, b))}" else if (maxOf(a, b) < minOf(a, b) * 1.15) "A 1 GB file: about ${t((a + b) / 2)}" else "A 1 GB file: about ${t(a)}, back ${t(b)}"
 }
 
 @Composable

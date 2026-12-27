@@ -479,7 +479,7 @@ object SpeedState {
         }
         val w = j.optString("winner")
         val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
-        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
+        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || "Auto takes" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
         if (route1(j) != "current") Mover.forget(p)

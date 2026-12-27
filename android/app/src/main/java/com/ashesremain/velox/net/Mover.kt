@@ -44,6 +44,18 @@ object Pace {
         }
     } catch (_: Exception) { "temperature unknown" }
 
+    /**
+     * The speed once it was running (Mbit/s), without the slow start (v0.2.5.2): from the first moment near its best on, pauses
+     * left out. 0: too short to say.
+     */
+    fun steady(ev: TransferEvent): Double {
+        val a = synchronized(ev.pace) { ev.pace.toList() }
+        val r = a.zipWithNext { x, y -> val dt = y[0] - x[0]; if (dt <= 0) 0.0 else (y[1] - x[1]).coerceAtLeast(0) * 8.0 / dt / 1000.0 }
+        if (r.size < 5) return 0.0
+        val w = r.windowed(3) { it.average() }; val top = w.max(); if (top <= 0) return 0.0
+        return r.drop(w.indexOfFirst { it >= top * 0.85 }).filter { it >= top * 0.5 }.takeIf { it.size >= 3 }?.average() ?: 0.0
+    }
+
     /** The speed over the last [ms] (Mbit/s); 0 when there's nothing to go by. */
     fun avg(ev: TransferEvent, ms: Long): Double = synchronized(ev.pace) {
         val last = ev.pace.lastOrNull() ?: return 0.0
@@ -208,20 +220,21 @@ object Mover {
         // made in the same moment. If that fails, nothing was lost.
         if (w?.route == "direct" && left >= BIG && (p.plat != "windows" || p.cable)) {
             val fast = Auto.fastRouter(p, true)
-            if (fast > 0 && w.mbps < fast * Auto.EQUAL) Dbg.log("auto", "${ev.title}: the router does ${SpeedState.mb(fast)} here: no Wi-Fi Direct for it")
+            if (v > 0 && w.known && w.mbps < v * Auto.EQUAL) Dbg.log("auto", "${ev.title}: the router does ${SpeedState.mb(v)} here, Wi-Fi Direct ${SpeedState.mb(w.mbps)}: about the same, so it stays there")
+            else if (fast > 0 && w.mbps < fast * Auto.EQUAL) Dbg.log("auto", "${ev.title}: the router does ${SpeedState.mb(fast)} here: no Wi-Fi Direct for it")
             else {
                 Dbg.log("auto", "${ev.title}: ${Platform.size(left)} · starts over the router${if (v > 0) " (${SpeedState.mb(v)})" else ""}, and Wi-Fi Direct is set up at once${if (w.mbps > 0) " (expected ${SpeedState.mb(w.mbps)}, ${if (w.known) "history" else "guess"})" else ""}")
                 work(p, ev) { go(p, job, w, v) }
                 return
             }
         }
-        if (v > 0 && w != null && w.known && weigh(p, ev, v, w, left, free = true, how = "known") == "go") {
+        if (v > 0 && w != null && w.known && weigh(p, ev, v, w, left, how = "known") == "go") {
             // A PC that has to leave the router ("Always") can't carry the file over it at the same time.
             if (costsInternet(p, w.route)) first(p, job, w, v) else work(p, ev) { go(p, job, w, v) }
             return
         }
         val c = Auto.paid(p, true)
-        if (v > 0 && c != null && c.known && !p.stayPicked && weigh(p, ev, v, c, left, free = false, how = "known") == "ask") { work(p, ev) { free(ev) { offer(p, job, c, v) } }; return }
+        if (v > 0 && c != null && c.known && !p.stayPicked && weigh(p, ev, v, c, left, how = "known") == "ask") { work(p, ev) { free(ev) { offer(p, job, c, v) } }; return }
         work(p, ev) { look(p, job) }
     }
 
@@ -257,10 +270,16 @@ object Mover {
         val no = if (was > v * Auto.EQUAL) "" else skip
         val left = (ev.total - ev.shown()).coerceAtLeast(0)
         val w = Auto.free(p, true, no); val c = Auto.paid(p, true, no)
-        if (mine) { listOfNotNull(w, c).maxByOrNull { it.mbps }?.let { if (weigh(p, ev, v, it, left, free = false, how = "after 5 s") == "ask") free(ev) { offer(p, job, it, v, mine = true) } }; return }
+        // Never by the number alone (v0.2.5.2; seen 27 Dec: the hotspot was offered though Wi-Fi Direct did the same and costs nobody
+        // the internet): what costs nothing comes first, the other only when it's clearly faster.
+        if (mine) {
+            val it = if (w != null && (c == null || !Auto.clearly(left, c, w))) w else c ?: return
+            if (weigh(p, ev, v, it, left, how = "after 5 s", mine = true) != "stay") free(ev) { offer(p, job, it, v, mine = true) }
+            return
+        }
         if (w == null && c == null) { Dbg.log("auto", "${ev.title}: router ${SpeedState.mb(v)}, and no other route between these two right now"); return }
-        if (w != null && weigh(p, ev, v, w, left, free = true, how = "after 5 s") == "go") { go(p, job, w, v); return }
-        if (c != null && !p.stayPicked && weigh(p, ev, v, c, left, free = false, how = "after 5 s") == "ask") free(ev) { offer(p, job, c, v) }
+        if (w != null && weigh(p, ev, v, w, left, how = "after 5 s") == "go") { go(p, job, w, v); return }
+        if (c != null && !p.stayPicked && weigh(p, ev, v, c, left, how = "after 5 s") == "ask") free(ev) { offer(p, job, c, v) }
     }
 
     /** A link is open already: the file starts on it, and it gets the same 5 seconds. */
@@ -290,8 +309,9 @@ object Mover {
     /** On a fast link: is another one worth changing for? Between phones that's only ever a question, and a rare one. */
     private fun better(p: Peer, job: OutgoingJob, v: Double, left: Long, on: String) {
         val ev = job.ev; if (p.stayPicked) return
-        val w = listOfNotNull(Auto.free(p, true, on), Auto.paid(p, true, on)).filter { it.known }.maxByOrNull { it.mbps } ?: return
-        when (weigh(p, ev, v, w, left, free = !w.cost, how = "after 5 s", on = Proto.routeLabel(on))) {
+        val f = Auto.free(p, true, on)?.takeIf { it.known }; val c = Auto.paid(p, true, on)?.takeIf { it.known }
+        val w = if (f != null && (c == null || !Auto.clearly(left, c, f))) f else c ?: return
+        when (weigh(p, ev, v, w, left, how = "after 5 s", on = Proto.routeLabel(on))) {
             "go" -> pausing(p, job, w.route, v, byItself = true)
             "ask" -> free(ev) { offer(p, job, w, v) }
         }
@@ -301,11 +321,11 @@ object Mover {
     private fun routerThere(p: Peer) = p.addrs["router"]?.let { r -> now() - (p.seen["router"] ?: 0L) < 15_000 && Home.addresses().any { Proto.net(it) == Proto.net(r) } } == true
 
     /** The sum, and its one line in the log. */
-    private fun weigh(p: Peer, ev: TransferEvent, v: Double, w: Auto.Way, left: Long, free: Boolean, how: String, on: String = "router"): String {
-        val what = Auto.decide(v, left, w.mbps, !free, w.setupS)
+    private fun weigh(p: Peer, ev: TransferEvent, v: Double, w: Auto.Way, left: Long, how: String, on: String = "router", mine: Boolean = false): String {
+        val what = Auto.decide(v, left, w.mbps, w.cost, w.setupS)
         val s = Auto.saves(v, left, w.mbps, w.setupS)
         Dbg.log("auto", "${ev.title}: $on ${SpeedState.mb(v)} ($how) · ${Platform.size(left)} left · ${Proto.routeLabel(w.route)} expected ${if (w.mbps > 0) SpeedState.mb(w.mbps) else "faster"} (${if (w.known) "history" else if (w.mbps > 0) "guess" else "never tried"})" +
-            (if (w.mbps > 0) " · saves ${Auto.time(s)}" else "") + " · " + when (what) { "go" -> "moving by itself"; "ask" -> "asking"; else -> "staying" })
+            (if (w.mbps > 0) " · saves ${Auto.time(s)}" else "") + " · " + when (what) { "go" -> if (mine) "asking (the route is your pick)" else "moving by itself"; "ask" -> "asking"; else -> "staying" })
         return what
     }
 
@@ -317,7 +337,9 @@ object Mover {
         note(p, ev, if (w.mbps > 0 && s >= 1) "$label: saves about ${Auto.time(s)}" else "$label is probably faster: setting it up", "skip")
         // Three tries at most, 10 s apart; the file runs all the time (v0.2.5).
         var fair = ""
-        for (n in 1..3) {
+        // A PC's hotspot next to its router halves the running file's speed with every try (v0.2.5.2): once is enough.
+        val tries = if (p.plat == "windows" && w.route == "hotspot") 1 else 3
+        for (n in 1..tries) {
             val ok = setup(p, w.route, quiet = true, ev)
             ready()
             if (ok) { arrived(p, job, w.route, byItself = true, was = v); return }
@@ -326,7 +348,7 @@ object Mover {
             if (!live(ev)) break
             if (Outcome.byUser(why) || ev.skipSetup) { note(p, ev, "Skipped · ${over(p)}", "again:${w.route}"); ev.skipSetup = false; return }
             Core.awaitControl(p, 10_000)
-            if (n == 3 || ev.total - ev.shown() < SMALL) { note(p, ev, "$label didn't work ($why) · ${over(p)}", "again:${w.route}"); break }
+            if (n == tries || ev.total - ev.shown() < SMALL) { note(p, ev, "$label didn't work ($why) · ${over(p)}", "again:${w.route}"); break }
             note(p, ev, "$label isn't up yet ($why) · ${over(p)}, one more try in 10 s", "skip")
             // Only while the file really flows: after a break it goes on first.
             val until = now() + 120_000; var flowing = 0
@@ -393,9 +415,13 @@ object Mover {
         val before = Pace.avg(ev, 10_000).takeIf { it > 0 } ?: was
         if (!live(ev)) return
         fun flows() = ev.startMs > 0 && !ev.paused
+        // Paused by hand (v0.2.5.2; seen 27 Dec: 90 s of waiting, then the hotspot was blamed): it goes on over this link after Resume.
+        fun held(): Boolean { if (!ev.byHand) return false; note(p, ev, "Paused · $label is ready for it"); return true }
+        if (held()) return
         // Not a byte on its way yet: it simply starts on the new link.
         var until = now() + 20_000
-        while (live(ev) && !flows() && p.activeRoute == route && now() < until) Thread.sleep(200)
+        while (live(ev) && !flows() && !ev.byHand && p.activeRoute == route && now() < until) Thread.sleep(200)
+        if (held()) return
         if (live(ev) && ev.route != route) when (val r = Sender.shift(p, ev)) {
             "" -> {}                    // it goes on there already, and never stopped
             null -> { note(p, ev, "Moving to $label…"); Sender.move(p, ev, label, route) }
@@ -409,8 +435,9 @@ object Mover {
         }
         // Data flowing on the new link.
         until = now() + 40_000
-        while (live(ev) && now() < until && !(ev.route == route && flows())) Thread.sleep(200)
+        while (live(ev) && now() < until && !ev.byHand && !(ev.route == route && flows())) Thread.sleep(200)
         if (!live(ev)) { note(p, ev, ""); return }
+        if (held()) return
         if (ev.route != route) { note(p, ev, prefix + "$label didn't carry the file · ${over(p)}", "again:$route"); return }
         val t0 = now(); val left0 = (ev.total - ev.shown()).coerceAtLeast(0)
         if (byItself && was > 0) note(p, ev, "On $label")

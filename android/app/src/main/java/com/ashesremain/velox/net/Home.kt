@@ -31,11 +31,51 @@ object Home {
 
     fun onRouter() = addresses().isNotEmpty()
 
-    /** Velox is about to join a network as ordinary Wi-Fi: remember whether there's a router to come back to. */
-    fun leaving() { if (onRouter()) { from = Beacon.wifiSsid(); gaveUp = false } }
+    /** The address ranges of the router this phone came from. */
+    @Volatile private var fromNets: Set<String> = emptySet()
+    /** On a Wi-Fi network, but not the one it came from: that one's name ("" when Android hides it). Null: not so (v0.2.5.2). */
+    val elsewhere = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
-    /** A Wi-Fi network came up: if it's a router, nobody is lost any more, however long it took. */
-    fun arrived() { if (onRouter()) { stuck.value = null; gaveUp = false; if (!going) from = null } }
+    /**
+     * On the router it came from (v0.2.5.2), not just on any Wi-Fi: Android sometimes picks another saved network (seen
+     * 27 Dec: "goold2" counted as home, and a test then waited 140 s for a device on the other one).
+     */
+    fun isHome(): Boolean {
+        val mine = addresses(); if (mine.isEmpty()) return false
+        val f = from ?: return true
+        return mine.any { Proto.net(it) in fromNets } || f.isNotEmpty() && Beacon.wifiSsid() == f
+    }
+
+    /** Velox is about to join a network as ordinary Wi-Fi: remember whether there's a router to come back to. */
+    fun leaving() {
+        val a = addresses()
+        // On the wrong one already: the right one stays the one to come back to.
+        if (a.isEmpty() || !isHome()) return
+        from = Beacon.wifiSsid(); fromNets = a.map { Proto.net(it) }.toSet(); gaveUp = false; elsewhere.value = null
+    }
+
+    /** A Wi-Fi network came up: if it's this phone's router, nobody is lost any more, however long it took. */
+    fun arrived() {
+        if (!onRouter()) return
+        if (isHome()) { stuck.value = null; elsewhere.value = null; gaveUp = false; if (!going) from = null }
+        else if (!going) wrong()
+    }
+
+    /** Another network than the one it came from: said on both devices, with one tap back. An app can't switch a saved network itself. */
+    private fun wrong() {
+        val name = from ?: return; val on = Beacon.wifiSsid()
+        if (elsewhere.value != null) return
+        elsewhere.value = on; stuck.value = name
+        val text = "${Core.myName} is on ${on.ifEmpty { "another Wi-Fi network" }}, not on ${name.ifEmpty { "the one it came from" }}"
+        Dbg.log("home", "$text: Android picked it")
+        for (p in Core.peers.value) if (p.addrs["router"]?.let { Proto.net(it) in fromNets } == true && now() - maxOf(p.sharedAt, p.seen["router"] ?: 0L) < 15 * 60_000L) p.add(InfoEvent(text))
+        // Two minutes there and nobody changed it: then that's where this phone is now.
+        thread(isDaemon = true, name = "velox-elsewhere") {
+            val until = now() + 120_000
+            while (now() < until && elsewhere.value != null) Thread.sleep(1000)
+            if (elsewhere.value != null && onRouter() && !going) { Dbg.log("home", "still on ${on.ifEmpty { "the other network" }} after 2 min: that's home now"); from = null; stuck.value = null; elsewhere.value = null }
+        }
+    }
 
     /** Velox let go of a network it had joined: this phone should be back on its router in a moment. It's helped and watched. */
     fun comeBack() {
@@ -45,21 +85,23 @@ object Home {
             val t0 = now()
             try {
                 Thread.sleep(500)
-                if (onRouter()) { from = null; Dbg.log("home", "still on the router"); return@thread }
+                if (isHome()) { from = null; Dbg.log("home", "still on the router"); return@thread }
                 // Android joins a known network when it sees it in its list: so it's asked to look again (v0.2.4).
                 // Four searches in two minutes is all Android allows, and joining used some of them (v0.2.5: spread out).
-                val scans = ArrayDeque(listOf(1_000L, 8_000L, 20_000L)); var spent = 0L; var panel = false
-                while (!onRouter() && spent < 60_000 && now() - t0 < 10 * 60_000L) {
+                val scans = ArrayDeque(listOf(1_000L, 8_000L, 20_000L)); var spent = 0L; var panel = false; var other = 0
+                while (!isHome() && spent < 60_000 && now() - t0 < 10 * 60_000L) {
                     // A file is running over another link: it gets the radio, home comes after it.
                     if (Core.activeBulk.get() > 0) { going = false; Thread.sleep(1000); continue }
                     WifiLocks.letGo("coming home") {
-                        while (!onRouter() && spent < 60_000 && Core.activeBulk.get() == 0) {
+                        while (!isHome() && spent < 60_000 && Core.activeBulk.get() == 0) {
+                            // Landed on another network, and stayed for 3 s: nothing waits any longer, and it's said.
+                            if (onRouter()) { if (++other >= 12 && elsewhere.value == null) { going = false; wrong() } } else other = 0
                             if (scans.isNotEmpty() && spent >= scans.first()) {
                                 scans.removeFirst()
                                 val ok = try { @Suppress("DEPRECATION") (Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).startScan() } catch (_: Exception) { false }
                                 if (!ok) Dbg.log("home", "Android refused a scan at ${spent / 1000} s")
                             }
-                            if (going && now() - t0 >= LIMIT) {
+                            if (going && now() - t0 >= LIMIT && !onRouter()) {
                                 going = false; stuck.value = name
                                 Dbg.log("home", "not back on ${name.ifEmpty { "the router" }} after 10 s: going on over Bluetooth meanwhile")
                             }
@@ -69,9 +111,10 @@ object Home {
                         }
                     }
                 }
-                if (onRouter()) { Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s"); from = null; stuck.value = null }
+                if (isHome()) { Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s"); from = null; stuck.value = null; elsewhere.value = null }
+                else if (onRouter()) gaveUp = true
                 else { gaveUp = true; Dbg.log("home", "still not on the router after ${(now() - t0) / 1000} s: nothing waits for it any more") }
-            } catch (e: Throwable) { Dbg.log("home", e.toString()) } finally { going = false; if (onRouter()) stuck.value = null }
+            } catch (e: Throwable) { Dbg.log("home", e.toString()) } finally { going = false; if (isHome()) { stuck.value = null; elsewhere.value = null } }
         }
     }
 

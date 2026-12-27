@@ -137,7 +137,7 @@ object Sender {
     fun move(p: Peer, ev: TransferEvent, label: String, route: String) {
         val until = now() + 30_000
         // It may be between two links right now (the join cost this phone its router): then it goes on over the new one by itself.
-        while (!ev.finished && now() < until && (ev.startMs == 0L || ev.paused && ev.moving.isEmpty()) && ev.route != route) Thread.sleep(200)
+        while (!ev.finished && now() < until && ev.startMs == 0L && !ev.byHand && ev.route != route) Thread.sleep(200)
         if (ev.finished || ev.paused || ev.route == route) return
         userPause(p, ev, true, moving = label)
         val end = now() + 15_000
@@ -155,7 +155,14 @@ object Sender {
             if (!on && Resume.hasOut(xfer)) Resume.continueNow(p, xfer)
             return
         }
+        if (ev.moving.isEmpty() && ev.paused != on) said(ev, on, "on ${p.name}")
         if (on) ev.applyPause(true) else unpark(p, ev)
+    }
+
+    /** Who pressed Pause or Resume, and where, stands in the log (v0.2.5.2): without it a pause looked like a fault. */
+    fun said(ev: TransferEvent, on: Boolean, where: String) {
+        if (!on) ev.resumedAt = now()
+        Dbg.log("xfer", "${if (on) "paused" else "resumed"} by hand $where: ${ev.title} at ${Platform.size(ev.shown())}")
     }
 
     /** A resume for a job that is still here (parked or running): use it instead of starting a second one. */
@@ -171,6 +178,7 @@ object Sender {
             if (!on && Resume.canContinue(ev.xfer)) Resume.continueNow(p, ev.xfer)
             return
         }
+        if (moving.isEmpty() && ev.moving.isEmpty() && ev.paused != on) said(ev, on, "on this phone")
         ev.moving = if (on) moving else ""
         Core.send(p, Proto.obj("t" to "pause", "xfer" to ev.xfer, "on" to on, "moving" to ev.moving))
         if (ev.mine) { if (on) ev.applyPause(true) else unpark(p, ev) }
@@ -440,6 +448,8 @@ object Sender {
         ev.begin()
         ev.route = p.route
         ev.how = howText(p, ev.route)
+        if (job.tries > 1) Dbg.log("xfer", "${ev.title} goes on over ${Proto.routeLabel(ev.route)} at ${Platform.size(ev.shown())}" + if (ev.resumedAt > 0) " · ${SpeedState.fmt((now() - ev.resumedAt) / 1000.0)} s after Resume" else "")
+        ev.resumedAt = 0
         Hop.log(p)
         // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
         // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
@@ -502,7 +512,7 @@ object Sender {
             // One speed on both devices: the receiver's (data that actually arrived, from its first byte).
             if (ev.ok && r.optLong("active") > 0) { ev.startMs = ev.endMs - r.optLong("active"); ev.pausedMs = 0; ev.pauseStart = 0 }
             if (ev.ok) Resume.deleteOut(xfer)
-            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs(), true, ev.diskSlow()); Mover.finished(p, ev) }
+            if (ev.ok) { ev.confirmed.set(ev.total); PhoneSwitch.record(p, ev.route, ev.total - ev.skipped, ev.activeMs(), true, ev.diskSlow(), ev); Mover.finished(p, ev) }
             PhoneSwitch.busy()
             if (ev.ok) ev.whole(r.optLong("whole"))
             ev.finished = true
@@ -562,21 +572,19 @@ object Sender {
      * other device is reached over whatever there is, at once and every 10 s, until it stands. False: the file ended meanwhile.
      */
     private fun reachIt(p: Peer, ev: TransferEvent, overBt: () -> Unit): Boolean {
-        var asked = false; var next = 0L; var saidAt = 0L; var said = ""; var going: Thread? = null; val t0 = now()
+        var asked = false; var askedBt = false; var next = 0L; var saidAt = 0L; var said = ""; var going: Thread? = null; val t0 = now()
         fun say(card: String, log: String) {
             ev.status = card
             if (log != said || now() - saidAt > 30_000) { said = log; saidAt = now(); Dbg.log("xfer", "${ev.title} waits for ${p.name}: $log") }
         }
         while (!Core.awaitControl(p, 1_000)) {
             if (ev.finished) return false
-            if (ev.wantRetry) { ev.wantRetry = false; asked = false; next = 0L }
+            if (ev.wantRetry) { ev.wantRetry = false; asked = false; askedBt = false; next = 0L }
             // Just in time (v0.2.0): Wi-Fi off → Android's Wi-Fi sheet; Bluetooth off → its one-tap Allow.
-            if (!asked) {
-                asked = true
-                if (!Radios.wifiOn()) { ev.status = "Wi-Fi is off: turn it on to connect (no network needed)"; Radios.needWifi(30_000) }
-                if (!p.btHeard && !Radios.btOn()) { ev.status = "Bluetooth is off: allow it to find ${p.name}"; Radios.needBt(20_000) }
-                Quiet.touch(); continue
-            }
+            // Nothing waits for the answer (v0.2.5.2; seen 27 Dec: 16 s for a Bluetooth nobody needed, the router was back after 4):
+            // the file goes on the moment any connection stands. A phone on its way home isn't asked for Bluetooth at all.
+            if (!asked) { asked = true; Radios.askWifi() }
+            if (!askedBt && !p.btHeard && !Radios.btOn() && !Home.going && now() - t0 > (if (Home.onRouter()) 6_000 else 1_500)) { askedBt = true; Radios.needBt(0) }
             Quiet.touch()       // Bluetooth looks at full power while a file waits
             val other = Visit.busyWith(p); val home = Home.onRouter()
             val fast = if (p.plat == "windows") "its hotspot" else "Wi-Fi Direct"
@@ -584,6 +592,7 @@ object Sender {
             when {
                 !Radios.wifiOn() -> say("Wi-Fi is off: turn it on to connect (no network needed)", "this phone's Wi-Fi is off")
                 other != null && !home -> say("Waiting: ${other.name} still has a file on its way", "${other.name} has a file on its way over the fast link")
+                !p.btHeard && !Radios.btOn() && askedBt -> say("Waiting for ${p.name}. Bluetooth is off: with it, Velox can find it", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and Bluetooth is off")
                 !p.btHeard -> say("Waiting for ${p.name}", (if (home) "it doesn't answer on the router" else "this phone is on no router") + ", and it isn't heard over Bluetooth")
                 other == null && now() >= next && (now() - t0 > 3_000 || !home) -> {
                     overBt(); going = thread(isDaemon = true, name = "velox-reach") { Dbg.with(p); try { autoConnect(p) } finally { next = now() + 10_000 } }
@@ -638,8 +647,9 @@ object Receiver {
     /** The sender changed the stream count after the offer (its route switched). */
     fun setStreams(xfer: String, n: Int) { if (n > 0) incoming[xfer]?.let { it.streams = n; it.ev.streams = n } }
 
-    fun setPaused(xfer: String, on: Boolean) {
+    fun setPaused(xfer: String, on: Boolean, p: String = "the other device") {
         val ev = incoming[xfer]?.ev ?: parked[xfer] ?: return
+        if (ev.moving.isEmpty() && ev.paused != on && ev.startMs > 0) Sender.said(ev, on, "on ${p}")
         ev.applyPause(on)
         if (!on && parked.containsKey(xfer)) ev.status = "Continuing…"
     }
@@ -1035,7 +1045,7 @@ object Receiver {
         RouteSwitch.idle(inc.peer)
         PhoneSwitch.busy()
         val active = ev.activeMs(); val span = ev.endMs - ev.startMs
-        if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow()); ev.whole() }
+        if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow(), ev); ev.whole() }
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
         // The Velox you asked another device for: its installer opens by itself.
         if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {

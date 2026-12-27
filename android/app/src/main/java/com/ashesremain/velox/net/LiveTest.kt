@@ -38,6 +38,7 @@ object LiveTest {
 
     /** The route a line is about, from its words ("" when none). */
     fun routeOf(s: String) = when {
+        s.contains("as a hotspot") -> "hotspot"        // a phone's group used as one (v0.2.5.2)
         s.contains("Wi-Fi Direct") || s.contains("DIRECT-") || s.contains("group") -> "direct"
         s.contains("otspot") || s.contains("_HS") || s.contains("192.168.137.") || s.contains("Velox-") -> "hotspot"
         s.contains("Router") || s.contains("router") -> "router"
