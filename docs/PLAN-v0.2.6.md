@@ -341,10 +341,25 @@ Red Magic, home screen: after Bluetooth was switched on, the beacon's line showe
 - Looking (scan) and being visible (advertise) share one line of text. "on" is only written when *advertising* starts, and that's only started again when the name, network or route changed. So one failed scan stays on the screen even when the next one works.
 - Nothing of it is in the log.
 - When Bluetooth goes off, the old scan is never stopped (`stopScan` is only called by `lowPower`).
-**Not settled.** His screenshot (Red Magic, 08:40): "Bluetooth beacon: scan failed (code 1)", and the P30 Pro under "Online now", over Bluetooth only. So a signal had arrived within the last 15 s, and code 1 is Android's "already started". **But (user, 08:42): right after it the P30 Pro vanished for a moment and came back.** So for 15 s or more nothing was heard. Either the search really stumbled, or a signal was missed the ordinary way (the P30 Pro sends rarely when idle, the Red Magic listens a quarter of the time). Nothing of it is in the log, so both are covered.
+**Settled by his video and log (Red Magic, 08:42-08:43, 60 s):**
+| Second | What the screen shows |
+|---|---|
+| 0-8 | "Bluetooth beacon: on" |
+| 9 | "scan failed (code 1)", and it stays |
+| 34 | a message to the P30 Pro has gone over Bluetooth (3.1 s) |
+| 35-36 | **the P30 Pro is gone from the list** |
+| 37 | it's back, the line still says "failed" |
+| 43 | Wi-Fi off |
+| 55-58 | "on" again; Dell, A15 and P30 Pro all there, over Bluetooth only |
+| 59 | "failed (code 1)" again |
+
+- **The search does run:** with "failed" on the screen for most of the minute it kept hearing the P30 Pro, and with Wi-Fi off it had all three devices.
+- **Velox believes it doesn't:** the log's battery line says "beacon on 0 min" for 9 minutes, 5 of them with Bluetooth on. `running` is set to false by code 1 ("already started"), so every 10 s Velox starts it again and gets code 1 again, for good. It begins when Bluetooth is switched off and on: the old search was never stopped, and Android goes on with it. "On" only comes back when the signal is restarted (here: Wi-Fi went away), and is gone at the next 10-second look.
+- **The stumble is real too:** the P30 Pro was missing for about 2 s right after the message over Bluetooth, so no signal had been taken from it for 15 s. Most likely the message's own connection: while it's open, a phone sends no signal, and the other one listens less. Not proven.
 
 **Fix:**
-0. Code 1 is believed only when signals really arrive. After it: stop the old search, start a clean one. "On" is said when that one runs.
+0. After code 1: stop the old search, start a clean one, once. Then it's one search that Velox knows about, and the 10-second round of failures ends.
+0a. A message, or any connection over Bluetooth that worked, counts as a sign of life like a signal does: a device never vanishes from the list right after talking to it.
 0b. **A watchman:** home screen open, Bluetooth on, and nothing at all heard for 20 s though a device was there within the last 5 minutes: the search is started afresh, once every 30 s at most. In the log: "Bluetooth heard nothing for 20 s: search started afresh", and whether that helped.
 0c. A device found over Bluetooth stays on the home screen for 30 s after its last signal, not 15, so one missed signal doesn't make it blink. Connecting over Bluetooth still wants a fresh one.
 1. Bluetooth switched on or off: known at once (`ACTION_STATE_CHANGED`, already listened to in `Platform.watchSwitches`), started within a second. Off: the scan, the signal and the service are closed properly.
