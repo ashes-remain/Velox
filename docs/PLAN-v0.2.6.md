@@ -509,7 +509,11 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
   5. One log line each time: "clean: on the router, nothing open", or what was found and closed, and who had opened it.
 - It costs nothing when all is clean: a file still starts over the router at once. An open link to the same device that a file is about to use isn't a leftover.
 - **What's the user's stays the user's** (Milo's guard): Velox notes what was open before it asked for anything. A hotspot the user switched on is never closed (Android doesn't let an app do that anyway); Velox says that it's on and what it's in the way of. A group is Velox's when its name or its request was Velox's; a group of another app (a printer, screen sharing) isn't touched without a question.
-- **A route picked by hand is exactly that route** (Eyad, 27 Dec): never "the current link" in its place. Velox doesn't take over a link it didn't make, not in Auto either (that shortcut from v0.1.10 caused three of today's bugs). "Current link" stays only what it is in the speed test: a button that measures what's open now, when the user presses it.
+- **The link that's open already ("current link"), Eyad's rule (27 Dec, 20:53; replaces what stood here):**
+  - **Auto may use it**, also one the user made by hand, but it gets no privileges: the router's rules count for it. Its first 5 seconds are looked at, and when it's slow or its speed drops, Auto goes on to the other routes. Today `Mover.onLink` ends for a link Velox didn't make (`linkHow == "external"`) and when the link goes away: both go.
+  - **By hand:** the current link is closed first, then Velox makes the picked route itself. "Manual has been chosen here for a reason."
+  - **When the picked route fails:** Velox says why and offers the other routes. With a file waiting, the rule of 24 Dec still counts (the file has to get there): without an answer in 15 s it goes on over the fastest other route. The 15 s are mine, to be judged in testing.
+  - Never Velox's own leftover: only a link that answers a real call, that no part of Velox is closing, and that isn't left from a test or an earlier route. Those belong to the clean start.
 - Test for the build: after each of these the two virtual phones must be clean, asked from Android itself: a test, a cancelled test, a hotspot that arrives late, leaving the chat in the middle of a set-up, Velox killed with a link open.
 
 **Names (Eyad, 27 Dec): he picked Hotspot and Velox said Wi-Fi Direct**
