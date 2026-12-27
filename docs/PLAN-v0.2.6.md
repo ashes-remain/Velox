@@ -305,3 +305,17 @@ He couldn't delete the downloaded file: Velox was running from it. **Today:** at
 5. **Bug found on the way:** `FileVersion` reads three numbers of four ("0.2.5" for 0.2.5.2). So an older 0.2.5.1 opened later would replace a 0.2.5.2 copy, and every start copies again. Read all four.
 6. The run-throughs start the exe from another folder: they get a `--here` that skips this.
 **Check:** open the download, then delete it while Velox runs; first start on a clean PC; update over a running older one, in the tray too; an older exe opened later; whether Windows asks again about a file from the internet.
+
+## F11. A file with no other way asks for Bluetooth, also after Cancel (A15 to Red Magic, 27 Dec 08:24; found by the older chat, checked in the code)
+Both on the router, Bluetooth off on the A15: the Red Magic didn't see it, and the file waited without a word. **Why:** since 0.2.5.2, Cancel on the Bluetooth hint also switches off Android's own question (`Radios.mayAskBt`), until Bluetooth was on again or Velox is updated. Too much: the card then only says "Bluetooth is off: with it, Velox can find it".
+1. A file that has no other way (`reachIt`: nothing on the router after 6 s, no Bluetooth heard) asks once per file, Cancel or not. Cancel goes on counting for the hint on the home screen.
+2. Its card gets a "Turn on Bluetooth" button for as long as it waits and Bluetooth is off. That's also what stays when Bluetooth was marked as broken: no question then, only the button.
+3. The same on the PC.
+4. "They hear each other" is only said when both do. One side only: "Eyad RM11 hears nothing from Galaxy A15 on <router>", with what helps: Wi-Fi off and on, on either one, then the router's restart. (`Core.stuck`, `Node.cs`.)
+**Not Velox's:** why the router passed nothing from the A15 to the Red Magic. Seen before on 24 Dec; only a restart of the router helped then.
+**Check:** two phones, the router blocking one direction, Cancel tapped before: question once, button there, the file goes on when Bluetooth is on.
+
+## F12. Pause stops at once (same logs, the older chat's numbers)
+**Passed on real devices:** pause and resume with Bluetooth off, A15 to Dell, three times, 1.81 GB. But after each Pause about 70 MB still went out, up to 9 s on the router. The same queue as F6: `stream` ends its piece, then `goodbye` waits up to 10 s for the rest.
+- After Pause a stream gets 1 s, then it's dropped with its queue (`setSoLinger(true, 0)`). The pause itself is told over the control connection, so it doesn't depend on the stream. What was thrown away is sent again after Resume: nothing is lost, a few MB go twice.
+**Check:** pause and resume ten times on a slow link, both directions, phone and PC: every file the same, the bar stands still within a second or two.
