@@ -341,9 +341,10 @@ Red Magic, home screen: after Bluetooth was switched on, the beacon's line showe
 - Looking (scan) and being visible (advertise) share one line of text. "on" is only written when *advertising* starts, and that's only started again when the name, network or route changed. So one failed scan stays on the screen even when the next one works.
 - Nothing of it is in the log.
 - When Bluetooth goes off, the old scan is never stopped (`stopScan` is only called by `lowPower`).
-**Open:** was it really deaf, or was only the text old? "On" stayed after the chat, which speaks for the old text. Code 1 in Android means "already started" and would fit the scan that was never stopped; then it would come back every 10 s. The new log lines will tell.
+**Settled by his screenshot (Red Magic, 08:40):** the line says "Bluetooth beacon: scan failed (code 1)", and in the same picture the P30 Pro stands under "Online now", found over Bluetooth only. That sign needs a signal from the last 15 s. So the Red Magic wasn't deaf: code 1 is Android's "already started", the search was running, and Velox called that a failure. Only the words were wrong.
 
-**Fix, both covered:**
+**Fix:**
+0. Code 1 isn't a failure: the search runs, the line says "on".
 1. Bluetooth switched on or off: known at once (`ACTION_STATE_CHANGED`, already listened to in `Platform.watchSwitches`), started within a second. Off: the scan, the signal and the service are closed properly.
 2. Before every start the old scan is stopped. After a failure: again after 1, 3 and 10 s. Never more than 4 starts in 30 s: Android silently blocks an app from 5 on.
 3. Two states, one line: "on" only when both work, and a success clears an old failure. On the screen plain words, no codes: "Bluetooth: starting…", "Bluetooth: trying again…". The code goes into the log.
