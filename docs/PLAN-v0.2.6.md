@@ -416,3 +416,12 @@ One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. Wh
 5. The same on the PC, in the panel while the test runs, on the card in the chat, in "Compare with the last test" and in the log.
 6. Phone: the two rows of a route stay together under its colour, so the card doesn't get much longer; the time for 1 GB on each row.
 **Check:** the 10:04 test's numbers as a sample: five rows, none twice, one FASTEST, one AUTO'S PICK.
+
+## F17. The three routes: new colours and one order, already in the next build (user, 27 Dec 10:30)
+"Just those, not building any UI, anything else in the UI other than the colors of the 3 routes that we decided before." Agreed by Claude. **The rest of the new look stays in 0.2.6.**
+1. **Colours**, as picked on 25 Dec (section 0.2.5/15): Router #FFD21A (was teal), Wi-Fi Direct #A07AFF (was a paler violet), Hotspot #FF8A1F, the really bright orange (was #F26B1D). Phone (`RouterCol`, `DirectCol`, `HotspotCol`, `routeTextCol`) and PC (`RouteColors`), one shade each for signs, bars and text, logs and the busy glow too.
+2. **One order everywhere: Router, Wi-Fi Direct, Hotspot** ("Auto" or "All routes" before them). To change on the phone: the route menu at the top of the chat (`Ui.kt` 1805) and the buttons in the speed test (1397). PC: the same two. "Send to" and the results have it already. What Auto tries first with a PC is a rule, not a list: unchanged.
+3. **Comes with it (Claude; waiting for his word):** the bar on a file's card wears its route's colour. Today every bar is yellow, so with a yellow router every file would look like it went over the router. Only one colour for a file, the one it's on; the bar with two colours stays in 0.2.6.
+4. From section 15 what's needed so yellow stays clear: the router's badge is never a solid yellow area, and FASTEST and AUTO'S PICK keep their words.
+**Check:** pictures of the home screen, chat, route menu, speed test and card, phone and PC, each route once.
+**Passed (Eyad, 10:30):** the busy row's glow on the S9: "exactly the way we agreed on. Looked perfect, beautiful."
