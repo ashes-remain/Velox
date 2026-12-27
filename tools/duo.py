@@ -129,16 +129,11 @@ try:
     for d, o in ((a, "Beta"), (b, "Alpha")): home(d); ROW[d.n] = d.find(o)[1]
     def grep(d, n, pat, m=14):
         for l in [l for l in d.log()[n:].split("\n") if re.search(pat, l)][:m]: print("   ", d.n, l[:210], flush=True)
-    a.su("svc bluetooth disable"); b.su("svc bluetooth disable"); time.sleep(5); home(a); a.tap("Cancel", True, 1); a.tap("Keep them", True, 1); home(b); b.tap("Cancel", True, 1); b.tap("Keep them", True, 1)
-    step("J1: Wi-Fi gone in the middle, Bluetooth off"); make(a, "j1.bin", 150); chat(a, "Beta"); n = go(["j1.bin"]); say(a.waitlog(r"\[pace\].*", 60, n)); q = len(a.log()); a.su("svc wifi disable; sleep 5; svc wifi enable"); say(a.waitlog(r"goes on over.*", 90, q)); time.sleep(3); a.shot("j1"); grep(a, q, r"broke|waits for|goes on|radio|home|wifi")
-    step("J2: another route by hand while it runs"); q = len(a.log()); a.tap("Auto", True, 1); a.tap("Wi-Fi Direct", True, 2); time.sleep(25); a.shot("j2"); grep(a, q, r"picked|goes on|mover|broke|joined|route|pace|carries", 30)
-    if a.tap("Pause", True, 2): time.sleep(3); a.shot("j2p"); q = len(a.log()); a.tap("Resume", True, 2); say(a.waitlog(r"s after Resume", 40, q))
-    say(a.waitlog(r"Sent 1 file.*", 400, n)); same(["j1.bin"]); a.su("input keyevent 4"); time.sleep(2); a.shot("j2q"); a.tap("Disconnect", True, 2); time.sleep(8); home(a)
-    step("J3: a whole test, seen from the other phone's home screen"); b.shot("j3_0"); chat(a, "Beta"); a.tap("Speed test", True); time.sleep(2); a.shot("j3p"); n = len(a.log()); nb = len(b.log()); a.tap("Test", True, 2) or a.tap("Run test"); time.sleep(14); b.shot("j3a"); a.shot("j3a"); say("b's row:", [t for t in texts(b) if "est" in t])
-    say(a.waitlog(r"Route 2/3.*", 120, n)); time.sleep(6); b.shot("j3b"); say(a.waitlog(r"Route 3/3.*", 200, n)); time.sleep(6); b.shot("j3c"); say(a.waitlog(r"Done in .*", 420, n)); time.sleep(4); b.shot("j3d"); time.sleep(5); a.shot("j3e"); b.shot("j3e"); grep(a, n, r"\[test\]|\[p2p\] .*(seen|list)|\[home\]|\[route\]", 90)
-    a.su("input keyevent 4"); time.sleep(3); a.shot("j3f"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); b.shot("j3g"); chat(b, "Alpha"); b.shot("j3h")
-    step("J4: that test's own log"); home(a); chat(a, "Beta"); x = a.ui(); ms = re.findall(r'content-desc="More"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); say(len(ms), "menus"); m = ms[-1]; a.su(f"input tap {(int(m[0]) + int(m[2])) // 2} {(int(m[1]) + int(m[3])) // 2}"); time.sleep(2); a.shot("j4"); a.tap("Both logs: this test", True, 1); time.sleep(8); print(a.su(f"ls {D}"))
-    step("J5: a file with that history"); make(a, "j5.bin", 230); n = go(["j5.bin"]); say(a.waitlog(r"Sent 1 file.*", 400, n)); same(["j5.bin"]); grep(a, n, r"\[mover\]|\[auto\]", 20)
+    for d in (a, b): home(d); d.tap("Keep them", True, 1)
+    step("K1: a whole test, seen from the other phone's home screen"); chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); a.shot("k1p"); n = len(a.log()); a.tap("Test", True, 2) or a.tap("Run test"); time.sleep(14); b.shot("k1a"); a.shot("k1a"); say("b's row:", [t for t in texts(b) if "est" in t])
+    say(a.waitlog(r"Route 2/3.*", 120, n)); time.sleep(6); b.shot("k1b"); say(a.waitlog(r"Route 3/3.*", 200, n)); time.sleep(6); b.shot("k1c"); say(a.waitlog(r"Done in .*", 420, n)); time.sleep(4); b.shot("k1d"); time.sleep(5); a.shot("k1e"); b.shot("k1e"); grep(a, n, r"\[test\]|\[p2p\] .*(seen|list)|\[home\]|\[route\]", 90)
+    a.su("input keyevent 4"); time.sleep(3); a.shot("k1f"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); chat(b, "Alpha"); b.shot("k1h")
+    step("K2: a file with that history, Bluetooth cancelled, a break"); a.su("svc bluetooth disable"); b.su("svc bluetooth disable"); time.sleep(5); home(a); a.tap("Cancel", True, 2); make(a, "k2.bin", 60); n = go(["k2.bin"]); time.sleep(12); q = len(a.log()); a.su("svc wifi disable; sleep 4; svc wifi enable"); say(a.waitlog(r"goes on over.*", 90, q)); grep(a, q, r"broke|waits for|goes on|radio"); time.sleep(4); a.shot("k2"); say(a.waitlog(r"Sent 1 file.*", 200, n)); same(["k2.bin"]); grep(a, n, r"\[mover\]|\[auto\]", 20)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
