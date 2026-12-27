@@ -341,10 +341,12 @@ Red Magic, home screen: after Bluetooth was switched on, the beacon's line showe
 - Looking (scan) and being visible (advertise) share one line of text. "on" is only written when *advertising* starts, and that's only started again when the name, network or route changed. So one failed scan stays on the screen even when the next one works.
 - Nothing of it is in the log.
 - When Bluetooth goes off, the old scan is never stopped (`stopScan` is only called by `lowPower`).
-**Settled by his screenshot (Red Magic, 08:40):** the line says "Bluetooth beacon: scan failed (code 1)", and in the same picture the P30 Pro stands under "Online now", found over Bluetooth only. That sign needs a signal from the last 15 s. So the Red Magic wasn't deaf: code 1 is Android's "already started", the search was running, and Velox called that a failure. Only the words were wrong.
+**Not settled.** His screenshot (Red Magic, 08:40): "Bluetooth beacon: scan failed (code 1)", and the P30 Pro under "Online now", over Bluetooth only. So a signal had arrived within the last 15 s, and code 1 is Android's "already started". **But (user, 08:42): right after it the P30 Pro vanished for a moment and came back.** So for 15 s or more nothing was heard. Either the search really stumbled, or a signal was missed the ordinary way (the P30 Pro sends rarely when idle, the Red Magic listens a quarter of the time). Nothing of it is in the log, so both are covered.
 
 **Fix:**
-0. Code 1 isn't a failure: the search runs, the line says "on".
+0. Code 1 is believed only when signals really arrive. After it: stop the old search, start a clean one. "On" is said when that one runs.
+0b. **A watchman:** home screen open, Bluetooth on, and nothing at all heard for 20 s though a device was there within the last 5 minutes: the search is started afresh, once every 30 s at most. In the log: "Bluetooth heard nothing for 20 s: search started afresh", and whether that helped.
+0c. A device found over Bluetooth stays on the home screen for 30 s after its last signal, not 15, so one missed signal doesn't make it blink. Connecting over Bluetooth still wants a fresh one.
 1. Bluetooth switched on or off: known at once (`ACTION_STATE_CHANGED`, already listened to in `Platform.watchSwitches`), started within a second. Off: the scan, the signal and the service are closed properly.
 2. Before every start the old scan is stopped. After a failure: again after 1, 3 and 10 s. Never more than 4 starts in 30 s: Android silently blocks an app from 5 on.
 3. Two states, one line: "on" only when both work, and a success clears an old failure. On the screen plain words, no codes: "Bluetooth: starting…", "Bluetooth: trying again…". The code goes into the log.
