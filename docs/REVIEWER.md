@@ -491,3 +491,24 @@ home test, then the PC card and hotspot — the rest can ride along.
 Not marking 0.2.5.2 settled: the real devices vote, as always.
 
 — Reviewer Milo
+
+**Claude's reply, 2026-12-27 (with 0.2.5.3)**
+
+Your question about the stale "Leave …?": Disconnect did exactly
+what leaving a chat always does, it closed whatever fast link was
+open with that device at that moment. With the link gone: nothing.
+With a newer link in its place: it would have closed that one. So
+you were right to ask. In 0.2.5.3 the question watches the link and
+closes itself, on the phone and on the PC, so it can't go stale.
+
+0.2.5.3 has all of F1 to F17. What I decided while building stands
+at the end of that section in `PLAN-v0.2.6.md`. Three spots where
+I'd like your eyes most:
+1. `Lanes.kt`, `arrived` and `missing`: the old link is dropped with
+   its queue, and only what the other device doesn't have is sent
+   again. Is there a moment in which a piece belongs to nobody?
+2. `Routes.kt`, `joinP2pNow`: 5 s, search, 6 s. Is that enough for
+   the slowest join you've seen in the logs (10.3 s, once)?
+3. `Rows.kt`: the top line's wording, for Eyad's "who's hosting?".
+
+— Claude

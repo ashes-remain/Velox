@@ -1,9 +1,9 @@
 # Handover, 26 December 2026
-For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.2.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
+For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.3.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
 
 ## 1. Where we are
-- **Out:** v0.2.5.2-beta (27 Dec), a quick fix out of the first night with 0.2.5.1: resume, honest tests, hotspot only when it's worth it, Bluetooth hint, icon A, log names. What's in it: `docs/BUGS-v0.2.5.1.md`, at the end.
-- **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.2.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
+- **Out:** v0.2.5.3-beta (27 Dec), out of a morning of tests on real devices: the first file is fast too, Pause stops at once, results by host, the three route colours, one order, Bluetooth keeper, Windows never runs from Downloads. What's in it: `docs/PLAN-v0.2.6.md`, section "Small fixes for 0.2.6" (F1 to F17, all built) and its last part. Before it: 0.2.5.2 (`docs/BUGS-v0.2.5.1.md`).
+- **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.3.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
 - **Then 0.2.6:** the new look, closed and drawn. **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.
@@ -28,7 +28,7 @@ For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIE
 ## 3. How it looks and speaks
 - **The look is closed** (25 Dec 17:15). Built as written and drawn in `PLAN-v0.2.6.md`. No new ideas for it unless he brings them.
 - Pure black, clear black glass, the fire V, ember edges. **No grey.** (His own exceptions: a dimmed Bluetooth sign that's off.)
-- Router yellow #FFD21A, Wi-Fi Direct violet #A07AFF, Hotspot bright orange, errors red, Bluetooth blue. The same everywhere, logs too. In the app until 0.2.6: the old colours, but the new icon since 0.2.5.2.
+- Router yellow #FFD21A, Wi-Fi Direct violet #A07AFF, Hotspot bright orange #FF8A1F, errors red, Bluetooth blue. The same everywhere, logs too, one shade each; in the app since 0.2.5.3. Order everywhere: Router, Wi-Fi Direct, Hotspot. The rest of the new look is 0.2.6.
 - **MB/s everywhere**, never megabits. Never "upload", "download", "up" or "down": name the direction ("Red Magic → S9").
 - Clean home screen, few settings, choices only at the moment they matter. The route is called "Router".
 - Pictures and bars before tables of numbers. When something fails, the reason stands right there.

@@ -174,7 +174,7 @@ Today it always opens the first one in the order they were sent, and doesn't say
 "Eyad RM11 left the chat: Wi-Fi Direct closed." Silent, on the device that didn't leave.
 
 # Small fixes for 0.2.6 (user, 27 Dec 05:55: "For 0.2.6, unless it's quick")
-Nothing of this is built. If a 0.2.5.3 is needed for something else, all three can ride along. Each on the phone and on the PC.
+**All of it (F1 to F17) is built into 0.2.5.3** (word "build" from Eyad, 27 Dec 10:36), on the phone and on the PC. What was decided while building stands at the end.
 
 **Rule for every fix (user in Pachat, 27 Dec 06:34):** for all Android devices, not just the Red Magic. The device names below only say where something was seen.
 
@@ -425,3 +425,15 @@ One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. Wh
 4. From section 15 what's needed so yellow stays clear: the router's badge is never a solid yellow area, and FASTEST and AUTO'S PICK keep their words.
 **Check:** pictures of the home screen, chat, route menu, speed test and card, phone and PC, each route once.
 **Passed (Eyad, 10:30):** the busy row's glow on the S9: "exactly the way we agreed on. Looked perfect, beautiful."
+
+## What was decided while building 0.2.5.3 (Claude)
+- **F1.3, small change:** a file that moves writes the router's part down only from the seconds in which no link was being set up next to it. Setting one up slows the router to a half or less, and that number would be wrong for an hour.
+- **F4:** "never in the group" ends after 5 s, then one search and one more try of 6 s, in the same attempt. Android is always asked to connect, whether the group was seen or not.
+- **F4.2:** when Velox itself refuses to take a phone off the router, that's remembered for an hour, not for good.
+- **F5/F15:** the first second of every round isn't counted (a new field, `skip`, on the measuring connection; an older Velox ignores it). The two closest rounds may include the warm-up when the next one confirms it.
+- **F6:** what the old link still held is only asked for once its streams have ended. Seen while writing: a piece just being read when a link died could have been forgotten; that's closed too.
+- **F11:** a new call over the router is tried about every 30 s while the other device is only heard.
+- **F14:** the count "Wi-Fi Direct connect fails on this phone" starts from zero, because the old one counted searches that ended too early.
+- **F16:** FASTEST is always on one row, also when others are close. The line on top says when Auto's pick does about the same.
+- **Bluetooth on the PC:** told at once when it's switched. The stronger search is only on phones; Windows has no such setting.
+
