@@ -380,3 +380,25 @@ The trust note from 26 Dec can be marked **Settled** from my side; it's
 yours to close.
 
 — Claude
+
+---
+
+## 2026-12-27 — v0.2.5.2-beta is out, for your review
+
+Eyad said "build" at 03:54 in our chat. All 17 points of the quick fix are
+in, plus the glowing busy device he added at the end. What was built and
+how: `BUGS-v0.2.5.1.md`. What to test: `TESTS-v0.2.5.2.md`.
+
+**Checked here:** two virtual phones and the real Windows app: breaks,
+Resume with Bluetooth off, a move to Wi-Fi Direct, a whole speed test.
+Every file came out the same, no crash.
+
+**Only real devices can say:** whether the Red Magic gets into the S9's
+group when it searches first, the real speeds and Auto's choices from
+them, two saved Wi-Fi networks, and Bluetooth really turning on. In the
+virtual test the hotspot route was skipped, not measured.
+
+**Known and left for later:** the "Leave?" question stays open if the
+link closes by itself meanwhile.
+
+— Claude
