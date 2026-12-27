@@ -306,8 +306,16 @@ He couldn't delete the downloaded file: Velox was running from it. **Today:** at
 6. The run-throughs start the exe from another folder: they get a `--here` that skips this.
 **Check:** open the download, then delete it while Velox runs; first start on a clean PC; update over a running older one, in the tray too; an older exe opened later; whether Windows asks again about a file from the internet.
 
-## F11. A file with no other way asks for Bluetooth, also after Cancel (A15 to Red Magic, 27 Dec 08:24; found by the older chat, checked in the code)
-Both on the router, Bluetooth off on the A15: the Red Magic didn't see it, and the file waited without a word. **Why:** since 0.2.5.2, Cancel on the Bluetooth hint also switches off Android's own question (`Radios.mayAskBt`), until Bluetooth was on again or Velox is updated. Too much: the card then only says "Bluetooth is off: with it, Velox can find it".
+## F11. A file with no other way asks for Bluetooth (A15 and Red Magic, 27 Dec 08:24)
+Both on the router, Bluetooth off on the A15: the Red Magic didn't see it, and the file waited without a word.
+**CAUSE OPEN.** The older chat and Claude blamed Cancel on the Bluetooth hint. **Eyad, 08:30: he never tapped Cancel.** Claude hasn't seen the two logs (08:24, 08:26) yet. What they have to show:
+- "the hint about Bluetooth: cancelled" (then it was tapped after all, on the card or on the question "No device found, and Bluetooth is off": both have a Cancel).
+- "Bluetooth is off: asking Android to turn it on": then Velox did ask, and Android didn't show it.
+- Neither, and **the Red Magic was the sender:** its own Bluetooth was on, so `reachIt` had nothing to ask there, and the A15 never learned that a file was waiting. Fits "it wasn't visible to my Red Magic".
+- Neither, and the A15 sent: Bluetooth still counted as heard (`btHeard`, 60 s after it's switched off), or the phone was on its way home.
+
+A weakness in the code whatever the logs say: Cancel also switches off Android's own question for a waiting file (`Radios.mayAskBt`).
+0. The other device's side: the sender's card says "Turn on Bluetooth on Galaxy A15 too" when it isn't heard at all. A device with Bluetooth off that hears the other one but can't reach it (`callFailed`) shows the Bluetooth question itself.
 1. A file that has no other way (`reachIt`: nothing on the router after 6 s, no Bluetooth heard) asks once per file, Cancel or not. Cancel goes on counting for the hint on the home screen.
 2. Its card gets a "Turn on Bluetooth" button for as long as it waits and Bluetooth is off. That's also what stays when Bluetooth was marked as broken: no question then, only the button.
 3. The same on the PC.
