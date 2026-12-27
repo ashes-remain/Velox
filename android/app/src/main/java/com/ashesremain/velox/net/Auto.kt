@@ -144,7 +144,7 @@ object Auto {
         val host = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.firstOrNull { it.optString("route") == v.winner }?.optString("host") ?: ""
         return Verdict(v.winner, v.same, Rows.line(p, rows, Rows.pick(rows, v.winner, host)), v.fastest)
     }
-    private fun decide(p: Peer, routes: org.json.JSONArray, outKey: String, inKey: String): Verdict {
+    fun decide(p: Peer, routes: org.json.JSONArray, outKey: String, inKey: String): Verdict {
         val rs = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.filter { it.optBoolean("ok") }
         if (rs.isEmpty()) return Verdict("", false, "")
         val order = if (p.plat == "windows" && !p.cable) listOf("router", "hotspot", "direct") else listOf("router", "direct", "hotspot")

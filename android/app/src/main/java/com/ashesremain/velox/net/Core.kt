@@ -391,6 +391,7 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
 object Core {
     private const val TAG = "Velox"
     lateinit var ctx: Context
+    val ready get() = ::ctx.isInitialized
     lateinit var myId: String
     /** This phone's identity for Velox, hashed (Android's ID for this app): the same after a reinstall. */
     @Volatile var myHw = ""

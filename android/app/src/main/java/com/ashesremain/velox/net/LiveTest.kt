@@ -107,7 +107,7 @@ object LiveTest {
 /** What "fastest" means (Speed tests setting, synced across the pair): stable · avg · max. */
 object FastMetric {
     private fun prefs() = Core.ctx.prefs()
-    val mode: String get() = prefs().getString("fast_metric", "stable") ?: "stable"
+    val mode: String get() = if (!Core.ready) "stable" else prefs().getString("fast_metric", "stable") ?: "stable"
     val at: Long get() = prefs().getLong("fast_metric_at", 0)
     val changed = MutableStateFlow(0L)
     fun label(m: String) = when (m) { "avg" -> "Average"; "max" -> "Highest speed"; else -> "Most stable" }

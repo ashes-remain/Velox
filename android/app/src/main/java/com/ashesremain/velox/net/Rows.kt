@@ -25,7 +25,7 @@ object Rows {
     private fun cost(p: Peer, r: String, host: String, tap: Boolean): String = when {
         r == "router" -> ""
         p.plat == "windows" && r == "direct" -> if (p.cable) NO_TAP else "${p.name} is offline on it"
-        p.plat == "windows" -> if (Mover.quietHotspot(p)) NO_TAP else "needs a tap"
+        p.plat == "windows" -> if (Core.ready && Mover.quietHotspot(p)) NO_TAP else "needs a tap"
         r == "direct" -> if (tap) "needs a tap" else NO_TAP
         else -> "needs a tap · ${if (host == Core.myName) p.name else Core.myName} leaves the router"
     }
