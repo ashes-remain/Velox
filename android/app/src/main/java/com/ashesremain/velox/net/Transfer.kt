@@ -467,7 +467,7 @@ object Sender {
             val ip = p.ip ?: throw IllegalStateException("No address for ${p.name}")
             val a = Attempt(p, job, chunk, tryNo, chunks, remainingChunks, doneF)
             attempts[xfer] = a
-            try { a.run(Lane(0, p.route, ip, p.factory(), streams)) } finally { attempts.remove(xfer, a) }
+            try { a.run(Lane(0, p.route, ip, p.factory(), streams)) } finally { attempts.remove(xfer, a); if (attempts.values.none { it.p === p }) thinFor -= p.id }
             if (ev.cancelled) { Resume.deleteOut(xfer); return }
             // Everything sent: the receiver's word that it's there. No word means it's asked for again, never waited out.
             val r = if (doneF.isDone) doneF.getNow(null)

@@ -453,7 +453,7 @@ object Mover {
             null -> { note(p, ev, "Moving to $label…"); Sender.move(p, ev, label, route) }
             else -> {
                 // Up, and nothing gets through: closed again. The file never noticed.
-                Dbg.log("mover", "$label came up but didn't carry the file ($r)")
+                Dbg.log("mover", "$label came up but didn't carry the file ($r)"); Sender.thin(p, false)
                 if (live(ev) && r != "the file stopped") Bad.failed(p, route, r)
                 if (p.activeRoute == route && ev.route != route) closeLink(p)
                 note(p, ev, prefix + "$label came up, but nothing got through · ${over(p)}", "again:$route"); return
