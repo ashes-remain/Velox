@@ -240,7 +240,7 @@ Not built. 913.6 MB in 51.8 s: 35 s on the router (170 MB), then 744 MB in 17 s 
 
 ## F5. A test round that contradicts itself is repeated (same log)
 Wi-Fi Direct, P30 Pro to Red Magic: warming up 63.9, measured 18.2 MB/s, and the file then did 44.7. The other host: 8.0, then 67.4. Only the second round counts, and "once more" only runs when two *routes* are close (`decides`).
-- When the warm-up beats the counted round by more than 1.5×, measure that route once more; the two closest rounds count.
+- When two rounds in a row are more than 1.25× apart, up or down, that route is measured once more, 4 rounds at most; the two closest rounds count. Also seen rising (log 07:36, P30 Pro to the Dell's hotspot): 15.5, then 32.7, and the real file did 42 on average, up to 50.
 - Log only: a reused result ("the same link as Wi-Fi Direct") doesn't count again in "toward the host".
 
 ## F6. The first file after the move is slow: the router's leftovers (Eyad's find, logs 27 Dec 06:44 and 06:55; Milo and Claude)
@@ -268,3 +268,12 @@ After a while of rest, the Red Magic answers "internal error" twice to a group o
 3. Log only: the pace line's "Wi-Fi link" is the router's, not Wi-Fi Direct's. Say so, or leave it out there.
 
 **Open:** the 18.2 MB/s round in the test at 06:20 had no file on the move. Not explained by F6.
+
+## F8. Phone to a PC's hotspot (log 27 Dec 07:36, P30 Pro to Dell; the older chat, Milo and Claude)
+6.90 GB, 9 files, all there: 39.6 MB/s overall, 42 after the change. **No leftovers (F6) here:** the phone leaves the router for the hotspot, so its sockets are cut, queue included. F6 is about two devices that both stay on the router.
+- The speed follows the phone's link rate (match 0.82 over 16 readings): 43-50 MB/s at 97 and more, 32-40 below. Nothing to fix; why the signal dipped isn't in the log.
+- **Fix:** "P30 Pro hops between the router and the hotspot" (`Routes.cs`, the hotspot step) is said without looking whether the phone kept its router. Only with `keptWifi`; otherwise only the PC hops.
+- **Fix:** the PC's `[channels]` line says channel 36 for its own hotspot, which is the router's. Ask the phone (it sees 161), or say it isn't known. The pace line's "Wi-Fi link" on the PC: the same (F7.3).
+- **Fix:** test lines sent on to the other device keep their direction (07:29:19 on the Dell: turned round). Display only, the saved number is right.
+- **Fix:** a change of route that Velox makes itself doesn't count as "broke off" in the log's name.
+- **Open:** the first join took 41.7 s, probably waiting for a tap on Android's question; asked Eyad. The second router file fell from 17 to 9 MB/s: cause unknown (no storage, no heat, the link rate explains little).
