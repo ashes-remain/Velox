@@ -222,3 +222,21 @@ Today it's said whenever under 45 s are left by the estimate, so in the virtual 
 - "Nearly done" only from 90 % of the bar on. Before that, under 45 s: "less than a minute left".
 - Past the estimate and still running: "taking longer than usual", or "waiting for a tap" when that's what it waits for.
 - One place each: `SpeedState.leftText` and `Race.LeftText`, so the home screen and the test panel say the same.
+
+## F4. Getting onto Wi-Fi Direct faster while a file runs (log 27 Dec 06:26, 0.2.5.2, P30 Pro to Red Magic; Milo and Claude)
+Not built. 913.6 MB in 51.8 s: 35 s on the router (170 MB), then 744 MB in 17 s over Wi-Fi Direct.
+- **First join: 14 s for nothing.** `looksFirst()` only searches on a phone that has failed before. The P30 Pro hadn't since the update, so it joined blind. The next try searched, saw the group after 3.1 s and was in after 2.6 s.
+- **Then two ways that can't work quietly** (as ordinary Wi-Fi, and the other way round), refused because they'd take a phone off the router, and a fixed 10 s wait in `Mover.go`.
+- **Meanwhile the router did 3.8 to 7.5 MB/s;** the same phones did 13.4 to 14.9 at 03:30 with nothing being set up. Most likely the setting up itself, not proven.
+
+**Fix:**
+1. Every phone: 5 s for the blind join, then search (5 s at most) and join once more, in the same try. Known to need it: search first, as today. (P30 Pro logs so far: nearly every join that worked took 3.5 s or less, one took 10.3 s.)
+2. For a running file, skip a way that's known to need a tap or to leave the router, and don't write "needs a tap" for a refusal of Velox's own.
+3. After a failed join the next try comes at once when the file flows; the 10 s only from the second failure on.
+
+**Check:** P30 Pro to Red Magic, 1 GB on Auto, three times: on Wi-Fi Direct within 12 s each time.
+
+## F5. A test round that contradicts itself is repeated (same log)
+Wi-Fi Direct, P30 Pro to Red Magic: warming up 63.9, measured 18.2 MB/s, and the file then did 44.7. The other host: 8.0, then 67.4. Only the second round counts, and "once more" only runs when two *routes* are close (`decides`).
+- When the warm-up beats the counted round by more than 1.5×, measure that route once more; the two closest rounds count.
+- Log only: a reused result ("the same link as Wi-Fi Direct") doesn't count again in "toward the host".
