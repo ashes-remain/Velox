@@ -459,3 +459,10 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - Second question (local hotspot): it did open, 14:50:57.8 by its clock. But this phone loses its Wi-Fi when its hotspot opens, and `lohs_create` answers only over that Wi-Fi (`Core.send`). The answer has no way back, however long the other one waits.
 - After that the hotspot stayed open for its 60 s idle time, so the P30 Pro was off the router until 14:51:59 for nothing.
 - Fix, for every phone: a question gets a receipt, and is asked again after 3 s without one. A phone that can lose its Wi-Fi answers over Bluetooth; without Bluetooth the test says so instead of trying. If the answer can't be delivered, the hotspot closes at once.
+
+**15:07 log, same phones: files are right, the test isn't**
+- Proven: the move router → Wi-Fi Direct (8 pieces resent, the rest of the first file averaged about 67 MB/s), joining without a tap, 63 to 65 MB/s on Wi-Fi Direct both ways, 80.6 MB/s on the hotspot.
+- The test said 40.9 / 39.4 / 36.7 for these links. Open which of two it is: distance (signal -47 dBm in the test, -23 dBm at the hotspot file; the P30 Pro's router link 36.5 against 65 to 81 MB/s), or the test's way of sending (3 s rounds on new connections, `TEST_BUF` 1 MB against `SOCK_BUF` 4 MB). Check: phones side by side, unmoved, full test and then a 2 GB file at once. If the test still reads low: measure with a file's own lanes and buffers, in one longer run each way.
+- The host calls a file over a chosen hotspot "Wi-Fi Direct · joined as Wi-Fi" (`howText`), the other phone "Hotspot". Both say Hotspot.
+- "pace" lines: a line that spans a change of route mixes both; start a new one at the change. "waiting for the network" never over 100 %.
+- Open question to Eyad: did he tap Android's Wi-Fi window when the P30 Pro came home (14.5 s)?
