@@ -615,6 +615,7 @@ public sealed class Peer : Notify
     public bool BusyNow { get; private set; }
     public System.Windows.Media.Brush? BusyBrush { get; private set; }
     public System.Windows.Media.Effects.Effect? BusyEffect { get; private set; }
+    public System.Windows.Media.Effects.Effect? BusyWide { get; private set; }
     /// <summary>Looks again. True: its place in the list changed.</summary>
     public bool LookBusy()
     {
@@ -624,8 +625,8 @@ public sealed class Peer : Notify
         if (BusyNow != (r != null) || r != null && !ReferenceEquals(b, BusyBrush))
         {
             BusyNow = r != null;
-            if (b != null) { BusyBrush = b; var e = new System.Windows.Media.Effects.DropShadowEffect { Color = b.Color, BlurRadius = 26, ShadowDepth = 0, Opacity = 1 }; e.Freeze(); BusyEffect = e; }
-            On(nameof(BusyNow)); On(nameof(BusyBrush)); On(nameof(BusyEffect));
+            if (b != null) { BusyBrush = b; System.Windows.Media.Effects.Effect G(double r) { var e = new System.Windows.Media.Effects.DropShadowEffect { Color = b.Color, BlurRadius = r, ShadowDepth = 0, Opacity = 1 }; e.Freeze(); return e; } BusyEffect = G(14); BusyWide = G(38); }
+            On(nameof(BusyNow)); On(nameof(BusyBrush)); On(nameof(BusyEffect)); On(nameof(BusyWide));
         }
         return was > 0 != BusySince > 0;
     }
