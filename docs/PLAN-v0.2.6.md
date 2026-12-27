@@ -587,3 +587,16 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - Rule: **a running file is never a leftover.** The clean start (above) leaves alone what a file uses, on this device and on the other.
 - A device with a file on its way answers a test, or a set-up for somebody else, with "busy": the asking one shows "Red Magic is receiving a file from P30 Pro. The test can start when it's done." with "Start then" and "Cancel". The test's number would be worthless anyway while a file is running.
 - Test on the virtual phones: `clean_slate` and `p2p_create` from a third side while a file runs. The file has to stay on its link without a stop.
+
+**28 Dec, 02:41 log: three devices, a test against a running file (0.2.5.3). For 0.2.5.4, not a "build".**
+- Proven on real phones: S9 Ultra's router test → Red Magic closed the P30 Pro's Wi-Fi Direct link (02:39:38.9), the file broke at 2.11 GB. It went on over the router after 3.2 s, was back on Wi-Fi Direct after 12.5 s, 13 pieces resent, 6.90 GB at 58.2 MB/s. Cost: about 13 s.
+- **Eyad's rule: a transfer has priority, and heavy work never runs side by side.** One lock per device (Milo), not per pair, checked on both devices before anything starts:
+  1. In this order: a file, a route set-up for that file, a picked route, a test, a self-check. What stands lower waits or is refused with the reason: "RM11 is receiving a file from P30 Pro." with "Start when it's done" and "Cancel".
+  2. A file that comes during a test: the test stops at once on both devices, cleans up what it opened, the file starts. The file never waits for the test's result.
+  3. The same hole outside tests: `PhoneSwitch.refuse` (behind `p2p_create`, `p2p_join`, hotspots) looks at tests and set-ups, not at files. Wi-Fi Direct picked on a third device would take the group away from under a file in the same way. The lock covers it.
+  4. `clean_slate` and `cleanSlate` close only what belongs to the attempt that asks, never a link a file uses.
+- **A test that overlapped with a file or set-up on either device, whatever the pair:** shown as "not measured cleanly", never saved, never learned from. Both devices report at the end whether something ran meanwhile. (`saved … test results` at 02:39:59 was such a one: 35.3 / 86.6 MB/s over the router.)
+- **Late message seen live:** 02:39:48.5 the Red Magic is in the new group, 02:39:48.7 "Wi-Fi Direct ended" from the old one arrives and wipes the new link; 02:39:49.1 "Found an open Wi-Fi Direct link" takes it back as a stranger's (`external`). It went well by luck. That's the numbered attempt (Milo's point 2): a `p2p_end` for an older attempt is ignored.
+- **Search:** "Android refused the search" at 02:38:37 and 02:39:48, 4 s waited for nothing each time, in the group 3.0 and 0.3 s after asking. The first one 26 s after a fresh start of Velox: Android's count outlives Velox's, so its refusal has to count more than our own sum. No waiting after a refusal: ask to join at once.
+- **A lead that's gone:** the P30 Pro's router link stood at 14 to 29 MB/s during this file, and Wi-Fi Direct did 65 to 70. So a weak router link doesn't explain the slow first test of 27 Dec (14:47).
+- Test on the virtual phones: three of them, a file between two, then from the third a test, a picked Wi-Fi Direct, a picked hotspot. The file doesn't stop once.
