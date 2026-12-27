@@ -242,3 +242,28 @@ Not built. 913.6 MB in 51.8 s: 35 s on the router (170 MB), then 744 MB in 17 s 
 Wi-Fi Direct, P30 Pro to Red Magic: warming up 63.9, measured 18.2 MB/s, and the file then did 44.7. The other host: 8.0, then 67.4. Only the second round counts, and "once more" only runs when two *routes* are close (`decides`).
 - When the warm-up beats the counted round by more than 1.5×, measure that route once more; the two closest rounds count.
 - Log only: a reused result ("the same link as Wi-Fi Direct") doesn't count again in "toward the host".
+
+## F6. The first file after the move is slow: the router's leftovers (Eyad's find, logs 27 Dec 06:44 and 06:55; Milo and Claude)
+Not built. P30 Pro to Red Magic, same channel (36):
+| File | Way | Overall |
+|---|---|---|
+| 06:24, 06:40, 06:42 | router, then moved to Wi-Fi Direct | 17.6 / 25.8 / 24.0 MB/s |
+| 06:41, 06:42, 06:43 | started on the open link | 64.6 / 64.0 / 59.4 MB/s |
+| 06:50, 06:51 | Wi-Fi Direct picked first, channel 149, so hopping | 38.4 / 38.4 MB/s |
+
+**Cause (code + logs):** `Attempt.arrived` only sets `drain` on the old lane. What its 8 streams hold (one 2 MB piece each, plus 4 MB in every send buffer: about 48 MB) still goes over the router, in the same air, until `goodbye` gives up after 10 s. All three slow files: "Router stopped carrying … (no goodbye at the end)" and 24, 23, 22 pieces sent again. 03:29 last night: the router finished cleanly, no such line, 47 then 62 MB/s at once.
+**Likely, not proven:** after `close()` Android goes on sending what's in the buffers (no linger set). That would explain why 06:43 stayed slow about 13 s longer.
+**Ruled out:** an old connection's bad state (the new lane has its own connections), other stream or buffer sizes (the same), a cold link (06:50 was at speed from the start).
+
+**Fix (phone and PC):**
+1. When the new lane is proven, the old one gets 1 s to finish, then it's dropped: `setSoLinger(true, 0)` and close, so nothing of it stays in the air. What didn't arrive is asked for and sent over the new lane, as `lost` does today.
+2. No speed is judged or remembered from the move until 5 s after the old lane is gone (`arrived` in Mover, `onLink`, `better`, `Pace.steady`). 06:43: 13.5 MB/s was read on a link that does 60.
+**Check:** the two-phone test with a slowed router lane: no piece lost, every file the same. Then P30 Pro to Red Magic, three first files on Auto: above 40 MB/s overall.
+
+## F7. Wi-Fi Direct lands beside the router's channel (06:50, 06:00)
+After a while of rest, the Red Magic answers "internal error" twice to a group on the router's channel; the third request only names the 5 GHz band, and Android picks: 149 (hopping, 38 MB/s) or, by luck, 36 (06:40).
+1. A third request with the router's channel before Android may choose (`createGroup`, attempts -1, -1, -1, 0, 1). Not sure that it helps; the log will tell.
+2. Speeds are remembered apart: same channel, other channel.
+3. Log only: the pace line's "Wi-Fi link" is the router's, not Wi-Fi Direct's. Say so, or leave it out there.
+
+**Open:** the 18.2 MB/s round in the test at 06:20 had no file on the move. Not explained by F6.
