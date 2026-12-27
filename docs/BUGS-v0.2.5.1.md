@@ -151,4 +151,5 @@ Received files are reported to Android (`MediaScannerConnection`, `Transfer.kt` 
 14. **The chat line has its route's colour** (section 15).
 15. **Logs show up in Google Files at once** (section 16). **Decided (Eyad, 27 Dec 03:51).**
 16. **The new app icon** (A, Android and Windows; PLAN-v0.2.6 section 5) comes forward into this build. **Decided (Eyad, 27 Dec 03:51).** The rest of the new look stays in 0.2.6.
+17. **The device that's busy with this one stands first and glows** (Eyad, 27 Dec 03:53, for this build). While the other device runs a speed test, its row on the home screen goes to the top, its outline glows strongly and it says "Speed test running". Today the list is sorted by reachable, then by name (`Core.kt` 597). Back to its place a few seconds after the end. Phone and PC. *Proposed by Claude, waits for his OK:* the same for a running file, in the colour of its route; two busy at once: both on top, the newest first; the list never jumps while a finger is on it.
 Everything else here goes into 0.2.6.
