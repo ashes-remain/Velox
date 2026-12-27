@@ -558,3 +558,10 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 2. The 15 s: they only run after the picked route has *failed*, and only with a file waiting. A question that's still open while the picked route works never times out into another route.
 3. The watcher's numbers (what counts as its speed, how much must be left, how much better the other route must be): decided from the practice run, for 0.2.6. Fixed now: sustained speed, never the first seconds; the way over is counted; the other route has to be clearly better.
 4. Whose group: not "a Velox name" but *this phone's own* name. Each phone has its own (`DIRECT-vx-KVL9`, saved with its password), so another Velox nearby is never taken for ours. For a joined group: the name in the record written before joining.
+
+**Milo on space and folders (27 Dec, 22:37): all agreed**
+- One ledger on the receiver for everything that's coming, waiting or half here, claimed in one step before "yes" is said; two senders can't be promised the same free bytes. The receiver decides, never the sender's number.
+- Full in the middle (ENOSPC): pause, the part stays with its record of pieces, nothing is cut. Before it goes on: the part is still the same file (size, pieces and their checks), else those pieces are sent again.
+- A chosen folder is remembered with its volume, not only its path. Before each batch: same volume, still writable. If not: ask, never silently the internal storage.
+- The date is read back after writing; a place that takes the date and drops it gets the same warning.
+- To test after the build: two senders to one receiver, receiver nearly full in the middle, card pulled out, permission taken away, a file over 4 GB on FAT32, the same name already in the new folder, an older Velox on one side.
