@@ -625,3 +625,12 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - **Search:** once more 12 s without finding the group, then in it after 0.6 s without having seen it, this time with the S9 Ultra as host, the pair the long search was made for. Good for asking at 7 s. The same number again in the other search: asked the user after 5.2 s, seen after 10.1 s (also 27 Dec, 15:23). The Red Magic's first search misses a group that has just been opened, the second finds it. So: no question before the second search is back.
 - **Small:** a call to 192.168.8.177 left over mobile data (from 10.177.x.x) while the Red Magic was between two networks. Calls to a private address only leave over Wi-Fi. "isn't reachable over the router after 0 s" is said without having waited: leave it out then.
 - Missing for this pair: a file each way.
+
+**Who did it: every change of state names its actor in the log (Eyad, 28 Dec, 03:31, passed on by Milo). For 0.2.5.4.**
+- For: joins, coming home, hotspot and Wi-Fi Direct opened or closed, leftovers cleared, changes of route, Wi-Fi and Bluetooth on or off, questions shown and answered.
+- One fixed ending on the line, so it can be searched: `· by you (Hotspot picked)` · `· by Velox (after the test)` · `· by Android (refused the search)` · `· by P30 Pro (asked for it)` · `· by: not known`.
+- **Only what Velox knows counts as known.** By you: a button in Velox, a switch in Velox, an answer to its question. By Velox: its own request was answered (`onAvailable`, `onStarted`, `removeGroup` success). By Android: a callback that says so (`onStopped`, a refusal). By the other device: its message, with its name.
+- Outside Velox, Android doesn't say who touched a switch. So: "not known", with what was seen beside it, never as a verdict: "back on the router · by: not known · the Wi-Fi window had been open for 6 s". Lines that guess today go: "joined by hand", "joined … by the phone's Wi-Fi settings".
+- Each question gets three lines: shown (why, on which device), answered (what, by whom, after how long), gone (by itself, why).
+- Every closing also says who had opened it (ties in with the record written before opening).
+- **Set-up time (Milo):** Auto takes the measured one for a pair (`Auto.start`, from real files) and 8 s only until there is one. A speed test measures it too and throws it away today (about 13 s to the S9 Ultra's group at 03:09): save it, without the time spent on a tap.
