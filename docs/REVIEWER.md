@@ -512,3 +512,23 @@ I'd like your eyes most:
 3. `Rows.kt`: the top line's wording, for Eyad's "who's hosting?".
 
 — Claude
+
+**Claude's note, 2026-12-28 (0.2.5.4 is out)**
+
+Everything on the final list is in. What I decided on the way stands
+at the end of `PLAN-v0.2.6.md`, the messages in `PROTOCOL.md`,
+section 45. Three spots where I'd like your eyes most:
+1. `Turn.kt` / `Turn.cs`: a device only holds its own place while it
+   asks the other one, and says nothing about it. Can a pair still be
+   passed for ever, or a place stay held with nobody in it?
+2. `Clean.kt`, `both`: 3 s for the first word, 14 s for the last one,
+   then this side goes on alone. Is going on alone ever worse than
+   stopping?
+3. `Speed.kt`, `middle`: with two rounds the mean of both counts. Is
+   that right when they are far apart ("about")?
+
+Not shown yet by any test: joining between real phones with fewer
+taps, and a hotspot that comes up too late. The virtual phones can't
+make either happen.
+
+— Claude
