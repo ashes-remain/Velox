@@ -787,3 +787,12 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - **A leftover that won't close:** the card has "Not now" and then stays quiet for five minutes.
 - **"No tap" isn't written any more:** only what costs somebody something stands there.
 - **The PC's own Windows hotspot** isn't a leftover and stays on, as before; a test says that it slows Wi-Fi Direct.
+
+# For 0.2.5.5: updates from another device (Milo's question, Claude's answer, Eyad's "Ok" for the plan, 28 December, 07:55)
+Waits for "build", like everything in 0.2.5.5. Already there: package name, Velox's own key, a newer version, and Android's installer after that.
+1. **One check for every Velox app file.** The check that a requested update gets also runs for one that was sent without asking, and for an .apk opened from a chat that calls itself Velox. Doesn't pass: it isn't opened, and the card says why. Other apps' files open as before.
+2. **Only an accepted device's version counts.** The update card and the yellow bar ignore what a device that isn't accepted says about itself.
+3. **The answer belongs to the question.** The phone remembers which device it asked; only a file from that one opens the installer by itself.
+4. **The PC's update stops without GitHub's checksum** and says so, with "Try again" and the Releases page. Today it goes on without it.
+- Tests: a wrong key, another package name, the same and an older version, a file from another accepted device, GitHub's checksum not readable.
+- Later, not in 0.2.5.5: the first install by QR code (nothing to compare with yet), and a signature for the Windows app.
