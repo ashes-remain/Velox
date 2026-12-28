@@ -16,7 +16,7 @@ def make(w,h,name,blobs,seed):
         d=g*(np.clip((n-.38)*2.2,0,1)*.8+ridge**6*.55*np.clip((n-.25)*2,0,1)); im+=d[:,:,None]*np.array(col)*amt
     im=zoom(im,(h/hh,w/ww,1),order=1)[:h,:w]
     r=np.random.default_rng(seed+99); st=np.zeros((h,w,3))
-    for cnt,br,sg in((w*h//420,260,.55),(w*h//3200,1300,.8),(w*h//30000,6500,1.6)):
+    for cnt,br,sg in((w*h//110,170,.5),(w*h//420,330,.6),(w*h//3200,1300,.8),(w*h//30000,6500,1.6)):
         l=np.zeros((h,w,3)); y=r.integers(0,h,cnt); x=r.integers(0,w,cnt); k=r.random((cnt,1))**2*br
         l[y,x]=k*np.where(r.random((cnt,1))<.7,[.45,.65,1.],[1,.9,.85]); st+=gaussian_filter(l,(sg,sg,0))
     Image.fromarray(np.clip(im+st,0,255).astype('uint8')).save(name)

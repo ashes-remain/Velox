@@ -864,3 +864,8 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Router is clear yellow everywhere, bars too (Eyad). Hotspot is red-orange. Bars have the true length for their speed.
 - The texts in Milo's pictures aren't to be copied; the right ones come from the app (Eyad).
 - **Battery (Milo's advice, Eyad: "keep that in memory"):** animations stop the moment Velox isn't on screen or the screen goes off; the glow and smoke run at a capped frame rate; with battery saver or Android's "remove animations" stars and edges stand still. Stars and smoke are ready-made pictures, nothing is blurred anew per frame. To be measured on the A15, the weakest phone: battery and file speed, with and without.
+
+**Stardust, not smoke and not fire (Eyad, 29 December, 02:26 to 02:34; "very close to what I have in mind").** It replaces the smoke above, and it's a little less than that. Pictures: `stardust-*.webp`; the two videos still show the smoke.
+- Like the dust around stars in telescope pictures: hair-thin threads along the edge, soft dust between them, tiny star grains. Uneven: it gathers in places and is nearly gone in others.
+- Around what's running: all the way, and it lights up where the light passes.
+- At the corners of the other cards, chat bubbles and panels too, quieter (Eyad, from Milo's picture).
