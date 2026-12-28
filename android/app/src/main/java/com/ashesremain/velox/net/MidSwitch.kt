@@ -48,13 +48,14 @@ object MidSwitch {
             val c = p.control; if (c != null && c !== sentOn) { sentOn = c; Core.send(p, show) }
             try { o.answer.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) {}
         }
-        val key = o.answer.getNow("")
+        val key = o.answer.getNow(""); val there = o.id == lastThere
         ev.offer = null; Core.tick.value = now()
         Core.sendAny(p, Proto.obj("t" to "offer_done", "xfer" to ev.xfer, "oid" to o.id))
-        if (key.isNotEmpty()) Dbg.log("auto", "${ev.title}: answered: ${options.firstOrNull { it.first == key }?.second ?: key}")
+        if (key.isNotEmpty()) Dbg.log("auto", "${ev.title}: answered: ${options.firstOrNull { it.first == key }?.second ?: key} · on ${if (there) p.name else Core.myName}")
         return key
     }
 
+    @Volatile private var lastThere = ""
     private fun event(p: Peer, xfer: String) = p.events.value.firstOrNull { it is TransferEvent && it.xfer == xfer } as? TransferEvent
 
     /** Tapped on this phone's card. */
@@ -68,7 +69,7 @@ object MidSwitch {
         val ev = event(p, j.optString("xfer")) ?: return; val a = j.optJSONArray("opts") ?: return
         ev.offer = CardOffer(j.optString("oid"), j.optString("text"), (0 until a.length()).map { a.getJSONArray(it).let { o -> o.optString(0) to o.optString(1) } }, true); Core.tick.value = now()
     }
-    fun onAnswer(p: Peer, j: JSONObject) { event(p, j.optString("xfer"))?.offer?.takeIf { it.id == j.optString("oid") && !it.remote }?.let { Dbg.log("auto", "answered on ${p.name}"); it.answer.complete(j.optString("key")) } }
+    fun onAnswer(p: Peer, j: JSONObject) { event(p, j.optString("xfer"))?.offer?.takeIf { it.id == j.optString("oid") && !it.remote }?.let { lastThere = it.id; it.answer.complete(j.optString("key")) } }
     fun onDone(p: Peer, j: JSONObject) { event(p, j.optString("xfer"))?.let { if (it.offer?.remote == true && it.offer?.id == j.optString("oid")) { it.offer = null; Core.tick.value = now() } } }
 
     // ---------------- this phone jumps between two channels ----------------

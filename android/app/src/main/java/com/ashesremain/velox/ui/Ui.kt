@@ -374,6 +374,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
                 SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
             }
         }
+        Leftover(null)
         val fallback = remember(tick / 5000) { Platform.usingFallbackFolder() }
         if (fallback) Warn("Android won't let Velox write to Download/Velox yet. Allow all-files access in Settings so received files land there.")
         if (Core.portBusy) Warn("Velox can't listen on port ${Proto.PORT}. Another app is using it; close it and restart Velox.")
@@ -948,7 +949,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     }.start()
                 }.padding(6.dp))
         }
-        ManualJoinBanner(); NotHome(p)
+        ManualJoinBanner(); Leftover(p); NotHome(p)
         // A test with another device: only a small strip here (the panel belongs to the open chat).
         if (testWith != null && testWith != p.id) {
             val other = Core.peers.value.firstOrNull { it.id == testWith }
@@ -1393,6 +1394,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     val other = testWith != null && !mine
     val here = running && mine
     val there = !running && remote == p.id && mine
+    val queued by SpeedState.queued.collectAsState()
     var route by remember { mutableStateOf("all") }
     var more by remember { mutableStateOf(false) }
     val pc = p.plat == "windows"
@@ -1412,25 +1414,31 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 "current" -> "Whatever connects you now, ~10 s, nothing set up"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
-                else -> if (!here && !there) "Tests every route. Takes about 2 minutes." else ""
+                else -> if (!here && !there) "Tests every route. Takes about 4 minutes." else ""
             }
             if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (here) BigButton("Stop", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stop(p) }.start() }
                 else if (there) BigButton("Stop the test on ${p.name}", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stopRemote(p) }.start() }
-                else BigButton(if (other) "A test with another device is running" else "Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !other) { SpeedState.startTest(p, route) }
+                // One thing at a time (v0.2.5.4): it can always be asked for, and waits for its turn.
+                else if (queued?.first == p.id) BigButton("Cancel", Red, Modifier.weight(1f).height(50.dp)) { SpeedState.stop(p) }
+                else BigButton("Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !(pc && other) && queued == null) { SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
                     VMenu(more, { more = false }) { LogItems(p) { more = false } }
                 }
             }
+            queued?.takeIf { it.first == p.id }?.let { q -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(8.dp))
+                Text(q.second.ifEmpty { "Asking ${p.name}…" }, color = Cream, fontSize = 13.sp)
+            } }
             if (here || there) {
                 val secs = if (here) ((tk - SpeedState.startedAt) / 1000).coerceIn(0, 9999) else -1L
                 LinearProgressIndicator(progress = { SpeedState.part() }, modifier = Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
                 Text((if (there) "Running on ${p.name}" else "Running") + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" } + if (secs >= 0) " · ${SpeedState.dur(secs * 1000)}" else "",
                     color = TextLo, fontSize = 12.sp)
             }
-            ManualJoinBanner(); NotHome(p)
+            ManualJoinBanner(); Leftover(p); NotHome(p)
         }
         // The route cards: fixed at full height (only the log scrolls); scrollable when the sheet is half open.
         Column(
@@ -1495,39 +1503,26 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     val (links, top, pick) = res.first
     if (!live && res.second.isNotEmpty()) Text(res.second, color = Cream, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
     fun link(r: CheckRow) = links.firstOrNull { it.route == r.route && (r.host.isEmpty() || it.host == r.host) }
-    for (row in rows) {
-        val col = routeCol(row.route)
-        val lk = if (live) null else link(row); val win = lk != null && lk === top; val auto = lk != null && lk === pick
-        val running = live && row.state == "running"
-        Column(Modifier.fillMaxWidth().acrylic(RoundedCornerShape(14.dp), dim = row.state == "next").padding(horizontal = 12.dp, vertical = 10.dp)
-            .alpha(if (row.state == "next") 0.55f else 1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Mark(if (live || row.state != "next") row.state else "next")
-                Spacer(Modifier.width(10.dp))
-                Icon(routeIcon(row.route), null, tint = col, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(routeTitle(p, row.route) + if (row.host.isNotEmpty()) " · ${row.host} hosts" else "", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 13.5.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                when {
-                    running -> Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    row.state == "next" -> Text("next", color = TextLo, fontSize = 12.sp)
-                    row.state == "done" && (row.up > 0 || row.down > 0) -> Text(SpeedState.fmt(FastMetric.score(row.up, maxOf(row.down, 0.0))) + " MB/s", color = if (win || auto) col else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            val marks = listOfNotNull(if (win) "FASTEST" else null, if (auto) "AUTO'S PICK" else null, lk?.cost?.takeIf { it.isNotEmpty() }).joinToString(" · ")
-            if (marks.isNotEmpty()) Text(marks, color = if (win || auto) TextHi else TextLo, fontSize = 11.sp, fontWeight = if (win || auto) FontWeight.ExtraBold else FontWeight.Normal, modifier = Modifier.padding(start = 28.dp))
-            if (row.state == "done" && (row.up > 0 || row.down > 0)) Text(
-                if (row.down < 0) "about ${SpeedState.fmt(row.up)} MB/s (an older test, one number only)"
-                else "$a → $b ${SpeedState.fmt(row.up)} MB/s\n$b → $a ${SpeedState.fmt(row.down)} MB/s",
-                color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(start = 28.dp))
-            if (row.state == "failed" && row.why.isNotEmpty()) Text(row.why, color = Color(0xFFFF8F80), fontSize = 12.sp, modifier = Modifier.padding(start = 28.dp))
-            // The running route's steps, as a small checklist (the newest one spinning).
-            if (running && row.lines.isNotEmpty()) Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.lines.forEachIndexed { i, l ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Mark(if (i == row.lines.size - 1) "running" else if (failedLine(l)) "failed" else "done", 13.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(LiveTest.under(l), color = if (failedLine(l)) Color(0xFFFF8F80) else routeTextCol(row.route), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    // One bubble per route, its hosts as sections in it (v0.2.5.4).
+    for ((r, hs) in rows.groupBy { it.route }) {
+        val col = routeCol(r); val next = hs.all { it.state == "next" }; val run = live && hs.any { it.state == "running" }
+        RouteBox(r, routeTitle(p, r), dim = next, state = {
+            if (run) { Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.width(6.dp)); Mark("running", 15.dp) } else if (next) Text("next", color = TextLo, fontSize = 12.sp)
+        }) {
+            for (row in hs) {
+                val lk = if (live) null else link(row); val on = live && row.state == "running"
+                if (row.state == "done" && (row.up > 0 || row.down > 0)) HostLines(row.host, listOfNotNull(if (lk != null && lk === top) "FASTEST" else null, if (lk != null && lk === pick) "AUTO'S PICK" else null),
+                    if (row.down < 0) 0.0 else FastMetric.score(row.up, row.down), col,
+                    if (row.down < 0) "about ${SpeedState.fmt(row.up)} MB/s (an older test, one number only)" else "$a → $b ${SpeedState.fmt(row.up)} MB/s · back ${SpeedState.fmt(row.down)} MB/s" + (lk?.cost?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""))
+                if (row.state == "failed") HostLines(row.host, emptyList(), 0.0, col, "", why = row.why)
+                // The running route's steps, as a small checklist (the newest one spinning).
+                if (on && row.lines.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    row.lines.forEachIndexed { i, l ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Mark(if (i == row.lines.size - 1) "running" else if (failedLine(l)) "failed" else "done", 13.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(LiveTest.under(l), color = if (failedLine(l)) Color(0xFFFF8F80) else routeTextCol(r), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -1545,6 +1540,7 @@ fun TimelineLog(p: Peer, modifier: Modifier) {
     val cut = remember(allItems) { allItems.indexOfLast { it.second.contains("${Logs.DIVIDER} Test ") }.coerceAtLeast(0) }
     LaunchedEffect(cut) { showOld = false }
     val logItems = if (showOld) allItems else allItems.drop(cut)
+    val logRoutes = remember(logItems) { LiveTest.routesOf(logItems.map { it.second }) }
     val state = rememberLazyListState()
     var follow by remember { mutableStateOf(true) }
     val atEnd by remember { derivedStateOf { val li = state.layoutInfo; li.totalItemsCount == 0 || (li.visibleItemsInfo.lastOrNull()?.index ?: 0) >= li.totalItemsCount - 1 } }
@@ -1570,7 +1566,7 @@ fun TimelineLog(p: Peer, modifier: Modifier) {
                 }
                 items(logItems.size) { i ->
                     val (t, l) = logItems[i]
-                    val r = LiveTest.routeOf(l)
+                    val r = logRoutes.getOrElse(i) { "" }
                     val c = when {
                         failedLine(l) -> Color(0xFFFF8F80)
                         l.contains("Fastest") || l.startsWith("Best:") -> Yellow
@@ -2053,6 +2049,20 @@ private fun notHomeText(n: String): String {
     val on = com.ashesremain.velox.net.Home.elsewhere.collectAsState().value
     val back = if (n.isEmpty()) "your own network in the list" else n
     return if (on != null) "This phone went to ${on.ifEmpty { "another Wi-Fi" }}. Tap $back to get back" else if (n.isEmpty()) "Not back on your Wi-Fi yet. Tap it in the list to get back" else "Not back on Wi-Fi yet. Tap $n to get back"
+}
+
+/** Something of Velox's is still open and Velox can't close it (v0.2.5.4): said on the phone it's about, with one button. */
+@Composable
+fun Leftover(p: Peer?) {
+    val s = com.ashesremain.velox.net.Clean.stuck.collectAsState().value ?: return
+    val sh = RoundedCornerShape(16.dp); val ctx = LocalContext.current
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).border(1.dp, Yellow.copy(alpha = 0.5f), sh).padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 8.dp)) {
+        Text(s.text, color = Cream, fontSize = 13.sp)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallAction(s.button, Icons.Filled.Wifi) { com.ashesremain.velox.net.Clean.openPage(ctx) }
+            SmallAction("Not now", Icons.Filled.Close) { com.ashesremain.velox.net.Clean.stuck.value = null }
+        }
+    }
 }
 
 /** The way home didn't work by itself: here, or on the other phone (v0.2.5: in the chat and over the speed test too). */

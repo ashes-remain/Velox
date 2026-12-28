@@ -219,7 +219,8 @@ public static class Sender
     public static void Said(TransferItem ev, bool on, string where)
     {
         if (!on) Interlocked.Exchange(ref ev.ResumedAt, Proto.NowMs());
-        Dbg.Log("xfer", $"{(on ? "paused" : "resumed")} by hand {where}: {ev.Title} at {Fmt.Size(ev.Shown)}");
+        var who = Node.AllPeers().FirstOrDefault(x => x.Id == ev.PeerId)?.Name;
+        Dbg.Log("xfer", $"{(on ? "paused" : "resumed")} by hand {where}: {ev.Title}{(who == null ? "" : ev.Mine ? " to " + who : " from " + who)} at {Fmt.Size(ev.Shown)}");
     }
 
     /// <summary>A resume for a job that is still here (parked or running): use it instead of starting a second one.</summary>
@@ -355,10 +356,14 @@ public static class Sender
             {
                 while (p.Queue.TryTake(out var job, TimeSpan.FromSeconds(60)))
                 {
-                    // (A fast link with another device goes first, unless a file still runs over it.)
-                    try { if (!job.Ev.Finished) { AfterTest(p, job.Ev); Visit.Only(p); Run(p, job); } }
+                    try { if (!job.Ev.Finished) Run(p, job); }
                     catch (Exception e) { if (!job.Ev.Cancelled) Fail(job.Ev, e.Message); }
-                    finally { Jobs.TryRemove(job.Ev.Xfer, out _); History.Touch(); }
+                    finally
+                    {
+                        // Broken off, or between two links: its place is kept for a moment. Paused by hand, or over: the next one's turn.
+                        Turn.Done(p, job.Ev.Xfer, !job.Ev.Finished && !job.Ev.Cancelled && !job.Ev.ByHand ? Desk.Grace : 0);
+                        Jobs.TryRemove(job.Ev.Xfer, out _); History.Touch();
+                    }
                 }
             }) { IsBackground = true, Name = "send" };
             p.Worker.Start();
@@ -369,16 +374,6 @@ public static class Sender
     {
         if (ev.Finished) return;
         ev.Status = "Failed: " + msg; ev.Finished = true; ev.Ok = false; ev.EndMs = Proto.NowMs();
-    }
-
-    /// <summary>A speed test with another device has the radio, and changes the routes: a file for [p] waits until it's over (v0.2.5).</summary>
-    static void AfterTest(Peer p, TransferItem ev)
-    {
-        if (Race.With is not { } q || ReferenceEquals(q, p)) return;
-        Dbg.Log("xfer", $"a speed test with {q.Name} is running: {ev.Title} waits for its end");
-        ev.Status = $"Waiting for the speed test with {q.Name} to end…"; Ui.Run(ev.RaiseAll);
-        while (ReferenceEquals(Race.With, q) && !ev.Finished && !ev.Cancelled) Thread.Sleep(300);
-        if (!ev.Finished) ev.Status = "Queued";
     }
 
     /// <summary>
@@ -449,7 +444,7 @@ public static class Sender
         // Which try this is: a late word about an older one can't end it.
         int tryNo = Random.Shared.Next(1, 1_000_000_000); offer["try"] = tryNo;
 
-        JsonObject reply; int silent = 0; bool byBt = false;
+        JsonObject reply; int silent = 0, waits = 0; bool byBt = false;
         while (true)
         {
             // Not connected: never just waiting (v0.2.5). Every way is tried again and again until one stands.
@@ -461,7 +456,17 @@ public static class Sender
                 Fail(ev, $"{p.Name} said not now"); return;
             }
             if (p.Control == null) continue;
-            if (ev.Status.StartsWith("Waiting for") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
+            // One thing at a time (v0.2.5.4): both devices, or it queues, and the card says for what.
+            var turn = Turn.Take(p, "file", xfer, job.At, ev.Title, () => !ev.Finished && !ev.Cancelled && !ev.Paused, w => { ev.Status = w.Length > 0 ? w : "Queued"; Ui.Run(ev.RaiseAll); });
+            if (turn == "gone") continue;
+            if (turn == "no")
+            {
+                if (ev.Finished || ev.Cancelled) return;
+                // Paused while it waited: it's parked like any other, and queues again after Resume.
+                job.ResumeChunk = chunk; Parked[xfer] = (p, job); ev.Status = "Paused"; Ui.Run(ev.RaiseAll); return;
+            }
+            Visit.Only(p);
+            if (ev.Status.StartsWith("Waiting") || ev.Status.StartsWith("Connecting")) ev.Status = "Queued";
             var tcs = Node.Expect(xfer);
             p.OfferOutstanding = true;
             Offering[xfer] = 0;
@@ -496,7 +501,15 @@ public static class Sender
                 return;
             }
             // The card says why it's waiting (v0.2.0).
-            if (t == "wait") { var why = Proto.S(reply, "why"); ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer"); Thread.Sleep(2000); continue; }
+            if (t == "wait")
+            {
+                // Nobody keeps this PC while the other one is busy. An older Velox has no queue: asked again after 5, 10, 20, then every 30 s.
+                Turn.Done(p, xfer); bool old = !Turn.Knows(p); var why = Proto.S(reply, "why");
+                ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer") + (old ? " (older Velox there)" : ""); Ui.Run(ev.RaiseAll);
+                long gap = !old ? 1_500 : waits switch { 0 => 5_000, 1 => 10_000, 2 => 20_000, _ => 30_000 }; waits++;
+                for (long until = Proto.NowMs() + gap; Proto.NowMs() < until && !ev.Finished && !ev.WantRetry;) Thread.Sleep(200);
+                ev.WantRetry = false; continue;
+            }
             if (t == "timeout")
             {
                 ev.Status = "Waiting for the link…"; Thread.Sleep(2000);
@@ -819,6 +832,7 @@ public static class Receiver
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
+        Turn.Gone(inc.Peer, inc.Xfer);
         if (!ev.Paused) ev.SetPaused(true);
         Parked[inc.Xfer] = (inc.Peer, ev);
         ev.Status = "Paused";
@@ -851,7 +865,8 @@ public static class Receiver
         // What's here is kept, and this offer is the one that counts. Before, both waited for each other for ever.
         bool again = Active.TryGetValue(xfer, out var oldTry);
         if (again) Hold(oldTry!, $"{p.Name} offers it again");
-        if (Node.ActiveBulk > 0 || (p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
+        if (Turn.Offered(p, xfer, Proto.S(j, "title", "a file")) is { } busy) { cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", busy))); return; }
+        if (Node.ActiveBulk > 0 || (!Turn.Knows(p) && p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
             var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
             cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", why))); return;
@@ -1130,6 +1145,7 @@ public static class Receiver
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
+        Turn.Gone(inc.Peer, inc.Xfer);
         bool ok = Volatile.Read(ref inc.PendingFiles) == 0;
         Resume.DeleteIn(inc.Xfer, parts: false);
         foreach (var d in inc.Dirs) try { Directory.CreateDirectory(d.path); } catch { }
@@ -1219,6 +1235,7 @@ public static class Receiver
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
+        Turn.Gone(inc.Peer, inc.Xfer);
         bool cancelled = msg.StartsWith("Cancelled");
         if (cancelled) { Cleanup(inc); Resume.DeleteIn(inc.Xfer, parts: true); }
         else

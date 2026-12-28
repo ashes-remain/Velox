@@ -290,12 +290,13 @@ public static class CardAsk
         var key = o.Answer.Task.IsCompleted ? o.Answer.Task.Result : "";
         Set(ev, null);
         Node.SendAny(p, Proto.Obj(("t", "offer_done"), ("xfer", ev.Xfer), ("oid", o.Id)));
-        if (key.Length > 0) Dbg.Log("auto", $"{ev.Title}: answered: {options.FirstOrDefault(x => x.key == key).label ?? key}");
+        if (key.Length > 0) Dbg.Log("auto", $"{ev.Title}: answered: {options.FirstOrDefault(x => x.key == key).label ?? key} · on {(_there == o.Id ? p.Name : Node.MyName)}");
         return key;
     }
 
     static TransferItem? Find(Peer p, JsonObject j) { var x = Proto.S(j, "xfer"); return Ui.Get(() => p.Events.OfType<TransferItem>().FirstOrDefault(e => e.Xfer == x), null); }
 
+    static volatile string _there = "";
     /// <summary>Clicked on this PC's card.</summary>
     public static void Tap(Peer p, TransferItem ev, string key)
     {
@@ -308,6 +309,6 @@ public static class CardAsk
         if (Find(p, j) is not { } ev || j["opts"] is not JsonArray a) return;
         Set(ev, new CardOffer { Id = Proto.S(j, "oid"), Text = Proto.S(j, "text"), Remote = true, Options = a.OfType<JsonArray>().Select((o, i) => new CardOffer.Choice(o[0]!.GetValue<string>(), o[1]!.GetValue<string>(), i == 0)).ToList() });
     }
-    public static void OnAnswer(Peer p, JsonObject j) { if (Find(p, j)?.Offer is { Remote: false } o && o.Id == Proto.S(j, "oid")) { Dbg.Log("auto", $"answered on {p.Name}"); o.Answer.TrySetResult(Proto.S(j, "key")); } }
+    public static void OnAnswer(Peer p, JsonObject j) { if (Find(p, j)?.Offer is { Remote: false } o && o.Id == Proto.S(j, "oid")) { _there = o.Id; o.Answer.TrySetResult(Proto.S(j, "key")); } }
     public static void OnDone(Peer p, JsonObject j) { if (Find(p, j) is { Offer: { Remote: true } o } ev && o.Id == Proto.S(j, "oid")) Set(ev, null); }
 }

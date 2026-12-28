@@ -96,39 +96,25 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     }
     val canCompare = remember(e, tests) { rows.any { it.ok && was(it) != null } }
     val cmp = compareOpen.value && canCompare
-    var top = rows.maxOfOrNull { maxOf(it.out, it.back) } ?: 1.0
-    if (cmp) for (o in rows) was(o)?.first?.let { top = maxOf(top, it.out, it.back) }
-    if (top <= 0) top = 1.0
     val me = short(Core.myName); val other = short(p.name)
     val fast = Rows.fastest(rows); val pick = if (rows.count { it.ok } > 1) pickOf(e, rs, rows) else null
     e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
-    var last = ""
-    for (o in rows) {
-        val r = o.route; val col = routeCol(r); val w = if (cmp && o.ok) was(o) else null
-        // The two rows of a route stand together under its sign.
-        Row(Modifier.padding(top = if (r == last) 9.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (r != last) Icon(routeIcon(r), null, tint = col, modifier = Modifier.size(17.dp)) else Spacer(Modifier.width(17.dp))
-            Spacer(Modifier.width(7.dp))
-            Text(routeName(r) + if (o.host.isEmpty()) "" else " · ${short(o.host)} hosts", color = if (o.ok) TextHi else TextLo, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        last = r
-        if (o.ok) {
-            val marks = listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null)
-            if (marks.isNotEmpty() || o.cost.isNotEmpty()) Row(Modifier.padding(start = 24.dp, top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (m in marks) Text(m, color = col, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.8.sp, modifier = Modifier.border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
-                if (o.cost.isNotEmpty()) Text(o.cost, color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // One bubble per route, its hosts as sections in it (v0.2.5.4): two bubbles would read as two routes.
+    for ((r, os) in rows.groupBy { it.route }) RouteBox(r, routeName(r)) {
+        for (o in os) {
+            val w = if (cmp && o.ok) was(o) else null
+            HostLines(o.host, listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null), if (o.ok) o.score / 8 else 0.0, routeCol(r),
+                if (o.ok) "$me → $other ${SpeedState.fmt(o.out / 8)}${delta(o.out, w?.first?.out)} MB/s · back ${SpeedState.fmt(o.back / 8)}${delta(o.back, w?.first?.back)} MB/s" + (if (o.cost.isNotEmpty()) " · ${o.cost}" else "") else "", o.about,
+                if (o.ok) "" else (if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why)
+            if (o.ok && (o === pick || rows.count { it.ok } == 1)) gigabyteText(p, r, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp)) }
+            if (w != null) {
+                val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
+                if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) Text("on $net last time", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             }
-            Bar("$me → $other", o.out, w?.first?.out ?: 0.0, top, col, o.about)
-            Bar("$other → $me", o.back, w?.first?.back ?: 0.0, top, col, o.about)
-            // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
-            gigabyteText(p, r, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp)) }
-            if (o.note.isNotEmpty()) Text(o.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-        } else Text((if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(start = 24.dp, top = 2.dp))
-        if (w != null) {
-            val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
-            if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) Text("on $net last time", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
         }
+        os.firstOrNull { it.route == "router" && it.note.isNotEmpty() }?.let { Text(it.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
     }
+    e.data?.optString("unclean")?.takeIf { it.isNotEmpty() }?.let { Text("Not measured cleanly: $it. These numbers aren't kept.", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
     if (canCompare) Text((if (cmp) "▾" else "▸") + "  Compare with the last test", color = TextHi, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 13.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface2)
             .clickable { compareOpen.value = !compareOpen.value; Core.ctx.prefs().edit().putBoolean("cmp_open", compareOpen.value).apply() }.padding(horizontal = 12.dp, vertical = 9.dp))
@@ -141,20 +127,32 @@ private fun gigabyteText(p: Peer, r: String, out: Double, back: Double): String?
     return if (a <= 0 && b <= 0) null else if (a <= 0 || b <= 0) "A 1 GB file: about ${t(maxOf(a, b))}" else if (maxOf(a, b) < minOf(a, b) * 1.15) "A 1 GB file: about ${t((a + b) / 2)}" else "A 1 GB file: about ${t(a)}, back ${t(b)}"
 }
 
+/** " (+12.3)" against the last test, "" without one or when it's the same. */
+private fun delta(v: Double, was: Double?): String { if (was == null || was <= 0) return ""; val d = (v - was) / was; return if (abs(d) <= 0.05) " (same)" else " (${if (d > 0) "+" else "−"}${SpeedState.fmt(abs(v - was) / 8)})" }
+
+/** One route: its sign and name in its colour, and whatever stands under it. The same in the card and in the speed panel. */
 @Composable
-private fun Bar(name: String, v: Double, was: Double, top: Double, col: Color, about: Boolean = false) {
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
-        Text(name, color = TextLo, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (was > 0) {
-            val d = (v - was) / was
-            Text(if (abs(d) <= 0.05) "same" else (if (d > 0) "+" else "−") + SpeedState.fmt(abs(v - was) / 8), color = if (abs(d) <= 0.05) TextLo else if (d > 0) Green else EmberHot, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
+fun RouteBox(r: String, name: String, dim: Boolean = false, state: @Composable RowScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
+    val col = routeCol(r); val sh = RoundedCornerShape(14.dp)
+    Column(Modifier.padding(top = 8.dp).fillMaxWidth().clip(sh).background(Color(0x26000000)).border(1.dp, col.copy(alpha = if (dim) 0.2f else 0.45f), sh).padding(horizontal = 12.dp, vertical = 9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(routeIcon(r), null, tint = if (dim) col.copy(alpha = 0.6f) else col, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(7.dp))
+            Text(name, color = if (dim) col.copy(alpha = 0.6f) else col, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            state()
         }
-        Text((if (about) "about " else "") + SpeedState.fmt(v / 8), color = TextHi, fontSize = 14.sp, fontWeight = FontWeight.Bold); Text(" MB/s", color = TextLo, fontSize = 11.sp)
+        body()
     }
-    BoxWithConstraints(Modifier.padding(top = 3.dp).fillMaxWidth().height(9.dp)) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.015f, 1f)).clip(RoundedCornerShape(5.dp)).background(col))
-        if (was > 0) Box(Modifier.offset(x = (maxWidth - 3.dp) * (was / top).toFloat().coerceIn(0f, 1f)).width(3.dp).fillMaxHeight().background(Color.White))
+}
+/** One host of a route: who, its marks right beside its number, and one line with both directions. */
+@Composable
+fun HostLines(host: String, marks: List<String>, mbs: Double, col: Color, dirs: String, about: Boolean = false, why: String = "") {
+    if (host.isNotEmpty() || mbs > 0) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (host.isEmpty()) "" else "${short(host)} hosts", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        for (m in marks) Text(m, color = col, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 6.dp).border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+        if (mbs > 0) { Text((if (about) "about " else "") + SpeedState.fmt(mbs), color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false); Text(" MB/s", color = col, fontSize = 11.sp, maxLines = 1, softWrap = false) }
     }
+    if (dirs.isNotEmpty()) Text(dirs, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 1.dp))
+    if (why.isNotEmpty()) Text(why, color = Color(0xFFFF8F80), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
 }
 
 /** The ⋮ on a test's card: its logs are right there. "This test" is the test on the card, also an old one. */

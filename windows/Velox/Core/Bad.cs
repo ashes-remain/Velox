@@ -19,7 +19,7 @@ public static class Bad
 
     /// <summary>Not the route's fault: it was never really tried.</summary>
     public static bool Unfair(Peer p, string why) => why.Length == 0 || Outcome.ByUser(why) || why == "it didn't come up" && p.Control == null
-        || new[] { "weren't connected", "couldn't be asked", "no answer)", "no connection", "not reachable", "busy", "Wi-Fi is off", "another setup", "accepted", "isn't running", "stopped", "speed test" }.Any(why.Contains)
+        || new[] { "weren't connected", "couldn't be asked", "no answer)", "no connection", "not reachable", "busy", "Wi-Fi is off", "another setup", "accepted", "isn't running", "stopped", "speed test", "still open", "came first", "Waiting:", "another device has" }.Any(why.Contains)
         || p.Control == null || Proto.NowMs() - Interlocked.Read(ref p.LostAt) < 10_000 || Proto.NowMs() - Interlocked.Read(ref _netAt) < 10_000;
 
     /// <summary>It was tried and didn't work: 10 minutes, and an hour when it happens again right after.</summary>

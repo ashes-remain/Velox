@@ -140,9 +140,11 @@ object Prep {
         if (!Radios.wifiOn()) { upd(s, "later", "Wi-Fi is off: checked once it's on"); return false }
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val keeps = Build.VERSION.SDK_INT >= 30 && try { wm.isStaApConcurrencySupported } catch (_: Throwable) { false }
-        if (!keeps && atSetup) {
-            prefs().edit().putBoolean("prep_hs_due", true).apply()
-            upd(s, "later", "checked later (keeps your internet safe)")
+        // Only on a phone that Android itself says keeps its Wi-Fi (v0.2.5.4): one that doesn't was off its router for 3 minutes on
+        // 27 Dec, by a check nobody saw. Its hotspot's band is learned in a speed test.
+        if (!keeps) {
+            prefs().edit().remove("prep_hs_due").putBoolean("hs_keeps", false).apply()
+            upd(s, "later", "learned in a speed test (this phone would lose its Wi-Fi for it)")
             return true
         }
         if (busyNow()) { upd(s, "later", "checked when Velox is free"); prefs().edit().putBoolean("prep_hs_due", true).apply(); return true }
@@ -349,7 +351,7 @@ object Hosts {
             h.put("fails", 0); if (freq > 0) h.put("band", freq); h.put("at", now())
             if (up > h.optDouble("fwd", 0.0)) h.put("fwd", up)
             if (down > h.optDouble("back", 0.0)) h.put("back", down)
-            h.put("lastFwd", up); h.put("lastBack", down)
+            h.put("lastFwd", up); h.put("lastBack", down); h.put("lastAt", now())
         }
         // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
         if (up > 0 && down > 0 && !again) {
@@ -373,6 +375,7 @@ object Hosts {
                     if (h.optInt("band") > 0) m.put("band", h.optInt("band"))
                     if (h.optDouble("back", 0.0) > m.optDouble("fwd", 0.0)) m.put("fwd", h.optDouble("back"))
                     if (h.optDouble("fwd", 0.0) > m.optDouble("back", 0.0)) m.put("back", h.optDouble("fwd"))
+                    if (h.optDouble("lastFwd", 0.0) + h.optDouble("lastBack", 0.0) > 0) { m.put("lastFwd", h.optDouble("lastBack", 0.0)); m.put("lastBack", h.optDouble("lastFwd", 0.0)) }
                     if (h.optLong("at") > m.optLong("at")) { m.put("at", h.optLong("at")); m.put("fails", h.optInt("fails")) }
                 }
             }
@@ -386,7 +389,9 @@ object Hosts {
         if (!usable(p, route, h)) return 0.0
         val r = rec(p, route, h) ?: return 0.0
         if (now() - r.optLong("at") > 30 * 86_400_000L) return 0.0
-        return FastMetric.score(r.optDouble("fwd", 0.0), r.optDouble("back", 0.0))
+        // What the last test said (v0.2.5.4): the best number ever made Auto's pick contradict the card's own FASTEST.
+        val f = r.optDouble("lastFwd", 0.0); val b = r.optDouble("lastBack", 0.0)
+        return if (f > 0 && b > 0) FastMetric.score(f, b) else FastMetric.score(r.optDouble("fwd", 0.0), r.optDouble("back", 0.0))
     }
 
     /** The order to try hosts in ("us" / "them"), with the reason in the log. Same rules in Auto and by hand. */
@@ -401,7 +406,9 @@ object Hosts {
                 mine == 1 && theirs != 1 -> { first = "us"; why = "this phone can host on the router's channel ${chanOf(rf)}" + if (theirs == 0) ", ${p.name} can't" else "" }
                 theirs == 1 && mine != 1 -> { first = "them"; why = "${p.name} can host on the router's channel ${chanOf(rf)}" + if (mine == 0) ", this phone can't" else "" }
                 mine == 1 && theirs == 1 -> {
-                    val su = fit(p, route, "us"); val st = fit(p, route, "them")
+                    var su = fit(p, route, "us"); var st = fit(p, route, "them")
+                    // Less than 15 % apart this way: the same, so the one that's better both ways together (v0.2.5.4).
+                    if (toward.get() != null && su > 0 && st > 0 && maxOf(su, st) < minOf(su, st) * Auto.EQUAL) { su = speed(p, route, "us"); st = speed(p, route, "them") }
                     first = if (su > st) "us" else "them"
                     why = "both can host on the router's channel" + if (su > 0 || st > 0) "; ${name(p, first)} was faster" + (when (toward.get()) { true -> " from here"; false -> " to here"; null -> "" }) else ""
                 }
@@ -498,7 +505,7 @@ object SharedAsk {
         Core.send(p, Proto.obj("t" to "ask_show", "aid" to aid, "text" to text, "options" to oj))
         val choice = try { e.answer.get() } catch (_: Exception) { "cancel" } finally { Core.remove(p, e); Alerts.doneRouteAsk() }
         Core.send(p, Proto.obj("t" to "ask_done", "aid" to aid, "key" to choice))
-        Dbg.log("route", "asked \"${text.take(60)}…\": $choice${if (e.answeredThere) " (answered on ${p.name})" else ""}")
+        Dbg.log("route", "asked \"${text.take(60)}…\": $choice${if (e.answeredThere) " · answered on ${p.name}" else " · answered on ${Core.myName}"}")
         return choice
     }
 
@@ -585,6 +592,8 @@ object Radios {
     /** "Cancel" on the hint about Bluetooth counts for Android's own question too (v0.2.5.2): it isn't asked again until Bluetooth was on. */
     fun mayAskBt() = prefs().getString("bth_no", "") != Proto.VERSION && !prefs().getBoolean("bth_broken", false)
 
+    /** Velox asked for this switch less than a minute ago (the log says who did what, v0.2.5.4). */
+    fun asked(what: String) = now() - (if (what == "Wi-Fi") wifiAskedAt else if (what == "Bluetooth") btAskedAt else 0L) < 60_000
     /** Wi-Fi is off: asks for it, and nothing waits for the answer (v0.2.5.2). */
     fun askWifi() { if (!wifiOn()) thread(isDaemon = true, name = "velox-ask-wifi") { needWifi(30_000) } }
 

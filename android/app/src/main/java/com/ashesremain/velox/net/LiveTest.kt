@@ -43,11 +43,26 @@ object LiveTest {
 
     /** The route a line is about, from its words ("" when none). */
     fun routeOf(s: String) = when {
-        s.contains("as a hotspot") -> "hotspot"        // a phone's group used as one (v0.2.5.2)
+        s.contains("otspot") && !s.startsWith("Wi-Fi Direct") -> "hotspot"        // also one that's made as a group (v0.2.5.4): what was picked counts
         s.contains("Wi-Fi Direct") || s.contains("DIRECT-") || s.contains("group") -> "direct"
         s.contains("otspot") || s.contains("_HS") || s.contains("192.168.137.") || s.contains("Velox-") -> "hotspot"
         s.contains("Router") || s.contains("router") -> "router"
         else -> ""
+    }
+
+    private val step = Regex("(?:^|: |\\] )Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
+    /**
+     * The route each line of a log belongs to: inside a test its step decides, whatever words stand in the line (v0.2.5.4: a hotspot
+     * that's made as a group had [Direct] all over its lines).
+     */
+    fun routesOf(l: List<String>): List<String> {
+        var cur = ""
+        return l.map { s ->
+            val m = step.find(s)
+            if (m != null) cur = key(m.groupValues[1]) else if (s.contains("Test \\d".toRegex()) && s.contains("━") || s.contains("Done in ") || s.contains("Race finished") || s.contains("Stopped.") || s.contains("the test ended")) cur = ""
+            val r = routeOf(s)
+            if (r.isEmpty() || cur.isEmpty() || r == "router" || cur == "router") r else cur
+        }
     }
 
     /** A line as people see it: no stream counts (the debug log keeps them). Null: not shown. */

@@ -56,9 +56,9 @@ public partial class MainWindow : Window
             LiveTest.End(); _showDetails = false;
             ShowRace(r); RefreshBars();
             // The results stay in that device's chat, with the whole log behind a click.
-            if (Race.LastPeer is { } lp) { var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), lp); Auto.Learn(lp, card.Data); lp.Add(card); }
+            if (Race.LastPeer is { } lp) { var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), lp); if (Proto.S(r, "unclean").Length == 0) Auto.Learn(lp, card.Data); lp.Add(card); }
         });
-        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), p, there: true); Auto.Learn(p, card.Data); p.Add(card); });
+        Race.SharedResult += (p, r) => Ui.Run(() => { LiveTest.End(); var card = ResultItem.From(r, _speed.Select(x => x.Text).ToList(), p, there: true); if (Proto.S(r, "unclean").Length == 0) Auto.Learn(p, card.Data); p.Add(card); });
         Beacon.Redirect += (from, to) =>
         {
             if (_peer?.Id != from) return;
@@ -346,6 +346,9 @@ public partial class MainWindow : Window
                 Lines = n.lines.Select((l, i) => { bool bad = LiveTest.Failed(l), last = running && i == n.lines.Count - 1; return new Step(LiveTest.Under(l), !bad && !last, bad && !last, last, bad ? RouteColors.Problem : RouteColors.TextOf(route)); }).ToList(), ShowLines = n.lines.Count > 0 && (running || _showDetails),
             });
         }
+        // The test waits for its turn (v0.2.5.4): what for, and the button cancels it.
+        if (Race.Queued is { } wq && ReferenceEquals(wq.p, p)) { BarsTitle.Text = "NOT STARTED YET"; same = wq.why.Length > 0 ? wq.why : $"Asking {p.Name}…"; }
+        if (_testing) TestBtn.Content = Race.Queued != null ? "Cancel" : "Stop";
         SameText.Text = same; SameText.Visibility = same.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         RouteBars.ItemsSource = bars;
         bool anyLines = bars.Any(x => x.Lines.Count > 0);
@@ -415,7 +418,7 @@ public partial class MainWindow : Window
     void PickRoute(Peer p, string route)
     {
         if ((p.ManualRoute ?? "auto") == route) return;
-        if (Race.Running || _testing) { AddSpeedLine("A speed test is running: change the route when it ends."); return; }
+        // (While something runs, the pick waits for its turn, and the line under the name says for what: v0.2.5.4.)
         if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, "Wi-Fi Direct", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use Wi-Fi Direct", "Cancel") != true) return;
         _picking = true; ShowRouteMode();
         Task.Run(() => { try { if (route == "auto" && Visit.Kept(p) != null) Visit.Keep(p, null); RouteSwitch.SetManual(p, route); } finally { _picking = false; Ui.Run(ShowRouteMode); } });

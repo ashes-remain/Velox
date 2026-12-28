@@ -146,26 +146,27 @@ object Speed {
             SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
             return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
         }
-        // v0.2.5.3: measured until two rounds in a row say about the same, four at most, and the two closest count. One round
+        // Measured until two rounds in a row say about the same, four at most, and the middle one counts. One round
         // said 18 MB/s on a link that did 45, and others ended while the speed still rose (27 Dec).
         SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
         val n = if (route == "router" && allow16()) 16 else 8
-        val rounds = mutableListOf(u0 to d0)
+        val rounds = mutableListOf<Pair<Double, Double>>()
         for (k in 1..4) {
             // A slow link would eat the other routes' time: a third and fourth round only on one that's worth it.
             if (k > 1 && Budget.left() < 10_000 || k > 2 && maxOf(u0, d0) < 40) break
             val u = upload(ip, 3, n, factory, 1000); val d = download(ip, 3, n, factory, 1000)
+            Dbg.log("test", "$label · round $k: ${Platform.shape(Platform.full())}")
             SpeedState.line("$label · ${if (k == 1) "measured" else "once more"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
             if (u <= 0 && d <= 0) break
             rounds += u to d
-            if (apart(rounds[rounds.size - 2], rounds.last()) <= Auto.CLOSE) break
+            // The warming up is no number in the result (v0.2.5.4): it may only confirm the round after it.
+            if (apart(if (k == 1) u0 to d0 else rounds[rounds.size - 2], rounds.last()) <= Auto.CLOSE) break
         }
-        if (rounds.size < 2) return Triple(up, down, first)
-        // The first one only warms up: it counts when the next one confirms it, and only as that.
-        val (a, b) = closest(rounds)
-        up = (a.first + b.first) / 2; down = (a.second + b.second) / 2
-        about = apart(a, b) > 1.25
-        low = minOf(a.first, b.first) to minOf(a.second, b.second)
+        if (rounds.isEmpty()) { about = true; return Triple(up, down, first) }
+        val a = middle(rounds.map { it.first }); val b = middle(rounds.map { it.second })
+        up = a.value; down = b.value
+        about = a.apart > 1.25 || b.apart > 1.25
+        low = a.low to b.low
         return Triple(up, down, n)
     }
 
@@ -174,12 +175,14 @@ object Speed {
         fun x(u: Double, v: Double) = if (u <= 0 && v <= 0) 1.0 else if (minOf(u, v) <= 0) 99.0 else maxOf(u, v) / minOf(u, v)
         return maxOf(x(a.first, b.first), x(a.second, b.second))
     }
-    /** The two rounds that agree best; of equals the later ones. */
-    fun closest(r: List<Pair<Double, Double>>): Pair<Pair<Double, Double>, Pair<Double, Double>> {
-        var best = r[r.size - 2] to r.last(); var d = apart(best.first, best.second)
-        for (j in r.indices.reversed()) for (i in (0 until j).reversed()) { val x = apart(r[i], r[j]); if (x < d - 1e-9) { d = x; best = r[i] to r[j] } }
-        return best
+    /** The middle one of a direction's rounds; of an even number the mean of the two in the middle (v0.2.5.4: two bad ones that agree by chance don't win). */
+    class Middle(val value: Double, val low: Double, val apart: Double)
+    fun middle(l: List<Double>): Middle {
+        val s = l.sorted(); val n = s.size; if (n == 0) return Middle(0.0, 0.0, 1.0)
+        if (n % 2 == 1) { val m = s[n / 2]; val near = if (n == 1) m else listOf(s[n / 2 - 1], s[n / 2 + 1]).minByOrNull { kotlin.math.abs(it - m) }!!; return Middle(m, minOf(m, near), ratio(m, near)) }
+        val a = s[n / 2 - 1]; val b = s[n / 2]; return Middle((a + b) / 2, a, ratio(a, b))
     }
+    private fun ratio(a: Double, b: Double) = if (a <= 0 && b <= 0) 1.0 else if (minOf(a, b) <= 0) 99.0 else maxOf(a, b) / minOf(a, b)
 
     @Volatile private var about = false
     @Volatile private var low: Pair<Double, Double>? = null
@@ -348,7 +351,7 @@ object Outcome {
     fun counts(state: String) = state == "not_set_up" || state == "no_data"
     fun of(ok: Boolean, why: String) = when {
         ok -> "ok"; byUser(why) -> if (why == "stopped") "stopped" else "skipped"
-        why.contains("impossible") -> "impossible"; why.contains("no data") -> "no_data"; else -> "not_set_up"
+        why.contains("still open") -> "skipped"; why.contains("impossible") -> "impossible"; why.contains("no data") -> "no_data"; else -> "not_set_up"
     }
     /** A result entry in words, for the card. */
     fun words(o: JSONObject): String {
@@ -357,7 +360,7 @@ object Outcome {
         return when (o.optString("state").ifEmpty { of(o.optBoolean("ok"), n) }) {
             "no_data" -> "set up, but no data got through" + if (n.isEmpty() || n.contains("no data")) "" else w
             "impossible" -> if (n.isNotEmpty()) n else "impossible result thrown out"
-            "skipped" -> "skipped$w"
+            "skipped" -> if (n.contains("still open")) "not measured: $n" else "skipped$w"
             "stopped" -> "stopped before it was measured"
             else -> "couldn't be set up$w"
         }
@@ -378,6 +381,13 @@ object SpeedState {
     val lines = MutableStateFlow<List<String>>(emptyList())
     val result = MutableStateFlow<JSONObject?>(null)
     val race = MutableStateFlow<JSONObject?>(null)
+
+    /** A test that waits for its turn: the device it's for, and what it waits for, in words (v0.2.5.4). Nothing runs yet. */
+    val queued = MutableStateFlow<Pair<String, String>?>(null)
+    /** How long this test has waited for somebody's tap, here or there. */
+    @Volatile var waitMs = 0L
+    @Volatile var tapThere = ""
+    fun waitedForTap(ms: Long) { if (testingWith() != null && ms > 0) waitMs += ms }
 
     /** The device the running test is with: its log streams there live, line by line. */
     @Volatile var peer: Peer? = null
@@ -481,9 +491,10 @@ object SpeedState {
         line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || "Auto takes" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
-        if (route1(j) != "current") Mover.forget(p)
+        val clean = j.optString("unclean").isEmpty()
+        if (clean && route1(j) != "current") Mover.forget(p)
         val card = ResultEvent.from(j, lines.value, p, there = p.plat == "windows")
-        Auto.learn(p, card.data); p.add(card)
+        if (clean) Auto.learn(p, card.data); p.add(card)
         running.value = false; etaAt = 0
     }
 
@@ -525,7 +536,7 @@ object SpeedState {
     @Volatile var etaAt = 0L
     fun eta(secs: Int) { etaAt = now() + secs * 1000L }
     /** In words, and never against the bar beside it (v0.2.5.3). */
-    fun leftText(): String = if (etaAt == 0L) "" else leftWords(((etaAt - now()) / 1000), part(), Routes.waitingForUser())
+    fun leftText(): String = if (etaAt == 0L) "" else if (Routes.waitingForUser()) "needs a tap" else leftWords(((etaAt - now()) / 1000), part(), Routes.waitingForUser())
     fun leftWords(s: Long, part: Float, tap: Boolean) = when {
         s < -4 -> if (tap) "waiting for a tap" else "taking longer than usual"
         s >= 45 -> "about ${(s + 30) / 60} min left"
@@ -535,8 +546,12 @@ object SpeedState {
     fun part(): Float { val a = (now() - startedAt).coerceAtLeast(0); val l = (etaAt - now()).coerceAtLeast(4_000); return if (startedAt == 0L) 0f else (a.toFloat() / (a + l)).coerceIn(0f, 0.97f) }
     @Volatile var limitSecs = 0
 
+    /** The PC runs the tests with a phone, and this one waits for its turn there (v0.2.5.4). "": it starts. */
+    fun onWait(p: Peer, why: String) { if (why.isEmpty()) { if (queued.value?.first == p.id) queued.value = null } else if (running.value && peer?.id == p.id) queued.value = p.id to why }
+
     /** The Stop button: ends the test now and undoes what it set up. */
     fun stop(p: Peer) {
+        if (queued.value?.first == p.id) { queued.value = null; Dbg.log("test", "the waiting test was cancelled · by you"); if (p.plat != "windows") return }
         if (!running.value) return
         line("Stopping…")
         Budget.stop()
@@ -546,8 +561,9 @@ object SpeedState {
         line("Stopped.")
     }
 
-    fun startTest(p: Peer, route: String, ready: Boolean = false) {
-        if (running.value) return
+    /** [nested]: a test that belongs to a file ("Test first"): the file has both devices already. */
+    fun startTest(p: Peer, route: String, ready: Boolean = false, nested: Boolean = false, turn: String = "") {
+        if (running.value || turn.isEmpty() && queued.value != null) return
         // Connected, and accepted on both sides (v0.2.5.1): then it starts, never before.
         if (!ready && (p.control == null || !Trust.isOpen(p))) {
             LiveTest.end(); peer = p; running.value = true; lines.value = emptyList(); stamped.value = emptyList(); linesFor = p.id
@@ -559,8 +575,20 @@ object SpeedState {
                 val stopped = !running.value
                 running.value = false
                 if (stopped) return@thread
-                if (ok) startTest(p, route, ready = true)
+                if (ok) startTest(p, route, ready = true, nested = nested)
                 else line(if (there) "${p.name} hasn't accepted this phone yet: the test didn't start" else "${p.name} can't be reached. Is Velox open on it?", mirror = false)
+            }
+            return
+        }
+        // First come, first served (v0.2.5.4): anything that runs on either device runs to its end first.
+        if (p.plat != "windows" && !nested && turn.isEmpty()) {
+            val id = java.util.UUID.randomUUID().toString()
+            thread(isDaemon = true, name = "velox-test-turn") {
+                Dbg.with(p); queued.value = p.id to ""
+                val got = Turn.take(p, "test", id, now(), "speed test with ${p.name}", { queued.value?.first == p.id }) { if (queued.value != null) queued.value = p.id to it }
+                val mine = queued.value?.first == p.id; queued.value = null
+                if (got == "yes" && mine) startTest(p, route, ready = true, turn = id) else Turn.done(p, id)
+                if (got == "gone") { linesFor = p.id; line("${p.name} is gone: the test didn't start", mirror = false) }
             }
             return
         }
@@ -584,7 +612,7 @@ object SpeedState {
                 catch (e: OutOfTime) { line(when (e.message) { "stopped" -> "Stopped."; "stalled" -> "Nothing happened for 20 s: the test ended"; else -> "The test reached its 10-minute safety limit" }); LiveTest.end() }
                 catch (e: Exception) { line("Test failed: ${e.message}") }
                 // Behind the last log lines, in the same queue: it can't get there before them, or get lost (v0.2.3).
-                finally { Budget.finish(); running.value = false; etaAt = 0; Core.mirrorMsg(p, Proto.obj("t" to "test_end")) }
+                finally { Budget.finish(); running.value = false; etaAt = 0; Core.mirrorMsg(p, Proto.obj("t" to "test_end")); if (turn.isNotEmpty()) Turn.done(p, turn) }
             }
             return
         }
@@ -608,8 +636,9 @@ object SpeedState {
                 Thread.sleep(250)
                 if (stamped.value.size != n) { n = stamped.value.size; lastSeen = now() }
                 // Someone is being asked to join a network: this clock stands still, as everywhere else.
-                if (Routes.waitingForUser()) { lastSeen = now(); end += 250 }
+                if (Routes.waitingForUser() || queued.value?.first == p.id) { lastSeen = now(); end += 250 }
             }
+            if (queued.value?.first == p.id) queued.value = null
             if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
             etaAt = 0
         }

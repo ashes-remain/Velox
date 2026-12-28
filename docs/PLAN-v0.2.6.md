@@ -437,3 +437,342 @@ One search takes about 5 s on this phone, and `seek` stops after exactly 5 s. Wh
 - **F16:** FASTEST is always on one row, also when others are close. The line on top says when Auto's pick does about the same.
 - **Bluetooth on the PC:** told at once when it's switched. The stronger search is only on phones; Windows has no such setting.
 
+
+# After 0.2.5.3: first notes from real devices (27 Dec, 14:52 log, Red Magic + P30 Pro)
+
+Not built. Waits for Eyad's "build".
+
+**Eyad's rules for the results (phone and PC, card and panel)**
+1. A route's name wears its route's colour, like its sign and its bar. The numbers follow the same rule on every row, not only on the marked ones.
+2. One bubble per route. The hosts are two sections inside it, never two bubbles: two bubbles read as two routes.
+3. FASTEST and AUTO'S PICK stand next to the number, not on a line of their own. As few lines as possible, so the log below stays visible.
+
+Layout: the route's sign and name once; per host one line (host, mark, number) and one line with both directions. What it costs ("needs a tap") goes on the direction line. "no tap" is the normal case and isn't written.
+
+**Auto's pick contradicted FASTEST**
+- `Hosts.auto` → `order` → `speed()` compares each host's best numbers ever (`fwd`/`back`), not this test's. The card then calls that "about the same".
+- A real file asks `fit()` with a direction and uses `lastFwd`/`lastBack`. After this test: Red Magic → P30 Pro would take Red Magic as host (40.9 to 39.4), P30 Pro → Red Magic would take the P30 Pro (33.7 to 31.7). So the mark wasn't what a file to the P30 Pro would get.
+- Fix: `auto` uses the last test's numbers. Among hosts that need no tap, FASTEST is also Auto's pick. Hosts less than 15 % apart count as the same for both directions; a bigger difference one way is said in words ("files from P30 Pro: P30 Pro hosts").
+
+**Hotspot with the P30 Pro hosting: two faults, neither is the length of the wait alone**
+- First question (group as a hotspot, 14:50:39.8): no trace of it in the P30 Pro's log, the next one is there. It was sent 0.4 s after the two heard each other again, while the P30 Pro was still reconnecting (its Wi-Fi came up 14:50:41.6 by its own clock). Probably lost with a dying connection; the log doesn't prove it. Red Magic waited 15 s for it.
+- Second question (local hotspot): it did open, 14:50:57.8 by its clock. But this phone loses its Wi-Fi when its hotspot opens, and `lohs_create` answers only over that Wi-Fi (`Core.send`). The answer has no way back, however long the other one waits.
+- After that the hotspot stayed open for its 60 s idle time, so the P30 Pro was off the router until 14:51:59 for nothing.
+- Fix, for every phone: a question gets a receipt, and is asked again after 3 s without one. A phone that can lose its Wi-Fi answers over Bluetooth; without Bluetooth the test says so instead of trying. If the answer can't be delivered, the hotspot closes at once.
+
+**15:07 log, same phones: files are right, the test isn't**
+- Proven: the move router → Wi-Fi Direct (8 pieces resent, the rest of the first file averaged about 67 MB/s), joining without a tap, 63 to 65 MB/s on Wi-Fi Direct both ways, 80.6 MB/s on the hotspot.
+- The test said 40.9 / 39.4 / 36.7 for these links. Eyad: both phones were in his hands the whole time, so not distance. The radio did differ (signal -47 dBm in the test, -23 dBm at the hotspot file; the P30 Pro's router link 36.5 against 65 to 81 MB/s), unexplained. Main suspect now: the test's way of sending (3 s rounds, new connections each round, `TEST_BUF` 1 MB against `SOCK_BUF` 4 MB; a round's time runs until its slowest stream has ended). Fix either way: the test sends over a file's own lanes and buffers, connections kept, one longer run each way, and only the steady middle counts. Check on devices: a 2 GB file, the test at once, the same file again.
+- The host calls a file over a chosen hotspot "Wi-Fi Direct · joined as Wi-Fi" (`howText`), the other phone "Hotspot". Both say Hotspot.
+- "pace" lines: a line that spans a change of route mixes both; start a new one at the change. "waiting for the network" never over 100 %.
+- Coming home after the hotspot: Eyad tapped Android's Wi-Fi window on the P30 Pro himself, about 3 s after it opened. Not known whether it would have returned alone; he's asked to leave it for 30 s once.
+- For Eyad to decide, after the test's numbers are honest: when Auto asks about the hotspot. Today (`Auto.decide`): it has to save 30 s and a quarter of the remaining time, setup included. For very big files that means a third more speed; the 15:07 files (65 against 81 MB/s, about 20 % less time) wouldn't bring the question at any size.
+
+**15:24 log, second test the same afternoon**
+- Eyad's rule for judging a speed test from now on: test, then a file, then the test once more.
+- The same test now read 80.8/69.0 (Direct, P30 Pro hosts; before 39.4/33.7), 60.1/61.5 (Direct, Red Magic hosts; before 40.9/31.7), 59.9/76.1 (hotspot, Red Magic hosts; before 36.7/31.2). So the test's way of sending isn't what held it at 40, and it's no longer the main suspect. The P30 Pro's router link was 36.5 MB/s at the first test, 67.6 at the second. It was on battery during the first, on the charger for at least part of the time after. A lead, not proven. For the log: each round and each "pace" line also says the signal, the link's rate, and charging / power saving on both phones.
+- **After the test the Red Magic went onto Wi-Fi Direct by itself.** `Core.onDiscovered`: a link nobody owns on our Wi-Fi Direct network is taken as the user's own ("Found an open … link; using it", `linkHow = "external"`). The test had ended 0.3 s before (`SpeedState.running` false), its last network was still up. The P30 Pro removed the group 2 s later; an "external" link is never closed by Velox, so leaving the chat did nothing. Fix: never take a network whose name Velox made or joined itself, nor any while a link is closing; the test counts as running until both phones are home; an "external" link that doesn't answer is dropped at once. Same check on the PC.
+- **The tap on the Red Magic** (hotspot, P30 Pro hosts): asked after 5.2 s, Android's list saw the network after 10.1 s. Fix: wait until it's seen, let Velox join once more, only then ask.
+- **`Prep.deferredHotspot` took the P30 Pro off its Wi-Fi from 15:17:21 to 15:20:18** (screen off; Android didn't start the hotspot in time). Its card already says it loses Wi-Fi with its hotspot on. Fix: never run it in the background on such a phone; the band is learned at the hotspot step of a test.
+- Milo, on the background check: "never strand" can't depend on having seen the failure. Android doesn't let an app switch Wi-Fi back on (Android 10 and newer), so a watchdog alone can't promise it. So: in the background only when Android itself says the phone keeps its Wi-Fi with a hotspot on (Android 11 and newer can say it); anything else, "unknown" included, waits for the hotspot step of a test. And the check gives its hotspot request back after 12 s, whatever happens.
+- Milo: battery level, charging and power saving of both phones stand in a test's header.
+- **Eyad's rule: one question at a time, across both devices.** In the second test the P30 Pro's Wi-Fi window ("back to your router") and the Red Magic's "join this network" stood side by side. By the log the P30 Pro was home about 6 s before the Red Magic asked; Android's window simply stays until it's closed. Built as: one owner of "the user is needed" per pair, shared over the control link or Bluetooth; the next step starts only when the first phone is home and says so ("Back on your router, you can close this"); the other phone shows "Look at <name>"; every question names its step and the reason. Holds for every question a test or a route setup can ask, phone and PC.
+- Charger: Eyad remembers the P30 Pro on the charger in both tests, fast charging near 50 % in the first, slower near 74 % in the second. Its log says not charging and 334 mAh down from 14:44 to 14:52. Unproven either way; the clean retest runs with both phones unplugged.
+
+**15:54 log: clean start, both phones off the charger**
+- The test (79.2/72.8 Direct with the P30 Pro hosting, 60.5/60.0 with the Red Magic, hotspots 65 to 78) agrees with the files on Wi-Fi Direct (about 77 to 85 MB/s before the storage fills). Charger ruled out (80.8 with, 79.2 without). The first test of the day (about 40) stays unexplained.
+- **The leftover link again, first in the order of work.** (1) 15:44:58, 0.3 s after the test: "Found an open Wi-Fi Direct link", 26 s on a dead link. (2) The file sent then started through `Mover.onLink`; when the link was dropped and the route became the router, `if (ev.route != r) return` ended Auto's part: 20 s at 22 MB/s until Eyad picked Wi-Fi Direct by hand. (3) 15:51:03, P30 Pro, 15 ms after it let go of the hotspot: same line; it then held 192.168.49.1, which became its own address when it hosted. Fix as above, and: when the link a file started on goes away, the router's rules (`auto`) start from the beginning for the rest of the file. An address that is this phone's own is never a route.
+- **Settings page:** `Routes.openWifi` uses `FLAG_ACTIVITY_NEW_TASK` only, so Android shows the Settings task as it was left (Velox's storage page). Add `FLAG_ACTIVITY_CLEAR_TASK`. Same for every other settings page Velox opens. Check on Samsung, Huawei, nubia.
+- **No coming home in the middle of a test:** the two hotspot legs follow each other. Before the first one closes, the next host makes its group ready to open and gives name and password over the link that's still up; nobody needs the router in between. One way home at the end, one question at most.
+- The P30 Pro (Android 10) was off the router for 147 s after the hotspot and came back only by hand. Taken as: this phone needs the tap. Hotspot stays a question, never automatic.
+- The join message came after 10.3 s while Android was already changing networks (joined at 14.3 s): not while Android has the network in its list and is still trying.
+- A 7.04 GB file: 78 MB/s for about 25 s, then the P30 Pro's storage was 95 to 98 % of the wait (46 to 66 MB/s). The hardware; the card says so already.
+- The file back (46.4 MB/s, P30 Pro → Red Magic): network 97 to 100 % on both phones, storage 2 %. Unexplained.
+- `PhoneRoutes` "the storage was the slow part": takes the last *finished* transfer, which was still the file before (80 % / 2 % twice). Use the transfer that just ended.
+- One time for one file: 22.5 s on the sender, 42.2 s on the receiver (it counted the wait for the new link). Both show the sender's, with the wait named beside it.
+- "… isn't passing anything between …" was false (15:53:30): the P30 Pro's calls failed because it wasn't on the network yet (ENONET, ENETUNREACH). Only failures count that happen after 10 s on the router.
+
+**A hotspot left on (Eyad, 27 Dec evening): he had to switch it off by hand on the P30 Pro**
+- Fits the 15:24 log: 15:17:20 the background check asks Android for a local hotspot, screen off; 15:19:49, two and a half minutes later (the phone slept), "Android didn't start it in time"; 15:20:18 the Wi-Fi is back on, Eyad had just opened the phone. No line of Velox closing anything in between. The log has no line for a hotspot that arrives late, so that it did is read from the code and from what Eyad saw.
+- The hole in the code (`PhoneHotspot.hostLohs`): when the wait ends, the future `f` stays open. If Android delivers the hotspot afterwards, `onStarted` completes `f`, nobody holds the reservation, and nothing closes it: not `stopLohs`, not the 60 s idle watch (it starts only after a success). It stays on until Velox's process ends or the user switches it off.
+- Fix, for every phone: giving up is final. A hotspot that arrives after that is closed at once, inside `onStarted` itself. The reservation is stored the moment it arrives, so every way out (failed, stopped, too late, test over) closes it. Each opening and closing gets its log line, with who did it. After every test and check Velox looks whether something of its own is still open. This comes on top of not running the check in the background.
+- Same look at Wi-Fi Direct groups (`createGroup` answering late) and at the PC's hotspot.
+
+**Eyad's rule (27 Dec, evening): every route starts clean. No leftovers of any sort.**
+- "Before it goes any route, it should check for any leftovers, anything open, and close it, so that you're truly on the router, or at least disconnected from any hotspots or Wi-Fi Direct groups."
+- Why today's cleaning missed things: `PhoneSwitch.cleanSlate` runs only around tests, and it believes Velox's own notes (`hosting`, `joinedP2p`, `activeRoute`). What Velox forgot, it can't clean: the late hotspot, the group that was still closing.
+- **One gate for every change of route** (a test's step, a pick by hand, Auto, a file, leaving a chat, start and Quit), on both devices at once, over the control link or Bluetooth:
+  1. Ask Android / Windows, not Velox's notes: is a Wi-Fi Direct group up (`requestGroupInfo`, `requestConnectionInfo`), is a hotspot reservation or request open, which Wi-Fi is this device on, which addresses are up (`192.168.49.x`, `192.168.43.x`, `192.168.137.x`)?
+  2. Close everything that is Velox's, also requests that are still waiting for an answer.
+  3. Look again until it's really gone (5 s, then once more, then say in plain words what is still open). Only then the next route may start.
+  4. Clean means: on the router, or on no hotspot and in no group.
+  5. One log line each time: "clean: on the router, nothing open", or what was found and closed, and who had opened it.
+- It costs nothing when all is clean: a file still starts over the router at once. An open link to the same device that a file is about to use isn't a leftover.
+- **What's the user's stays the user's** (Milo's guard): Velox notes what was open before it asked for anything. A hotspot the user switched on is never closed (Android doesn't let an app do that anyway); Velox says that it's on and what it's in the way of. A group is Velox's when its name or its request was Velox's; a group of another app (a printer, screen sharing) isn't touched without a question.
+- **The link that's open already ("current link"), Eyad's rule (27 Dec, 20:53; replaces what stood here):**
+  - **Auto may use it**, also one the user made by hand, but it gets no privileges: the router's rules count for it. Its first 5 seconds are looked at, and when it's slow or its speed drops, Auto goes on to the other routes. Today `Mover.onLink` ends for a link Velox didn't make (`linkHow == "external"`) and when the link goes away: both go.
+  - **By hand:** the current link is closed first, then Velox makes the picked route itself. "Manual has been chosen here for a reason."
+  - **When the picked route fails:** Velox says why and offers the other routes. With a file waiting, the rule of 24 Dec still counts (the file has to get there): without an answer in 15 s it goes on over the fastest other route. The 15 s are mine, to be judged in testing.
+  - Never Velox's own leftover: only a link that answers a real call, that no part of Velox is closing, and that isn't left from a test or an earlier route. Those belong to the clean start.
+- Test for the build: after each of these the two virtual phones must be clean, asked from Android itself: a test, a cancelled test, a hotspot that arrives late, leaving the chat in the middle of a set-up, Velox killed with a link open.
+
+**Names (Eyad, 27 Dec): he picked Hotspot and Velox said Wi-Fi Direct**
+- What the user picked is what every place calls it, on both devices: the file's line, the chat's steps, the test's card and panel, the notification, the log. Hotspot is Hotspot, Wi-Fi Direct is Wi-Fi Direct, Router is Router.
+- Gone from everything the user reads: "Wi-Fi Direct · joined as Wi-Fi" (`howText`), "Opening a Wi-Fi Direct group as a hotspot on this phone…", "Asking … to open a Wi-Fi Direct group as a hotspot…", "Wi-Fi Direct group as a hotspot" on the card. Instead: "Opening the hotspot on this phone…", "Asking P30 Pro to open its hotspot…", "Hotspot · RM11 hosts".
+- How the hotspot is made (a group, or Android's own) stands only in the full log, as a small addition after the right name: "Hotspot (made as a group)". The tag at the start of a log line follows the picked route too: no [Direct] on a hotspot's lines.
+
+**A drop in speed counts all through the file, on any route (Auto)**
+- Today only a link Auto moved to by itself is watched to the end (`Mover`, 15 s in a row clearly under the router). A file that starts on the router or on a link that's already open is looked at once, in its first 5 to 10 seconds, and never again.
+- So: the same watch for every file in Auto, whatever it started on. Clearly slower than it was (under 80 %) for 15 s in a row, no storage in the way, and enough of the file left: Auto weighs the other routes again. Once per route and file, so it never hops back and forth.
+
+**Clean start, tightened with Milo's review (27 Dec, 20:45)**
+1. **Whose is it, after Velox was killed?** Velox writes down what it's about to open *before* it asks for it (kind, name, attempt, time), in a file that survives its end, and strikes it out when it's closed. The next start compares that with what Android says. No record and no name of Velox's: not ours, left alone, and Velox goes around it. Two helps: a group made by a Velox carries its name (`DIRECT-vx-…`), and by Android's documentation a local hotspot ends with the app that asked for it. The second one gets checked on real phones, not trusted.
+2. **Late arrivals.** Every attempt has a number. An answer for an older number (hotspot, group, join, also the PC's) is closed the moment it arrives, whatever the route.
+3. **One starting line for two devices.** The attempt's number goes along in the handshake: both say "clean for attempt N" before either creates or joins anything for N. An older Velox, or no answer in 3 s: this side goes on alone, and the log says so.
+4. **A leftover that can't be closed:** the file goes anyway (the file has to get there), over the router or whatever works, and the log says it loudly: what is open, whose, how often it was tried. In a test the route is marked as "not measured cleanly" instead of getting a number.
+
+**A leftover that won't close (Eyad's question, 27 Dec, 21:18): the steps, in this order**
+1. Velox tries twice, the second time another way (group: `removeGroup`, then `cancelConnect` and a new channel to Android's Wi-Fi Direct; hotspot: close the reservation, then cancel the request). 10 s in all, never an endless loop.
+2. The file doesn't wait for that. It goes over the router when that works; else over the leftover itself, if it really connects the two and answers a call. Only when nothing connects them it waits, says so, and goes on by itself as soon as something does.
+3. The user is asked once, on the device it's about, in plain words with one button to the right page (opened fresh): "P30 Pro's hotspot is still on and Velox can't switch it off. Switch it off here." For a Wi-Fi Direct group: "Turn Wi-Fi off and on once." Always with a way out ("Not now"). The other device says "Look at P30 Pro". Velox watches, and the message goes away by itself when the leftover is gone.
+4. Until it's gone, only the routes it blocks are out: no hotspot or Wi-Fi Direct on that device. They come back by themselves. A route picked by hand: Velox says why it can't, and offers the others.
+5. In a test: the blocked routes say "not measured: P30 Pro's hotspot is still on". No number, and Auto learns nothing from it.
+6. The log says it loudly: what, since when, whose, what was tried, what Android answered.
+
+**Free space, and where files are saved (Eyad, 27 Dec, 22:29: "that's a must")**
+- Today: the receiver checks `usableSpace` when the offer arrives and rejects with "Not enough space on …: needs …, … free" (phone and PC). The place is fixed: `Download/Velox`, on the PC `Downloads\\Velox`. Missing: it counts only this one transfer, not what's still coming in or waiting; the file just fails instead of asking; there's no way to change the place.
+- **Before the first byte:** the receiver answers with its free space, less what running, paused and waiting files still need, less a reserve (500 MB or 2 %, the smaller one). It fits: nothing is shown.
+- **It doesn't fit:** nothing is sent and nothing fails. The receiver shows: "Not enough space for this file: it needs 7.0 GB, 3.2 GB are free", with "Save somewhere else" (only places where it fits, each with its free space), "I made room, check again" (Velox also looks by itself every few seconds), "Cancel". The sender shows "Waiting for space on P30 Pro", with Cancel. Several files: the ones that fit can go first.
+- **It fills up during the file** (another app): the file pauses and keeps what arrived, the same question; it goes on where it stopped.
+- **Changing the place:** one row in Settings, "Save files in: Download/Velox · 212 GB free", tap to pick another folder, memory card or drive; "Back to Download/Velox" is always there. From the question above it counts for that transfer only. Files that are already here stay where they are and still open from the chat; half-received files finish where they began. Each device has its own place.
+- **A place is tested when it's picked:** Velox writes a small file, sets its date, reads both back. It says so when dates can't be kept there, and when a card can't take files over 4 GB (FAT32). A card or drive that's gone: a question, never silently somewhere else.
+- **Memory card on Android 10 and older (P30 Pro):** Android only lets apps write there through its own file picker, and that can't set a file's date. Internal folders are fine. Offered there only with that said in plain words; Android 11 and newer with all-files access: to be checked on a real card.
+
+**Settled with Eyad, 27 Dec, 22:35**
+- **Speed watcher: split.** 0.2.5.4: when the link a file started on goes away, Auto looks again; a slow start counts on every link, also a hand-made one; the watcher itself only writes to the log ("would have changed here: from, to, speeds, bytes left, storage share"). 0.2.6: it really changes routes, with numbers from those logs. This replaces "A drop in speed counts all through the file" for 0.2.5.4.
+- ~~Free space and choosing the place: in 0.2.5.4.~~ Moved to the version after it (Eyad, 28 Dec, 05:28).
+- **No build yet:** Eyad first tests the S9 Ultra and other pairs, after midnight. What comes out of that goes in here first.
+
+**Milo's four points of 27 Dec, 21:16**
+1. A hand-made link: Auto may leave it for a faster route, but never closes it. A route picked by hand closes it (Eyad's rule). Velox can't put a link back that it didn't make, so it says so in one line: "Your own Wi-Fi Direct link was closed for this."
+2. The 15 s: they only run after the picked route has *failed*, and only with a file waiting. A question that's still open while the picked route works never times out into another route.
+3. The watcher's numbers (what counts as its speed, how much must be left, how much better the other route must be): decided from the practice run, for 0.2.6. Fixed now: sustained speed, never the first seconds; the way over is counted; the other route has to be clearly better.
+4. Whose group: not "a Velox name" but *this phone's own* name. Each phone has its own (`DIRECT-vx-KVL9`, saved with its password), so another Velox nearby is never taken for ours. For a joined group: the name in the record written before joining.
+
+**Milo on space and folders (27 Dec, 22:37): all agreed**
+- One ledger on the receiver for everything that's coming, waiting or half here, claimed in one step before "yes" is said; two senders can't be promised the same free bytes. The receiver decides, never the sender's number.
+- Full in the middle (ENOSPC): pause, the part stays with its record of pieces, nothing is cut. Before it goes on: the part is still the same file (size, pieces and their checks), else those pieces are sent again.
+- A chosen folder is remembered with its volume, not only its path. Before each batch: same volume, still writable. If not: ask, never silently the internal storage.
+- The date is read back after writing; a place that takes the date and drops it gets the same warning.
+- To test after the build: two senders to one receiver, receiver nearly full in the middle, card pulled out, permission taken away, a file over 4 GB on FAT32, the same name already in the new folder, an older Velox on one side.
+
+**Searching for a group: two review points sent by Eyad (27 Dec, 23:48), checked against the logs and the code. For 0.2.5.4, not a "build".**
+
+1. **`Routes.seek` stops at 7 s instead of 12 s, with one condition.**
+   - Right: three searches on the Red Magic ran the full 12 s (15:21:40, 15:45:59, 15:51:29) and it was in the group 0.6, 0.9 and 0.6 s after asking. All six searches of `seek` that found something took 2.7 to 6.4 s. It saves about 5 s each time.
+   - The condition: `joinP2pNow` asks a second time only when `seen != false`. After a search that found nothing, one failed join ends in "Android doesn't see the group", and then a tap. The S9 Ultra's group in the 09:59 log was seen about 9.9 s after the first look. With a plain 7 s cap that one gets a single try without having been seen.
+   - So: 7 s, `askJoin`, and Velox goes on looking while it waits (up to 12 s in all). Not in after 5 s: once more as soon as it's seen, or at 12 s. A slow phone loses nothing, a quick one gains 5 s.
+   - Not before the first search is back: twice (14:48:37, 15:41:56) the Red Magic asked without searching at all and didn't get in within 5.2 s. Asking after a search that finds nothing seems to work, asking without one doesn't. So the search may matter more than the list; the reason isn't known.
+   - The other search (`joinNow`, as ordinary Wi-Fi) isn't touched: it saw a group after 10.1 s (15:23:46).
+2. **One counter for all Wi-Fi searches of the app.**
+   - Right: `seek` (up to 2), `joinNow` (0, 5, 15, 30 s: up to 4) and `Home` (1, 8, 20 s: up to 3) each count alone, 9 together; Android allows an app on screen four in two minutes. All four refusals are in the logs (P30 Pro 15:23:21, 15:23:34, 15:51:26 going home; Red Magic 15:44:22 joining).
+   - `Scans.ask(why)`: the only place that calls `startScan`. It keeps the times of the last two minutes, holds one back for going home, and a refusal by Android counts more than its own sum (another start of Velox may have used some). A result younger than 5 s is shared instead of asking again. In the background Android allows far fewer: only coming home asks there.
+   - When none is left: no waiting for a search that won't come; go on with the list as it is and with the join itself.
+   - Every search gets one log line with who asked, how many are left, and "refused" when it is. `seek`'s first refusal is only said at the end when nothing was found, its second one never: both are said at once.
+   - What to expect: in the three refusals on the way home an earlier search had gone through, so this alone won't bring the P30 Pro home without a tap.
+3. Test: the counter with a clock of its own (unit test); `seek` on the two virtual phones with a group that shows up at 3, 9 and never; on real phones the S9 Ultra as host for the Red Magic, the pair the longer search was made for.
+
+**A speed test from a third device cuts a running file's link (found by the old Claude chat, 27 Dec; confirmed in the code, for 0.2.5.4)**
+- S9 Ultra starts a test with the Red Magic while the P30 Pro sends it a file over Wi-Fi Direct. The test's first step sends `clean_slate`; the Red Magic answers with `PhoneSwitch.cleanSlate`, which closes the fast links with *every* phone. Nobody asks whether a file is running (`activeBulk`).
+- Rule: **a running file is never a leftover.** The clean start (above) leaves alone what a file uses, on this device and on the other.
+- A device with a file on its way answers a test, or a set-up for somebody else, with "busy": the asking one shows "Red Magic is receiving a file from P30 Pro. The test can start when it's done." How it waits: see "One process at a time" below.
+- Test on the virtual phones: `clean_slate` and `p2p_create` from a third side while a file runs. The file has to stay on its link without a stop.
+
+**28 Dec, 02:41 log: three devices, a test against a running file (0.2.5.3). For 0.2.5.4, not a "build".**
+- Proven on real phones: S9 Ultra's router test → Red Magic closed the P30 Pro's Wi-Fi Direct link (02:39:38.9), the file broke at 2.11 GB. It went on over the router after 3.2 s, was back on Wi-Fi Direct after 12.5 s, 13 pieces resent, 6.90 GB at 58.2 MB/s. Cost: about 13 s.
+- **One process at a time (Eyad, 28 Dec, 02:47, passed on by Milo; replaces "the file stops the test" and "Start then / Cancel"):**
+  1. Whatever started first, file or speed test, runs to its end. Everything else queues: a test behind a file, a file behind a test, on either device and with any third device. The lock belongs to the device, not to the pair.
+  2. No question "stop the current one?". The running one keeps its own Stop button.
+  3. What waits says for what ("Waiting: Red Magic is receiving a file from P30 Pro"), with Cancel, and starts by itself, in order, when both devices are free.
+  4. A paused file, or one waiting for a device that's gone, doesn't hold the queue. A route change, or the test Velox runs before a file, belongs to that file's process. The self-check waits for everything. A paused file that's resumed while something runs queues like everything else.
+  5. A device that disappears, or a Velox that closes, gives up its place.
+  6. Why: a test that's stopped or shares the air is worth nothing and has to be repeated, and the file could start on links the test hasn't cleaned up yet.
+  - Milo: the lock is checked again at the moment something queued really starts. The attempt's number gates every late answer (search, join, group, hotspot, "ended"), not only "ended".
+  - For the build (mine): both devices are claimed together, all or nothing: if one is busy the other isn't held either (28 Dec, 05:30); always in the same order (lower ID first), and let go of together, so two devices can't wait for each other for ever. A link that breaks in the middle of a file keeps its place for 30 s while the file goes on by itself; only then does it count as gone. An older Velox on the other side doesn't know the queue: this side shows "Waiting: <device> is busy (older Velox)" with Cancel, tries again at growing distances (5, 10, 20, then every 30 s), and stops when that device is gone (Milo).
+  - A picked route on a third device goes through the same lock (`PhoneSwitch.refuse` looks at tests and set-ups today, never at files). `clean_slate` and `cleanSlate` close every idle link of Velox's, also with a third device; only a link with a running file is protected (corrected 28 Dec, 05:30).
+  - Test: S9 Ultra starts a test while P30 Pro → Red Magic runs; a file sent during a full test; two devices queueing behind the same one; the running file paused with something queued; Velox closed on a waiting device; two devices asking each other at the same moment.
+- **A test that overlapped with a file or set-up on either device, whatever the pair:** shown as "not measured cleanly", never saved, never learned from. Both devices report at the end whether something ran meanwhile. (`saved … test results` at 02:39:59 was such a one: 35.3 / 86.6 MB/s over the router.)
+- **Late message seen live:** 02:39:48.5 the Red Magic is in the new group, 02:39:48.7 "Wi-Fi Direct ended" from the old one arrives and wipes the new link; 02:39:49.1 "Found an open Wi-Fi Direct link" takes it back as a stranger's (`external`). It went well by luck. That's the numbered attempt (Milo's point 2): a `p2p_end` for an older attempt is ignored.
+- **Search:** "Android refused the search" at 02:38:37 and 02:39:48, 4 s waited for nothing each time, in the group 3.0 and 0.3 s after asking. The first one 26 s after a fresh start of Velox: Android's count outlives Velox's, so its refusal has to count more than our own sum. No waiting after a refusal: ask to join at once.
+- **A lead that's gone:** the P30 Pro's router link stood at 14 to 29 MB/s during this file, and Wi-Fi Direct did 65 to 70. So a weak router link doesn't explain the slow first test of 27 Dec (14:47).
+- Test on the virtual phones: three of them, a file between two, then from the third a test, a picked Wi-Fi Direct, a picked hotspot. The file doesn't stop once.
+- **"through the router" was wrong in that log (Milo, 28 Dec, 03:23):** Red Magic → S9 Ultra did 86.6 MB/s with links of 81 and 85 MB/s to the router. Through a router every byte is on the air twice, so that can only have gone straight between the two (TDLS). `viaText` judges one speed for the whole result: it took the slow direction (35.3, just under the 45 % line of 36.5). Judge each direction, and let the faster one decide. The row stays "Router" (what was picked), with the small note "straight between the two".
+- What the false result could do: `Auto.know` takes a router result for one hour only, so 35.3 / 86.6 counted until 03:39:59 and is no longer used after that. It still stands on the card as the last test. An overlapped one isn't saved at all from 0.2.5.4 on.
+
+**28 Dec, 03:12 log: Red Magic + S9 Ultra, full test at 03:09, clean (0.2.5.3)**
+
+| Link | Red Magic → S9 Ultra | back |
+|---|---|---|
+| Router (straight between the two) | 102 | 86.2 |
+| Wi-Fi Direct, S9 Ultra hosts | 104 | 96.6 |
+| Wi-Fi Direct, Red Magic hosts | 58.9 | 57.6 |
+| Hotspot, S9 Ultra hosts | 93.2 | 82.3 |
+| Hotspot, Red Magic hosts | 82.4 | 84.5 |
+
+- **The round with 9.3 MB/s isn't in the result:** the two closest rounds count (59.2 and 58.6).
+- **The Red Magic as Wi-Fi Direct host does about 60 with everybody:** 60.1/61.5 and 60.5/60.0 with the P30 Pro (15:21, 15:42), 58.9/57.6 here. The first seconds were fast here (81 / 99.6), then it fell. Its *hotspot*, technically the same group, did 82 to 85. The difference between the two: the guest leaves the router for the hotspot, and joins as ordinary Wi-Fi. Cause not known. What follows: the other phone hosts, which is what Auto does with both partners.
+- **Auto stays on the router with this pair, rightly.** It asks per direction when a file is sent, not once for both. S9 Ultra → Red Magic: 96.6 against 86.2 is 12 % more; 10 GB would take 106 s instead of 119 s, less about 8 s to set the link up. The card's line only speaks about the faster direction: it gets the other one too when the answer differs.
+- **Search:** once more 12 s without finding the group, then in it after 0.6 s without having seen it, this time with the S9 Ultra as host, the pair the long search was made for. Good for asking at 7 s. The same number again in the other search: asked the user after 5.2 s, seen after 10.1 s (also 27 Dec, 15:23). The Red Magic's first search misses a group that has just been opened, the second finds it. So: no question before the second search is back.
+- **Small:** a call to 192.168.8.177 left over mobile data (from 10.177.x.x) while the Red Magic was between two networks. Calls to a private address only leave over Wi-Fi. "isn't reachable over the router after 0 s" is said without having waited: leave it out then.
+- Missing for this pair: a file each way.
+
+**Who did it: every change of state names its actor in the log (Eyad, 28 Dec, 03:31, passed on by Milo). For 0.2.5.4.**
+- For: joins, coming home, hotspot and Wi-Fi Direct opened or closed, leftovers cleared, changes of route, Wi-Fi and Bluetooth on or off, questions shown and answered.
+- One fixed ending on the line, so it can be searched: `· by you (Hotspot picked)` · `· by Velox (after the test)` · `· by Android (refused the search)` · `· by P30 Pro (asked for it)` · `· by: not known`.
+- **Only what Velox knows counts as known.** By you: a button in Velox, a switch in Velox, an answer to its question. By Velox: its own request was answered (`onAvailable`, `onStarted`, `removeGroup` success). By Android: a callback that says so (`onStopped`, a refusal). By the other device: its message, with its name.
+- Outside Velox, Android doesn't say who touched a switch. So: "not known", with what was seen beside it, never as a verdict: "back on the router · by: not known · the Wi-Fi window had been open for 6 s". Lines that guess today go: "joined by hand", "joined … by the phone's Wi-Fi settings".
+- Each question gets three lines: shown (why, on which device), answered (what, by whom, after how long), gone (by itself, why).
+- Every closing also says who had opened it (ties in with the record written before opening).
+- **Set-up time (Milo):** Auto takes the measured one for a pair (`Auto.start`, from real files) and 8 s only until there is one. A speed test measures it too and throws it away today (about 13 s to the S9 Ultra's group at 03:09): save it, without the time spent on a tap.
+
+**0.2.5.4: the list is closed (28 Dec, 03:40; Eyad and Milo agree it's enough). Waits for "build". Anything new goes on the next list.**
+Order: (1) clean start on both devices, one process at a time, numbered attempts, late hotspots; (2) current link in Auto and by hand, Auto looks again, search 7 s and one counter, no early questions, hotspot answers over Bluetooth, who did it in the log, the speed watcher as a practice run; (3) the results card, names, marks, Settings pages opened fresh, false router warning. Free space and the place for files: not in this version (Eyad, 28 Dec, 05:28).
+Left for later tests: a file each way between Red Magic and S9 Ultra, on the new version.
+
+**28 Dec, 03:58 and 04:16 logs: a file each way for Red Magic + S9 Ultra, full test and files for P30 Pro + S9 Ultra (0.2.5.3). Read by Milo, then Claude.**
+
+| | first → S9 Ultra | back |
+|---|---|---|
+| Red Magic, Wi-Fi Direct, S9 Ultra hosts | 2.16 GB, 74.5 (85 to 91 once on Wi-Fi Direct) | 2.37 GB, 71.1 |
+| P30 Pro, Wi-Fi Direct, P30 Pro hosts | 2.40 GB, 45.0 | 2.37 GB, 35.4 |
+| P30 Pro test: router, through the router | 8.8 | 18.6 |
+| P30 Pro test: Wi-Fi Direct, S9 Ultra / P30 Pro hosts | 48.8 / 50.3 | 35.1 / 39.9 |
+| P30 Pro test: hotspot, S9 Ultra / P30 Pro hosts | 62.8 / 49.8 | 45.5 / 43.9 |
+
+- Every file arrived, every route was measured, no failure. With 0.2.5.3 nothing is left open for these pairs.
+- **The Red Magic's files can't be held against its test:** the test (03:09) ran on one router, the files (03:56) on another one, 47 minutes later. Same channel number, another place and other air. So "25 to 30 % below the test" and "43.7 against a 102 router test" compare two places. Nobody has tested the router there with this pair.
+- **To do: the log says which router it was** at the head of each test and on each file's first line, and a result keeps the network it was measured on. A comparison across two networks is said as that. (Router results are kept per network already, `routerKey`; Wi-Fi Direct and hotspot results aren't, there Auto rightly says "guess".)
+- **Fault found: the warming-up round can end up in the result.** P30 Pro hosting: rounds 51.3/39.7 (warming up), 62.5/42.8, 49.2/40.1, 62.7/39.6, 59.2/42.2; the result is 50.3/39.9, the mean of the warming-up round and the third. The comment in `Speed.kt` says it only counts when the next round confirms it; `closest(rounds)` looks at all pairs. Fix: leave the first round out unless it pairs with the second. Then it is 60.9/42.5. Auto's choice stays the same here.
+- **With that, the P30 Pro's files are below its test too:** 45 to 49 against 61, 35.4 against 42.5, all of it waiting for the network. That supports what's planned already: the test sends like a file.
+- **A pause without a name:** "paused by hand … at 16.8 MB" (04:12:05) doesn't belong to the file that went to the S9 Ultra: that one started at 04:12:23 and sent all 2.40 GB, and the S9 Ultra saw nothing before. Most likely it was started towards the Red Magic (its lines are left out of this log). Lines about a file name the device: pause, resume, stop.
+- **Searching:** Red Magic → S9 Ultra's group 7.1 s this time, seen, in after 0.3 s. The P30 Pro doesn't search first: 2.6 s in the test, 1.6 s with it as host.
+- Small: "waiting for the network 177 %" (the share is over all lanes at once): never above 100.
+- The hotspot was 25 % faster than Wi-Fi Direct for the P30 Pro here, but costs it the way home (14.6 s, one tap). Auto staying on Wi-Fi Direct was right for these sizes.
+
+**The four small ones go into 0.2.5.4** (Eyad, 28 Dec, 04:43: "if there are any observations, we can put them in the notes and get ready to build"): warming-up round, network in the log, device on pause/resume/stop, share up to 100 %.
+**Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
+
+**28 Dec, 04:54 and 05:18 logs: S9 Ultra + Galaxy A15, P30 Pro + Galaxy A15 (0.2.5.3), all on one router. Read by Milo, then Claude.** All 5 files arrived, no failure.
+
+| Pair | Files (Wi-Fi Direct) | Test: router | Wi-Fi Direct, best host | Hotspot, best host |
+|---|---|---|---|---|
+| S9 Ultra → A15 / back | 32.2 / 38.2 | 34.3 / 33.5 | 36.1 / 39.1 | 30.7 / 40.7 |
+| P30 Pro → A15 / back | 23.2 / 30.0 | 9.2 / 8.6 | 20.7 / 23.3 | 22.0 / 21.8 |
+
+- **The S9 Ultra does lift its partners:** the A15 does about 38 with it and 21 to 30 with the P30 Pro; the P30 Pro 45 to 60 with it. So with P30 Pro + A15 neither phone's own limit is reached, the pair is weak. (Where the phones lay isn't known.)
+- **Auto moved too early, S9 Ultra → A15 (04:52:10):** it knew "about the same, stays on the router" (34.3 against 36.1), then saw 23.0 and 22.0 after 5 s and moved. In its last seconds the router did 39.8. The file was still getting going. Wi-Fi Direct then did 30 to 37: nothing gained, by the router's tested speed about 3 s lost. The log's "the router would have needed 1 min 8 s" takes the average with the slow start in it.
+  - **Fix (0.2.5.4):** when a clean test from the last hour, on this network, says the two are about the same, a slow first look isn't enough: look once more after 5 s and move only if it's still slow. Not when nothing is known, and not when the other route is clearly faster (P30 Pro + A15 moved at once, rightly). The saving in the log is worked out from the settled speed, without the start.
+- **The 145 s join wasn't Velox searching:** the network was seen after 3.1 s, Android's own question found nothing in 15 s, then the message stood there from 04:57:53 until somebody opened the settings at 04:59:41 (108 s); 18 s later the phone was on it, Velox noticed 4 s after that. A test that waits for a person says so in its time: "Done in 6 min 45 s, 2 min 6 s of it waiting for you", and that time never counts as set-up.
+- **The A15 asks for no reason, "you left Velox":** at 04:47:26 after 0.1 s, with the Wi-Fi settings opened at once, and 05:00:57 after 2.9 s. Both times Velox's own request got in by itself behind the message. `Routes.kt`: `!Alerts.visible -> showPopup(…)` has no patience at all. What makes Velox think it was left there (Android's own question lying over it?) isn't proven. Fix: not before it has been away for 3 s, and never while Android's answer to our request is still running and the network was seen. Belongs to "no early questions".
+- **Warming-up round in the result, twice more:** S9 Ultra hosting the hotspot (36.1/37.3 from the first and the last round; without it 38.5/38.7), and P30 Pro + A15 on the router (9.2/8.6; without it 8.7/8.0).
+- **Correction to the logs of 03:58 and 04:16:** "files run below the test" isn't a rule. Here the P30 Pro's files were faster than its test (23.2 and 30.0 against 20.7 and 23.3), and its rounds went from 13 to 22. With weak pairs the air changes more within minutes than the way of measuring does. The test sending like a file stays planned, but it won't make the two numbers equal.
+- Confirmed again: the hotspot check on an idle P30 Pro switches its Wi-Fi off (04:27:13, back after 5.5 s). Already planned to stop.
+
+## FINAL LIST FOR 0.2.5.4 (28 Dec, 05:35). Where anything above says otherwise, this counts. Waits for "build".
+
+**Review by the old Claude chat (28 Dec, 05:27), with Eyad's decisions (05:28) and my answers**
+1. **A test that needs a tap waits for it, without a limit, also with a file queued behind it (Eyad).** Velox never skips a route by itself: the route skipped could be the fastest, and the hole misleads Auto and the user's own choice. The question stays, with a notification when Velox isn't on screen. What's queued says "Waiting: the speed test needs a tap on P30 Pro", with Cancel. Only a person uses Skip or Stop. A device that's gone, or a closed Velox, frees its place.
+2. **Clean start against "never close another device's link": agreed, the clean start wins.** When something queued gets its turn, every idle link of Velox's is closed, also with a third device, also one a paused file was using, also one picked by hand. Only a link with a running file is protected (and by the queue there can't be one at that moment on these two devices). Added: the other device is told in one line ("Wi-Fi Direct with P30 Pro was closed for a speed test"), a paused file finds its route anew when it's resumed, and a hand pick stays the pick and is set up again with the next file.
+3. **The user's own Wi-Fi Direct link, not made by Velox: agreed.** Auto never closes it, and with it open neither Wi-Fi Direct nor a hotspot can start clean. So from there Auto can only go to the router, and says so. A route picked by hand still closes it, with the one line about it.
+4. **Claiming two devices: agreed, all or nothing.** Added: in order of asking, so a pair that waits for two devices isn't overtaken for ever by others that need only one of them.
+5. **Only one repair of the speed test now: agreed.** The warming-up round never counts. The bigger one (sending over a file's lanes) is off this list: the A15 logs showed files faster than the test, so it wouldn't have made the numbers agree.
+6. **Middle value instead of the two closest rounds: agreed.** Each direction for itself, without the warming-up round. Checked on tonight's rounds: A15 hosting the hotspot, back 36.5 instead of 30.7; P30 Pro hosting Wi-Fi Direct with the S9 Ultra 60.9 / 41.2 instead of 50.3 / 39.9; the Red Magic's 9.3 still falls out (58.6 / 56.4). When the round after the warming up already agrees with it, the test stops there as today and that round counts.
+7. Free space and the save folder: out of this version (Eyad).
+
+**Two points pinned down with Milo (28 Dec, 05:36)**
+- Middle value: with an even number of rounds it's the mean of the two in the middle, each direction for itself. The warming-up round is never a number in the result. It may only confirm: when the next round agrees with it, the test stops there and that next round alone counts.
+- A test that waits for a tap keeps both its devices, against every other pair too, without a limit: it's a running process like any other (Eyad's rule). Every device that waits for one of them, for a file or for a test, shows the same line with Cancel ("Waiting: the speed test needs a tap on P30 Pro").
+
+**What goes in, in the order of work**
+- **A. Clean start and queue.** Clean start on both devices before every change of route, asked from Android and Windows, with a record written before opening; numbered attempts, late hotspots and groups closed at once; a leftover that won't close; no hotspot check in the background; one process at a time.
+- **B. Routes.** Current link in Auto and by hand; Auto looks again when a link goes away; not moving after one slow look when a fresh test says "about the same"; search 7 s and one counter for searches; hotspot host answers over Bluetooth, receipts; no early or needless join question, nor "you left Velox" before 3 s; one question at a time across both devices; hotspot steps follow each other without going home; calls to private addresses only over Wi-Fi; false "isn't passing anything" warning.
+- **C. Test and results.** Warming-up round, middle value; waiting for a tap shown apart; overlapped tests never saved; set-up time saved; Auto and FASTEST from the same test; one bubble per route, colours, marks beside the number; Hotspot is called Hotspot; "straight between the two" per direction; one time per file; right storage note.
+- **D. Log.** Who did it; the router's name with every test and file; the device's name on pause, resume, stop; signal, battery, charging; the share never above 100 %; a new pace line at a change of route; the speed watcher only writes what it would have done.
+- **Not in it:** anything of the look, free space, the save folder, a watcher that really moves.
+
+# For 0.2.6, the new look (not for 0.2.5.4: that list is closed)
+
+**Big screens, landscape: the log beside the chat (Eyad, 28 Dec, 04:02, for the S9 Ultra)**
+- His words: "to have benefit from that large display, especially in the landscape mode. I would like the logs to have a button on its own to show the logs that's happening from the right, like the PC version."
+- Today: the chat is a column of 760 dp at most in the middle, the rest stays empty; the log only lives in the speed test's sheet, which rises over the chat.
+- A log button in the chat's top bar. It opens a panel from the right, live, next to the chat: the chat stays usable. The same button, or a swipe to the right, closes it. Open or closed is remembered per device.
+- Not only during a test: everything between these two devices as it happens (routes, files, who did it), in the route colours, newest at the bottom, stops following when scrolled up, "Copy" and "Collect both logs" on top.
+- During a speed test the panel carries the results on top and the log below; the sheet from the bottom stays for upright and small screens.
+- By room, not by brand or model: from about 840 dp wide (S9 Ultra landscape, Y700 landscape to be seen, foldables). Narrower: the same button opens the sheet, so the way is the same everywhere.
+- Before building: pictures for Eyad (panel open, closed, during a test).
+- **Third column, the device list on the left: yes (Eyad, 28 Dec, 04:04).** One tap goes from one chat to the next, without the home screen. The open chat is marked, a device with something running shows it in its row.
+- **Tapping another device in that list is leaving the chat, with the same question as going home** ("I must get the prompt"). Same code (`go` / `Visit.asks`), no second way out:
+  - A fast link is open, nothing running: as today, "Send another file" / "Disconnect".
+  - **A file is running:** today nothing is asked, the file goes on and its link closes after it. New: "A file is still on its way to P30 Pro over Wi-Fi Direct." with "Let it finish" (you go to the other chat, the file goes on, the link closes after it), "Stop and disconnect" (what arrived stays, it can be resumed) and "Stay here". The same question on the way to the home screen, so it's one rule.
+  - A speed test is running: the same, "Let it finish" / "Stop the test" / "Stay here".
+  - Only the router is open and nothing is running: no question, there's nothing to disconnect.
+  - What's sent in the new chat meanwhile queues behind the file (one process at a time) and says so.
+- Room for three columns only from about 1200 dp (S9 Ultra landscape); between 840 and 1200 the list or the log, not both squeezed in.
+
+**A log whose numbers can be found (Eyad, 28 Dec, 04:07 to 04:13), PC and big Android screens**
+- **His last word (04:13): every entry on ONE line, and the log gets wider**, on the PC and in landscape on Android. It replaces his "direction on one line, speed on the next" (04:11) and my two drafts with headings and columns (04:09). Otherwise the log stays as it is today: same size of text, time, dot, the route's colour.
+- Why it wraps today: `FitSpeed` gives the PC's panel 320 to 380 wide, and a line needs about 460. New: about 500 on a window of 1500 and more. The numbers stand in two columns at the right edge, always in the same place ("82.1 MB/s", "back 79.4 MB/s"), figures of equal width.
+- Shorter lines instead of smaller text: no "measured", "once more", "measuring … then back (about 6 s)"; the result is the same line in bold; short device names; who did it at the end; Hotspot is called Hotspot.
+- When it's still too long (long names, a narrow window): first the names are cut with "…", never the numbers, never a second line. Under about 1200 wide the panel goes back to what fits; the full text is in the tooltip and in the file.
+- Android: the panel from the right (above) gets the same lines, about 480 dp. Upright phones: two lines, below.
+- **The PC's wider panel wasn't in any plan before**, only the Android one (04:02).
+- Correction: the PC's screen does name the direction (`LiveTest` turns "up / down" into names); only the raw file says up and down. That stays on the list for the file.
+- Picture made on the real 0.2.5.3 window with example numbers: **PICKED (Eyad, 28 Dec, 04:16): "Yes, exactly. That's what I had in mind."**
+- **Upright phone (Eyad, 04:16): two lines, broken where it means something.** First the route and who sends to whom, second the numbers ("104 MB/s · back 96.6 MB/s"), exactly the same size. Everything else one line. By room, not by device: where one line fits (landscape, tablet), one line.
+- **The phone has no way to its log without a test (Eyad, 04:16; confirmed in `TimelineLog`).** It only shows `SpeedState.stamped`: the lines of the last speed test, kept in memory, gone after a restart, belonging to one device. Without one it says "The log of the next test shows here". And with five result bubbles over it, a sliver of it is left (his picture of 27 Dec, 14:51).
+  - A log button of its own in the chat's top bar, on every Android device (upright: from the bottom, wide: from the right).
+  - Fed from the saved log (`Dbg`, one day), only the lines with this device, live; so it's there without a test, for files and routes too, and after a restart. A test is a part of it, with its divider.
+  - Short lines on the screen, the full text by tapping a line; "Collect both logs" on top. A search and filter by route: later, if missed.
+  - The same source for the PC's panel, so both show the same.
+
+**The speedometer on the phone: a small window first, the log only with a test (Eyad, 28 Dec, 04:19). Pictures shown 04:25, wait for his pick.** (`docs/art/v0.2.6/velox-speed-*.png`)
+- His words: "when I click on the speed meter, it shows just a small window up there, because I don't want to see the logs … it gives me the option whether I want to test which route exactly, and then when the test starts, that window disappears and it shows me the last test that has been tested, and under that, the logs."
+- 1, the window: hangs from the top bar over the chat, no log. Three meters (router, Wi-Fi Direct, hotspot) with the last test's best number, FASTEST and AUTO'S PICK under them, when it was; below the routes to pick, and one Test button that says what it will test and for how long. A tap on the dimmed chat closes it. No test yet: empty meters, "not tested yet".
+- 2, a test runs: the window goes, the sheet rises: the same three meters live, Stop, time left, below them the live log.
+- 3, done: the same sheet with the result, one bubble per route, hosts as sections, marks beside the number; below it the log. "Test again". Opened later from the test's card in the chat too.
+- "Current link" (measures what's open now) has no place among the four buttons yet: shown as a fifth only while a link other than the router is open.
+- A test started on the other device rises here too, as today.
+- **"Collect both logs" means the last hour (his rule, 04:19):** the button says "Collect both · last hour" and asks nothing. The other choices ("everything", "12 hours", "All logs") stay in the three dots. The phone itself goes on saving one day, so a log of the evening can still be fetched the next morning when he needs it.
+
+**His notes on those pictures (28 Dec, 04:25), redrawn; this replaces the meters above. Wait for his yes.**
+- **No square meters.** Long bubbles, one per route, in the window, during the test and in the result: who hosts, and both directions written out with the sender first ("RM11 → S9 102", "S9 → RM11 86.2"), never only "back". Short names of the devices (RM11, S9, P30); two devices with the same short name get their full names.
+- The window: each route is one bubble to pick, with the last test's two speeds in it. He is also fine with no results there at all.
+- **Log dots:** the green ticks and green dots go. Finished line: a full dot in the route's colour, a bit bigger than today (white for lines that belong to no route). Running line: a hollow ring in the same colour with a piece of the edge going round. When it finishes, the ring fills and the next line starts under it. A line that failed or was stopped: the ring stays hollow and still. The same dot sits beside the route's name in its bubble. (`docs/art/v0.2.6/velox-log-dot-moving.gif`)
+- **"Fastest" and "Auto" on different routes confused him:** under the results one line says why Auto takes another one than the fastest. When both are the same route, no line.
+
+**Second round of notes (28 Dec, 04:33), redrawn; this wins over the two before. Wait for his yes.**
+- **The window: choices must look like choices.** The long bubbles there read as a result page ("should I be like clicking on them?"). Now a plain list with one round mark each: All routes, Router, Wi-Fi Direct, Hotspot, how long each takes, then one Test button that names the choice. Under it, apart and not tappable, a short "Last test": one line per route with both directions.
+- **The log button opens the same page as a finished test:** the last test on top, the long log under it. No test yet with this device: only the log.
+- **Results only:** the speed is bigger than the text around it (about one and a half times) and MB/s stands beside every number, not once in the corner. Host on its own line. The log's text stays as agreed.
+- The router's bubble has no host line. AUTO and FASTEST stay at the right edge of what they belong to.
+
+**APPROVED (Eyad, 28 Dec, 04:37): the second round, all three pictures and the moving dot.** "This time I have no observations whatsoever."
+
+**0.2.6 IS ONLY THE LOOK (Eyad, 28 Dec, 04:37; Claude agrees).** "That should never include any fixes in any routes. It should only be about UI improvements." This wins over anything older in this file:
+- No change to routes, joining, resending, Auto, or how a test measures. A route problem found after 0.2.5.4 gets its own 0.2.5.5, before 0.2.6; found while 0.2.6 is being built, it waits for the version after.
+- **The speed watcher that really changes routes moves out of 0.2.6** to a version after it. In 0.2.5.4 it only writes to the log, as planned.
+- Free space and choosing where files are saved: if they don't fit in 0.2.5.4 they go to 0.2.5.5, not to 0.2.6.
+- Stays in, because he picked it on 26 Dec and it is about what you see and touch: the file list, the folder inside Velox, dragging out of Velox on Windows.
+- 0.2.6 starts from the last 0.2.5.x that passed his tests. The same speed test and the same file before and after: the numbers must be the same.
+
+**The home screen while another device runs a test with this one (Eyad, 28 Dec, 04:39). Picture shown, wait for his yes.** (`docs/art/v0.2.6/velox-home-test-running.png`)
+- His words: "I want that phrase to be big inside the chat bubble and yellow and glowing because it needs to draw attention … Don't change the words."
+- In that device's row: the name, then "Speed test running" alone on its line, 23 sp, extra bold, #FFE672, with the same strong glow as "Velox works better with Bluetooth"; it breathes slowly (1.8 s). The time left goes under it, small and white. The row grows for it, stays on top (`busyWith`), and keeps its glowing edge in the colour of the route being tested and the filling background.
+- The words stay as in 0.2.5.3. On the device that started the test they are "Running a speed test": same look there (Claude's proposal), so both ends match. The PC's list the same.
+- Small phone or large text: the phrase gets smaller before it is ever cut. Battery saver or animations off: it glows, but stands still.
+- **APPROVED (Eyad, 28 Dec, 04:40): "No observations whatsoever."** And on the device that started the test, when he leaves the chat: **the same phrase, "Speed test running"**, same look. So "Running a speed test" goes, one phrase on both ends, phone and PC (`Ui.kt` PeerRow, `Models.cs` RowTest).
+
+**Balance between the versions (Eyad, 28 Dec, 04:42).** 0.2.5.4 is a must: all fixes, all urgent, nothing from the look in it. If a 0.2.5.5 is needed, it also takes some small pieces of the look, plus any notes he has by then, so that 0.2.6 doesn't get too big. He picks which.
+- Claude's proposal for those pieces (small, each stands alone, none touches a route): the glowing "Speed test running" on the home screen; "Collect both · last hour"; the log button in every chat; the new log dots.
+- Stays together in 0.2.6: the new home screen, background and glass, the speed window and result page, the tablet on its side, the file list, the folder, dragging out, the icon.
+- In 0.2.5.5 the fixes and the look are separate commits, so either can be taken back alone.

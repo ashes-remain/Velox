@@ -22,10 +22,12 @@
 *Speeds*
 - A test goes on until two rounds agree (four at most), and leaves out the first second of each.
 - One burst no longer decides what the router can do. After a change of route, every route gets its own speed.
+- A test that reaches its 10-minute limit shows what it measured.
 - "Nearly done" only when the bar is nearly full.
 
 *Bluetooth*
 - Switching it on is noticed at once. Fixed: after switching it off and on, the search could fail every 10 seconds for good.
+- Fixed: two Bluetooth calls to the same phone at once tripped over each other, and a file waited three minutes.
 - On the home screen it searches harder for two minutes, and a device doesn't vanish right after a message.
 
 *Small things*

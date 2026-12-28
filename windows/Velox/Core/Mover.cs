@@ -18,18 +18,34 @@ public static class Pace
         {
             try
             {
-                var on = ev.Route; int onFreq = 0;
+                var on = ev.Route; int onFreq = 0; bool fresh = false; double best = 0; int low = 0; var told = new HashSet<string>();
+                Dbg.Log("pace", $"{ev.Title}: with {p.Name}, router: {Wlan.Current()?.Profile ?? (Lan.HasCable() ? "a cable" : "none")} · {Battery.Shape()}");
                 int n = 0; long lastB = ev.Shown, lastAt = Proto.NowMs(), net0 = Interlocked.Read(ref ev.NetTicks), disk0 = Interlocked.Read(ref ev.DiskTicks);
                 while (!ev.Finished)
                 {
                     Thread.Sleep(1000);
                     // The file goes another way now: the route it left gets its own part of it (v0.2.5.3).
                     var r = ev.Route.Length == 0 ? "router" : ev.Route; if (on.Length == 0) on = r;
-                    if (r != on) { Interlocked.Increment(ref ev.Turns); Left(p, ev, on, onFreq); on = r; }
+                    if (r != on) { Interlocked.Increment(ref ev.Turns); Left(p, ev, on, onFreq); on = r; fresh = true; best = 0; low = 0; }
                     if (r == "direct" && p.LinkFreq > 0) onFreq = p.LinkFreq; else if (r == "hotspot") onFreq = 0;
                     bool odd = ev.Paused || ev.StartMs == 0 || Proto.NowMs() < Interlocked.Read(ref ev.SettleAt) || ev.SetupRun != null;
                     lock (ev.Samples) { ev.Samples.AddLast((Proto.NowMs(), ev.Shown, r, odd)); while (ev.Samples.Count > 90) ev.Samples.RemoveFirst(); }
                     if (ev.Paused || ev.StartMs == 0) { n = 0; lastB = ev.Shown; lastAt = Proto.NowMs(); net0 = Interlocked.Read(ref ev.NetTicks); disk0 = Interlocked.Read(ref ev.DiskTicks); continue; }
+                    // A line never spans two routes (v0.2.5.4).
+                    if (fresh) { fresh = false; n = 0; lastB = ev.Shown; lastAt = Proto.NowMs(); net0 = Interlocked.Read(ref ev.NetTicks); disk0 = Interlocked.Read(ref ev.DiskTicks); continue; }
+                    // The speed watcher, as a practice run (v0.2.5.4): it only writes down what it would have done.
+                    double v5 = Avg(ev, 5_000);
+                    if (ev.Mine && p.ManualRoute == null && Proto.NowMs() >= Interlocked.Read(ref ev.SettleAt) + 10_000 && Proto.NowMs() - ev.StartMs > 15_000 && v5 > 0)
+                    {
+                        best = Math.Max(best, Avg(ev, 10_000)); low = v5 < best * 0.8 && !ev.DiskSlow ? low + 1 : 0;
+                        if (low == 15 && told.Add(r))
+                        {
+                            long rest = Math.Max(0, ev.Total - ev.Shown); double rt = r == "router" ? 0 : Auto.Know(p, "router", true);
+                            var o = new[] { Auto.Free(p, true, r), rt > 0 ? new Auto.Way("router", rt, true, false, 1) : null }.Where(x => x != null && x.Route != r).OrderByDescending(x => x!.Mbps).FirstOrDefault();
+                            Dbg.Log("auto", $"speed watcher (only noted): {Proto.RouteLabel(r)} fell from {Fmt.MB(best)} to {Fmt.MB(v5)} for 15 s · {Fmt.Size(rest)} left · storage {ev.DiskShare} % · " +
+                                (o == null ? "no other route known" : $"would look at {Proto.RouteLabel(o.Route)} ({Fmt.MB(o.Mbps)}), saving {Auto.Time(Math.Max(0, Auto.Saves(v5, rest, o.Mbps, o.SetupS)))}"));
+                        }
+                    }
                     if (++n < 10) continue;
                     n = 0;
                     long t = Proto.NowMs(), b = ev.Shown, dt = Math.Max(1, t - lastAt);
@@ -37,7 +53,7 @@ public static class Pace
                     double all = dt / 1000.0 * System.Diagnostics.Stopwatch.Frequency * Math.Max(1, ev.Streams);
                     var w = Wlan.Current();
                     Dbg.Log("pace", $"{Fmt.MB(Math.Max(0, b - lastB) * 8.0 / dt / 1000.0)} over {Proto.RouteLabel(ev.Route)} · {(w is { } ww ? $"{(ev.Route == "hotspot" ? "link to the router" : "Wi-Fi link")} {ww.RxMbps / 8} MB/s, channel {ww.Channel}" : "no Wi-Fi connection of its own")} · " +
-                        $"waiting for the network {(int)(net * 100 / all)} %, for the disk {(int)(disk * 100 / all)} %");
+                        $"waiting for the network {Math.Min(100, (int)(net * 100 / all))} %, for the disk {Math.Min(100, (int)(disk * 100 / all))} %");
                     lastB = b; lastAt = t; net0 += net; disk0 += disk;
                     Node.Send(p, Proto.Obj(("t", "xfer_disk"), ("xfer", ev.Xfer), ("share", ev.DiskShare)));
                 }
@@ -54,7 +70,7 @@ public static class Pace
         if (ev.DiskSlow || !ev.Mine) return;
         List<(long, long, string r, bool)> a; lock (ev.Samples) a = ev.Samples.Where(x => x.r == route).ToList();
         var (v, secs) = SteadyOf(a!); if (v <= 0) return;
-        Dbg.Log("auto", $"{ev.Title}: {Proto.RouteLabel(route)} did {Fmt.MB(v)} before it moved");
+        Dbg.Log("auto", $"{ev.Title}: {Proto.RouteLabel(route)} did {Fmt.MB(v)} before it moved"); if (route == "router") ev.RouterDid = v;
         Auto.Note(p, route, true, v, secs >= 10 ? Auto.Say.All : Auto.Say.Gap, freq);
     }
 
@@ -122,9 +138,13 @@ public static class Mover
     {
         var ev = job.Ev;
         JoinWait.Done(p, "a new transfer starts");
-        if (job.Settled) return;
         var pick = p.ManualRoute;
+        // The link it ran on is gone (v0.2.5.4): the rules start again for the rest of the file, twice at most.
+        if (job.Settled && job.Cuts > job.CutsSeen && p.ActiveRoute == null && pick == null && job.Again < 2 && left >= Big) { job.Again++; job.Settled = false; Dbg.Log("auto", $"{ev.Title}: its link is gone, so Auto looks again"); }
+        job.CutsSeen = job.Cuts;
+        if (job.Settled) return;
         bool auto = left >= Small && RouteSwitch.Enabled;
+        if (pick == null && auto) OnceMore(p, job);
         if (p.ActiveRoute != null && (pick == null || pick == p.ActiveRoute))
         {
             RouteSwitch.Busy(p);
@@ -150,6 +170,25 @@ public static class Mover
         job.Settled = true;
         if (shared && Beside(p, pick)) Work(p, ev, () => Picked(p, job, pick, left));
         else { InWork[ev.Xfer] = 0; try { Picked(p, job, pick, left); } finally { InWork.TryRemove(ev.Xfer, out _); } }
+    }
+
+    /// <summary>The link a file runs on goes away without a break (the file just goes on over the router): Auto looks again too (v0.2.5.4).</summary>
+    static void OnceMore(Peer p, OutgoingJob job)
+    {
+        if (job.Watched) return; job.Watched = true;
+        Node.Bg(() =>
+        {
+            Dbg.With(p); var ev = job.Ev; var was = "";
+            while (Live(ev))
+            {
+                Thread.Sleep(1000);
+                if (ev.StartMs == 0 || ev.Paused) continue;
+                var r = ev.Route;
+                if (was is "direct" or "hotspot" && r == "router" && p.ActiveRoute == null && p.ManualRoute == null && !Busy(ev.Xfer) && job.Again < 2 && ev.Total - ev.Shown >= Big && !job.Home)
+                { job.Again++; Dbg.Log("auto", $"{ev.Title}: the {Proto.RouteLabel(was)} link is gone and it runs over the router: Auto looks again"); Work(p, ev, () => Look(p, job)); }
+                was = r;
+            }
+        }, "once-more");
     }
 
     static void Work(Peer p, TransferItem ev, Action f)
@@ -235,7 +274,7 @@ public static class Mover
         if (w?.Route == "direct" && left >= Big && Beside(p, "direct"))
         {
             double fast = Auto.FastRouter(p, true);
-            if (v > 0 && w.Known && w.Mbps < v * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(v)} here, Wi-Fi Direct {Fmt.MB(w.Mbps)}: about the same, so it stays there");
+            if (v > 0 && w.Known && w.Mbps < v * Auto.Equal) { job.Same = true; Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(v)} here, Wi-Fi Direct {Fmt.MB(w.Mbps)}: about the same, so it stays there"); }
             else if (fast > 0 && w.Mbps < fast * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(fast)} here: no Wi-Fi Direct for it");
             else
             {
@@ -281,10 +320,13 @@ public static class Mover
     }
 
     /// <summary>Step 2 without a history: the router's 5 seconds, then the table. [mine]: Router was picked by hand, so only a question.</summary>
-    static void Look(Peer p, OutgoingJob job, bool mine = false, string skip = "", double was = 0)
+    static void Look(Peer p, OutgoingJob job, bool mine = false, string skip = "", double was = 0, bool again = true)
     {
         var ev = job.Ev; double v = Watch5(ev);
         if (v <= 0 || ev.Route != "router" || p.ManualRoute != (mine ? "router" : null)) return;
+        // A test of the last hour says the two are about the same (v0.2.5.4): one slow look isn't enough. Once more in 5 s, and only what's slow then counts.
+        if (!mine && again && job.Same && skip.Length == 0 && Auto.Know(p, "router", true) is > 0 and var k && v * Auto.Equal < k)
+        { Dbg.Log("auto", $"{ev.Title}: {Fmt.MB(v)}, though the router does {Fmt.MB(k)} here: looking once more before anything moves"); Thread.Sleep(5_000); Look(p, job, again: false); return; }
         Auto.Note(p, "router", true, v, Auto.Say.Gap);
         if (ev.DiskSlow) { Dbg.Log("auto", $"{ev.Title}: {Fmt.MB(v)}, and the storage is the slow part: staying"); return; }
         // It was better than the router after all: back onto it.
@@ -320,6 +362,7 @@ public static class Mover
             if (left * 8.0 / (v * 1e6) < Auto.AskMinS || rt <= v * 1.25 || !RouterThere(p)) return;
             Dbg.Log("auto", $"{ev.Title}: only {Fmt.MB(v)} on {label}: back to the router first");
             Note(p, ev, $"{label} is slow here ({Auto.Mb(v)} MB/s): trying the router");
+            job.Home = true;
             Around(p, "the router", () => RouteSwitch.Deactivate(p));
             Look(p, job, skip: r, was: v);
             return;
@@ -406,11 +449,12 @@ public static class Mover
     static void TestFirst(Peer p, TransferItem ev)
     {
         Note(p, ev, "Waiting for the speed test…");
+        Turn.Pin(ev.Xfer, true);
         Sender.UserPause(p, ev, true, moving: "the fastest route");
         for (long until = Proto.NowMs() + 15_000; !Sender.IsParked(ev.Xfer) && !ev.Finished && Proto.NowMs() < until;) Thread.Sleep(200);
-        try { Race.Run(p); } catch (Exception e) { Dbg.Log("test", "test first: " + e.Message); }
+        try { Race.Run(p, null, false, nested: true); } catch (Exception e) { Dbg.Log("test", "test first: " + e.Message); }
         Node.AwaitControl(p, 15_000);
-        Note(p, ev, "");
+        Note(p, ev, ""); Turn.Pin(ev.Xfer, false);
         if (!ev.Finished) Sender.UserPause(p, ev, false);
     }
 
@@ -464,7 +508,7 @@ public static class Mover
         // It broke meanwhile: that says nothing about its speed, and the file is already going on by itself (v0.2.5).
         int br = job.Cuts; bool Broke() => job.Cuts != br || ev.Route != route || p.ActiveRoute != route || !Flows();
         // Nothing is judged until 5 s after the old link was let go of (v0.2.5.3).
-        while (Proto.NowMs() - t0 < 13_000 || Proto.NowMs() < Interlocked.Read(ref ev.SettleAt) + 8_000) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, before, label); return; } if (job.Cuts != br) return; }
+        while (Proto.NowMs() - t0 < 13_000 || Proto.NowMs() < Interlocked.Read(ref ev.SettleAt) + 8_000) { Thread.Sleep(1000); if (!Live(ev)) { Gain(ev, left0, t0, Math.Max(before, ev.RouterDid), label); return; } if (job.Cuts != br) return; }
         if (Broke()) return;
         double v = Pace.Avg(ev, 8_000);
         var line = prefix + (before > 0 ? $"Moved to {label} · {Auto.Mb(before)} → {Auto.Mb(v)} MB/s" : $"On {label} · {Auto.Mb(v)} MB/s");
@@ -487,7 +531,7 @@ public static class Mover
             if (job.Cuts != br) return;
             if (low >= 15 && !Broke() && RouterThere(p)) { Back(p, ev, route, $"Back on the router: {label} got slower than the router was ({Auto.Mb(Pace.Avg(ev, 5000))} against {Auto.Mb(before)} MB/s)"); return; }
         }
-        if (!Live(ev)) Gain(ev, left0, t0, before, label);
+        if (!Live(ev)) Gain(ev, left0, t0, Math.Max(before, ev.RouterDid), label);
     }
 
     /// <summary>What moving by itself really brought, in the log.</summary>
@@ -500,6 +544,7 @@ public static class Mover
 
     static void Back(Peer p, TransferItem ev, string route, string line)
     {
+        if (Sender.JobOf(ev.Xfer) is { } jb) jb.Home = true;
         Bad.Slow(p, route); Auto.Note(p, route, true, Pace.Avg(ev, 10_000), Auto.Say.Half, route == "direct" ? p.LinkFreq : 0);
         Note(p, ev, line);
         Around(p, "the router", () => RouteSwitch.Deactivate(p));

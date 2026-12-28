@@ -740,6 +740,24 @@ public static class Node
         finally { Pings.TryRemove(n, out _); }
     }
 
+    /// <summary>
+    /// A question that mustn't get lost (v0.2.5.4): it goes out with a number, and once more after 3 s without a receipt. It counts
+    /// once there. An older Velox knows no receipts and is asked once, as before.
+    /// </summary>
+    public static bool SendSure(Peer p, JsonObject j)
+    {
+        if (!Turn.Knows(p)) return Send(p, j);
+        var rid = Guid.NewGuid().ToString("N")[..12]; j["rid"] = rid;
+        var got = Expect("got:" + rid); var copy = (JsonObject)j.DeepClone();
+        if (!Send(p, j)) { Pending.TryRemove("got:" + rid, out _); return false; }
+        Bg(() =>
+        {
+            for (int i = 0; i < 4 && !got.Task.Wait(3_000); i++) { Dbg.Log("net", $"no receipt from {p.Name} for {Proto.S(copy, "t")}: asked again"); if (p.Control == null) AwaitControl(p, 3_000); Send(p, (JsonObject)copy.DeepClone()); }
+            Pending.TryRemove("got:" + rid, out _);
+        }, "sure");
+        return true;
+    }
+
     public static TaskCompletionSource<JsonObject> Expect(string key)
     {
         var t = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -884,8 +902,21 @@ public static class Node
         void Complete(string key) { if (Pending.TryGetValue(key, out var tcs)) tcs.TrySetResult(j); }
         // "This phone" in a reason means the device that says it.
         if (Proto.S(j, "reason") is { Length: > 0 } rs && (rs.Contains("this PC") || rs.Contains("this phone"))) j["reason"] = rs.Replace("this PC", p.Name).Replace("this phone", p.Name);
+        // A question that wants a receipt gets one, and counts once, however often it comes (v0.2.5.4).
+        if (Proto.S(j, "rid") is { Length: > 0 } rid)
+        {
+            cc.Send(Proto.Obj(("t", "got"), ("rid", rid)));
+            if (GotMids.Count > 300) GotMids.Clear();
+            if (!GotMids.TryAdd("r" + rid, 0)) return;
+        }
         switch (t)
         {
+            case "got": Complete("got:" + Proto.S(j, "rid")); break;
+            case "turn_ask": Turn.OnAsk(p, cc, j); break;
+            case "turn_a": Complete("turn:" + Proto.S(j, "id")); break;
+            case "turn_end": Turn.OnEnd(Proto.S(j, "id")); break;
+            case "clean_ack": Complete("cleana:" + p.Id); break;
+            case "clean_slate": Bg(() => Clean.OnAsk(p, cc, j), "clean"); break;
             case "ka": break;
             case "gate": Trust.OnGate(cc, p, j); break;
             case "knock": Trust.OnKnock(cc, p, j); break;
@@ -901,6 +932,7 @@ public static class Node
             }
             case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), Proto.B(j, "on"), Proto.B(j, "hb"), Proto.S(j, "wid")); break;
             case "join_skip": JoinWait.Done(p, "skipped there"); break;
+            case "test_wait": Race.OnWait(p, Proto.S(j, "why")); break;
             case "test_end": if (FirstTime(j)) Race.RemoteEnded(p); break;
             case "card": break;   // a phone's hosting report card: phones use it between themselves
             // PC ↔ PC through one PC's hotspot (v0.2.0)
@@ -992,8 +1024,8 @@ public static class Node
                 {
                     var r = Proto.S(j, "route");
                     // No route changes while a test runs: they'd fight the test over the same link.
-                    if (Race.Running) { Send(p, Proto.Obj(("t", "note"), ("text", "A speed test is running: change the route when it ends"))); break; }
-                    Bg(() => RouteSwitch.SetManual(p, r), "manual");
+                    // (It waits for its turn, v0.2.5.4, and the phone is told what for.)
+                    Bg(() => RouteSwitch.SetManual(p, r, there: true), "manual");
                 }
                 break;
             case "route_close": Bg(() => { if (!Race.Running && p.ActiveRoute != null) RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p)); }, "back-to-router"); break;
@@ -1023,7 +1055,8 @@ public static class Node
             case "log_resp": Complete("log:" + p.Id); break;
             case "linkinfo_req": cc.Send(Proto.Obj(("t", "linkinfo"), ("wifi", Wlan.LinkInfo()), ("cable", Lan.All().Where(a => a.Wired).Select(a => a.Mbps).DefaultIfEmpty(0).Max()))); break;
             case "linkinfo": Complete("linkinfo:" + p.Id); break;
-            case "p2p_ready": case "p2p_failed": Complete("p2p:" + p.Id); break;
+            case "p2p_ready": Interlocked.Exchange(ref p.LinkNo, Proto.L(j, "no")); Complete("p2p:" + p.Id); break;
+            case "p2p_failed": Complete("p2p:" + p.Id); break;
             case "hotspot_result": Complete("hot:" + p.Id); break;
             case "race_start":
                 var routes = j["routes"] is JsonArray ra ? ra.Select(x => x?.GetValue<string>() ?? "").ToList() : null;
