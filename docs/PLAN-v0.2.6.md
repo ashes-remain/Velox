@@ -658,9 +658,12 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
   - What's sent in the new chat meanwhile queues behind the file (one process at a time) and says so.
 - Room for three columns only from about 1200 dp (S9 Ultra landscape); between 840 and 1200 the list or the log, not both squeezed in.
 
-**A log whose numbers can be found (Eyad, 28 Dec, 04:07), PC and phone**
-- His words: "There's one line that shows where the data is going, and the other line beneath it shows the numbers. That's how the logs should go." Today name, arrow, words and numbers share one line and wrap, so the numbers stand somewhere else each time.
-- Pictures with the real numbers of the 03:09 test: https://claude.ai/artifact/QxcevZr1nGf5xTKjktL4rv (A: direction on top, numbers beneath, every round; B: directions once per route, rounds in columns; "Today" beside them). **Waits for his pick.**
-- For both: the route is a heading, not repeated on each line; numbers always at the same place, larger, in the route's colour; everything else in the warm white; the result bold; short device names (without the owner's name, unless two would be the same); channel and technical words only in the full log.
-- The file that's collected stays one line per event (Milo and Claude read it with tools); only what's on the screen changes. To be said if he wants the file changed too.
-- The PC still writes "up … / down …" in its test lines (`Routes.cs`, "measured: up / down"). Against his rule of 22 Dec: always the direction by name. Goes with this.
+**A log whose numbers can be found (Eyad, 28 Dec, 04:07 to 04:13), PC and big Android screens**
+- **His last word (04:13): every entry on ONE line, and the log gets wider**, on the PC and in landscape on Android. It replaces his "direction on one line, speed on the next" (04:11) and my two drafts with headings and columns (04:09). Otherwise the log stays as it is today: same size of text, time, dot, the route's colour.
+- Why it wraps today: `FitSpeed` gives the PC's panel 320 to 380 wide, and a line needs about 460. New: about 500 on a window of 1500 and more. The numbers stand in two columns at the right edge, always in the same place ("82.1 MB/s", "back 79.4 MB/s"), figures of equal width.
+- Shorter lines instead of smaller text: no "measured", "once more", "measuring … then back (about 6 s)"; the result is the same line in bold; short device names; who did it at the end; Hotspot is called Hotspot.
+- When it's still too long (long names, a narrow window): first the names are cut with "…", never the numbers, never a second line. Under about 1200 wide the panel goes back to what fits; the full text is in the tooltip and in the file.
+- Android: the panel from the right (above) gets the same lines, about 480 dp. Upright phones: no room for one line, to be drawn: open.
+- **The PC's wider panel wasn't in any plan before**, only the Android one (04:02).
+- Correction: the PC's screen does name the direction (`LiveTest` turns "up / down" into names); only the raw file says up and down. That stays on the list for the file.
+- Picture made on the real 0.2.5.3 window with example numbers: shown to him 28 Dec, 04:15. Waits for his yes.
