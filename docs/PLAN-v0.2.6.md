@@ -673,3 +673,12 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
   - Fed from the saved log (`Dbg`, one day), only the lines with this device, live; so it's there without a test, for files and routes too, and after a restart. A test is a part of it, with its divider.
   - Short lines on the screen, the full text by tapping a line; "Collect both logs" on top. A search and filter by route: later, if missed.
   - The same source for the PC's panel, so both show the same.
+
+**The speedometer on the phone: a small window first, the log only with a test (Eyad, 28 Dec, 04:19). Pictures shown 04:25, wait for his pick.** (`docs/art/v0.2.6/velox-speed-*.png`)
+- His words: "when I click on the speed meter, it shows just a small window up there, because I don't want to see the logs … it gives me the option whether I want to test which route exactly, and then when the test starts, that window disappears and it shows me the last test that has been tested, and under that, the logs."
+- 1, the window: hangs from the top bar over the chat, no log. Three meters (router, Wi-Fi Direct, hotspot) with the last test's best number, FASTEST and AUTO'S PICK under them, when it was; below the routes to pick, and one Test button that says what it will test and for how long. A tap on the dimmed chat closes it. No test yet: empty meters, "not tested yet".
+- 2, a test runs: the window goes, the sheet rises: the same three meters live, Stop, time left, below them the live log.
+- 3, done: the same sheet with the result, one bubble per route, hosts as sections, marks beside the number; below it the log. "Test again". Opened later from the test's card in the chat too.
+- "Current link" (measures what's open now) has no place among the four buttons yet: shown as a fifth only while a link other than the router is open.
+- A test started on the other device rises here too, as today.
+- **"Collect both logs" means the last hour (his rule, 04:19):** the button says "Collect both · last hour" and asks nothing. The other choices ("everything", "12 hours", "All logs") stay in the three dots. The phone itself goes on saving one day, so a log of the evening can still be fetched the next morning when he needs it.
