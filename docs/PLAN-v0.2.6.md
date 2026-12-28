@@ -840,3 +840,21 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
+
+# The new look for 0.2.6 (Eyad and Milo's design, 29 December)
+**It replaces the older 0.2.6 look.** What of the older list stays is still to be gone through with Eyad. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
+
+**Said by Eyad**
+- Black sky with stars, red on the right behind the logo, glass cards. The left edge of a card glows in the colour of its connection.
+- Dot: green = available, orange = busy.
+- The two devices that work with each other stand at the top of each other's list, and only there the card glows all around. Every other device sees both in a section of their own ("Online · Busy right now"), with the normal glow only.
+- The glow moves around the card and around the file in the chat, and takes the colour of each part of the edge as it passes: left the connection's colour, bottom melting into blue, top and right blue. ("One of the most beautiful things I've ever seen.")
+- The progress bar glows the same way, with the shine of Windows 7 and Vista sweeping through it to the tip.
+
+**Proposed by Claude, Eyad's word still open**
+- Under a busy device's name: who it's busy with; a device that isn't trusted only sees "Busy".
+- A device moves to "Busy right now" only after about 3 seconds, and nothing moves while a finger is on the list.
+- A busy device can still be tapped; the file waits its turn.
+- Speed tests the same way, with "Speed test running" for the two in it.
+- The light moves only while something runs, never in the background or with the screen off. Measured with and without it: if it costs speed, it gets simpler.
+- For the end: Settings is there twice; offline is too dark; long names beside "Connect"; a device not trusted yet has no connection colour; Router a clear yellow, apart from Hotspot's red-orange.
