@@ -820,9 +820,15 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 **8. The next host is ready before anybody joins.** It leaves the old group, waits until the network is really gone (up to 5 s), opens its own, and says "ready" (over Bluetooth when needed). Only then the other phone is asked to join. "Couldn't open it", or no word in 15 s: the join doesn't start, or stops with its question, and the test goes on from the router. Leaving an attempt always cancels its join on both phones.
 **9. No question for a network nobody has seen.** Before the question, the host is asked whether its group is up. If not, no question. With the question open and the network gone: it closes by itself and says so.
 **10. Searches are for where they help.** Wi-Fi Direct asks Android to join first, and searches only when that failed. That keeps two for the hotspot.
-**11. Fewer rounds for a route that can't win:** after two counted rounds, when even its best round is clearly behind what's already measured (more than 15 %), there's no third and fourth.
-**12. Eyad's decision, open:** between two phones the hotspot is made as a Wi-Fi Direct group, so it's the same radio link, joined another way. When Wi-Fi Direct worked with both hosts, "All routes" could measure the hotspot only with the host that was faster. "Hotspot" alone still tests both. Saves about a minute, and usually a tap.
+**11. Fewer rounds for a route that can't win: OUT** (Eyad's rule below).
+**12. The hotspot with one host only: OUT.** Eyad decided on 28 December: "All routes" always tests both hosts.
+**13. Eyad's rule for the deep test (28 and 29 December):** "the deep test must remain honest and precise and recent. We cannot escape any checkpoints." A deep test is started by hand, so its length doesn't matter. Somebody who restarts both devices and tests again wants to see everything measured again. History belongs to Auto; in a test it may only decide who goes first. So these shortcuts, already in the code today, go too:
+  - Two phones: when Wi-Fi Direct had to be joined as ordinary Wi-Fi, the hotspot got a copy of that number ("the same link …, so its result counts"). It's set up and measured by itself. That can cost one more tap.
+  - PC and phone: the phone as hotspot host is left out when Wi-Fi Direct was tested ("measured once"). It's measured too.
+  - A link under 5 MB/s gets no third and fourth round. It gets them like every other.
+  - The time limit never cuts a checkpoint out silently. What couldn't be measured says "not measured" and why, and never shows an older number.
+  - Without a router only one host is tested. Both are, when the phones can find each other again; else it says why not.
+  What makes the hotspot part shorter without leaving anything out: points 8, 9 and 10.
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
-**To 12 (Milo's point, agreed; Eyad's yes still open):** the one hotspot host is the one that was faster in this pair's own hotspot results; only without any, the faster one from Wi-Fi Direct. Wi-Fi Direct failed with one of the hosts: the hotspot is tested with both, as today.
