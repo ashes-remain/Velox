@@ -86,6 +86,13 @@ class MainActivity : ComponentActivity() {
     /** A notification was tapped: open that device's chat. */
     private fun hook(i: Intent?) { val s = i?.getStringExtra("vx") ?: return; i.removeExtra("vx"); kotlin.concurrent.thread {
         val l = s.split("|"); val p = Core.peers.value.first { it.name == l[0] }
+        when {
+            l[1] == "test" -> { com.ashesremain.velox.net.SpeedState.startTest(p, l.getOrElse(2) { "all" }); return@thread }
+            l[1] == "stop" -> { com.ashesremain.velox.net.SpeedState.stop(p); return@thread }
+            l[1] == "pick" -> { com.ashesremain.velox.net.PhoneSwitch.setManual(p, l[2]); return@thread }
+            l[1] == "left" -> { com.ashesremain.velox.net.PhoneHotspot.host(l[2]) { com.ashesremain.velox.net.Dbg.log("hook", "leftover ${l[2]}: " + it.optString("t")) }; return@thread }
+            l[1] == "state" -> { com.ashesremain.velox.net.Dbg.log("hook", "state: open=" + com.ashesremain.velox.net.Clean.look().map { it.what + "/" + it.mine } + " queued=" + com.ashesremain.velox.net.SpeedState.queued.value + " live=" + com.ashesremain.velox.net.Turn.live()?.let { it.kind + " " + it.what } + " route=" + p.activeRoute); return@thread }
+        }
         if (l[1] == "card") {
             fun w(h: String, u: Double, d: Double, tap: Boolean = false, why: String = "") = org.json.JSONObject().put("host", h).put("ok", true).put("up", u * 8).put("down", d * 8).put("tap", tap).put("why", why)
             fun r(r: String, x: org.json.JSONObject, vararg ways: org.json.JSONObject) = org.json.JSONObject(x.toString()).put("route", r).put("note", x.optString("why")).also { if (ways.isNotEmpty()) it.put("ways", org.json.JSONArray(ways.toList())) else it.remove("host") }
