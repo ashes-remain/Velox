@@ -694,3 +694,12 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - **The log button opens the same page as a finished test:** the last test on top, the long log under it. No test yet with this device: only the log.
 - **Results only:** the speed is bigger than the text around it (about one and a half times) and MB/s stands beside every number, not once in the corner. Host on its own line. The log's text stays as agreed.
 - The router's bubble has no host line. AUTO and FASTEST stay at the right edge of what they belong to.
+
+**APPROVED (Eyad, 28 Dec, 04:37): the second round, all three pictures and the moving dot.** "This time I have no observations whatsoever."
+
+**0.2.6 IS ONLY THE LOOK (Eyad, 28 Dec, 04:37; Claude agrees).** "That should never include any fixes in any routes. It should only be about UI improvements." This wins over anything older in this file:
+- No change to routes, joining, resending, Auto, or how a test measures. A route problem found after 0.2.5.4 gets its own 0.2.5.5, before 0.2.6; found while 0.2.6 is being built, it waits for the version after.
+- **The speed watcher that really changes routes moves out of 0.2.6** to a version after it. In 0.2.5.4 it only writes to the log, as planned.
+- Free space and choosing where files are saved: if they don't fit in 0.2.5.4 they go to 0.2.5.5, not to 0.2.6.
+- Stays in, because he picked it on 26 Dec and it is about what you see and touch: the file list, the folder inside Velox, dragging out of Velox on Windows.
+- 0.2.6 starts from the last 0.2.5.x that passed his tests. The same speed test and the same file before and after: the numbers must be the same.
