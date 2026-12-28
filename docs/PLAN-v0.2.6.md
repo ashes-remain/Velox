@@ -662,6 +662,22 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 **The four small ones go into 0.2.5.4** (Eyad, 28 Dec, 04:43: "if there are any observations, we can put them in the notes and get ready to build"): warming-up round, network in the log, device on pause/resume/stop, share up to 100 %.
 **Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
 
+**28 Dec, 04:54 and 05:18 logs: S9 Ultra + Galaxy A15, P30 Pro + Galaxy A15 (0.2.5.3), all on one router. Read by Milo, then Claude.** All 5 files arrived, no failure.
+
+| Pair | Files (Wi-Fi Direct) | Test: router | Wi-Fi Direct, best host | Hotspot, best host |
+|---|---|---|---|---|
+| S9 Ultra → A15 / back | 32.2 / 38.2 | 34.3 / 33.5 | 36.1 / 39.1 | 30.7 / 40.7 |
+| P30 Pro → A15 / back | 23.2 / 30.0 | 9.2 / 8.6 | 20.7 / 23.3 | 22.0 / 21.8 |
+
+- **The S9 Ultra does lift its partners:** the A15 does about 38 with it and 21 to 30 with the P30 Pro; the P30 Pro 45 to 60 with it. So with P30 Pro + A15 neither phone's own limit is reached, the pair is weak. (Where the phones lay isn't known.)
+- **Auto moved too early, S9 Ultra → A15 (04:52:10):** it knew "about the same, stays on the router" (34.3 against 36.1), then saw 23.0 and 22.0 after 5 s and moved. In its last seconds the router did 39.8. The file was still getting going. Wi-Fi Direct then did 30 to 37: nothing gained, by the router's tested speed about 3 s lost. The log's "the router would have needed 1 min 8 s" takes the average with the slow start in it.
+  - **Fix (0.2.5.4):** when a clean test from the last hour, on this network, says the two are about the same, a slow first look isn't enough: look once more after 5 s and move only if it's still slow. Not when nothing is known, and not when the other route is clearly faster (P30 Pro + A15 moved at once, rightly). The saving in the log is worked out from the settled speed, without the start.
+- **The 145 s join wasn't Velox searching:** the network was seen after 3.1 s, Android's own question found nothing in 15 s, then the message stood there from 04:57:53 until somebody opened the settings at 04:59:41 (108 s); 18 s later the phone was on it, Velox noticed 4 s after that. A test that waits for a person says so in its time: "Done in 6 min 45 s, 2 min 6 s of it waiting for you", and that time never counts as set-up.
+- **The A15 asks for no reason, "you left Velox":** at 04:47:26 after 0.1 s, with the Wi-Fi settings opened at once, and 05:00:57 after 2.9 s. Both times Velox's own request got in by itself behind the message. `Routes.kt`: `!Alerts.visible -> showPopup(…)` has no patience at all. What makes Velox think it was left there (Android's own question lying over it?) isn't proven. Fix: not before it has been away for 3 s, and never while Android's answer to our request is still running and the network was seen. Belongs to "no early questions".
+- **Warming-up round in the result, twice more:** S9 Ultra hosting the hotspot (36.1/37.3 from the first and the last round; without it 38.5/38.7), and P30 Pro + A15 on the router (9.2/8.6; without it 8.7/8.0).
+- **Correction to the logs of 03:58 and 04:16:** "files run below the test" isn't a rule. Here the P30 Pro's files were faster than its test (23.2 and 30.0 against 20.7 and 23.3), and its rounds went from 13 to 22. With weak pairs the air changes more within minutes than the way of measuring does. The test sending like a file stays planned, but it won't make the two numbers equal.
+- Confirmed again: the hotspot check on an idle P30 Pro switches its Wi-Fi off (04:27:13, back after 5.5 s). Already planned to stop.
+
 # For 0.2.6, the new look (not for 0.2.5.4: that list is closed)
 
 **Big screens, landscape: the log beside the chat (Eyad, 28 Dec, 04:02, for the S9 Ultra)**
