@@ -648,4 +648,12 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - Not only during a test: everything between these two devices as it happens (routes, files, who did it), in the route colours, newest at the bottom, stops following when scrolled up, "Copy" and "Collect both logs" on top.
 - During a speed test the panel carries the results on top and the log below; the sheet from the bottom stays for upright and small screens.
 - By room, not by brand or model: from about 840 dp wide (S9 Ultra landscape, Y700 landscape to be seen, foldables). Narrower: the same button opens the sheet, so the way is the same everywhere.
-- Before building: pictures for Eyad (panel open, closed, during a test). Open question: the third column, the device list on the left, as on the PC.
+- Before building: pictures for Eyad (panel open, closed, during a test).
+- **Third column, the device list on the left: yes (Eyad, 28 Dec, 04:04).** One tap goes from one chat to the next, without the home screen. The open chat is marked, a device with something running shows it in its row.
+- **Tapping another device in that list is leaving the chat, with the same question as going home** ("I must get the prompt"). Same code (`go` / `Visit.asks`), no second way out:
+  - A fast link is open, nothing running: as today, "Send another file" / "Disconnect".
+  - **A file is running:** today nothing is asked, the file goes on and its link closes after it. New: "A file is still on its way to P30 Pro over Wi-Fi Direct." with "Let it finish" (you go to the other chat, the file goes on, the link closes after it), "Stop and disconnect" (what arrived stays, it can be resumed) and "Stay here". The same question on the way to the home screen, so it's one rule.
+  - A speed test is running: the same, "Let it finish" / "Stop the test" / "Stay here".
+  - Only the router is open and nothing is running: no question, there's nothing to disconnect.
+  - What's sent in the new chat meanwhile queues behind the file (one process at a time) and says so.
+- Room for three columns only from about 1200 dp (S9 Ultra landscape); between 840 and 1200 the list or the log, not both squeezed in.
