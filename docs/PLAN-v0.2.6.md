@@ -710,3 +710,8 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - The words stay as in 0.2.5.3. On the device that started the test they are "Running a speed test": same look there (Claude's proposal), so both ends match. The PC's list the same.
 - Small phone or large text: the phrase gets smaller before it is ever cut. Battery saver or animations off: it glows, but stands still.
 - **APPROVED (Eyad, 28 Dec, 04:40): "No observations whatsoever."** And on the device that started the test, when he leaves the chat: **the same phrase, "Speed test running"**, same look. So "Running a speed test" goes, one phrase on both ends, phone and PC (`Ui.kt` PeerRow, `Models.cs` RowTest).
+
+**Balance between the versions (Eyad, 28 Dec, 04:42).** 0.2.5.4 is a must: all fixes, all urgent, nothing from the look in it. If a 0.2.5.5 is needed, it also takes some small pieces of the look, plus any notes he has by then, so that 0.2.6 doesn't get too big. He picks which.
+- Claude's proposal for those pieces (small, each stands alone, none touches a route): the glowing "Speed test running" on the home screen; "Collect both · last hour"; the log button in every chat; the new log dots.
+- Stays together in 0.2.6: the new home screen, background and glass, the speed window and result page, the tablet on its side, the file list, the folder, dragging out, the icon.
+- In 0.2.5.5 the fixes and the look are separate commits, so either can be taken back alone.
