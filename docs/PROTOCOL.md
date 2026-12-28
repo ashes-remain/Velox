@@ -441,3 +441,14 @@ All of it is optional: an older Velox ignores the new fields and messages, and g
 - **Accepted on both sides** means: this device accepts the other one, and the other one said `gate open`. Tests and picked routes need both. Files and messages always asked for both.
 - **Test data** (connection kinds 3 and 4) carries `from`, the asking device's ID; the connection is closed when that device isn't accepted. An older Velox sends no `from`: it's allowed while at least one accepted device runs an older Velox. This keeps strangers from filling the line; it's no proof of who asks (the ID isn't signed there).
 - **Leaving the chat** (changes section 42): on either device it asks and closes the link, not only on the one that made it.
+
+## 45. One thing at a time, clean starts, receipts (v0.2.5.4)
+Only between devices whose `hello.ver` is 0.2.5.4 or newer; an older one gets the old way.
+- **The queue:** every device keeps a desk with one place. `turn_ask {id, kind: file|test|pick, since, what}` asks for the other device's place, `turn_a {id, ok, why}` answers, `turn_end {id}` gives it back. The asker takes its own place first; if the other device says no, it gives its own back at once (both or neither) and asks again after about a second. Who asked first (`since`, then `id`) goes first; one that waits for its *other* device lets later ones pass, for two minutes at most.
+- `turn_ask` with `keep: true` every 5 s is the sign of life, and isn't answered. Without one for 30 s the place is free again, unless data, a test or a question for a tap is still going on there. After a break in the middle of a file the place is kept for 30 s.
+- `why` is in words that are true on both devices ("the speed test needs a tap on P30 Pro"). `offer` to a busy device is still answered with `wait {why}`.
+- **`test_wait {why}`** from a PC: the test this phone asked for waits, and for what. `why: ""`: it starts.
+- **Clean start:** `clean_slate {n, why, hand, test}` before any change of route. `clean_ack {n}` at once, `clean_done {n, left: [words]}` when everything of Velox's is closed. `left` isn't empty: the route isn't set up, and says so. No ack in 3 s: the asker goes on alone. Without `n` (older): as before.
+- **Receipts:** a message with `rid` is answered with `got {rid}` and counts once, however often it comes. The asker repeats it after 3 s without a receipt, four times at most.
+- `p2p_ready` carries `no`, and `p2p_end {no}` closes only that group, never a newer one.
+- `race_result` carries `tap` (seconds spent waiting for a tap) and `unclean` (why its numbers aren't kept).

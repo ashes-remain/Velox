@@ -1,4 +1,4 @@
-**Velox 0.2.5.3 beta: fast from the first file, and results that say who hosts**
+**Velox 0.2.5.4 beta: a clean start for every route, and one thing at a time**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
@@ -7,38 +7,36 @@
 
 **Done (in this build)**
 
-- **The first file is fast too.** When a file moves from the router to a faster link, what was still waiting at the router is dropped and sent over the new link. Before, it went on in the same air and slowed the new link to a third.
-- **Pause stops at once.** Before, up to 70 MB still went out after it.
-- **Speed test results say who hosts:** one row for every link that was really measured, with what it costs ("no tap", "needs a tap", "leaves the router").
-- **New colours for the three routes:** Router yellow, Wi-Fi Direct violet, Hotspot bright orange. A file's bar wears the colour of the way it goes. The order is the same everywhere: Router, Wi-Fi Direct, Hotspot.
-- **On Windows, Velox never runs from Downloads,** not even the first time.
+- **Every route starts clean.** Before a new link is made, both devices look at what's really still open, close it, and check that it's gone. If something can't be closed, Velox says what it is, with a button to the right page.
+- **One thing at a time.** Whatever starts first runs to its end: a file, a speed test or a route you picked. Everything else queues, also with a third device, and the card says what it's waiting for. You can cancel it there.
+- **A speed test that needs a tap waits for it.** It never skips a route by itself, and the time spent waiting is shown apart.
 
 *Routes*
-- Fixed: a phone gave up on another phone's Wi-Fi Direct group one moment too early, and asked for a tap. It searches properly now, and tries the quiet way once more before it asks.
-- Fixed: Velox closed the only link that worked, because it heard the other device over a router that passes nothing else. Now a real call has to get through first.
-- A router that's known to keep two devices apart isn't waited for. The file's card has a "Turn on Bluetooth" button.
-- For a running file, ways that need a tap are left out, and the second try comes at once.
+- When a file loses its fast link, Auto looks again for the rest of it, instead of staying on the router.
+- One slow moment at the start no longer moves a file when a fresh test says both routes are about the same.
+- Joining another phone's link asks for fewer taps: the phone searches longer first, and questions that came too early are gone.
+- Questions between two devices get a receipt and are asked again when one gets lost. A late answer can't disturb a newer link.
+- A Wi-Fi Direct link you made yourself stays open. Only a route you pick by hand closes it.
+- Fixed: "the router isn't passing anything" showed up while a phone was still arriving on the network.
+- Fixed: the hotspot check in the background took some phones off their Wi-Fi.
 
-*Speeds*
-- A test goes on until two rounds agree (four at most), and leaves out the first second of each.
-- One burst no longer decides what the router can do. After a change of route, every route gets its own speed.
-- A test that reaches its 10-minute limit shows what it measured.
-- "Nearly done" only when the bar is nearly full.
+*Speed test and results*
+- The warm-up round never counts, and of the others the middle one does. One bad round can't spoil the result.
+- One bubble per route with its hosts inside, and FASTEST and AUTO'S PICK right beside the number.
+- Auto's pick and the result now come from the same test. When a file the other way gets another host, it says so.
+- A hotspot is called Hotspot everywhere, however it's made.
+- A test that something else ran over isn't kept.
+- One time per file, the same on both devices.
 
-*Bluetooth*
-- Switching it on is noticed at once. Fixed: after switching it off and on, the search could fail every 10 seconds for good.
-- Fixed: two Bluetooth calls to the same phone at once tripped over each other, and a file waited three minutes.
-- On the home screen it searches harder for two minutes, and a device doesn't vanish right after a message.
+*Log*
+- It says who did what: you, the other device, Velox or Android. Every test and file starts with the router's name, signal and battery.
 
-*Small things*
-- "Leave …?" closes by itself when the link is already gone.
-- On a touch screen, the long log on Windows scrolls with a finger.
+*Thanks* to the independent reviewer, who specializes in asking what happens when the thing that should work doesn't.
 
-*Thanks* to the independent reviewer, who reads logs at three in the morning and always finds the line that matters.
-
-**From 0.2.5.2** (all in here): files go on at once after a break, the busy device stands first and glows, the Bluetooth hint, logs with speaking names, and the new icon.
+**From 0.2.5.3** (all in here): the first file is fast too, Pause stops at once, results by host, the three route colours, and on Windows Velox never runs from Downloads.
 
 **Planned (next builds)**
+- **0.2.5.5:** checking free space before a file starts, and choosing where received files are saved.
 - **0.2.6, the new look:** the file list with pause, skip and order, sections per folder, new file and message icons.
 - **0.2.7:** sending to several devices, sending apps.
 - Encryption of the files themselves, iOS, and the Arabic screens (in the last build before the public release).
