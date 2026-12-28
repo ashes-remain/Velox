@@ -660,7 +660,7 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - The hotspot was 25 % faster than Wi-Fi Direct for the P30 Pro here, but costs it the way home (14.6 s, one tap). Auto staying on Wi-Fi Direct was right for these sizes.
 
 **The four small ones go into 0.2.5.4** (Eyad, 28 Dec, 04:43: "if there are any observations, we can put them in the notes and get ready to build"): warming-up round, network in the log, device on pause/resume/stop, share up to 100 %.
-**Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
+**Postponed again, out of 0.2.5.5, no version yet (Eyad, 29 December).** Before: **Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
 
 **28 Dec, 04:54 and 05:18 logs: S9 Ultra + Galaxy A15, P30 Pro + Galaxy A15 (0.2.5.3), all on one router. Read by Milo, then Claude.** All 5 files arrived, no failure.
 
@@ -761,7 +761,7 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 **0.2.6 IS ONLY THE LOOK (Eyad, 28 Dec, 04:37; Claude agrees).** "That should never include any fixes in any routes. It should only be about UI improvements." This wins over anything older in this file:
 - No change to routes, joining, resending, Auto, or how a test measures. A route problem found after 0.2.5.4 gets its own 0.2.5.5, before 0.2.6; found while 0.2.6 is being built, it waits for the version after.
 - **The speed watcher that really changes routes moves out of 0.2.6** to a version after it. In 0.2.5.4 it only writes to the log, as planned.
-- Free space and choosing where files are saved: if they don't fit in 0.2.5.4 they go to 0.2.5.5, not to 0.2.6.
+- Free space and choosing where files are saved: not in 0.2.6 (postponed, no version yet; Eyad, 29 December).
 - Stays in, because he picked it on 26 Dec and it is about what you see and touch: the file list, the folder inside Velox, dragging out of Velox on Windows.
 - 0.2.6 starts from the last 0.2.5.x that passed his tests. The same speed test and the same file before and after: the numbers must be the same.
 
