@@ -689,6 +689,10 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 6. **Middle value instead of the two closest rounds: agreed.** Each direction for itself, without the warming-up round. Checked on tonight's rounds: A15 hosting the hotspot, back 36.5 instead of 30.7; P30 Pro hosting Wi-Fi Direct with the S9 Ultra 60.9 / 41.2 instead of 50.3 / 39.9; the Red Magic's 9.3 still falls out (58.6 / 56.4). When the round after the warming up already agrees with it, the test stops there as today and that round counts.
 7. Free space and the save folder: out of this version (Eyad).
 
+**Two points pinned down with Milo (28 Dec, 05:36)**
+- Middle value: with an even number of rounds it's the mean of the two in the middle, each direction for itself. The warming-up round is never a number in the result. It may only confirm: when the next round agrees with it, the test stops there and that next round alone counts.
+- A test that waits for a tap keeps both its devices, against every other pair too, without a limit: it's a running process like any other (Eyad's rule). Every device that waits for one of them, for a file or for a test, shows the same line with Cancel ("Waiting: the speed test needs a tap on P30 Pro").
+
 **What goes in, in the order of work**
 - **A. Clean start and queue.** Clean start on both devices before every change of route, asked from Android and Windows, with a record written before opening; numbered attempts, late hotspots and groups closed at once; a leftover that won't close; no hotspot check in the background; one process at a time.
 - **B. Routes.** Current link in Auto and by hand; Auto looks again when a link goes away; not moving after one slow look when a fresh test says "about the same"; search 7 s and one counter for searches; hotspot host answers over Bluetooth, receipts; no early or needless join question, nor "you left Velox" before 3 s; one question at a time across both devices; hotspot steps follow each other without going home; calls to private addresses only over Wi-Fi; false "isn't passing anything" warning.
