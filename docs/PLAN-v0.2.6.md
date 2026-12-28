@@ -634,3 +634,7 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - Each question gets three lines: shown (why, on which device), answered (what, by whom, after how long), gone (by itself, why).
 - Every closing also says who had opened it (ties in with the record written before opening).
 - **Set-up time (Milo):** Auto takes the measured one for a pair (`Auto.start`, from real files) and 8 s only until there is one. A speed test measures it too and throws it away today (about 13 s to the S9 Ultra's group at 03:09): save it, without the time spent on a tap.
+
+**0.2.5.4: the list is closed (28 Dec, 03:40; Eyad and Milo agree it's enough). Waits for "build". Anything new goes on the next list.**
+Order: (1) clean start on both devices, one process at a time, numbered attempts, late hotspots; (2) current link in Auto and by hand, Auto looks again, search 7 s and one counter, no early questions, hotspot answers over Bluetooth, who did it in the log, the speed watcher as a practice run; (3) the results card, names, marks, Settings pages opened fresh, false router warning; (4) free space and the place for files. The fourth doesn't touch the routes: if the others need longer, it moves to the next version, said before, not after.
+Left for later tests: a file each way between Red Magic and S9 Ultra, on the new version.
