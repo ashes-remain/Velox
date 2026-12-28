@@ -385,6 +385,8 @@ object Beacon {
                 thread(isDaemon = true) { Routes.hostP2p(wpa2 = j.optBoolean("wpa2")) { a -> if (a.optString("t") == "p2p_ready") { a.put("id", Core.myId); a.put("name", Core.myName) }; s.answer(a) } }
             }
             "end" -> thread(isDaemon = true) { Routes.removeP2p() }
+            // The answer to a question asked over Wi-Fi, from a phone that lost its Wi-Fi with its hotspot on (v0.2.5.4).
+            "tell" -> { val a = j.optJSONObject("j"); if (a != null && a.optString("t") in listOf("lohs_ready", "lohs_failed")) { Dbg.log("bt", "${p.name} answers over Bluetooth"); Core.pending["lohs:" + p.id]?.complete(a) }; s.answer(JSONObject().put("told", true)) }
             // It hears this phone but can't reach it: this phone calls instead.
             "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) { w -> s.answer(JSONObject().put("called", w.ifEmpty { "ok" })) } } }
             // A message, in pieces.
@@ -661,6 +663,16 @@ object Beacon {
             true
         } catch (e: Exception) { Dbg.log("bt", "messages to ${p.name} over Bluetooth: ${e.message}"); false }
     }
+
+    /** Says [a] over Bluetooth, locked, when Wi-Fi can't carry it. True: it arrived. */
+    fun tell(p: Peer, a: JSONObject): Boolean = try {
+        if (!p.btHeard) false else talk(p, "an answer").use { t ->
+            t.ask(JSONObject().put("op", "tell").put("j", a))
+            val end = now() + 8_000; var ok = false
+            while (now() < end && !ok) { ok = t.answer()?.optBoolean("told") == true; if (!ok) Thread.sleep(150) }
+            ok
+        }
+    } catch (e: Exception) { Dbg.log("bt", "telling ${p.name}: ${e.message}"); false }
 
     /** "I hear you, but I can't reach you: call me at [ip]." */
     fun askToCall(p: Peer, ip: String): String = try {

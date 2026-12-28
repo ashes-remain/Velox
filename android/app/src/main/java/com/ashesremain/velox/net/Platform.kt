@@ -55,7 +55,7 @@ object Platform {
                         else -> "Location" to Radios.locationOn()
                     }
                     if (what == "Bluetooth") Beacon.switched(on)
-                    val was = last.put(what, on); if (was != on && (was != null || !on)) Dbg.log("switches", "$what is ${if (on) "on" else "off"}")
+                    val was = last.put(what, on); if (was != on && (was != null || !on)) Dbg.log("switches", "$what is ${if (on) "on" else "off"} · " + if (on && Radios.asked(what)) "after Velox asked for it" else "switched in Android, not by Velox")
                 }
             }, f)
         } catch (e: Exception) { Dbg.log("switches", "can't watch them: ${e.message}") }
@@ -179,6 +179,7 @@ object Platform {
             val i = wm.connectionInfo ?: return o
             if (i.networkId == -1 && i.linkSpeed <= 0) return o
             o.put("linkMbps", i.linkSpeed)
+            if (i.rssi in -120..-1) o.put("rssi", i.rssi)
             o.put("freq", i.frequency)
             o.put("band", band(i.frequency))
             if (Build.VERSION.SDK_INT >= 29) { o.put("rxMbps", i.rxLinkSpeedMbps); o.put("txMbps", i.txLinkSpeedMbps) }
@@ -189,6 +190,21 @@ object Platform {
             o.put("device", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}")
         } catch (_: Exception) {}
         return o
+    }
+
+    /** The link and how the phone is off: battery, charging, power saving (v0.2.5.4), for the log. */
+    fun full(): JSONObject = linkInfo().also { o -> try {
+        val b = Core.ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+        o.put("bat", b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("chg", b.isCharging)
+        o.put("save", (Core.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode)
+    } catch (_: Exception) {} }
+    fun shape(o: JSONObject?): String {
+        if (o == null) return "not known"
+        val l = ArrayList<String>()
+        if (o.optInt("rssi") != 0) l += "signal ${o.optInt("rssi")} dBm"
+        if (o.optInt("linkMbps") > 0) l += "link ${o.optInt("linkMbps") / 8} MB/s"
+        if (o.optInt("bat") > 0) l += "battery ${o.optInt("bat")} %" + (if (o.optBoolean("chg")) ", charging" else "") + if (o.optBoolean("save")) ", power saving on" else ""
+        return l.ifEmpty { listOf("not known") }.joinToString(", ")
     }
 
     fun band(freq: Int) = when { freq >= 5925 -> "6 GHz"; freq >= 4900 -> "5 GHz"; freq > 0 -> "2.4 GHz"; else -> "" }

@@ -119,6 +119,8 @@ class TransferEvent(
     @Volatile var folder: String = ""
     /** Set by Retry on a waiting card: try connecting again. */
     @Volatile var wantRetry = false
+    /** What the router did for this file once it was at speed, before it moved (Mbit/s). */
+    @Volatile var routerDid = 0.0
     /** A short problem shown on the card (e.g. "No app can open this file"). */
     @Volatile var note = ""
     /** Bytes that were already on the other side (skipped): shown in progress, not in speed. */
@@ -223,6 +225,11 @@ class Peer(val id: String) {
     @Volatile var peerRoute: String? = null
     /** How the current link was made ("them", "us_group", "external"…): only for labels and closing. */
     @Volatile var linkHow: String = ""
+    /** Which link this is (its host's number), so a late "it ended" about an older one is ignored (v0.2.5.4). */
+    @Volatile var linkNo = 0L
+    /** The change of route both devices are cleaning up for. */
+    @Volatile var cleanNo = 0
+    @Volatile var foundAt = 0L
     /** Frequency (MHz) of the current fast link, when known. */
     @Volatile var linkFreq: Int = 0
     /** Last route state we told the other device, so it's only sent on change. */
@@ -478,7 +485,7 @@ object Core {
                 override fun onReceive(c: Context, i: android.content.Intent) {
                     @Suppress("DEPRECATION")
                     val info = i.getParcelableExtra<android.net.wifi.p2p.WifiP2pInfo>(android.net.wifi.p2p.WifiP2pManager.EXTRA_WIFI_P2P_INFO)
-                    if (info != null && !info.groupFormed) thread(isDaemon = true) { Routes.onP2pDown() }
+                    if (info != null) thread(isDaemon = true) { if (info.groupFormed) Routes.onP2pUp() else Routes.onP2pDown() }
                 }
             }, f, androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
         } catch (_: Exception) {}
@@ -584,7 +591,7 @@ object Core {
         if (j.optBoolean("mset") || j.optLong("mat") > p.manualAt + 2_000) {
             p.manualAt = maxOf(j.optLong("mat"), p.manualAt)
             val manual = j.optString("manual").ifEmpty { null }
-            if (manual != p.manualRoute) { p.pickMine = false; p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
+            if (manual != p.manualRoute) { p.pickMine = false; Dbg.log("route", "${manual ?: "auto"} picked · by ${p.name}"); p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
             p.sentManual = manual; notePick(p)
         }
         if (j.optInt("freq") > 0 && p.activeRoute == null) p.linkFreq = j.optInt("freq")
@@ -778,14 +785,7 @@ object Core {
         // Direct adapter's network. Use it right away, and don't close it later (we didn't make it).
         Routes.p2pIp()?.let { mine ->
             if (Proto.net(mine) == Proto.net(ip) && p.activeRoute == null && !SpeedState.running.value && !PhoneSwitch.settingUp() && j.optString("plat") == "android"
-                && !Routes.hosting && !Routes.joinedP2p) {
-                Proto.learn(ip, "direct")
-                // Joined as ordinary Wi-Fi, it needs that network's own sockets: without them Android sends everything
-                // out over mobile data (seen 25 Dec).
-                p.routeIp = ip; p.routeFactory = Routes.factoryOf(mine); p.activeRoute = "direct"; p.linkHow = "external"
-                p.add(InfoEvent("Found an open Wi-Fi Direct link with ${p.name}; using it"))
-                publish()
-            }
+                && !Routes.hosting && !Routes.joinedP2p && !Routes.p2pBusy && now() - p.foundAt > 10_000) { p.foundAt = now(); thread(isDaemon = true, name = "velox-found") { found(p, ip, mine) } }
         }
         j.optJSONArray("addrs")?.let { a -> p.cable = (0 until a.length()).any { a.optJSONObject(it)?.optBoolean("wired") == true } }
         val r = Proto.routeOf(ip)
@@ -797,6 +797,20 @@ object Core {
         if (shouldDial(p)) p.ip?.let { dial(p, it) }
     }
 
+    /** A link that's open and that Velox didn't make (v0.2.5.4): never one of its own that's just closing, and only when it answers a call. */
+    private fun found(p: Peer, ip: String, mine: String) {
+        val g = Routes.group()
+        if (g?.mine == true || Routes.isMine(ip) || g == null && (Beacon.wifiSsid().startsWith("DIRECT-vx-") || !Routes.onOtherGroup())) return
+        val f = Routes.factoryOf(mine)
+        if (Speed.probe(ip, f ?: SocketFactory.getDefault()) != null) return
+        if (p.activeRoute != null || SpeedState.testingWith() != null || PhoneSwitch.settingUp() || Routes.hosting || Routes.joinedP2p) return
+        Proto.learn(ip, "direct")
+        // Joined as ordinary Wi-Fi, it needs that network's own sockets: without them Android sends everything out over mobile data.
+        p.routeIp = ip; p.routeFactory = f; p.activeRoute = "direct"; p.linkHow = "external"
+        p.add(InfoEvent("Found your own Wi-Fi Direct link with ${p.name}; using it"))
+        publish()
+    }
+
     fun dial(p: Peer, ip: String, told: ((String) -> Unit)? = null) {
         if (Routes.isMine(ip)) { Dbg.log("net", "$ip is this phone's own address: not calling ${p.name} there"); if (p.routeIp == ip) { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }; return }
         p.dialing = true
@@ -804,6 +818,8 @@ object Core {
             try {
                 // A router address goes out over the Wi-Fi network that has it, never over mobile data (v0.2.4).
                 val f = if (ip == p.routeIp) p.factory() else myIpBeside(ip)?.let { Routes.factoryOf(it) } ?: SocketFactory.getDefault()
+                // This phone is between two networks: a private address over mobile data reaches nobody (v0.2.5.4; seen 28 Dec, from 10.177.x.x).
+                if (ip != p.routeIp && Proto.routeOf(ip) == "router" && Home.addresses().isEmpty()) { p.dialing = false; told?.invoke("this phone is on no Wi-Fi network right now"); return@thread }
                 val c = Proto.connect(ip, Proto.KIND_CONTROL, null, f)
                 p.dialFails = 0
                 val cc = ControlConn(c, outgoing = true)
@@ -823,7 +839,10 @@ object Core {
      * instead: one direction is enough.
      */
     private fun callFailed(p: Peer, ip: String, e: Exception) {
-        val t = now(); p.dialFails++
+        val t = now()
+        // Not on the network yet, or only just (v0.2.5.4): that says nothing about the router (27 Dec, "isn't passing anything" was false).
+        if (Proto.routeOf(ip) == "router" && (!Home.onRouter() || t - Platform.wifiUpAt < 10_000 || Home.going)) { if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed while this phone was still arriving on its network: doesn't count") }; return }
+        p.dialFails++
         if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed (${p.dialFails}×): ${e.message}") }
         if (Proto.routeOf(ip) != "router" || p.dialFails < 3 || p.control != null || t - (p.seen["router"] ?: 0L) > 8_000 || !Home.onRouter()) return
         if (t - p.stuckAt < 300_000 || Home.going || t - Platform.wifiUpAt < 10_000) return
@@ -1048,9 +1067,18 @@ object Core {
         if (t != "ka" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
         // "This PC" in a reason means the device that says it.
+        j.optString("rid").takeIf { it.isNotEmpty() }?.let { r -> cc.send(Proto.obj("t" to "got", "rid" to r)); if (gotMids.size > 300) gotMids.clear(); if (!gotMids.add(r)) return }
         j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
             "ka" -> {}
+            "got" -> pending["got:" + j.optString("rid")]?.complete(j)
+            // One thing at a time, and a clean start on both devices (v0.2.5.4).
+            "turn_ask" -> Turn.onAsk(p, cc, j)
+            "turn_a" -> pending["turn:" + j.optString("id")]?.complete(j)
+            "turn_end" -> Turn.onEnd(j.optString("id"))
+            "clean_ack" -> pending["cleana:" + p.id]?.complete(j)
+            "lohs_next" -> PhoneSwitch.onNext(p, j)
+            "lohs_next_a" -> pending["next:" + p.id]?.complete(j)
             "gate" -> Trust.onGate(cc, p, j)
             "knock" -> Trust.onKnock(cc, p, j)
             "qr" -> Trust.onQr(cc, p, j)
@@ -1111,7 +1139,7 @@ object Core {
                 Receiver.cancel(xfer, notify = false)
                 Sender.cancelRemote(xfer, p.name)
             }
-            "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.linkInfo(), "ap" to (Routes.ownApIp() ?: "")))
+            "linkinfo_req" -> cc.send(Proto.obj("t" to "linkinfo", "wifi" to Platform.full(), "ap" to (Routes.ownApIp() ?: "")))
             "linkinfo" -> pending["linkinfo:" + p.id]?.complete(j)
             "p2p_create" -> thread(isDaemon = true) {
                 if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "p2p_failed", "reason" to "busy with another setup"))
@@ -1128,12 +1156,12 @@ object Core {
             "resume_info" -> Resume.onInfo(p, j)
             "resume_answer" -> Resume.onAnswer(p, j)
             "p2p_end" -> thread(isDaemon = true) {
-                PhoneSwitch.onGroupEnd(p)
+                PhoneSwitch.onGroupEnd(p, j.optLong("no"))
             }
             // Phone hotspot between two phones
             "lohs_create" -> thread(isDaemon = true) {
                 if (PhoneSwitch.refuse(p)) send(p, Proto.obj("t" to "lohs_failed", "reason" to "busy with another setup"))
-                else PhoneHotspot.host(j.optString("kind", "lohs")) { Core.send(p, it) }
+                else PhoneHotspot.host(j.optString("kind", "lohs")) { PhoneHotspot.answer(p, it) }
             }
             "lohs_ready", "lohs_failed" -> pending["lohs:" + p.id]?.complete(j)
             "lohs_join" -> thread(isDaemon = true) { PhoneHotspot.onJoinRequest(p, j) }
@@ -1155,7 +1183,7 @@ object Core {
             "log_req" -> thread(isDaemon = true) { Logs.answer(cc, p, j) }
             "log_resp" -> pending["log:" + p.id]?.complete(j)
             "clean_done" -> pending["clean:" + p.id]?.complete(j)
-            "clean_slate" -> thread(isDaemon = true) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(PhoneSwitch.cleanSlate(p)))) }
+            "clean_slate" -> thread(isDaemon = true) { Dbg.with(p); Clean.onAsk(p, cc, j) }
             "route_close" -> thread(isDaemon = true) { if (!SpeedState.running.value) PhoneSwitch.deactivate(p) }
             "clear_prefs" -> thread(isDaemon = true) { Visit.clearPrefs(p, fromPeer = true) }
             "clear_chat" -> thread(isDaemon = true) { clearChat(p, j.optBoolean("speeds"), fromPeer = true) }

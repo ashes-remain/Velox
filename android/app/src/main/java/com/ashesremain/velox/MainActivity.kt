@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.ashesremain.velox.net.Alerts
 import com.ashesremain.velox.net.Core
+import com.ashesremain.velox.net.fresh
 import com.ashesremain.velox.ui.VeloxUi
 
 /** The update check runs once per app start. */
@@ -132,9 +133,9 @@ class MainActivity : ComponentActivity() {
     fun openAllFilesAccess() {
         if (Build.VERSION.SDK_INT >= 30) {
             try {
-                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")).fresh())
             } catch (_: Exception) {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).fresh())
             }
         } else requestRuntime()
     }
@@ -150,7 +151,7 @@ class MainActivity : ComponentActivity() {
     fun overlayOk(): Boolean = com.ashesremain.velox.net.Routes.canOverlay()
 
     fun openOverlay() {
-        try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+        try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")).fresh()) } catch (_: Exception) {}
     }
 
     fun batteryFree(): Boolean = (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)

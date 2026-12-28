@@ -80,6 +80,11 @@ object Home {
         }
     }
 
+    /** A test goes on from one hotspot to the next: no window with "your router is there" in the middle (v0.2.5.4). */
+    @Volatile var quiet = false
+    /** The way back wasn't finished: it's helped and watched again. */
+    fun again() { if (from != null && !going && !isHome()) comeBack() }
+
     /** Velox let go of a network it had joined: this phone should be back on its router in a moment. It's helped and watched. */
     fun comeBack() {
         val name = from ?: return
@@ -101,20 +106,23 @@ object Home {
                             if (onRouter()) { if (++other >= 12 && elsewhere.value == null) { going = false; wrong() } } else other = 0
                             if (scans.isNotEmpty() && spent >= scans.first()) {
                                 scans.removeFirst()
-                                val ok = try { @Suppress("DEPRECATION") (Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).startScan() } catch (_: Exception) { false }
-                                if (!ok) Dbg.log("home", "Android refused a scan at ${spent / 1000} s")
+                                Scans.ask("the way home", home = true)
                             }
                             if (going && now() - t0 >= LIMIT && !onRouter()) {
                                 going = false; stuck.value = name
                                 Dbg.log("home", "not back on ${name.ifEmpty { "the router" }} after 10 s: going on over Bluetooth meanwhile")
                             }
                             // Android's own small Wi-Fi window makes it search, and there the router is one tap away (v0.2.5).
-                            if (!panel && stuck.value != null && spent >= 10_000 && Alerts.foreground) { panel = true; Routes.wifiPanel(name) }
+                            // One question at a time (v0.2.5.4): not while the other device has one open.
+                            if (!panel && stuck.value != null && spent >= 10_000 && Alerts.foreground && !quiet && Routes.remoteJoin.value == null) { panel = true; Routes.wifiPanel(name) }
                             Thread.sleep(250); spent += 250
                         }
                     }
                 }
-                if (isHome()) { Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s"); from = null; stuck.value = null; elsewhere.value = null }
+                if (isHome()) {
+                    Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s · by ${if (panel) "not known (the Wi-Fi window had been open)" else "Android"}")
+                    if (panel) Routes.say("Back on ${name.ifEmpty { "your router" }}. You can close this window.")
+                    from = null; stuck.value = null; elsewhere.value = null }
                 else if (onRouter()) gaveUp = true
                 else { gaveUp = true; Dbg.log("home", "still not on the router after ${(now() - t0) / 1000} s: nothing waits for it any more") }
             } catch (e: Throwable) { Dbg.log("home", e.toString()) } finally { going = false; if (isHome()) { stuck.value = null; elsewhere.value = null } }

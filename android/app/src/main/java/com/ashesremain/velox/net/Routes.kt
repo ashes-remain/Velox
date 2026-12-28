@@ -57,6 +57,7 @@ object Routes {
     /** A device was forgotten or blocked: it may know the old password, so there's a new one, under a new name (v0.2.4). */
     fun newCreds() { Core.ctx.prefs().edit().remove("grp_name").remove("grp_pass").apply() }
 
+    fun creds() = myCreds()
     private fun myCreds(): Pair<String, String> {
         val pr = Core.ctx.prefs()
         var n = pr.getString("grp_name", null); var pw = pr.getString("grp_pass", null)
@@ -112,6 +113,44 @@ object Routes {
         return false
     }
 
+    /** The Wi-Fi Direct group that's open on this phone right now, asked from Android (v0.2.5.4). [mine]: Velox made or joined it. */
+    class Group(val name: String, val host: Boolean, val mine: Boolean)
+    fun group(): Group? {
+        val (m, c) = try { ensure() } catch (_: Exception) { return null }
+        val g = groupInfo(m, c) ?: return null
+        val n = g.networkName ?: ""
+        return Group(n, g.isGroupOwner, ours(n, g.isGroupOwner))
+    }
+    /** This phone's own name, one Velox wrote down before it asked for it, or one only Velox makes. */
+    private fun ours(name: String, host: Boolean) = Opened.knows(name, host) || name == Core.ctx.prefs().getString("grp_name", null) || name.startsWith("DIRECT-vx-") || hosting && host || joinedP2p && !host
+    /** Closes whatever group is open, as [Clean] asks for it. [hard]: the second way, with a new channel to Android's Wi-Fi Direct. */
+    fun dropGroup(hard: Boolean) {
+        hosting = false; joinedP2p = false
+        val (m, c) = ensure()
+        p2pBusy = true
+        try {
+            if (!hard) { askRemove(m, c); waitGone(m, c, 4_000) }
+            else {
+                try { m.cancelConnect(c, null) } catch (_: Exception) {}
+                try { if (Build.VERSION.SDK_INT >= 27) c.close() } catch (_: Exception) {}
+                ch = null; Thread.sleep(500)
+                val (m2, c2) = ensure(); askRemove(m2, c2); waitGone(m2, c2, 4_000)
+            }
+            mine = null; if (groupUp(ensure().first, ensure().second) == false) Opened.gone("group", "joined")
+        } finally { p2pBusy = false; lastP2pEnd = now() }
+        for (p in Core.peers.value) if (p.plat != "windows" && Proto.routeOf(p.routeIp) == "direct") { p.routeIp = null; p.routeFactory = null; if (p.activeRoute == "direct") p.activeRoute = null }
+        Proto.forget("direct")
+    }
+    /** A group came up although nobody waits for it any more (Android answered late): closed at once (v0.2.5.4). */
+    fun onP2pUp() {
+        Thread.sleep(2_500)
+        if (p2pBusy || hosting || joinedP2p || Budget.anyActive()) return
+        val g = group() ?: return
+        if (!g.mine || Core.peers.value.any { it.activeRoute == "direct" }) return
+        Dbg.log("p2p", "${g.name} came up late, for an attempt that's over: closed · by Velox")
+        dropGroup(hard = false)
+    }
+
     private fun groupInfo(m: WifiP2pManager, c: WifiP2pManager.Channel): WifiP2pGroup? {
         val f = CompletableFuture<WifiP2pGroup?>()
         m.requestGroupInfo(c) { g -> f.complete(g) }
@@ -133,6 +172,9 @@ object Routes {
     /** Creates (or reuses) this phone's Wi-Fi Direct group and reports p2p_ready / p2p_failed through [out]. */
     /** This phone is still on another phone's group, joined as ordinary Wi-Fi. */
     fun onOtherGroup() = wifiNets().any { it.ip.startsWith("192.168.49.") && it.ip != "192.168.49.1" }
+    /** Every join Velox asked of Android and still holds: what no link uses any more is let go of (v0.2.5.4). */
+    private val asks = java.util.concurrent.ConcurrentHashMap.newKeySet<Ask>()
+    fun leaveAsks() { for (a in asks.toList()) a.leave() }
 
     fun hostP2p(wpa2: Boolean = false, out: (JSONObject) -> Unit) {
         val fail = { why: String -> Dbg.log("p2p", "host failed: $why"); out(Proto.obj("t" to "p2p_failed", "reason" to why)) }
@@ -166,7 +208,7 @@ object Routes {
                 if (hosting && g != null && g.isGroupOwner && fits) {
                     val gf = if (Build.VERSION.SDK_INT >= 29) g.frequency else 0
                     if (gf > 0 && rf0 > 0 && gf != rf0) Dbg.log("p2p", "group is on $gf MHz, router on $rf0 MHz: reused anyway (rebuilt only if it's slow)")
-                    Dbg.log("p2p", "reusing group ${cur.optString("ssid")} ($gf MHz)"); out(JSONObject(cur.toString())); return
+                    Dbg.log("p2p", "reusing group ${cur.optString("ssid")} ($gf MHz)"); out(JSONObject(cur.toString()).put("no", now())); return
                 }
             }
             p2pBusy = true
@@ -190,20 +232,22 @@ object Routes {
                 if (Budget.over()) break
                 val f = CompletableFuture<Int>()
                 val l = object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() { f.complete(-1) }
+                    override fun onSuccess() { if (!f.complete(-1)) { Dbg.log("p2p", "Android opened the group after Velox had given up on it"); kotlin.concurrent.thread(isDaemon = true) { onP2pUp() } } }
                     override fun onFailure(reason: Int) { f.complete(reason) }
                 }
                 if (attempt == -1) {
                     val (n, pw) = myCreds()
-                    Dbg.log("p2p", "group on the router's channel ($rf MHz)")
+                    Dbg.log("p2p", "group on the router's channel ($rf MHz)"); Opened.add("group", n)
                     m.createGroup(c, WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw).setGroupOperatingFrequency(rf).sec(wpa2).build(), l)
                 } else if (attempt == 0 && Build.VERSION.SDK_INT >= 29) {
                     val (n, pw) = myCreds()
                     val b = WifiP2pConfig.Builder().setNetworkName(n).setPassphrase(pw)
                     if (wm.is5GHzBandSupported) b.setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_5GHZ)
+                    Opened.add("group", n)
                     m.createGroup(c, b.sec(wpa2).build(), l)
-                } else m.createGroup(c, l)
+                } else { Opened.add("group", "?"); m.createGroup(c, l) }
                 val r = Budget.await(f, 8000) ?: 99
+                f.complete(99)          // a "yes" from now on is late
                 if (r == -1) { hosting = true; report(out, m, c, if (attempt == -1) rf else 0, if (onRouter) rf else 0, wpa2); return }
                 why = when (r) { 0 -> "internal error"; 1 -> "Wi-Fi Direct not supported"; 2 -> "Wi-Fi is busy"; 99 -> "no answer from Android"; else -> "code $r" }
                 Dbg.log("p2p", "createGroup attempt $attempt failed: $why")
@@ -247,7 +291,7 @@ object Routes {
                 if (Build.VERSION.SDK_INT >= 36) Dbg.log("p2p", "group security: ${if (wpa2) "WPA2 only asked for" else "Android's choice"} · Android says ${try { g.securityType } catch (_: Throwable) { "?" }}")
                 SpeedState.line("Group ${g.networkName} ready${if (freq > 0) " on ${freq} MHz" else ""} at $ip")
                 nets[g.networkName] = g.passphrase ?: ""
-                val j = Proto.obj("t" to "p2p_ready", "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked, "sec" to if (canChooseSecurity() && !wpa2) "mix" else "wpa2")
+                val j = Proto.obj("t" to "p2p_ready", "no" to now(), "ssid" to g.networkName, "pass" to g.passphrase, "ip" to ip, "freq" to freq, "asked" to asked, "sec" to if (canChooseSecurity() && !wpa2) "mix" else "wpa2")
                 mine = j
                 // Does this phone keep its router while it hosts? Asked of Android's own state, not of the hotspot check.
                 if (Home.onRouter()) kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(3000); if (hosting) Core.ctx.prefs().edit().putInt("p2p_keeps", if (Home.onRouter()) 1 else 0).apply() }
@@ -325,10 +369,10 @@ object Routes {
         askRemove(m, c)
         mine = null
         fun took() = SpeedState.fmt((now() - t0) / 1000.0)
-        if (waitGone(m, c, 6_000)) { if (had) { Dbg.log("p2p", "old group gone after ${took()} s"); Thread.sleep(500) }; return true }
+        if (waitGone(m, c, 6_000)) { Opened.gone("group", "joined"); if (had) { Dbg.log("p2p", "old group gone after ${took()} s · by Velox"); Thread.sleep(500) }; return true }
         Dbg.log("p2p", "old group still up after 6 s: asking Android to remove it once more")
         askRemove(m, c)
-        if (waitGone(m, c, 6_000)) { Dbg.log("p2p", "old group gone after ${took()} s (second removal)"); Thread.sleep(500); return true }
+        if (waitGone(m, c, 6_000)) { Opened.gone("group", "joined"); Dbg.log("p2p", "old group gone after ${took()} s (second removal) · by Velox"); Thread.sleep(500); return true }
         val user = Core.peers.value.firstOrNull { it.activeRoute == "direct" && (Core.activeBulk.get() > 0 || it.linkHow == "external") }
         if (user != null) { Dbg.log("p2p", "old group still up; no reset: ${user.name} is using Wi-Fi Direct with this phone"); return false }
         Dbg.log("p2p", "old group still up: resetting Velox's Wi-Fi Direct connection to Android")
@@ -338,6 +382,7 @@ object Routes {
         val (m2, c2) = ensure()
         askRemove(m2, c2)
         val ok = waitGone(m2, c2, 4_000)
+        if (ok) Opened.gone("group", "joined")
         Dbg.log("p2p", if (ok) "gone after the reset (${took()} s in all)" else "still busy after the reset (${took()} s in all): not going on")
         return ok
     }
@@ -359,10 +404,10 @@ object Routes {
     fun cleanStart() {
         if (Build.VERSION.SDK_INT < 29) return
         val (m, c) = ensure()
-        val g = groupInfo(m, c) ?: return
+        val g = groupInfo(m, c) ?: run { Opened.clear(); return }
         val name = g.networkName ?: ""
-        if (!name.startsWith("DIRECT-vx-")) return
-        Dbg.log("start", "cleaning up from last time: Wi-Fi Direct (${if (g.isGroupOwner) "hosted here" else "joined"}, $name)")
+        if (!ours(name, g.isGroupOwner)) { Dbg.log("start", "a Wi-Fi Direct link that isn't Velox's is open ($name): left alone"); return }
+        Dbg.log("start", "cleaning up from last time: Wi-Fi Direct (${if (g.isGroupOwner) "hosted here" else "joined"}, $name) · opened by Velox")
         p2pBusy = true
         try { removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() }
     }
@@ -387,6 +432,8 @@ object Routes {
     /** A Wi-Fi Direct group this phone was in (as host or client) is gone: forget routes that used it. */
     fun onP2pDown() {
         if (p2pBusy) return
+        // The word that an older group ended can come after the new one is up (v0.2.5.4; 28 Dec, 0.2 s after it): Android is asked.
+        if ((hosting || joinedP2p) && groupUp(ensure().first, ensure().second) == true) { Dbg.log("p2p", "an older group's end, reported late: ignored"); return }
         // The old group closing as the new one comes up (seen: "Wi-Fi Direct ended" 0.2 s after "Group ready").
         if (now() - p2pDoneAt < 3000 && hosting) { Dbg.log("p2p", "old group's end reported just after the new one started: ignored"); return }
         joinedP2p = false; hosting = false; mine = null
@@ -396,7 +443,7 @@ object Routes {
             p.control?.let { if (Proto.routeOf(it.remoteIp) == "direct") it.close() }
             // Picked by hand: set it up again, but at most once a minute and never in the middle of a test.
             val redo = manual && Alerts.openChat == p.id && p.plat == "android" && !SpeedState.running.value && now() - lastRedo > 60_000
-            p.add(InfoEvent(if (redo) "Wi-Fi Direct ended; setting it up again…" else "Wi-Fi Direct ended"))
+            p.add(InfoEvent(if (redo) "Wi-Fi Direct ended; setting it up again…" else "Wi-Fi Direct ended")); Dbg.log("p2p", "the group ended · by: not known")
             if (redo) { lastRedo = now(); kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(3000); PhoneSwitch.setManual(p, "direct") } }
         }
         Core.publish()
@@ -417,26 +464,26 @@ object Routes {
     private fun looksFirst() = Core.ctx.prefs().getString("p2p_look", "") == Prep.stamp().substringAfter('|') || connectBroken()
 
     /**
-     * Searches for [ssid]: two whole searches, 12 s at most (v0.2.5.3; one takes about 5 s on some phones, and 5 s was a moment too
-     * short: 27 Dec, seen 4.9 s after giving up). True: seen just now. Null: Android doesn't let Velox search.
+     * Searches for [ssid], [ms] at most, seen since [from] (v0.2.5.4: 7 s, then Android is asked anyway, and the search goes on
+     * meanwhile; three times on 28 Dec it ran the whole 12 s and the phone was in the group 0.6 s after asking). True: seen just
+     * now. False: not in the list. Null: there's no search to wait for.
      */
     @Suppress("DEPRECATION")
-    private fun seek(ssid: String): Boolean? {
+    private fun seek(ssid: String, ms: Long, from: Long): Boolean? {
         val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        fun up() = android.os.SystemClock.elapsedRealtime() * 1000
-        val t0 = now(); val up0 = up(); var from = up0; var n = 1
-        val asked = try { wm.startScan() } catch (_: Exception) { false }
-        while (now() - t0 < (if (asked) 12_000 else 4_000) && !Budget.stopped) {
-            val s = lookFor(ssid, wm)
-            if (s != null && s.timestamp >= up0 - 2_000_000) { Dbg.log("p2p", "$ssid seen after ${SpeedState.fmt((now() - t0) / 1000.0)} s: joining it now"); return true }
+        val t0 = now(); var asked = Scans.ask("$ssid (Wi-Fi Direct)"); var last = now(); var n = 1
+        fun seen() = lookFor(ssid, wm)?.let { it.timestamp >= from - 2_000_000 } == true
+        if (!asked) { if (seen()) return true; Dbg.log("p2p", "no search for $ssid right now: asking Android to join without one"); return null }
+        while (now() - t0 < ms && !Budget.stopped) {
+            if (seen()) { Dbg.log("p2p", "$ssid seen after ${SpeedState.fmt((now() - t0) / 1000.0)} s: joining it now"); return true }
             // This search is back without it: the next one at once.
-            if (asked && n < 2 && try { wm.scanResults.any { it.timestamp > from } } catch (_: Exception) { false }) { n++; from = up(); try { wm.startScan() } catch (_: Exception) {} }
+            if (n < 2 && now() - last > 5_000) { n++; last = now(); asked = Scans.ask("$ssid (Wi-Fi Direct), once more") }
             Budget.hold(); Thread.sleep(200)
         }
-        val old = lookFor(ssid, wm) != null
-        Dbg.log("p2p", "$ssid ${if (old) "is only in Android's older list" else "isn't in Android's list"} after ${(now() - t0) / 1000} s of searching${if (asked) "" else " (Android refused the search)"}")
-        return if (!asked) null else old
+        Dbg.log("p2p", "$ssid ${if (lookFor(ssid, wm) != null) "is only in Android's older list" else "isn't in Android's list"} after ${(now() - t0) / 1000} s of searching: asking Android to join all the same")
+        return false
     }
+    private fun upNow() = android.os.SystemClock.elapsedRealtime() * 1000
 
     /** [quick]: it's in the list this moment: one short try, 3 s. */
     private fun joinP2pNow(ssid: String, pass: String, freq: Int, quick: Boolean = false): String {
@@ -498,27 +545,30 @@ object Routes {
                     Dbg.log("p2p", "in the group, but no address after ${(now() - groupAt) / 1000} s")
                     throw IllegalStateException("joined the group but got no address in time")
                 }
-                // Android gets in within about 3 s or not at all (v0.2.5.3; it had 14): 5 s, then a fresh search and once more in the
-                // same try. A phone that's known to need the search does it first. Android is always asked, seen or not.
+                // Android gets in within about 3 s or not at all. A phone that's known to need a search does it first, 7 s; then Android is
+                // asked, seen or not, and Velox goes on looking. Not in after 5 s: once more as soon as it's seen, or after 12 s in all.
+                val up0 = upNow(); val t0 = now()
                 val look = !quick && looksFirst()
-                var seen: Boolean? = if (look) seek(ssid) else quick.takeIf { it }
+                var seen: Boolean? = if (look) seek(ssid, 7_000, up0) else quick.takeIf { it }
                 sawGroup = seen == true
+                Opened.add("joined", ssid)
                 askJoin()
                 var gip = waitIn(if (quick) 3_000 else 5_000)
-                if (gip == null && !quick && (!look || seen != false)) {
+                if (gip == null && !quick) {
                     try { m.cancelConnect(c, null) } catch (_: Exception) {}
                     Budget.sleep(400)
-                    if (!look) { Core.ctx.prefs().edit().putString("p2p_look", Prep.stamp().substringAfter('|')).apply(); seen = seek(ssid); sawGroup = seen == true }
+                    if (!look) Core.ctx.prefs().edit().putString("p2p_look", Prep.stamp().substringAfter('|')).apply()
+                    if (seen != true) { seen = seek(ssid, if (look) (12_000 - (now() - t0)).coerceAtLeast(1_500) else 7_000, up0); sawGroup = seen == true }
                     askJoin(); gip = waitIn(6_000)
                 }
                 if (gip == null) {
                     if (seen == true) noteConnectError()        // it was there, and this phone didn't get in
-                    throw IllegalStateException(if (seen == false) "Android doesn't see the group" else "Android never joined the group")
+                    throw IllegalStateException(if (seen != true) "Android doesn't see the group" else "Android never joined the group")
                 }
                 return gip
             } catch (e: Exception) {
                 Dbg.log("p2p", "join $ssid failed: ${e.message}")
-                joinedP2p = false
+                joinedP2p = false; Opened.gone("joined")
                 try { m.cancelConnect(c, null) } catch (_: Exception) {}
                 removeGroupAndWait(m, c)
                 throw e
@@ -758,7 +808,7 @@ object Routes {
      * (Android's small Wi-Fi panel ended up on "a generic settings page" on some phones.)
      */
     fun wifiPanelIntent(): android.content.Intent =
-        android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).fresh()
 
     /** Opens the Wi-Fi settings; the small panel only if that page can't be opened. Logs which page answered. */
     fun openWifi(c: Context = Core.ctx) {
@@ -766,7 +816,7 @@ object Routes {
             val i = wifiPanelIntent()
             val who = try { i.resolveActivity(c.packageManager)?.flattenToShortString() } catch (_: Exception) { null }
             c.startActivity(i)
-            Dbg.log("join", "opened the phone's Wi-Fi settings (${who ?: "page name hidden by Android"})")
+            Dbg.log("join", "opened the phone's Wi-Fi settings (${who ?: "page name hidden by Android"}) · by Velox")
         } catch (e: Exception) {
             Dbg.log("join", "Wi-Fi settings: ${e.message}")
             if (Build.VERSION.SDK_INT >= 29) try { c.startActivity(android.content.Intent(android.provider.Settings.Panel.ACTION_WIFI).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
@@ -780,6 +830,9 @@ object Routes {
         try { Core.ctx.startActivity(i); Dbg.log("home", "opened Android's small Wi-Fi window: one tap on ${name.ifEmpty { "the router" }} brings this phone back") }
         catch (e: Exception) { Dbg.log("home", "this phone has no small Wi-Fi window (${e.javaClass.simpleName})") }
     }
+
+    /** A short word over whatever is on screen. */
+    fun say(t: String) { android.os.Handler(Looper.getMainLooper()).post { try { android.widget.Toast.makeText(Core.ctx, t, android.widget.Toast.LENGTH_LONG).show() } catch (_: Exception) {} } }
 
     /** Back in Velox while the join message waits: only then does it show its one line of help. */
     fun onAppResumed() { if (manualJoin.value != null) cameBack = true }
@@ -883,10 +936,11 @@ object Routes {
         }
         /** Lets go of the network. Android keeps looking for it as long as Velox asks for it, and never goes home (v0.2.4). */
         fun leave() {
+            asks -= this
             val c = cb; cb = null
             if (c != null) {
                 try { (Core.ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(c) } catch (_: Exception) {}
-                if (joined != null) { Dbg.log("home", "let go of $ssid"); Home.comeBack() }
+                if (joined != null) { Dbg.log("home", "let go of $ssid · by Velox"); Home.comeBack() }
             }
         }
     }
@@ -912,7 +966,7 @@ object Routes {
                 if (old != null && old != network) Dbg.log("join", "Android swapped the network behind $ssid ($old → $network): going on with the new one")
                 a.got.complete(network)
             }
-            override fun onUnavailable() { a.refused = true }
+            override fun onUnavailable() { a.refused = true; Dbg.log("join", "$ssid: not joined · by Android") }
             // Gone: a new one often follows within a second. Not after 3 s: the link is over, and Velox lets go of it.
             override fun onLost(network: Network) {
                 if (a.net != network) return
@@ -920,13 +974,13 @@ object Routes {
                 kotlin.concurrent.thread(isDaemon = true, name = "velox-lost-net") {
                     Thread.sleep(3000)
                     if (a.lostAt != at || a.cb == null) return@thread
-                    Dbg.log("join", "$ssid is gone")
+                    Dbg.log("join", "$ssid is gone · by: not known")
                     RouteSwitch.lost(); PhoneHotspot.lost(); PhoneSwitch.groupLost(network)
                     a.leave()
                 }
             }
         }
-        a.cb = cb
+        a.cb = cb; asks += a
         cm().requestNetwork(req, cb)
         SpeedState.line("Joining $ssid… (tap Connect if Android asks)")
         watchFailures()
@@ -990,6 +1044,8 @@ object Routes {
     private fun joinPatiently(ssid: String, pass: String, pc: Boolean, before: Set<String>, auto: Boolean = true): Joined =
         WifiLocks.letGo("joining $ssid") { joinNow(ssid, pass, pc, before, auto) }
 
+    /** The second search is back by then (it starts at 5.5 s and takes about 5 s). */
+    private const val SECOND_SEARCH = 11_000L
     /** The group's channel, when what's joined as ordinary Wi-Fi is a Wi-Fi Direct group that wasn't seen yet: once it is, Wi-Fi Direct gets a last quiet try, before anybody is asked to tap (v0.2.5.3). */
     val lastTry = object : ThreadLocal<Int?>() { override fun initialValue(): Int? = null }
     /** In the group with Wi-Fi Direct after all; [gip] is its owner. */
@@ -1012,18 +1068,21 @@ object Routes {
         var leftAt = 0L         // the phone has left its network: Android is on its way in, and isn't disturbed for 12 s (v0.2.5)
         var last = now(); var popup = false; var lastNote = ""
         var seen: android.net.wifi.ScanResult? = null; var seenSaid = false
-        val scans = ArrayDeque(listOf(0L, 5_000L, 15_000L, 30_000L)); var age0 = listAge(wm)
+        // Nobody is asked before the second search is back (v0.2.5.4): twice the first one missed a network that was just opened.
+        val scans = ArrayDeque(listOf(0L, 5_500L, 15_000L, 30_000L)); var searched = 0; var awayAt = 0L; var age0 = listAge(wm)
         Dbg.log("join", "$ssid: Velox ${if (Alerts.foreground) "is" else "isn't"} on screen, Wi-Fi lock off, Android's list is ${if (age0 < 0) "empty" else "$age0 s old"}")
         val quiet = quietJoin.get() == true
         var direct = lastTry.get().takeIf { !pc && Build.VERSION.SDK_INT >= 29 }
         // Moving by itself never asks anyone anything: not approved yet, or not found by itself, means "not now".
         if (quiet && (!approved(ssid) || !canAsk || !Alerts.foreground)) throw IllegalStateException("it needs your tap to join $ssid")
+        var askedAt = 0L
         fun showPopup(why: String) {
             if (quiet) throw IllegalStateException("$ssid wasn't found by itself")
             popup = true
             other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", false).apply() }
             manualJoin.value = ssid to pass; askedByHand += ssid
-            Dbg.log("join", "asking you to join $ssid after ${secs()} s ($why); it stays until you're on it, or Cancel")
+            askedAt = now()
+            Dbg.log("join", "question on this phone after ${secs()} s: join $ssid ($why) · by Velox; it stays until you're on it, or Cancel")
             if (SpeedState.running.value) SpeedState.line("Join $ssid to test this route (waiting for you)")
             // Over another app: the Wi-Fi settings, if Velox may show them there. In Velox, the message has its button.
             if (!Alerts.visible && canOverlay() && screenOn()) openWifi()
@@ -1035,10 +1094,10 @@ object Routes {
                 // On it already: by Android's join, by the user's own tap in Wi-Fi settings, or by itself.
                 ask?.let { a -> if (a.got.isDone) { val j = landed(a, a.got.get()); ask = null; Budget.onStop { a.leave() }
                     if (!popup) other?.let { Core.ctx.prefs().edit().putBoolean("hs_quiet_$it", true).apply() }
-                    Dbg.log("join", "$ssid joined after ${secs()} s by Velox's own request${if (popup) " (behind the message)" else ""}"); return j } }
+                    Dbg.log("join", "$ssid joined after ${secs()} s${if (popup) ", behind the message" else ""} · by Velox"); return j } }
                 // (After the short pause, Android's own answer wins: closing that request would drop the link it made.)
                 val byHand = alreadyOn(ssid, pc) ?: if (popup) wifiNets().firstOrNull { Proto.net(it.ip) !in before && (!pc || it.ip.startsWith("192.168.137.")) }?.let { bound(it, "joined by hand") } else null
-                if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s by the phone's Wi-Fi settings"); backToVelox(); return byHand }; continue }
+                if (byHand != null) { Thread.sleep(900); if (ask?.got?.isDone != true) { Dbg.log("join", "$ssid joined after ${secs()} s, not by Velox's request · by: not known${if (popup) " (the question had been there for ${(now() - askedAt) / 1000} s)" else ""}"); backToVelox(); return byHand }; continue }
                 // The button to Wi-Fi settings was pressed: Velox's own request doesn't knock at the same moment as the user's tap.
                 if (handsOn) { handsOn = false; ask?.leave(); ask = null; refusedAt = t0.coerceAtLeast(now()); }
                 if (joinStopped || (popup && manualJoin.value == null)) throw UserSkipped(if (skippedThere.isNotEmpty()) "skipped by $skippedThere" else if (SpeedState.running.value || SpeedState.helping != null) "skipped by you" else "cancelled by you")
@@ -1053,7 +1112,7 @@ object Routes {
                 // Our own scans: at once, then at 5, 15 and 30 s (Android allows four in two minutes).
                 if (scans.isNotEmpty() && t - t0 >= scans.first()) {
                     scans.removeFirst()
-                    if (try { !wm.startScan() } catch (_: Exception) { true }) Dbg.log("join", "Android refused a scan at ${secs()} s")
+                    searched++; Scans.ask("$ssid (search $searched)")
                 }
                 if (seen == null) seen = lookFor(ssid, wm)
                 if (seen != null && !seenSaid) { seenSaid = true; Dbg.log("join", "$ssid seen after ${secs()} s (list now ${listAge(wm)} s old)") }
@@ -1079,10 +1138,13 @@ object Routes {
                     try { ask = startAsk(ssid, pass, seen); asks++; refusedAt = 0L } catch (e: Exception) { Dbg.log("join", "Android can't be asked: ${e.message}"); asks = 99; quietLeft = 0 }
                     last = now()
                 }
+                if (Alerts.visible) awayAt = 0L
                 if (!popup && !arriving) when {
-                    !Alerts.visible -> showPopup(if (asks == 0) "Velox isn't on screen" else "you left Velox")
+                    // Away for 3 s, and not while Android's own answer is still on its way (v0.2.5.4; 28 Dec, twice on the A15: asked, and the
+                    // Wi-Fi settings opened, 0.1 s after Android's question lay over Velox; it got in by itself both times).
+                    !Alerts.visible -> { if (awayAt == 0L) awayAt = t; if (t - awayAt >= (if (asks == 0) 1_500L else if (ask?.refused == false) 15_000L else 3_000L)) showPopup(if (asks == 0) "Velox isn't on screen" else "Velox has been off the screen for ${(t - awayAt) / 1000} s") }
                     dialogMs >= (if (seen != null) 15_000 else 10_000) -> { ask?.leave(); ask = null; asks = maxOf(asks, 1); refusedAt = t; showPopup("Android's question found nothing in ${dialogMs / 1000} s") }
-                    quietLeft <= 0 && !dialogUp -> showPopup(if (canAsk) "it didn't work by itself" else "Android can't be asked here")
+                    quietLeft <= 0 && !dialogUp && (t - t0 >= SECOND_SEARCH || !canAsk || ask?.refused != false && searched >= 2) -> showPopup(if (canAsk) "it didn't work by itself" else "Android can't be asked here")
                 }
                 if (popup) {
                     // One line of help, only once the user is back in Velox without being on it (or Wi-Fi is off).
@@ -1105,7 +1167,7 @@ object Routes {
         } finally {
             ask?.leave()
             dialogUp = false
-            if (popup) { manualJoin.value = null; joinNote.value = ""; Alerts.doneJoining() }
+            if (popup) { manualJoin.value = null; joinNote.value = ""; Alerts.doneJoining(); Dbg.log("join", "question gone after ${(now() - askedAt) / 1000} s: ${if (joinStopped) "Skip or Cancel" + if (skippedThere.isNotEmpty()) " · by $skippedThere" else " · by you" else "it's joined, or over · by itself"}"); SpeedState.waitedForTap(now() - askedAt) }
             wait.end()
         }
     }
@@ -1148,7 +1210,7 @@ object Routes {
     /** The other device is waiting for its user to join this device's network: (peer id, network). */
     val remoteJoin = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String>?>(null)
 
-    @Volatile private var rjAt = 0L; @Volatile private var rjHb = false; @Volatile private var rjWid = ""
+    @Volatile private var rjFrom = 0L; @Volatile private var rjAt = 0L; @Volatile private var rjHb = false; @Volatile private var rjWid = ""
     private val rjEnded = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** [wid]: which wait this is, so a late "it's over" (or a late sign of life) can't touch another one. */
@@ -1157,13 +1219,14 @@ object Routes {
         if (wid.isNotEmpty() && wid in rjEnded) return
         rjAt = now(); rjHb = hb; rjWid = wid
         if (remoteJoin.value == p.id to ssid) return
-        remoteJoin.value = p.id to ssid
+        remoteJoin.value = p.id to ssid; rjFrom = now()
         SpeedState.line("Waiting for ${p.name} to join $ssid…")
         // Our side of the test waits too: its clock is held while the other device's message is open. Without a sign of
         // life the line goes by itself: 10 s while connected, 45 s while the phone is between networks (v0.2.3).
         kotlin.concurrent.thread(isDaemon = true) {
             while (remoteJoin.value?.first == p.id) {
                 Budget.hold(); Thread.sleep(700)
+                SpeedState.tapThere = p.name
                 val quiet = now() - rjAt
                 if (rjHb && quiet > (if (p.control != null) 10_000 else 45_000)) remoteDone(p, "no sign of life for ${quiet / 1000} s")
             }
@@ -1173,7 +1236,7 @@ object Routes {
     /** The wait for [p] is over, whatever told us so: the link is up, a result came, or a new test or transfer starts. */
     fun remoteDone(p: Peer, why: String) {
         if (remoteJoin.value?.first != p.id) return
-        remoteJoin.value = null
+        remoteJoin.value = null; SpeedState.waitedForTap(now() - rjFrom)
         Dbg.log("join", "no longer waiting for ${p.name} to join ($why)")
     }
 
@@ -1472,6 +1535,8 @@ object RouteSwitch {
 
     /** Leftovers from the race or an earlier switch, before a new hotspot test. */
     fun hasLeftover() = joined != null
+    /** A file runs over it. */
+    fun inUse() = peer?.let { Clean.running(it) } == true
     fun leaveLeftovers() { joined?.leave(); joined = null; peer?.let { if (it.activeRoute == "hotspot") clear(it) } }
 
     /** Called when a transfer ends. The PC decides when to go back; nothing to do here yet. */

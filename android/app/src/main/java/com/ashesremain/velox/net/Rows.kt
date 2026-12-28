@@ -13,20 +13,19 @@ class Row(val route: String, val host: String, val ok: Boolean, val out: Double,
     val name get() = Proto.routeLabel(route) + if (host.isEmpty()) "" else " · $host hosts"
     /** The same in a sentence. */
     val said get() = Proto.routeLabel(route) + if (host.isEmpty()) "" else ", $host hosts"
-    val free get() = cost.isEmpty() || cost == Rows.NO_TAP
+    val free get() = cost.isEmpty()
 }
 
 object Rows {
-    const val NO_TAP = "no tap"
     const val ONLY_TAP = "couldn't join without a tap"
     /** Router, Wi-Fi Direct, Hotspot: everywhere in this order (v0.2.5.3). */
     val ORDER = listOf("router", "direct", "hotspot")
 
     private fun cost(p: Peer, r: String, host: String, tap: Boolean): String = when {
         r == "router" -> ""
-        p.plat == "windows" && r == "direct" -> if (p.cable) NO_TAP else "${p.name} is offline on it"
-        p.plat == "windows" -> if (Core.ready && Mover.quietHotspot(p)) NO_TAP else "needs a tap"
-        r == "direct" -> if (tap) "needs a tap" else NO_TAP
+        p.plat == "windows" && r == "direct" -> if (p.cable) "" else "${p.name} is offline on it"
+        p.plat == "windows" -> if (Core.ready && Mover.quietHotspot(p)) "" else "needs a tap"
+        r == "direct" -> if (tap) "needs a tap" else ""
         else -> "needs a tap · ${if (host == Core.myName) p.name else Core.myName} leaves the router"
     }
 
@@ -54,6 +53,13 @@ object Rows {
     }
 
     fun fastest(rows: List<Row>): Row? = rows.filter { it.ok && it.score > 0 }.takeIf { it.size > 1 }?.maxByOrNull { it.score }
+    /** When a file one way gets another host than the marked one: said in words (v0.2.5.4), "" when both ways are the same. */
+    fun other(p: Peer, rows: List<Row>, take: Row?): String {
+        if (take == null || take.host.isEmpty()) return ""
+        val o = rows.firstOrNull { it.ok && it.free && it.route == take.route && it.host != take.host } ?: return ""
+        val out = o.out > take.out * Auto.EQUAL; val back = o.back > take.back * Auto.EQUAL
+        return if (out == back) "" else "Files from ${if (out) Core.myName else p.name}: ${o.host} hosts."
+    }
     /** The row Auto takes: [route] with [host] hosting. */
     fun pick(rows: List<Row>, route: String, host: String): Row? = rows.filter { it.ok && it.route == route }.let { l -> l.firstOrNull { it.host == host } ?: l.firstOrNull() }
 
@@ -63,12 +69,13 @@ object Rows {
         val to = if (f.out >= f.back) p.name else Core.myName
         val a = "Fastest: ${f.said}, ${SpeedState.mb(maxOf(f.out, f.back))} to $to."
         if (take == null) return a
-        if (take.key == f.key) return "$a Auto takes it."
+        val o = other(p, rows, take).let { if (it.isEmpty()) "" else " $it" }
+        if (take.key == f.key) return "$a Auto takes it.$o"
         val why = when {
             !f.free && take.route == "router" -> "nobody has to tap or leave it"
             !f.free -> if (p.plat == "windows") "nobody is offline on it" else "nobody has to tap"
             else -> "it does about the same"
         }
-        return "$a Auto takes ${if (take.route == "router") "the router" else take.said}: $why."
+        return "$a Auto takes ${if (take.route == "router") "the router" else take.said}: $why.$o"
     }
 }

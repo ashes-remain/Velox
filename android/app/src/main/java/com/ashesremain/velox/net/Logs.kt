@@ -57,13 +57,14 @@ object Logs {
         if (kind == "half") out.append(Battery.table(l.map { it.text }))
         out.append("\n")
         val i = l.indexOfLast { it.text.contains("$DIVIDER Test ") }
-        for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text))).append(if (n == i) " (newest)\n" else "\n")
+        val rs = LiveTest.routesOf(l.map { it.text })
+        for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text), rs[n])).append(if (n == i) " (newest)\n" else "\n")
         if (l.isEmpty()) out.append("(nothing in that time)\n")
         return out.toString()
     }
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
-    private fun tag(l: String): String {
-        val t = when (LiveTest.routeOf(l)) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
+    private fun tag(l: String, r: String): String {
+        val t = when (r) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
         if (t.isEmpty() || l.contains(DIVIDER)) return l
         // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
         val m = stampRe.find(l) ?: return l
@@ -86,7 +87,7 @@ object Logs {
         }
         if (best < 0) return ""
         val end = (best + 1 until lines.size).firstOrNull { lines[it].contains("$DIVIDER Test ") } ?: minOf(lines.size, best + 400)
-        return lines.subList(best, end).joinToString("\n") { tag(it) }
+        return lines.subList(best, end).let { a -> val rs = LiveTest.routesOf(a); a.mapIndexed { n, x -> tag(x, rs[n]) }.joinToString("\n") }
     }
 
     /** The test on one card, from both devices' logs; the log saved with the card when it's gone there. */
@@ -297,7 +298,7 @@ object Logs {
     private fun allowed(ctx: Context) = android.os.Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
     fun askInstallPermission(ctx: Context) {
         blocked.value = true
-        try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        try { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + ctx.packageName)).fresh()) } catch (_: Exception) {}
     }
 
     /** An .apk opened from a chat. Null: Android's installer is on its way. */

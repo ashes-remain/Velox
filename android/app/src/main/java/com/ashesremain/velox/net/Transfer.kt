@@ -36,6 +36,15 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     /** All of them, never counted back. */
     @Volatile var cuts = 0
     var breakAt = 0L
+    /** When it was sent off: who came first goes first, on both devices (v0.2.5.4). */
+    val at = now()
+    /** A fresh test says the router and Wi-Fi Direct are about the same: one slow look isn't enough to move. */
+    @Volatile var same = false
+    /** Velox (or a rule) took it back to the router: that's no lost link. [again]: how often Auto has looked again. */
+    @Volatile var home = false
+    @Volatile var again = 0
+    @Volatile var watched = false
+    @Volatile var cutsSeen = 0
     /** Offers accepted so far: from the second on, "it's all there" means delivered. */
     var tries = 0
 }
@@ -54,7 +63,7 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
     (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
 
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
-internal fun howText(p: Peer, route: String) = if (!p.linkHow.endsWith("_group")) "" else if (route == "hotspot") "Wi-Fi Direct · joined as Wi-Fi" else if (route == "direct") "joined as Wi-Fi" else ""
+internal fun howText(p: Peer, route: String) = if (p.linkHow.endsWith("_group") && route == "direct") "joined as Wi-Fi" else ""       // a hotspot is called Hotspot, however it's made (v0.2.5.4)
 
 /** Whose storage held a big file back, in words, or null (v0.2.4). */
 fun slowStorage(p: Peer, ev: TransferEvent): String? = if (ev.total < (200L shl 20) || !ev.diskSlow()) null
@@ -167,7 +176,8 @@ object Sender {
     /** Who pressed Pause or Resume, and where, stands in the log (v0.2.5.2): without it a pause looked like a fault. */
     fun said(ev: TransferEvent, on: Boolean, where: String) {
         if (!on) ev.resumedAt = now()
-        Dbg.log("xfer", "${if (on) "paused" else "resumed"} by hand $where: ${ev.title} at ${Platform.size(ev.shown())}")
+        val who = Core.peers.value.firstOrNull { q -> q.events.value.any { it === ev } }?.name
+        Dbg.log("xfer", "${if (on) "paused" else "resumed"} by hand $where: ${ev.title}${if (who == null) "" else if (ev.mine) " to $who" else " from $who"} at ${Platform.size(ev.shown())}")
     }
 
     /** A resume for a job that is still here (parked or running): use it instead of starting a second one. */
@@ -289,26 +299,21 @@ object Sender {
                     Dbg.with(p)
                     while (true) {
                         val job = p.queue.poll(60, TimeUnit.SECONDS) ?: break
-                        try { if (!job.ev.finished) { afterTest(p, job.ev); Visit.only(p); run(p, job) } } catch (e: Throwable) {
+                        try { if (!job.ev.finished) run(p, job) } catch (e: Throwable) {
                             // Logged with the exact line (so "Collect both logs" shows it); the card says what happened.
                             Dbg.log("send", android.util.Log.getStackTraceString(e).take(3000))
                             if (!job.ev.cancelled) fail(job.ev, e.message ?: e.toString())
                         }
-                        finally { jobs.remove(job.ev.xfer); History.touch() }
+                        finally {
+                            // Broken off, or between two links: its place is kept for a moment. Paused by hand, or over: the next one's turn.
+                            val goesOn = !job.ev.finished && !job.ev.cancelled && !job.ev.byHand
+                            Turn.done(p, job.ev.xfer, if (goesOn) Desk.GRACE else 0L)
+                            jobs.remove(job.ev.xfer); History.touch()
+                        }
                     }
                 }
             }
         }
-    }
-
-    /** A speed test with another device has the radio, and changes the routes: a file for [p] waits until it's over (v0.2.5). */
-    private fun afterTest(p: Peer, ev: TransferEvent) {
-        val q = SpeedState.testingWith()?.takeIf { it != p.id } ?: return
-        val n = Core.peers.value.firstOrNull { it.id == q }?.name ?: "another device"
-        Dbg.log("xfer", "a speed test with $n is running: ${ev.title} waits for its end")
-        ev.status = "Waiting for the speed test with $n to end…"
-        while (SpeedState.testingWith() == q && !ev.finished && !ev.cancelled) Thread.sleep(300)
-        if (!ev.finished) ev.status = "Queued"
     }
 
     private fun fail(ev: TransferEvent, msg: String) {
@@ -338,7 +343,7 @@ object Sender {
         // Offer / wait loop
         var reply: JSONObject
         var byBt = false
-        var silent = 0
+        var silent = 0; var waits = 0
         while (true) {
             // Not connected: never just waiting (v0.2.5). Every way is tried again and again until one stands.
             if (!Core.awaitControl(p, 1_500)) { if (!reachIt(p, ev) { byBt = true }) return }
@@ -348,7 +353,17 @@ object Sender {
                 fail(ev, "${p.name} said not now"); return
             }
             if (p.control == null) continue
-            if (ev.status.startsWith("Waiting for") || ev.status.startsWith("Connecting")) ev.status = "Queued"
+            // One thing at a time (v0.2.5.4): both devices, or it queues, and the card says for what.
+            when (Turn.take(p, "file", xfer, job.at, ev.title, { !ev.finished && !ev.cancelled && !ev.paused }) { w -> ev.status = w.ifEmpty { "Queued" }; Core.tick.value = now() }) {
+                "gone" -> continue
+                "no" -> {
+                    if (ev.finished || ev.cancelled) return
+                    // Paused while it waited: it's parked like any other, and queues again after Resume.
+                    job.resumeChunk = chunk; parked[xfer] = p to job; ev.status = "Paused"; return
+                }
+            }
+            Visit.only(p)
+            if (ev.status.startsWith("Waiting") || ev.status.startsWith("Connecting")) ev.status = "Queued"
             val f = CompletableFuture<JSONObject>()
             Core.pending[xfer] = f
             p.offerOutstanding = true
@@ -384,7 +399,13 @@ object Sender {
                     History.touch(); return
                 }
                 // The sender's card says why it's waiting.
-                "wait" -> { ev.status = "Waiting: ${reply.optString("why").ifEmpty { "${p.name} is busy with another transfer" }}"; Thread.sleep(2000) }
+                "wait" -> {
+                    // Nobody keeps this phone while the other one is busy. An older Velox has no queue: asked again after 5, 10, 20, then every 30 s.
+                    Turn.done(p, xfer); val old = !Turn.knows(p)
+                    ev.status = "Waiting: ${reply.optString("why").ifEmpty { "${p.name} is busy with another transfer" }}${if (old) " (older Velox there)" else ""}"
+                    val gap = if (old) listOf(5, 10, 20, 30).getOrElse(waits) { 30 } * 1000L else 1_500L; waits++
+                    val until1 = now() + gap; while (now() < until1 && !ev.finished && !ev.wantRetry) Thread.sleep(200); ev.wantRetry = false
+                }
                 "timeout" -> {
                     ev.status = "Waiting for the link…"; Thread.sleep(2000)
                     // Offered twice into silence although the link stands (v0.2.4): the link is made new, once.
@@ -725,6 +746,7 @@ object Receiver {
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
+        if (!Turn.knows(inc.peer)) Turn.gone(inc.xfer)
         if (!ev.paused) ev.applyPause(true)
         parked[inc.xfer] = ev
         ev.status = "Paused"
@@ -740,7 +762,8 @@ object Receiver {
         // Swiped away while something ran: it finishes that and quits; nothing new comes in (v0.2.2).
         if (Core.closing) { cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Velox on ${Core.myName} is closing")); return }
         Quiet.touch()
-        if (Core.activeBulk.get() > 0 || (p.offerOutstanding && Core.myId < p.id)) {
+        Turn.offered(p, xfer, j.optString("title").ifEmpty { "a file" })?.let { cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to it)); return }
+        if (Core.activeBulk.get() > 0 || (!Turn.knows(p) && p.offerOutstanding && Core.myId < p.id)) {
             val why = if (incoming.isNotEmpty()) "${Core.myName} is receiving another transfer" else if (Core.activeBulk.get() > 0) "${Core.myName} is busy with another transfer" else "both sent at once; this one goes next"
             cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to why)); return
         }
@@ -1039,6 +1062,7 @@ object Receiver {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
+        if (!Turn.knows(inc.peer)) Turn.gone(inc.xfer)
         val ok = inc.pendingFiles.get() == 0
         Resume.deleteIn(inc.xfer, parts = false)
         // Empty folders and folder dates, deepest first (best effort)
@@ -1075,6 +1099,7 @@ object Receiver {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
+        if (!Turn.knows(inc.peer)) Turn.gone(inc.xfer)
         val cancelled = msg.startsWith("Cancelled")
         if (cancelled) { cleanup(inc); Resume.deleteIn(inc.xfer, parts = true) }
         else {

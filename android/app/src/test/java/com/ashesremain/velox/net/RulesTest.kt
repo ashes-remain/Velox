@@ -52,10 +52,7 @@ class RulesTest {
         assertEquals(60.0, Pace.steadyOf(a).mbps / 8, 0.5); assertTrue(Pace.steadyOf(a).secs in 13.0..16.0)
         assertEquals(0.0, Pace.steadyOf(way(*(secs(9, 14.0, 0) + secs(4, 60.0, 1)).toTypedArray())).mbps, 0.0)
     }
-    /** 27 Dec 06:20: 63.9, then 18.2; the file did 44.7. And 07:36: 15.5, then 32.7 and rising. */
-    @Test fun theTwoClosestRoundsCount() {
-        assertEquals(60.0 to 63.9, Speed.closest(listOf(63.9 to 63.9, 18.2 to 18.2, 44.0 to 44.0, 60.0 to 60.0)).let { minOf(it.first.first, it.second.first) to maxOf(it.first.first, it.second.first) })
-        assertEquals(41.0 to 42.0, Speed.closest(listOf(15.5 to 25.0, 32.7 to 30.0, 41.0 to 31.0, 42.0 to 31.0)).let { it.first.first to it.second.first })
+    @Test fun roundsFarApart() {
         assertTrue(Speed.apart(20.0 to 20.0, 21.0 to 30.0) > 1.4); assertTrue(Speed.apart(10.0 to 0.0, 10.0 to 5.0) > 50)
     }
     /** The test of 27 Dec 10:04: the S9's group was measured once and stood under two routes, and nobody could see whose was fastest. */
@@ -66,7 +63,7 @@ class RulesTest {
         val a = JSONArray(listOf(route("router", listOf(way("", 79.5, 81.0))), route("direct", listOf(way(me, 66.3, 70.0), way("S9", 95.0, 90.0, true))), route("hotspot", listOf(way("S9", 95.0, 90.0), way(me, 60.0, 58.0)))))
         val rows = Rows.of(s9, a)
         assertEquals(listOf("router|", "direct|$me", "direct|S9", "hotspot|S9", "hotspot|$me"), rows.map { it.key })
-        assertEquals(Rows.ONLY_TAP, rows[2].why); assertEquals("needs a tap · $me leaves the router", rows[3].cost); assertEquals(Rows.NO_TAP, rows[1].cost)
+        assertEquals(Rows.ONLY_TAP, rows[2].why); assertEquals("needs a tap · $me leaves the router", rows[3].cost); assertEquals("", rows[1].cost)
         val v = Auto.verdict(s9, a); assertEquals("router", v.winner); assertEquals("hotspot|S9", Rows.fastest(rows)!!.key)
         assertEquals("Fastest: Hotspot, S9 hosts, 95.0 MB/s to S9. Auto takes the router: nobody has to tap or leave it.", Rows.line(s9, rows, Rows.pick(rows, v.winner, "")))
     }
@@ -106,6 +103,74 @@ class RulesTest {
     }
     @Test fun whoseColour() {
         assertEquals("hotspot", LiveTest.routeOf("Opening a Wi-Fi Direct group as a hotspot on this phone…")); assertEquals("hotspot", LiveTest.routeOf("Route: Hotspot (chosen)"))
+        assertEquals(listOf("", "hotspot", "hotspot", "", "direct", ""), LiveTest.routesOf(listOf("━━━━━━ Test 11 · 00:29 · All routes ━━━━━━", "Route 3/3: Hotspot", "Creating Wi-Fi Direct group…", "Group ready", "Route 2/3: Wi-Fi Direct", "[race] Done in 3:20, 0:40 of it waiting for a tap")))
         assertEquals("direct", LiveTest.routeOf("Route: Wi-Fi Direct (chosen)")); assertEquals("router", LiveTest.routeOf("Route: Router (chosen)")); assertEquals("", LiveTest.routeOf("Route: Auto"))
+    }
+
+    // ---------------- 0.2.5.4: one thing at a time ----------------
+    private class Clk(var t: Long = 1_000_000L)
+    @Test fun firstComeRunsToItsEnd() {
+        val c = Clk(); val d = Desk { c.t }
+        assertNull(d.ask("a", "p1", "test", true, 1, false, "a"))
+        assertTrue(d.ask("b", "p2", "file", true, 2, false, "b") is Desk.Hold); assertTrue(d.ask("c", "p3", "file", false, 3, false, "c") is Desk.Hold)
+        d.done("a")
+        // c asks first after the end, but b came first.
+        assertEquals("b", (d.ask("c", "p3", "file", false, 3, false, "c") as Desk.Wait).id)
+        assertNull(d.ask("b", "p2", "file", true, 2, false, "b"))
+        d.done("b"); assertNull(d.ask("c", "p3", "file", false, 3, false, "c"))
+    }
+    @Test fun whoWaitsForItsOtherDeviceLetsOthersPassForTwoMinutes() {
+        val c = Clk(); val d = Desk { c.t }
+        assertNull(d.ask("a", "p1", "file", true, 1, false, "a")); d.giveBack("a", "p1", "file", 1)
+        assertNull(d.ask("b", "p2", "file", false, 2, false, "b")); d.done("b")
+        for (i in 0..24) { c.t += 5_000; d.ask("a", "p1", "file", true, 1, true, "a").let { d.giveBack("a", "p1", "file", 1) } }
+        assertTrue(d.ask("b2", "p2", "file", false, 9, false, "b2") is Desk.Wait)
+    }
+    @Test fun aPlaceIsFreeWithoutASignOfLife() {
+        val c = Clk(); val d = Desk { c.t }; var lapsed = 0; d.lapsed = { lapsed++ }
+        assertNull(d.ask("a", "p1", "file", false, 1, false, "a")); c.t += 29_000; assertNotNull(d.live()); assertNull(d.ask("a", "p1", "file", false, 1, false, "a"))
+        c.t += 31_000; assertNull(d.live()); assertEquals(1, lapsed)
+        // What runs here needs no sign, and a test that waits for a tap is alive.
+        assertNull(d.ask("m", "p1", "test", true, 1, false, "m")); c.t += 900_000; assertNotNull(d.live()); d.done("m")
+        d.alive = { true }; assertNull(d.ask("t", "p1", "test", false, 1, false, "t")); c.t += 900_000; assertNotNull(d.live())
+    }
+    @Test fun aBrokenFileKeepsItsPlaceForAWhile() {
+        val c = Clk(); val d = Desk { c.t }
+        assertNull(d.ask("a", "p1", "file", true, 1, false, "a")); d.done("a", Desk.GRACE); c.t += 20_000
+        assertTrue(d.ask("b", "p2", "file", true, 2, false, "b") is Desk.Hold); assertNull(d.ask("a", "p1", "file", true, 1, false, "a")); c.t += 60_000; assertEquals("a", d.live()!!.id)
+        d.done("a", Desk.GRACE); c.t += 31_000; assertNull(d.live())
+    }
+    /** Three devices, each pair wants something at the same moment: never two at once on one device, and all of them get through. */
+    @Test fun threeDevicesNeverStandStill() {
+        val r = java.util.Random(7)
+        repeat(300) {
+            val c = Clk(); val ds = List(3) { Desk { c.t } }
+            class Job(val id: String, val a: Int, val b: Int, val since: Long) { var next = 0L; var until = 0L; var state = 0; var else_ = false }
+            val jobs = listOf(Job("x", 0, 1, c.t), Job("y", 1, 2, c.t), Job("z", 2, 0, c.t), Job("w", 1, 0, c.t + r.nextInt(3)), Job("v", 0, 2, c.t + 5))
+            var steps = 0
+            while (jobs.any { it.state != 2 }) {
+                assertTrue("stuck: ${jobs.map { it.state }}", steps++ < 40_000); c.t += 50
+                for (j in jobs) when {
+                    j.state == 0 && c.t >= j.next -> {
+                        j.next = c.t + 600 + r.nextInt(500)
+                        if (ds[j.a].ask(j.id, "d${j.b}", "file", true, j.since, j.else_, j.id) == null) {
+                            if (ds[j.b].ask(j.id, "d${j.a}", "file", false, j.since, false, j.id) == null) { j.state = 1; j.until = c.t + 3_000
+                                assertTrue(jobs.none { o -> o !== j && o.state == 1 && setOf(o.a, o.b).any { it == j.a || it == j.b } }) }
+                            else { ds[j.a].giveBack(j.id, "d${j.b}", "file", j.since); j.else_ = true }
+                        } else j.else_ = false
+                    }
+                    j.state == 1 && c.t >= j.until -> { ds[j.a].done(j.id); ds[j.b].done(j.id); j.state = 2 }
+                }
+            }
+        }
+    }
+    @Test fun theMiddleRoundCounts() {
+        assertEquals(60.0, Speed.middle(listOf(18.2, 63.9, 60.0)).value, 0.0); assertEquals(52.0, Speed.middle(listOf(18.2, 63.9, 60.0, 44.0)).value, 0.0)
+        assertEquals(50.0, Speed.middle(listOf(50.0)).value, 0.0); assertEquals(0.0, Speed.middle(emptyList()).value, 0.0)
+        assertTrue(Speed.middle(listOf(20.0, 60.0)).apart > 2.9)
+    }
+    @Test fun fourSearchesInTwoMinutes() {
+        val t = 1_000_000L
+        assertEquals(4, Scans.left(emptyList(), t)); assertEquals(1, Scans.left(listOf(t - 1, t - 2, t - 3), t)); assertEquals(3, Scans.left(listOf(t - 1, t - 121_000), t)); assertEquals(0, Scans.left(List(6) { t }, t))
     }
 }

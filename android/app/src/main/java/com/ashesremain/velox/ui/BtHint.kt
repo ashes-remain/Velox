@@ -74,10 +74,10 @@ object BtHint {
     fun go(c: Context) {
         val i = when {
             !allowed() -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${c.packageName}"))
-            failed() -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            failed() -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS).fresh()
             else -> { triedAt.longValue = now(); Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE) }
         }
-        try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { try { c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {} }
+        try { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { try { c.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).fresh()) } catch (_: Exception) {} }
         Dbg.log("radio", "Bluetooth is off: you tapped \"$yes\""); taps.intValue++
     }
 }
