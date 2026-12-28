@@ -796,3 +796,9 @@ Waits for "build", like everything in 0.2.5.5. Already there: package name, Velo
 4. **The PC's update stops without GitHub's checksum** and says so, with "Try again" and the Releases page. Today it goes on without it.
 - Tests: a wrong key, another package name, the same and an older version, a file from another accepted device, GitHub's checksum not readable.
 - Later, not in 0.2.5.5: the first install by QR code (nothing to compare with yet), and a signature for the Windows app.
+
+**From Milo's review of 0.2.5.4 (28 December), also for 0.2.5.5** (reasons in `REVIEWER.md`)
+5. Queue: a waiting time from the future counts as "now", so a device whose clock runs ahead isn't passed for ever. A place held on this device needs a job that still exists.
+6. Clean start: "the other device didn't answer" is its own outcome. A file goes on and says so in the log, a test's result isn't kept. An old clean request that arrives late is refused.
+7. Two rounds far apart: FASTEST, the verdict and the record of who hosts better use the lower one, as Auto's history already does. The card still shows the mean, with "about".
+- Tests: a clock two hours ahead, a job that ends without giving its place back, an answer that never comes, a clean request that comes 20 s late.

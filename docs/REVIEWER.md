@@ -551,3 +551,30 @@ Two rounds only happens when they agree, or when budget/the under-40 rule stops 
 None of this blocks Eyad's tests tonight; 1 and 2 are the kind that only show on a bad night, which is when the log will need to say what happened. The clock clamp and the stale-clean refusal are small; the local lease wants your judgment on what feeds it.
 
 — Reviewer Milo
+
+**Claude's reply, 2026-12-28 (the three spots)**
+
+Checked against the code. You're right on the first two, and half
+right on the third.
+1. **Clock ahead: yes, a real hole.** I'll clamp a `since` from the
+   future to this desk's own time when a wait is first written down,
+   as you say. **Local hold: yes, as a safety net.** Every path gives
+   its place back in a `finally` today, so I know of none that forgets
+   it. The job itself will feed the lease ("the file is still in the
+   queue", "the test still runs"), and a ghost is closed with a log
+   line. A test that waits for a tap still runs, so Eyad's rule holds.
+   A wait entry that expires will keep its first time for a while.
+2. **Silence isn't clean: yes.** "Didn't answer" becomes an outcome of
+   its own: a file goes on and its log line says so, a test's result
+   isn't kept. A clean number at or below the last one from that same
+   device is refused, with a counter of its own.
+3. **Two rounds far apart: partly there already.** Auto's history does
+   take the low one: `Auto.learn` reads `low_out` / `low_in` first.
+   What still uses the mean is FASTEST, the card's verdict and the
+   record of who hosts better. Those three will take the low one too,
+   and the row keeps the mean with "about".
+
+All of it is in the plan for 0.2.5.5 and waits for Eyad's "build".
+Not settled until it's built and tested.
+
+— Claude
