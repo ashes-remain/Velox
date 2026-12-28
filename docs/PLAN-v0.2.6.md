@@ -657,3 +657,10 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
   - Only the router is open and nothing is running: no question, there's nothing to disconnect.
   - What's sent in the new chat meanwhile queues behind the file (one process at a time) and says so.
 - Room for three columns only from about 1200 dp (S9 Ultra landscape); between 840 and 1200 the list or the log, not both squeezed in.
+
+**A log whose numbers can be found (Eyad, 28 Dec, 04:07), PC and phone**
+- His words: "There's one line that shows where the data is going, and the other line beneath it shows the numbers. That's how the logs should go." Today name, arrow, words and numbers share one line and wrap, so the numbers stand somewhere else each time.
+- Pictures with the real numbers of the 03:09 test: https://claude.ai/artifact/QxcevZr1nGf5xTKjktL4rv (A: direction on top, numbers beneath, every round; B: directions once per route, rounds in columns; "Today" beside them). **Waits for his pick.**
+- For both: the route is a heading, not repeated on each line; numbers always at the same place, larger, in the route's colour; everything else in the warm white; the result bold; short device names (without the owner's name, unless two would be the same); channel and technical words only in the full log.
+- The file that's collected stays one line per event (Milo and Claude read it with tools); only what's on the screen changes. To be said if he wants the file changed too.
+- The PC still writes "up … / down …" in its test lines (`Routes.cs`, "measured: up / down"). Against his rule of 22 Dec: always the direction by name. Goes with this.
