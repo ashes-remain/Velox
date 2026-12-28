@@ -858,3 +858,9 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Speed tests the same way, with "Speed test running" for the two in it.
 - The light moves only while something runs, never in the background or with the screen off. Measured with and without it: if it costs speed, it gets simpler.
 - For the end: Settings is there twice; offline is too dark; long names beside "Connect"; a device not trusted yet has no connection colour; Router a clear yellow, apart from Hotspot's red-orange.
+
+**Smoke, PC and phone (Eyad, 29 December, 02:13 to 02:17).** Eyad and Milo's three PC pictures: `pc-smoke-*.webp`. Moving samples with the right texts and colours: `velox-pc.mp4`, `velox-android.mp4` (made with `tools/look/`).
+- Smoke around the edge of what's running, in the colours of the edge beside it, flaring where the light passes. Outside the edge, never over text. Eyad took this plan; the rest of the window stays calm.
+- Router is clear yellow everywhere, bars too (Eyad). Hotspot is red-orange. Bars have the true length for their speed.
+- The texts in Milo's pictures aren't to be copied; the right ones come from the app (Eyad).
+- **Battery (Milo's advice, Eyad: "keep that in memory"):** animations stop the moment Velox isn't on screen or the screen goes off; the glow and smoke run at a capped frame rate; with battery saver or Android's "remove animations" stars and edges stand still. Stars and smoke are ready-made pictures, nothing is blurred anew per frame. To be measured on the A15, the weakest phone: battery and file speed, with and without.
