@@ -16,7 +16,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.11.1' }
-      - run: cd android && gradle :app:assembleRelease --no-daemon -q && mkdir -p ../apk && cp app/build/outputs/apk/release/app-release.apk ../apk/
+      - run: cd android && gradle :app:assembleRelease --no-daemon -q && mkdir -p ../apk && cp app/build/outputs/apk/release/app-release.apk ../apk/ && curl -sL -o ../apk/old.apk https://github.com/ashes-remain/Velox/releases/download/v0.2.5.3-beta/Velox-0.2.5.3-beta.apk && ls -l ../apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; nproc; free -g
