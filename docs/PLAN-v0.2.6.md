@@ -776,3 +776,14 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - Claude's proposal for those pieces (small, each stands alone, none touches a route): the glowing "Speed test running" on the home screen; "Collect both · last hour"; the log button in every chat; the new log dots.
 - Stays together in 0.2.6: the new home screen, background and glass, the speed window and result page, the tablet on its side, the file list, the folder, dragging out, the icon.
 - In 0.2.5.5 the fixes and the look are separate commits, so either can be taken back alone.
+
+# What was decided while building 0.2.5.4 (Claude, 28 December)
+- **The queue counts only what really runs.** A device that only tries for a place, and hears that the other one is busy, says nothing. On two virtual phones the "Waiting…" lines of a file and a test flipped every second without that.
+- **Two minutes of patience** are counted from the first try. A unit test showed that they started over with every try, so a waiting pair could have been overtaken for ever.
+- **"Auto" as a pick never waits:** it only takes a pick away, nothing is closed or made.
+- **Links with a PC:** the PC makes and closes them, so a phone that cleans up asks it to (`route_close`) instead of leaving it on a dead link.
+- **The PC starts each leg of a test clean,** not only the test as a whole; with nothing open that costs one question.
+- **A test asked for on the phone and led by the PC** waits there; the phone is told for what (`test_wait`), and its own time limit stands still.
+- **A leftover that won't close:** the card has "Not now" and then stays quiet for five minutes.
+- **"No tap" isn't written any more:** only what costs somebody something stands there.
+- **The PC's own Windows hotspot** isn't a leftover and stays on, as before; a test says that it slows Wi-Fi Direct.

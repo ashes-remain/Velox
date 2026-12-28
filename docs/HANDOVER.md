@@ -1,9 +1,10 @@
 # Handover, 26 December 2026
-For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.3.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
+For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.4.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
 
 ## 1. Where we are
-- **Out:** v0.2.5.3-beta (27 Dec), out of a morning of tests on real devices: the first file is fast too, Pause stops at once, results by host, the three route colours, one order, Bluetooth keeper, Windows never runs from Downloads. What's in it: `docs/PLAN-v0.2.6.md`, section "Small fixes for 0.2.6" (F1 to F17, all built) and its last part. Before it: 0.2.5.2 (`docs/BUGS-v0.2.5.1.md`).
-- **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.3.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
+- **Out:** v0.2.5.4-beta (28 Dec): every route starts clean, one thing at a time on all devices, a test waits for a tap, middle round, one bubble per route, a log that says who did what. What's in it: `docs/PLAN-v0.2.6.md`, "FINAL LIST FOR 0.2.5.4" and "What was decided while building 0.2.5.4". Messages: `docs/PROTOCOL.md`, section 45. Before it: 0.2.5.3 (F1 to F17 in the same plan).
+- **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.4.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
+- **Then 0.2.5.5,** when Eyad says "build": free space, choosing where files are saved, the small pieces of the look he picks, whatever the tests find. **0.2.6 is only the look,** no change to any route.
 - **Then 0.2.6:** the new look, closed and drawn. **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.
