@@ -802,3 +802,26 @@ Waits for "build", like everything in 0.2.5.5. Already there: package name, Velo
 6. Clean start: "the other device didn't answer" is its own outcome. A file goes on and says so in the log, a test's result isn't kept. An old clean request that arrives late is refused.
 7. Two rounds far apart: FASTEST, the verdict and the record of who hosts better use the lower one, as Auto's history already does. The card still shows the mean, with "about".
 - Tests: a clock two hours ahead, a job that ends without giving its place back, an answer that never comes, a clean request that comes 20 s late.
+
+# First log of 0.2.5.4 (28 December, 08:14, Red Magic and Tab S9 Ultra): the hotspot part, for 0.2.5.5
+Eyad: "Hotspot takes too long. And 2nd test I got a popup to open wifi settings to choose a wifi group that wasn't available."
+Milo read it first: the group was never made, and the tablet wasn't told. The code says why, and it's worse than one lost word.
+
+**What happened**
+- **New bug of 0.2.5.4 (Claude's): "straight on to the next hotspot" can't work when the next host has just been the guest, and with two hosts it always has.** `hostP2p` finds the phone still on the old group and waits with `Home.await()`, but nobody is on the way home then (`Home.quiet`), so it gives up at once. Test 3: asked 3 ms after letting go, the network went 1.1 s later. Test 4: the same, 0.5 s too early.
+- **The joiner starts without knowing whether the group exists** (`onNext` and `relay` send name and password ahead). Red Magic leading: it noticed by itself, 8 s lost. S9 leading: nobody told it, 2 min 44 s of a question for a network that wasn't there, until it was skipped.
+- **The first join wasn't cancelled** when the test went on from the router (test 3): two joins and two questions for the same network at once.
+- **Searches:** Wi-Fi Direct used two of the four per two minutes before the hotspot's turn, so the Red Magic's own searches for the hotspot were refused (tests 3 and 4). Twice the group wasn't in the list after 7 s; asked all the same, Android was in after 0.3 s once, and not after 5.2 s the other time.
+- **Rounds:** hotspot measuring took 41, 46, 14 and 42 s; four rounds where the numbers jump. The Red Magic as host fell from 92 to 24 MB/s back in the middle: cause unknown.
+- Where the time went, hotspot only: test 3 = 143 s of 231. Test 4 = 255 s of 361, 166 of them for the group that didn't exist.
+- The Red Magic had power saving on (41 % battery) and needed a tap both times. Not proven that one causes the other: test it with power saving off.
+- Only the speed test takes this way (`relay`), files don't.
+
+**8. The next host is ready before anybody joins.** It leaves the old group, waits until the network is really gone (up to 5 s), opens its own, and says "ready" (over Bluetooth when needed). Only then the other phone is asked to join. "Couldn't open it", or no word in 15 s: the join doesn't start, or stops with its question, and the test goes on from the router. Leaving an attempt always cancels its join on both phones.
+**9. No question for a network nobody has seen.** Before the question, the host is asked whether its group is up. If not, no question. With the question open and the network gone: it closes by itself and says so.
+**10. Searches are for where they help.** Wi-Fi Direct asks Android to join first, and searches only when that failed. That keeps two for the hotspot.
+**11. Fewer rounds for a route that can't win:** after two counted rounds, when even its best round is clearly behind what's already measured (more than 15 %), there's no third and fourth.
+**12. Eyad's decision, open:** between two phones the hotspot is made as a Wi-Fi Direct group, so it's the same radio link, joined another way. When Wi-Fi Direct worked with both hosts, "All routes" could measure the hotspot only with the host that was faster. "Hotspot" alone still tests both. Saves about a minute, and usually a tap.
+- Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
+
+**More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
