@@ -825,3 +825,4 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
+**To 12 (Milo's point, agreed; Eyad's yes still open):** the one hotspot host is the one that was faster in this pair's own hotspot results; only without any, the faster one from Wi-Fi Direct. Wi-Fi Direct failed with one of the hosts: the hotspot is tested with both, as today.
