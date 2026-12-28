@@ -638,3 +638,14 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 **0.2.5.4: the list is closed (28 Dec, 03:40; Eyad and Milo agree it's enough). Waits for "build". Anything new goes on the next list.**
 Order: (1) clean start on both devices, one process at a time, numbered attempts, late hotspots; (2) current link in Auto and by hand, Auto looks again, search 7 s and one counter, no early questions, hotspot answers over Bluetooth, who did it in the log, the speed watcher as a practice run; (3) the results card, names, marks, Settings pages opened fresh, false router warning; (4) free space and the place for files. The fourth doesn't touch the routes: if the others need longer, it moves to the next version, said before, not after.
 Left for later tests: a file each way between Red Magic and S9 Ultra, on the new version.
+
+# For 0.2.6, the new look (not for 0.2.5.4: that list is closed)
+
+**Big screens, landscape: the log beside the chat (Eyad, 28 Dec, 04:02, for the S9 Ultra)**
+- His words: "to have benefit from that large display, especially in the landscape mode. I would like the logs to have a button on its own to show the logs that's happening from the right, like the PC version."
+- Today: the chat is a column of 760 dp at most in the middle, the rest stays empty; the log only lives in the speed test's sheet, which rises over the chat.
+- A log button in the chat's top bar. It opens a panel from the right, live, next to the chat: the chat stays usable. The same button, or a swipe to the right, closes it. Open or closed is remembered per device.
+- Not only during a test: everything between these two devices as it happens (routes, files, who did it), in the route colours, newest at the bottom, stops following when scrolled up, "Copy" and "Collect both logs" on top.
+- During a speed test the panel carries the results on top and the log below; the sheet from the bottom stays for upright and small screens.
+- By room, not by brand or model: from about 840 dp wide (S9 Ultra landscape, Y700 landscape to be seen, foldables). Narrower: the same button opens the sheet, so the way is the same everywhere.
+- Before building: pictures for Eyad (panel open, closed, during a test). Open question: the third column, the device list on the left, as on the PC.
