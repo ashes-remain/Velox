@@ -663,7 +663,13 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - Why it wraps today: `FitSpeed` gives the PC's panel 320 to 380 wide, and a line needs about 460. New: about 500 on a window of 1500 and more. The numbers stand in two columns at the right edge, always in the same place ("82.1 MB/s", "back 79.4 MB/s"), figures of equal width.
 - Shorter lines instead of smaller text: no "measured", "once more", "measuring … then back (about 6 s)"; the result is the same line in bold; short device names; who did it at the end; Hotspot is called Hotspot.
 - When it's still too long (long names, a narrow window): first the names are cut with "…", never the numbers, never a second line. Under about 1200 wide the panel goes back to what fits; the full text is in the tooltip and in the file.
-- Android: the panel from the right (above) gets the same lines, about 480 dp. Upright phones: no room for one line, to be drawn: open.
+- Android: the panel from the right (above) gets the same lines, about 480 dp. Upright phones: two lines, below.
 - **The PC's wider panel wasn't in any plan before**, only the Android one (04:02).
 - Correction: the PC's screen does name the direction (`LiveTest` turns "up / down" into names); only the raw file says up and down. That stays on the list for the file.
-- Picture made on the real 0.2.5.3 window with example numbers: shown to him 28 Dec, 04:15. Waits for his yes.
+- Picture made on the real 0.2.5.3 window with example numbers: **PICKED (Eyad, 28 Dec, 04:16): "Yes, exactly. That's what I had in mind."**
+- **Upright phone (Eyad, 04:16): two lines, broken where it means something.** First the route and who sends to whom, second the numbers ("104 MB/s · back 96.6 MB/s"), exactly the same size. Everything else one line. By room, not by device: where one line fits (landscape, tablet), one line.
+- **The phone has no way to its log without a test (Eyad, 04:16; confirmed in `TimelineLog`).** It only shows `SpeedState.stamped`: the lines of the last speed test, kept in memory, gone after a restart, belonging to one device. Without one it says "The log of the next test shows here". And with five result bubbles over it, a sliver of it is left (his picture of 27 Dec, 14:51).
+  - A log button of its own in the chat's top bar, on every Android device (upright: from the bottom, wide: from the right).
+  - Fed from the saved log (`Dbg`, one day), only the lines with this device, live; so it's there without a test, for files and routes too, and after a restart. A test is a part of it, with its divider.
+  - Short lines on the screen, the full text by tapping a line; "Collect both logs" on top. A search and filter by route: later, if missed.
+  - The same source for the PC's panel, so both show the same.
