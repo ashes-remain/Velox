@@ -639,6 +639,29 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 Order: (1) clean start on both devices, one process at a time, numbered attempts, late hotspots; (2) current link in Auto and by hand, Auto looks again, search 7 s and one counter, no early questions, hotspot answers over Bluetooth, who did it in the log, the speed watcher as a practice run; (3) the results card, names, marks, Settings pages opened fresh, false router warning; (4) free space and the place for files. The fourth doesn't touch the routes: if the others need longer, it moves to the next version, said before, not after.
 Left for later tests: a file each way between Red Magic and S9 Ultra, on the new version.
 
+**28 Dec, 03:58 and 04:16 logs: a file each way for Red Magic + S9 Ultra, full test and files for P30 Pro + S9 Ultra (0.2.5.3). Read by Milo, then Claude.**
+
+| | first → S9 Ultra | back |
+|---|---|---|
+| Red Magic, Wi-Fi Direct, S9 Ultra hosts | 2.16 GB, 74.5 (85 to 91 once on Wi-Fi Direct) | 2.37 GB, 71.1 |
+| P30 Pro, Wi-Fi Direct, P30 Pro hosts | 2.40 GB, 45.0 | 2.37 GB, 35.4 |
+| P30 Pro test: router, through the router | 8.8 | 18.6 |
+| P30 Pro test: Wi-Fi Direct, S9 Ultra / P30 Pro hosts | 48.8 / 50.3 | 35.1 / 39.9 |
+| P30 Pro test: hotspot, S9 Ultra / P30 Pro hosts | 62.8 / 49.8 | 45.5 / 43.9 |
+
+- Every file arrived, every route was measured, no failure. With 0.2.5.3 nothing is left open for these pairs.
+- **The Red Magic's files can't be held against its test:** the test (03:09) ran on one router, the files (03:56) on another one, 47 minutes later. Same channel number, another place and other air. So "25 to 30 % below the test" and "43.7 against a 102 router test" compare two places. Nobody has tested the router there with this pair.
+- **To do: the log says which router it was** at the head of each test and on each file's first line, and a result keeps the network it was measured on. A comparison across two networks is said as that. (Router results are kept per network already, `routerKey`; Wi-Fi Direct and hotspot results aren't, there Auto rightly says "guess".)
+- **Fault found: the warming-up round can end up in the result.** P30 Pro hosting: rounds 51.3/39.7 (warming up), 62.5/42.8, 49.2/40.1, 62.7/39.6, 59.2/42.2; the result is 50.3/39.9, the mean of the warming-up round and the third. The comment in `Speed.kt` says it only counts when the next round confirms it; `closest(rounds)` looks at all pairs. Fix: leave the first round out unless it pairs with the second. Then it is 60.9/42.5. Auto's choice stays the same here.
+- **With that, the P30 Pro's files are below its test too:** 45 to 49 against 61, 35.4 against 42.5, all of it waiting for the network. That supports what's planned already: the test sends like a file.
+- **A pause without a name:** "paused by hand … at 16.8 MB" (04:12:05) doesn't belong to the file that went to the S9 Ultra: that one started at 04:12:23 and sent all 2.40 GB, and the S9 Ultra saw nothing before. Most likely it was started towards the Red Magic (its lines are left out of this log). Lines about a file name the device: pause, resume, stop.
+- **Searching:** Red Magic → S9 Ultra's group 7.1 s this time, seen, in after 0.3 s. The P30 Pro doesn't search first: 2.6 s in the test, 1.6 s with it as host.
+- Small: "waiting for the network 177 %" (the share is over all lanes at once): never above 100.
+- The hotspot was 25 % faster than Wi-Fi Direct for the P30 Pro here, but costs it the way home (14.6 s, one tap). Auto staying on Wi-Fi Direct was right for these sizes.
+
+**The four small ones go into 0.2.5.4** (Eyad, 28 Dec, 04:43: "if there are any observations, we can put them in the notes and get ready to build"): warming-up round, network in the log, device on pause/resume/stop, share up to 100 %.
+**Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
+
 # For 0.2.6, the new look (not for 0.2.5.4: that list is closed)
 
 **Big screens, landscape: the log beside the chat (Eyad, 28 Dec, 04:02, for the S9 Ultra)**
