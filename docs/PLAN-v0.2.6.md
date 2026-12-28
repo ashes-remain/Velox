@@ -688,3 +688,9 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - The window: each route is one bubble to pick, with the last test's two speeds in it. He is also fine with no results there at all.
 - **Log dots:** the green ticks and green dots go. Finished line: a full dot in the route's colour, a bit bigger than today (white for lines that belong to no route). Running line: a hollow ring in the same colour with a piece of the edge going round. When it finishes, the ring fills and the next line starts under it. A line that failed or was stopped: the ring stays hollow and still. The same dot sits beside the route's name in its bubble. (`docs/art/v0.2.6/velox-log-dot-moving.gif`)
 - **"Fastest" and "Auto" on different routes confused him:** under the results one line says why Auto takes another one than the fastest. When both are the same route, no line.
+
+**Second round of notes (28 Dec, 04:33), redrawn; this wins over the two before. Wait for his yes.**
+- **The window: choices must look like choices.** The long bubbles there read as a result page ("should I be like clicking on them?"). Now a plain list with one round mark each: All routes, Router, Wi-Fi Direct, Hotspot, how long each takes, then one Test button that names the choice. Under it, apart and not tappable, a short "Last test": one line per route with both directions.
+- **The log button opens the same page as a finished test:** the last test on top, the long log under it. No test yet with this device: only the log.
+- **Results only:** the speed is bigger than the text around it (about one and a half times) and MB/s stands beside every number, not once in the corner. Host on its own line. The log's text stays as agreed.
+- The router's bubble has no host line. AUTO and FASTEST stay at the right edge of what they belong to.
