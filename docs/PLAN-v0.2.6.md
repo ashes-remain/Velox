@@ -682,3 +682,9 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - "Current link" (measures what's open now) has no place among the four buttons yet: shown as a fifth only while a link other than the router is open.
 - A test started on the other device rises here too, as today.
 - **"Collect both logs" means the last hour (his rule, 04:19):** the button says "Collect both · last hour" and asks nothing. The other choices ("everything", "12 hours", "All logs") stay in the three dots. The phone itself goes on saving one day, so a log of the evening can still be fetched the next morning when he needs it.
+
+**His notes on those pictures (28 Dec, 04:25), redrawn; this replaces the meters above. Wait for his yes.**
+- **No square meters.** Long bubbles, one per route, in the window, during the test and in the result: who hosts, and both directions written out with the sender first ("RM11 → S9 102", "S9 → RM11 86.2"), never only "back". Short names of the devices (RM11, S9, P30); two devices with the same short name get their full names.
+- The window: each route is one bubble to pick, with the last test's two speeds in it. He is also fine with no results there at all.
+- **Log dots:** the green ticks and green dots go. Finished line: a full dot in the route's colour, a bit bigger than today (white for lines that belong to no route). Running line: a hollow ring in the same colour with a piece of the edge going round. When it finishes, the ring fills and the next line starts under it. A line that failed or was stopped: the ring stays hollow and still. The same dot sits beside the route's name in its bubble. (`docs/art/v0.2.6/velox-log-dot-moving.gif`)
+- **"Fastest" and "Auto" on different routes confused him:** under the results one line says why Auto takes another one than the fastest. When both are the same route, no line.
