@@ -829,6 +829,14 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
   - The time limit never cuts a checkpoint out silently. What couldn't be measured says "not measured" and why, and never shows an older number.
   - Without a router only one host is tested. Both are, when the phones can find each other again; else it says why not.
   What makes the hotspot part shorter without leaving anything out: points 8, 9 and 10.
+**14. First support for real Wi-Fi Direct with a PC, to be tested (Eyad, 29 December: "crucial").** The names of point 13 come first. No new rules for the PC's hotspot until this is measured.
+  - First way, PC hosts: Windows opens a Wi-Fi Direct group (`WiFiDirectAdvertisementPublisher`, autonomous group owner, name `DIRECT-…` and password set by Velox) and the phone joins with Android's Wi-Fi Direct connect, as between two phones. Expected: no tap, both stay on their router. Can't run together with the Mobile Hotspot: that's closed first.
+  - Second way, phone hosts: the PC joins through `WiFiDirectDevice`. Pairing question and WPS open. Two PCs the same way.
+  - A join that falls back to ordinary Wi-Fi is a Hotspot, never Wi-Fi Direct.
+  - In this build it's a route in the speed test and a pick by hand, marked "new, being tested". Auto doesn't take it by itself yet.
+  - The log answers four questions per run, on both devices: did it join and how long; was a tap or pairing asked; was the router link and the internet still there while joined and during the file; which channel each link had. Speed as in every deep test.
+  - What decides Auto afterwards: speed on Eyad's devices with the router link kept, against the router. One radio on two channels shares its time, so "keeps the internet" and "is faster" are measured, not assumed. The hotspot stays as the fallback for cards that can't.
+  - Can't be tested without real Wi-Fi cards: only Eyad's PCs can prove it.
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
