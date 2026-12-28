@@ -67,7 +67,7 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             val win = if (p != null && !one) Auto.verdict(p, routes) else null
             (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
-            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
+            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("tap", j.optLong("tap")).put("unclean", j.optString("unclean")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
             return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${fast?.said ?: Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }

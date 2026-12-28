@@ -1232,14 +1232,14 @@ object PhoneSwitch {
                 else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
             }
             val res = Proto.obj("t" to "race_result", "routes" to routes, "winner" to winner, "streams" to streams,
-                "secs" to (now() - started) / 1000, "verdict" to verdict, "a" to Core.myName, "b" to p.name,
+                "secs" to (now() - started) / 1000, "tap" to SpeedState.waitMs / 1000, "verdict" to verdict, "a" to Core.myName, "b" to p.name,
                 "links" to JSONObject().put("mine", mine).put("theirs", theirs ?: JSONObject()))
             if (dirty.isNotEmpty()) res.put("unclean", dirty)
             val tapped = SpeedState.waitMs
             SpeedState.line("Done in ${SpeedState.dur(now() - started)}" + if (tapped >= 5_000) ", ${SpeedState.dur(tapped)} of it waiting for a tap" else "")
             // One shared result: this phone measured, built it once, and sends it; both phones show the same numbers.
             Core.mirrorMsg(p, Proto.obj("t" to "race_share", "routes" to routes, "streams" to streams, "hosts" to Hosts.all(p),
-                "winner" to winner, "verdict" to verdict, "secs" to (now() - started) / 1000, "a" to Core.myName, "b" to p.name).also { if (dirty.isNotEmpty()) it.put("unclean", dirty) })
+                "winner" to winner, "verdict" to verdict, "secs" to (now() - started) / 1000, "tap" to SpeedState.waitMs / 1000, "a" to Core.myName, "b" to p.name).also { if (dirty.isNotEmpty()) it.put("unclean", dirty) })
             SpeedState.onRaceResult(p, res)
         } catch (e: Throwable) { Unclean.back(p, before); throw e }
         finally { allRace = false; clean.end(); Home.quiet = false; Home.again() }

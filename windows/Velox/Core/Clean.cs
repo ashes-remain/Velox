@@ -108,7 +108,7 @@ public static class Clean
     {
         int n = Proto.I(j, "n");
         cc.Send(Proto.Obj(("t", "clean_ack"), ("n", n)));
-        var a = Proto.Obj(("t", "clean_done"), ("n", n), ("left", new JsonArray(Here(p, Proto.S(j, "why") is { Length: > 0 } w ? w : $"a route with {p.Name}", n, Proto.B(j, "hand"), but: p.Plat == "windows" ? null : p).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())));
+        var a = Proto.Obj(("t", "clean_done"), ("n", n), ("left", new JsonArray(Here(p, Proto.S(j, "why") is { Length: > 0 } w ? w.Replace("with " + Node.MyName, "with " + p.Name) : $"a route with {p.Name}", n, Proto.B(j, "hand"), but: p.Plat == "windows" ? null : p).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())));
         if (!cc.Send(a)) Node.Send(p, a);
     }
 }

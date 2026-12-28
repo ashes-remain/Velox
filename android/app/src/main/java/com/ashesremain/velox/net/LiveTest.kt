@@ -43,6 +43,7 @@ object LiveTest {
 
     /** The route a line is about, from its words ("" when none). */
     fun routeOf(s: String) = when {
+        s.contains("hosts Wi-Fi Direct") || s.contains("hotspot band") -> ""        // what a phone can do: about no route
         s.contains("otspot") && !s.startsWith("Wi-Fi Direct") -> "hotspot"        // also one that's made as a group (v0.2.5.4): what was picked counts
         s.contains("Wi-Fi Direct") || s.contains("DIRECT-") || s.contains("group") -> "direct"
         s.contains("otspot") || s.contains("_HS") || s.contains("192.168.137.") || s.contains("Velox-") -> "hotspot"

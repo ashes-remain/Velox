@@ -71,7 +71,7 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { if (!latest) open = false else log = true }) {
                 Text("Speed test", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 val secs = e.data?.optLong("secs") ?: 0
-                Text(dayFmt.format(Date(e.time)) + (if (secs > 0) " · took ${SpeedState.dur(secs * 1000)}" else "") + if (latest) " · tap for the log" else " · tap to make it small", color = TextLo, fontSize = 11.sp)
+                Text(dayFmt.format(Date(e.time)) + (if (secs > 0) " · took ${SpeedState.dur(secs * 1000)}" + ((e.data?.optLong("tap") ?: 0L).let { if (it > 0) ", ${SpeedState.dur(it * 1000)} of it waiting for a tap" else "" }) else "") + if (latest) " · tap for the log" else " · tap to make it small", color = TextLo, fontSize = 11.sp)
             }
             TestMenu(e, p)
         }
@@ -112,7 +112,7 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
                 if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) Text("on $net last time", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        os.firstOrNull { it.route == "router" && it.note.isNotEmpty() }?.let { Text(it.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
+        os.firstOrNull { it.route == "router" && it.ok && it.note.isNotEmpty() }?.let { Text(it.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
     }
     e.data?.optString("unclean")?.takeIf { it.isNotEmpty() }?.let { Text("Not measured cleanly: $it. These numbers aren't kept.", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
     if (canCompare) Text((if (cmp) "▾" else "▸") + "  Compare with the last test", color = TextHi, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
