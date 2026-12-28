@@ -815,7 +815,7 @@ object PhoneSwitch {
     }
 
     fun setManual(p: Peer, route: String) {
-        if (p.plat == "windows" && testBusy(p)) return
+        if (p.plat == "windows" && !Turn.knows(p) && testBusy(p)) return
         val no = pickNo.incrementAndGet()
         Dbg.with(p); p.pickMine = true
         if (route != "auto" && p.control == null && p.online) { p.switching = "Connecting…"; Core.publish(); Core.awaitControl(p, 5_000); p.switching = ""; Core.publish() }
@@ -827,7 +827,7 @@ object PhoneSwitch {
         }
         // One thing at a time (v0.2.5.4): a file or a test that isn't this pair's file runs to its end first. The pick is kept.
         var turn = ""; val own = Turn.live()?.let { it.peer == p.id && it.kind == "file" } == true
-        if (p.plat != "windows" && !own && (route == "direct" || route == "hotspot" || Turn.live() != null)) {
+        if (p.plat != "windows" && !own && route != "auto" && (route == "direct" || route == "hotspot" || Turn.live() != null)) {
             turn = java.util.UUID.randomUUID().toString()
             if (route != "auto" && route != "router") p.manualRoute = route
             Core.publish()

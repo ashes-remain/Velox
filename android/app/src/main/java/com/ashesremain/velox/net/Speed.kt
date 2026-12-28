@@ -546,9 +546,12 @@ object SpeedState {
     fun part(): Float { val a = (now() - startedAt).coerceAtLeast(0); val l = (etaAt - now()).coerceAtLeast(4_000); return if (startedAt == 0L) 0f else (a.toFloat() / (a + l)).coerceIn(0f, 0.97f) }
     @Volatile var limitSecs = 0
 
+    /** The PC runs the tests with a phone, and this one waits for its turn there (v0.2.5.4). "": it starts. */
+    fun onWait(p: Peer, why: String) { if (why.isEmpty()) { if (queued.value?.first == p.id) queued.value = null } else if (running.value && peer?.id == p.id) queued.value = p.id to why }
+
     /** The Stop button: ends the test now and undoes what it set up. */
     fun stop(p: Peer) {
-        if (queued.value?.first == p.id) { queued.value = null; Dbg.log("test", "the waiting test was cancelled · by you"); return }
+        if (queued.value?.first == p.id) { queued.value = null; Dbg.log("test", "the waiting test was cancelled · by you"); if (p.plat != "windows") return }
         if (!running.value) return
         line("Stopping…")
         Budget.stop()
@@ -633,8 +636,9 @@ object SpeedState {
                 Thread.sleep(250)
                 if (stamped.value.size != n) { n = stamped.value.size; lastSeen = now() }
                 // Someone is being asked to join a network: this clock stands still, as everywhere else.
-                if (Routes.waitingForUser()) { lastSeen = now(); end += 250 }
+                if (Routes.waitingForUser() || queued.value?.first == p.id) { lastSeen = now(); end += 250 }
             }
+            if (queued.value?.first == p.id) queued.value = null
             if (race.value == null && running.value) { line("No result from ${p.name} in time."); running.value = false }
             etaAt = 0
         }

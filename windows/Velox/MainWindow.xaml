@@ -127,22 +127,23 @@
                     <ItemsControl ItemsSource="{Binding Rows}" Visibility="{Binding HasRows, Converter={StaticResource Vis}}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Margin="0,12,0,0">
-                                    <DockPanel>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold"/>
-                                            <Border CornerRadius="8" Padding="7,1" Margin="8,0,0,0" Background="{StaticResource Surface2}" VerticalAlignment="Center" Visibility="{Binding HasHost, Converter={StaticResource Vis}}">
-                                                <TextBlock Text="{Binding Host}" FontSize="11" Foreground="{StaticResource TextLo}"/>
-                                            </Border>
+                                <!-- The route's name once, in its colour; its hosts under it as sections (v0.2.5.4). -->
+                                <StackPanel Margin="0,8,0,0">
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0" Visibility="{Binding First, Converter={StaticResource Vis}}">
+                                        <TextBlock Text="{Binding Icon}" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}"/>
+                                    </StackPanel>
+                                    <!-- Who hosts, and the marks right beside their number (v0.2.5.4). -->
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Host}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding Ok, Converter={StaticResource Vis}}">
+                                            <Border CornerRadius="6" BorderThickness="1" BorderBrush="{Binding Color}" Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"><TextBlock Text="FASTEST" FontSize="9.5" FontWeight="ExtraBold" Foreground="{Binding Color}"/></Border>
+                                            <Border CornerRadius="6" BorderThickness="1" BorderBrush="{Binding Color}" Padding="4,0" Margin="5,0,0,0" VerticalAlignment="Center" Visibility="{Binding Pick, Converter={StaticResource Vis}}"><TextBlock Text="AUTO'S PICK" FontSize="9.5" FontWeight="ExtraBold" Foreground="{Binding Color}"/></Border>
+                                            <TextBlock Text="{Binding Mbs}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}" Margin="7,0,0,0"/>
+                                            <TextBlock Text=" MB/s" FontSize="10.5" Foreground="{Binding Color}" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
                                         </StackPanel>
-                                    </DockPanel>
-                                    <!-- The marks have a line of their own, so no name is cut (v0.2.5.3). -->
-                                    <WrapPanel Margin="22,2,0,0">
-                                        <TextBlock Text="FASTEST" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"/>
-                                        <TextBlock Text="AUTO'S PICK" FontSize="11" FontWeight="ExtraBold" Foreground="{Binding Color}" VerticalAlignment="Center" Margin="0,0,10,0" Visibility="{Binding Pick, Converter={StaticResource Vis}}"/>
-                                        <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" VerticalAlignment="Center" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
-                                    </WrapPanel>
+                                    </Grid>
                                     <StackPanel Visibility="{Binding Ok, Converter={StaticResource Vis}}">
                                     <Grid Margin="0,5,0,0">
                                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -170,6 +171,7 @@
                                         <Border Background="{Binding Color}" Width="{Binding InWidth}" HorizontalAlignment="Left" CornerRadius="4"/>
                                         <Border Background="White" Width="3" HorizontalAlignment="Left" Margin="{Binding InMark}" Visibility="{Binding HasWas, Converter={StaticResource Vis}}"/>
                                     </Grid>
+                                    <TextBlock Text="{Binding Cost}" FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="0,4,0,0" Visibility="{Binding HasCost, Converter={StaticResource Vis}}"/>
                                     <TextBlock Text="{Binding Gigabyte}" FontSize="12" Margin="0,5,0,0" Visibility="{Binding HasGigabyte, Converter={StaticResource Vis}}"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding Note}" FontSize="11.5" TextWrapping="Wrap" Foreground="{StaticResource TextLo}" Margin="0,4,0,0" Visibility="{Binding HasNote, Converter={StaticResource Vis}}"/>

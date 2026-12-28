@@ -97,6 +97,12 @@ object Clean {
         try {
             if (RouteSwitch.hasLeftover() && !RouteSwitch.inUse()) { RouteSwitch.leaveLeftovers(); closed += "PC hotspot connection" }
             // Every idle link of Velox's, also with a third device; only one with a running file is left alone.
+            // A PC makes and closes its links itself: it's asked to, so it doesn't sit on a dead one.
+            for (q in Core.peers.value) if (q.plat == "windows" && q.activeRoute != null && q !== but && !running(q)) {
+                closed += "${if (q.activeRoute == "hotspot") "the hotspot" else Proto.routeLabel(q.activeRoute!!)} with ${q.name}"
+                if (p != null && q !== p) q.add(InfoEvent("${Proto.routeLabel(q.activeRoute!!)} was closed for $why"))
+                if (Core.send(q, Proto.obj("t" to "route_close"))) { val u = now() + 5_000; while (q.activeRoute != null && now() < u) Thread.sleep(200) }
+            }
             for (q in Core.peers.value) if (q.plat != "windows" && q.activeRoute != null && q !== but && !running(q)) {
                 val what = "${if (q.activeRoute == "hotspot") "the hotspot" else Proto.routeLabel(q.activeRoute!!)} with ${q.name}"
                 closed += what
@@ -180,9 +186,9 @@ object Clean {
     /** The other device leads a change of route: this phone cleans up too, and says so. */
     fun onAsk(p: Peer, cc: ControlConn, j: JSONObject) {
         val n = j.optInt("n")
-        if (n == 0) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(here(p, "a speed test with ${p.name}", 0).map { it.what }))); return }
+        if (n == 0) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(here(p, "a speed test with ${p.name}", 0, but = p.takeIf { it.plat == "windows" }).map { it.what }))); return }
         cc.send(Proto.obj("t" to "clean_ack", "n" to n)); p.cleanNo = n
-        val left = here(p, j.optString("why").ifEmpty { "a route with ${p.name}" }, n, j.optBoolean("hand"))
+        val left = here(p, j.optString("why").ifEmpty { "a route with ${p.name}" }, n, j.optBoolean("hand"), but = p.takeIf { it.plat == "windows" })
         val a = Proto.obj("t" to "clean_done", "n" to n, "left" to JSONArray(left.map { it.what }))
         if (!cc.send(a)) Core.send(p, a)
     }

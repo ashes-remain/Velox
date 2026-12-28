@@ -145,12 +145,14 @@ public static class Speed
         static double X(double u, double v) => u <= 0 && v <= 0 ? 1 : Math.Min(u, v) <= 0 ? 99 : Math.Max(u, v) / Math.Min(u, v);
         return Math.Max(X(a.u, b.u), X(a.d, b.d));
     }
-    /// <summary>The two rounds that agree best; of equals the later ones.</summary>
-    public static ((double u, double d) a, (double u, double d) b) Closest(List<(double u, double d)> r)
+    /// <summary>The middle one of a direction's rounds; of an even number the mean of the two in the middle. low: the lower of the two around it, apart: how far they are from each other.</summary>
+    public static (double value, double low, double apart) Middle(IEnumerable<double> l)
     {
-        var best = (r[^2], r[^1]); double d = Apart(r[^2], r[^1]);
-        for (int j = r.Count - 1; j > 0; j--) for (int i = j - 1; i >= 0; i--) if (Apart(r[i], r[j]) is var x && x < d - 1e-9) { d = x; best = (r[i], r[j]); }
-        return best;
+        static double X(double u, double v) => u <= 0 && v <= 0 ? 1 : Math.Min(u, v) <= 0 ? 99 : Math.Max(u, v) / Math.Min(u, v);
+        var s = l.OrderBy(x => x).ToList(); int n = s.Count; if (n == 0) return (0, 0, 1);
+        if (n % 2 == 0) { double a = s[n / 2 - 1], b = s[n / 2]; return ((a + b) / 2, a, X(a, b)); }
+        double m = s[n / 2], near = n == 1 ? m : new[] { s[n / 2 - 1], s[n / 2 + 1] }.OrderBy(x => Math.Abs(x - m)).First();
+        return (m, Math.Min(m, near), X(m, near));
     }
 
     public static double TcpRttMs(string ip)

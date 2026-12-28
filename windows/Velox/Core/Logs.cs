@@ -49,14 +49,15 @@ public static class Logs
         if (kind == "half" && l.Where(x => x.text.Contains("[battery] last ")).ToList() is { Count: > 0 } bat) sb.Append("\nBattery, hour by hour:\n" + string.Join("\n", bat.Select(x => Dbg.Plain(x.text).Replace(" [battery] last ", "  "))) + "\n");
         sb.Append('\n');
         int newest = l.FindLastIndex(x => x.text.Contains(Divider + " Test "));
-        for (int i = 0; i < l.Count; i++) sb.Append(Tag(Dbg.Plain(l[i].text))).Append(i == newest ? " (newest)\n" : "\n");
+        var rs = LiveTest.RoutesOf(l.Select(x => x.text));
+        for (int i = 0; i < l.Count; i++) sb.Append(Tag(Dbg.Plain(l[i].text), rs[i])).Append(i == newest ? " (newest)\n" : "\n");
         if (l.Count == 0) sb.Append("(nothing in that time)\n");
         return sb.ToString();
     }
     /// <summary>"[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours.</summary>
-    static string Tag(string l)
+    static string Tag(string l, string route)
     {
-        var tag = LiveTest.RouteOf(l) switch { "router" => "[Router] ", "direct" => "[Direct] ", "hotspot" => "[Hotspot] ", _ => "" };
+        var tag = route switch { "router" => "[Router] ", "direct" => "[Direct] ", "hotspot" => "[Hotspot] ", _ => "" };
         if (tag.Length == 0 || l.Contains(Divider)) return l;
         // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
         var m = System.Text.RegularExpressions.Regex.Match(l, @"^(?:\d{8} )?\d\d:\d\d:\d\d\.\d{3} ");
@@ -78,7 +79,7 @@ public static class Logs
         }
         if (best < 0) return "";
         int end = lines.FindIndex(best + 1, l => l.Contains(Divider + " Test "));
-        return string.Join("\n", lines.Skip(best).Take((end < 0 ? Math.Min(lines.Count, best + 400) : end) - best).Select(Tag));
+        return string.Join("\n", lines.Skip(best).Take((end < 0 ? Math.Min(lines.Count, best + 400) : end) - best).ToList() is var part ? part.Zip(LiveTest.RoutesOf(part), Tag) : Enumerable.Empty<string>());
     }
 
     /// <summary>The other device's part, already sorted there; it may be between two networks right now, so up to 20 s for the connection.</summary>

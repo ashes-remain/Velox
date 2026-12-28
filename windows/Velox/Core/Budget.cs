@@ -259,6 +259,14 @@ public static class Battery
     }
     /// <summary>A log is being copied, or Velox closes: the hour that's running is written down too, as far as it is.</summary>
     public static void SoFar() { if (_from > 0 && Proto.NowMs() - _from > 5 * 60_000) Row(); }
+    /// <summary>This PC's Wi-Fi link and battery in a few words, for the log (v0.2.5.4).</summary>
+    public static string Shape()
+    {
+        var l = new List<string>();
+        if (Wlan.Current() is { } w) l.Add($"Wi-Fi link {w.RxMbps / 8} MB/s, channel {w.Channel}");
+        if (GetSystemPowerStatus(out var s) && (s.Flag & 128) == 0 && s.Percent <= 100) l.Add($"battery {s.Percent} %{(s.Ac == 1 ? ", charging" : "")}{(s.Saver == 1 ? ", power saving on" : "")}");
+        return l.Count == 0 ? "on a cable, no battery" : string.Join(", ", l);
+    }
     static void Row()
     {
         if (!GetSystemPowerStatus(out var s)) return;

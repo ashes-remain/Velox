@@ -107,6 +107,8 @@ class TransferEvent(
     }
     /** It's done: time and speed from the first byte to the last, breaks included. */
     fun whole(ms: Long = 0) {
+        // One time per file (v0.2.5.4): what the other device says counts here too, whatever this one saw.
+        if (ms > 0 && legs < 2) { startMs = endMs - ms; pausedMs = 0; pauseStart = 0; return }
         if (legs < 2 || firstMs == 0L) return
         skipped = firstSkipped
         if (ms > 0) { startMs = endMs - ms; pausedMs = 0 } else { startMs = firstMs; pausedMs += pausedBefore }
@@ -1075,6 +1077,7 @@ object Core {
             // One thing at a time, and a clean start on both devices (v0.2.5.4).
             "turn_ask" -> Turn.onAsk(p, cc, j)
             "turn_a" -> pending["turn:" + j.optString("id")]?.complete(j)
+            "test_wait" -> SpeedState.onWait(p, j.optString("why"))
             "turn_end" -> Turn.onEnd(j.optString("id"))
             "clean_ack" -> pending["cleana:" + p.id]?.complete(j)
             "lohs_next" -> PhoneSwitch.onNext(p, j)

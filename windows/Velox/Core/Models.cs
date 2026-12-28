@@ -117,7 +117,10 @@ public sealed class ResultRow
     public bool Fastest { get; init; }
     /// <summary>The route Auto takes, when it isn't the fastest one.</summary>
     public bool Pick { get; init; }
-    /// <summary>What it takes from somebody: "no tap", "needs a tap", "Dell is offline on it".</summary>
+    /// <summary>The first host of its route: only there stands the route's name (v0.2.5.4: one bubble per route, its hosts as sections).</summary>
+    public bool First { get; init; } = true;
+    public string Mbs => Ok ? (About ? "about " : "") + Fmt.N(FastMetric.Score(Out, In) / 8) : "";
+    /// <summary>What it takes from somebody: "needs a tap", "Dell is offline on it".</summary>
     public string Cost { get; init; } = "";
     public bool HasCost => Ok && Cost.Length > 0;
     public string Gigabyte { get; init; } = "";
@@ -192,10 +195,10 @@ public sealed class ResultItem : EventItem
             return $"{w.Name}  {Fmt.N(w.Out / 8)} / {Fmt.N(w.In / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
         }
     }
-    public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
+    public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}{(Proto.L(Data, "tap") is > 0 and var tp ? $", {(tp < 60 ? $"{tp} s" : $"{tp / 60} min {tp % 60} s")} of it waiting for a tap" : "")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
     public string Hint => Data == null ? "" : Proto.S(Data, "hint");
     public bool HasHint => Hint.Length > 0;
-    public string Line => Data == null ? "" : Proto.S(Data, "line");
+    public string Line => Data == null ? "" : Proto.S(Data, "unclean") is { Length: > 0 } u ? $"Not measured cleanly: {u}. These numbers aren't kept." : Proto.S(Data, "line");
     public bool HasLine => Line.Length > 0;
 
     public static bool Compare => Settings.GetBool("cmp_open", false);
@@ -222,12 +225,13 @@ public sealed class ResultItem : EventItem
             double top = rs.Select(o => Math.Max(o.Out, o.In)).DefaultIfEmpty(1).Max();
             if (Compare) foreach (var o in rs) if (Was(o).row is { } y) top = Math.Max(top, Math.Max(y.Out, y.In));
             string me = Short(Node.MyName), other = Short(OtherName), mine = Data == null ? "" : Proto.S(Data, "wifi");
-            return rs.Select(o =>
+            var seen = new HashSet<string>();
+            return rs.OrderBy(o => rs.FindIndex(x => x.Route == o.Route)).Select(o =>
             {
                 var (y, wifi) = Compare && o.Ok ? Was(o) : (null, "");
                 return new ResultRow
                 {
-                    Route = o.Route, Host = o.Host.Length > 0 ? $"{Short(o.Host)} hosts" : "", Fastest = ReferenceEquals(o, fast), Pick = ReferenceEquals(o, pick), Cost = o.Cost, Ok = o.Ok,
+                    First = seen.Add(o.Route), Route = o.Route, Host = o.Host.Length > 0 ? $"{Short(o.Host)} hosts" : "", Fastest = ReferenceEquals(o, fast), Pick = ReferenceEquals(o, pick), Cost = o.Cost, Ok = o.Ok,
                     Gigabyte = o.Ok && With is { } p ? Auto.Gigabyte(p, o.Route, o.Out, o.In) : "",
                     Out = o.Out, In = o.In, Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
                     Note = o.Ok ? o.Note : (o.State == "skipped" ? "–  " : "") + o.Why, About = o.About, WasOut = y?.Out ?? 0, WasIn = y?.In ?? 0,
@@ -272,7 +276,7 @@ public sealed class ResultItem : EventItem
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
         var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {fast?.Said ?? Race.Label(fastest.Length > 0 ? fastest : w)} fastest") : "Speed test · no working route";
-        var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")));
+        var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")), ("tap", Proto.L(r, "tap")), ("unclean", Proto.S(r, "unclean")));
         // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
         if (p != null) foreach (var o in routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok"))) o["gb"] = Auto.Gigabyte(p, Proto.S(o, "route"), Proto.D(o, "out"), Proto.D(o, "in"));
         return new ResultItem(title, lines, log.TakeLast(400).ToList(), data) { OtherName = other };
@@ -376,6 +380,8 @@ public sealed class TransferItem : EventItem
     /// <summary>It's done: time and speed from the first byte to the last, breaks included.</summary>
     public void Whole(long ms = 0)
     {
+        // One time per file (v0.2.5.4): what the other device says counts here too, whatever this one saw.
+        if (ms > 0 && _legs < 2) { StartMs = EndMs - ms; PausedMs = 0; PauseStart = 0; return; }
         if (_legs < 2 || FirstMs == 0) return;
         Interlocked.Exchange(ref Skipped, _firstSkipped);
         if (ms > 0) { StartMs = EndMs - ms; PausedMs = 0; } else { StartMs = FirstMs; PausedMs += _pausedBefore; }
@@ -406,6 +412,8 @@ public sealed class TransferItem : EventItem
     public readonly LinkedList<(long t, long s, string r, bool odd)> Samples = new();
     /// <summary>From when on its speed says something about the link it's on (v0.2.5.3); how often its route changed, or it broke.</summary>
     public long SettleAt; public int Turns;
+    /// <summary>What the router really did for this file before it moved (Mbit/s, v0.2.5.4): what a move gained is counted against that.</summary>
+    public double RouterDid;
     /// <summary>The link that was set up for this file and came up at the first try: only then its start is a link's start.</summary>
     public volatile string StartFor = "";
     public long NetTicks, DiskTicks;
@@ -573,6 +581,8 @@ public sealed class Peer : Notify
     /// <summary>How the current link was made (for labels), and its frequency in MHz when known.</summary>
     public volatile string LinkHow = "";
     public volatile int LinkFreq;
+    /// <summary>The number the phone gave its group (v0.2.5.4): closing goes to that one, never to a newer group.</summary>
+    public long LinkNo;
     public volatile string SentState = "";
     public volatile string? SentManual;
     /// <summary>When the pick by hand was made: after being apart, the newer one counts on both devices.</summary>
@@ -809,6 +819,12 @@ public sealed class OutgoingJob
     public volatile int Cuts;
     /// <summary>Offers accepted so far: from the second on, "it's all there" means delivered.</summary>
     public int Tries;
+    /// <summary>When it was sent off: who came first goes first, on both devices (v0.2.5.4).</summary>
+    public readonly long At = Proto.NowMs();
+    /// <summary>A fresh test says the router and the other route are about the same: one slow look isn't enough to move.</summary>
+    public volatile bool Same;
+    /// <summary>Velox took it back to the router itself: that's no lost link. Again: how often Auto has looked again.</summary>
+    public volatile bool Home, Watched; public volatile int Again, CutsSeen;
     public string Title { get; }
     public List<Src> Items { get; }
     public TransferItem Ev { get; }

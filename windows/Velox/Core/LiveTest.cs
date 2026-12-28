@@ -38,11 +38,26 @@ public static class LiveTest
     /// <summary>The route a line is about, from its words ("" when none).</summary>
     public static string RouteOf(string s)
     {
-        if (s.Contains("as a hotspot")) return "hotspot";       // a phone's group used as one (v0.2.5.2)
+        if (s.Contains("otspot") && !s.StartsWith("Wi-Fi Direct")) return "hotspot";       // also one that's made as a group (v0.2.5.4): what was picked counts
         if (s.Contains("Wi-Fi Direct") || s.Contains("DIRECT-") || s.Contains("group")) return "direct";
         if (s.Contains("otspot") || s.Contains("_HS") || s.Contains("192.168.137.")) return "hotspot";
         if (s.Contains("Router") || s.Contains("router")) return "router";
         return "";
+    }
+
+    static readonly Regex Step = new(@"(?:^|: |\] )Route \d+/\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
+    /// <summary>
+    /// The route each line of a log belongs to: inside a test its step decides, whatever words stand in the line (v0.2.5.4: a
+    /// hotspot that's made as a group had [Direct] all over its lines).
+    /// </summary>
+    public static List<string> RoutesOf(IEnumerable<string> l) { var c = ""; return l.Select(s => InTest(s, ref c)).ToList(); }
+    public static string InTest(string s, ref string cur)
+    {
+        var m = Step.Match(s);
+        if (m.Success) cur = Key(m.Groups[1].Value);
+        else if (s.Contains('━') && s.Contains("Test ") || s.Contains("Done in ") || s.Contains("done in ") || s.Contains("Race finished") || s.Contains("RACE RESULTS") || s.Contains("Stopped.") || s.Contains("the test ended")) cur = "";
+        var r = RouteOf(s);
+        return r.Length == 0 || cur.Length == 0 || r == "router" || cur == "router" ? r : cur;
     }
 
     /// <summary>A line as people see it: no stream counts (the debug log keeps them).</summary>
@@ -172,9 +187,10 @@ public static class RouteColors
 /// <summary>One line of the full log: when, about which route, what.</summary>
 public sealed class SpeedLine
 {
+    static string _in = "";
     public SpeedLine(string text)
     {
-        Text = text; Time = DateTime.Now.ToString("HH:mm:ss"); var r = LiveTest.RouteOf(text);
+        Text = text; Time = DateTime.Now.ToString("HH:mm:ss"); var r = LiveTest.InTest(text, ref _in);
         Dot = r.Length == 0 ? RouteColors.NoRoute : RouteColors.Of(r);
         Brush = LiveTest.Failed(text) ? RouteColors.Problem : text.Contains("Fastest") || text.Contains("FASTEST") || text.StartsWith("Best:") ? RouteColors.Yellow : text.Contains("━") ? RouteColors.Low : RouteColors.TextOf(r);
     }
