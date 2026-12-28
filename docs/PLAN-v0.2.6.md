@@ -703,3 +703,9 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - Free space and choosing where files are saved: if they don't fit in 0.2.5.4 they go to 0.2.5.5, not to 0.2.6.
 - Stays in, because he picked it on 26 Dec and it is about what you see and touch: the file list, the folder inside Velox, dragging out of Velox on Windows.
 - 0.2.6 starts from the last 0.2.5.x that passed his tests. The same speed test and the same file before and after: the numbers must be the same.
+
+**The home screen while another device runs a test with this one (Eyad, 28 Dec, 04:39). Picture shown, wait for his yes.** (`docs/art/v0.2.6/velox-home-test-running.png`)
+- His words: "I want that phrase to be big inside the chat bubble and yellow and glowing because it needs to draw attention … Don't change the words."
+- In that device's row: the name, then "Speed test running" alone on its line, 23 sp, extra bold, #FFE672, with the same strong glow as "Velox works better with Bluetooth"; it breathes slowly (1.8 s). The time left goes under it, small and white. The row grows for it, stays on top (`busyWith`), and keeps its glowing edge in the colour of the route being tested and the filling background.
+- The words stay as in 0.2.5.3. On the device that started the test they are "Running a speed test": same look there (Claude's proposal), so both ends match. The PC's list the same.
+- Small phone or large text: the phrase gets smaller before it is ever cut. Battery saver or animations off: it glows, but stands still.
