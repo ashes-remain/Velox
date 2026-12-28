@@ -608,3 +608,20 @@ Layout: the route's sign and name once; per host one line (host, mark, number) a
 - Test on the virtual phones: three of them, a file between two, then from the third a test, a picked Wi-Fi Direct, a picked hotspot. The file doesn't stop once.
 - **"through the router" was wrong in that log (Milo, 28 Dec, 03:23):** Red Magic → S9 Ultra did 86.6 MB/s with links of 81 and 85 MB/s to the router. Through a router every byte is on the air twice, so that can only have gone straight between the two (TDLS). `viaText` judges one speed for the whole result: it took the slow direction (35.3, just under the 45 % line of 36.5). Judge each direction, and let the faster one decide. The row stays "Router" (what was picked), with the small note "straight between the two".
 - What the false result could do: `Auto.know` takes a router result for one hour only, so 35.3 / 86.6 counted until 03:39:59 and is no longer used after that. It still stands on the card as the last test. An overlapped one isn't saved at all from 0.2.5.4 on.
+
+**28 Dec, 03:12 log: Red Magic + S9 Ultra, full test at 03:09, clean (0.2.5.3)**
+
+| Link | Red Magic → S9 Ultra | back |
+|---|---|---|
+| Router (straight between the two) | 102 | 86.2 |
+| Wi-Fi Direct, S9 Ultra hosts | 104 | 96.6 |
+| Wi-Fi Direct, Red Magic hosts | 58.9 | 57.6 |
+| Hotspot, S9 Ultra hosts | 93.2 | 82.3 |
+| Hotspot, Red Magic hosts | 82.4 | 84.5 |
+
+- **The round with 9.3 MB/s isn't in the result:** the two closest rounds count (59.2 and 58.6).
+- **The Red Magic as Wi-Fi Direct host does about 60 with everybody:** 60.1/61.5 and 60.5/60.0 with the P30 Pro (15:21, 15:42), 58.9/57.6 here. The first seconds were fast here (81 / 99.6), then it fell. Its *hotspot*, technically the same group, did 82 to 85. The difference between the two: the guest leaves the router for the hotspot, and joins as ordinary Wi-Fi. Cause not known. What follows: the other phone hosts, which is what Auto does with both partners.
+- **Auto stays on the router with this pair, rightly.** It asks per direction when a file is sent, not once for both. S9 Ultra → Red Magic: 96.6 against 86.2 is 12 % more; 10 GB would take 106 s instead of 119 s, less about 8 s to set the link up. The card's line only speaks about the faster direction: it gets the other one too when the answer differs.
+- **Search:** once more 12 s without finding the group, then in it after 0.6 s without having seen it, this time with the S9 Ultra as host, the pair the long search was made for. Good for asking at 7 s. The same number again in the other search: asked the user after 5.2 s, seen after 10.1 s (also 27 Dec, 15:23). The Red Magic's first search misses a group that has just been opened, the second finds it. So: no question before the second search is back.
+- **Small:** a call to 192.168.8.177 left over mobile data (from 10.177.x.x) while the Red Magic was between two networks. Calls to a private address only leave over Wi-Fi. "isn't reachable over the router after 0 s" is said without having waited: leave it out then.
+- Missing for this pair: a file each way.
