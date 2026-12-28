@@ -18,6 +18,8 @@ class Desk(private val clock: () -> Long) {
         @Volatile var freeAt = 0L
         /** Since when it waited on this desk. */
         @Volatile var first = 0L
+        /** Held here, and the other device hasn't said yes yet: nothing runs, so nobody is told that it does. */
+        @Volatile var trial = false
     }
     class Wait(val id: String, val peer: String, val kind: String, val since: Long, val first: Long) { @Volatile var at = 0L; @Volatile var elsewhere = false }
     @Volatile private var held: Hold? = null
@@ -46,9 +48,12 @@ class Desk(private val clock: () -> Long) {
         if (h != null) return h
         waits.values.firstOrNull { it !== w && (it.since < since || it.since == since && it.id < id) && (!it.elsewhere || t - it.first > PATIENCE) }?.let { return it }
         waits.remove(id)
-        held = Hold(id, peer, kind, here, what).also { it.seen = t; it.first = w.first }
+        held = Hold(id, peer, kind, here, what).also { it.seen = t; it.first = w.first; it.trial = here }
         return null
     }
+
+    /** Both devices are held: it really runs now. */
+    @Synchronized fun sure(id: String) { held?.takeIf { it.id == id }?.trial = false }
 
     /** Over, or given back. [graceMs]: a break in the middle keeps the place that long. */
     @Synchronized fun done(id: String, graceMs: Long = 0L) {
@@ -91,13 +96,15 @@ object Turn {
     fun knows(p: Peer) = p.version.isNotEmpty() && !Logs.newerThan("0.2.5.4", p.version)
 
     /** What runs here right now, whoever leads it. */
-    fun live(): Desk.Hold? = desk.live()
+    fun live(): Desk.Hold? = desk.live()?.takeIf { !it.trial }
     /** Something with another device than [p] has this phone. */
     fun others(p: Peer): Boolean = live()?.let { it.peer != p.id } == true
 
     /** Who has to tap for the test that runs, "" when nobody has to. */
     private fun tapper(): String = if (Routes.manualJoin.value != null || Routes.asking.value) Core.myName else Routes.remoteJoin.value?.let { name(it.first) } ?: ""
 
+    /** Another one only tries its luck here at this moment: that's over in a second, and no news for anybody (it made the lines flip). */
+    private fun trying(b: Any) = b is Desk.Hold && b.trial
     /** What's in the way, in words that are true on both devices. */
     private fun why(b: Any): String = when (b) {
         is Desk.Hold -> { val o = name(b.peer); when (b.kind) {
@@ -120,17 +127,17 @@ object Turn {
             val no = desk.ask(id, p.id, kind, true, since, elsewhere, what)
             if (no == null) {
                 // An older Velox has no desk: its own "busy" is all there is.
-                if (!knows(p)) { if (said.isNotEmpty()) tell(""); return "yes" }
+                if (!knows(p)) { desk.sure(id); if (said.isNotEmpty()) tell(""); return "yes" }
                 val a = there(p, id, kind, since, what)
                 if (a == null) {
                     desk.giveBack(id, p.id, kind, since)
                     if (p.control == null) { desk.done(id); return "gone" }
-                } else if (a.optBoolean("ok")) { keep(p, id, kind, since, what); if (said.isNotEmpty()) tell(""); return "yes" }
-                else { desk.giveBack(id, p.id, kind, since); elsewhere = true; tell("Waiting: ${a.optString("why").ifEmpty { "${p.name} is busy" }}") }
-            } else { elsewhere = false; tell("Waiting: ${why(no)}") }
+                } else if (a.optBoolean("ok")) { desk.sure(id); keep(p, id, kind, since, what); if (said.isNotEmpty()) tell(""); return "yes" }
+                else { desk.giveBack(id, p.id, kind, since); elsewhere = true; if (!a.optBoolean("soon")) tell("Waiting: ${a.optString("why").ifEmpty { "${p.name} is busy" }}") }
+            } else { elsewhere = false; if (!trying(no)) tell("Waiting: ${why(no)}") }
             Thread.sleep(600L + Crypto.rnd.nextInt(500))
         }
-        done(p, id); return "no"
+        done(p, id); if (knows(p)) Core.send(p, Proto.obj("t" to "turn_end", "id" to id)); return "no"
     }
 
     private fun there(p: Peer, id: String, kind: String, since: Long, what: String): JSONObject? {
@@ -155,7 +162,7 @@ object Turn {
 
     /** [id] is over (or a link broke in the middle: then its place is kept for [graceMs]). */
     fun done(p: Peer, id: String, graceMs: Long = 0L) {
-        val mine = desk.live()?.id == id
+        val mine = desk.live()?.let { it.id == id && !it.trial } == true
         if (graceMs > 0) thread(isDaemon = true) { Thread.sleep(graceMs / 2); while (id in pinned) { desk.done(id, graceMs); Thread.sleep(5_000) } }
         desk.done(id, graceMs)
         if (graceMs <= 0) { keeping.remove(id); if (mine && knows(p)) Core.send(p, Proto.obj("t" to "turn_end", "id" to id)) }
@@ -170,13 +177,13 @@ object Turn {
         val id = j.optString("id")
         val no = desk.ask(id, p.id, j.optString("kind"), false, j.optLong("since"), false, j.optString("what"))
         if (j.optBoolean("keep")) return
-        cc.send(Proto.obj("t" to "turn_a", "id" to id, "ok" to (no == null), "why" to if (no == null) "" else why(no)))
+        cc.send(Proto.obj("t" to "turn_a", "id" to id, "ok" to (no == null), "soon" to (no != null && trying(no)), "why" to if (no == null) "" else why(no)))
     }
     fun onEnd(id: String) = desk.done(id)
 
     /** A file is offered: null when it may come now, else why not. One from an older Velox takes its turn here. */
     fun offered(p: Peer, xfer: String, title: String): String? {
-        val h = live()
+        val h = desk.live()
         if (h?.id == xfer) return null
         if (h == null && knows(p)) return null
         val no = desk.ask(xfer, p.id, "file", false, now(), false, title) ?: return null

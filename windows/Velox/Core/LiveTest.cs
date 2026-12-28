@@ -38,6 +38,7 @@ public static class LiveTest
     /// <summary>The route a line is about, from its words ("" when none).</summary>
     public static string RouteOf(string s)
     {
+        if (s.Contains("hosts Wi-Fi Direct") || s.Contains("hotspot band")) return "";       // what a phone can do: about no route
         if (s.Contains("otspot") && !s.StartsWith("Wi-Fi Direct")) return "hotspot";       // also one that's made as a group (v0.2.5.4): what was picked counts
         if (s.Contains("Wi-Fi Direct") || s.Contains("DIRECT-") || s.Contains("group")) return "direct";
         if (s.Contains("otspot") || s.Contains("_HS") || s.Contains("192.168.137.")) return "hotspot";

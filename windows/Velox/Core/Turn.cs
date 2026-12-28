@@ -18,6 +18,8 @@ public sealed class Desk
         public long FreeAt;
         /// <summary>Since when it waited on this desk.</summary>
         public long First;
+        /// <summary>Held here, and the other device hasn't said yes yet: nothing runs, so nobody is told that it does.</summary>
+        public bool Trial;
     }
     public sealed class Wait { public string Id = "", Peer = "", Kind = ""; public long Since, First, At; public bool Elsewhere; }
 
@@ -63,10 +65,13 @@ public sealed class Desk
             if (h != null) return h;
             if (_waits.FirstOrDefault(w => !ReferenceEquals(w, me) && (w.Since < since || w.Since == since && string.CompareOrdinal(w.Id, id) < 0) && (!w.Elsewhere || t - w.First > Patience)) is { } first) return first;
             _waits.Remove(me);
-            _held = new Hold { Id = id, Peer = peer, Kind = kind, Here = here, What = what, Seen = t, First = me.First };
+            _held = new Hold { Id = id, Peer = peer, Kind = kind, Here = here, What = what, Seen = t, First = me.First, Trial = here };
             return null;
         }
     }
+
+    /// <summary>Both devices are held: it really runs now.</summary>
+    public void Sure(string id) { lock (_l) if (_held?.Id == id) _held.Trial = false; }
 
     /// <summary>Over, or given back. [graceMs]: a break in the middle keeps the place that long.</summary>
     public void Done(string id, long graceMs = 0)
@@ -108,7 +113,7 @@ public static class Turn
 
     /// <summary>The other device keeps a desk too (0.2.5.4 and newer).</summary>
     public static bool Knows(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.4", p.Version);
-    public static Desk.Hold? Live() => D.Live();
+    public static Desk.Hold? Live() => D.Live() is { Trial: false } h ? h : null;
     /// <summary>Something with another device than [p] has this PC.</summary>
     public static bool Others(Peer p) => Live() is { } h && h.Peer != p.Id;
 
@@ -139,20 +144,21 @@ public static class Turn
             if (no == null)
             {
                 // An older Velox has no desk: its own "busy" is all there is.
-                if (!Knows(p)) { if (said.Length > 0) Tell(""); return "yes"; }
+                if (!Knows(p)) { D.Sure(id); if (said.Length > 0) Tell(""); return "yes"; }
                 var a = There(p, id, kind, since, what);
                 if (a == null)
                 {
                     D.GiveBack(id, p.Id, kind, since);
                     if (p.Control == null) { D.Done(id); return "gone"; }
                 }
-                else if (Proto.B(a, "ok")) { Keep(p, id, kind, since, what); if (said.Length > 0) Tell(""); return "yes"; }
-                else { D.GiveBack(id, p.Id, kind, since); elsewhere = true; Tell($"Waiting: {(Proto.S(a, "why") is { Length: > 0 } y ? y : p.Name + " is busy")}"); }
+                else if (Proto.B(a, "ok")) { D.Sure(id); Keep(p, id, kind, since, what); if (said.Length > 0) Tell(""); return "yes"; }
+                else { D.GiveBack(id, p.Id, kind, since); elsewhere = true; if (!Proto.B(a, "soon")) Tell($"Waiting: {(Proto.S(a, "why") is { Length: > 0 } y ? y : p.Name + " is busy")}"); }
             }
-            else { elsewhere = false; Tell("Waiting: " + Why(no)); }
+            // Another one only tries its luck here at this moment: that's over in a second, and no news for anybody (it made the lines flip).
+            else { elsewhere = false; if (no is not Desk.Hold { Trial: true }) Tell("Waiting: " + Why(no)); }
             Thread.Sleep(600 + Random.Shared.Next(500));
         }
-        Done(p, id); return "no";
+        Done(p, id); if (Knows(p)) Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id))); return "no";
     }
 
     static JsonObject Ask(string id, string kind, long since, string what, bool keep = false)
@@ -186,7 +192,7 @@ public static class Turn
     /// <summary>[id] is over (or a link broke in the middle: then its place is kept for [graceMs]).</summary>
     public static void Done(Peer p, string id, long graceMs = 0)
     {
-        bool mine = D.Live()?.Id == id;
+        bool mine = D.Live() is { Trial: false } h && h.Id == id;
         if (graceMs > 0) Node.Bg(() => { Thread.Sleep((int)graceMs / 2); while (Pinned.ContainsKey(id)) { D.Done(id, graceMs); Thread.Sleep(5_000); } }, "turn-pin");
         D.Done(id, graceMs);
         if (graceMs <= 0) { Keeping.TryRemove(id, out _); if (mine && Knows(p)) Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id))); }
@@ -202,14 +208,14 @@ public static class Turn
         var id = Proto.S(j, "id");
         var no = D.Ask(id, p.Id, Proto.S(j, "kind"), false, Proto.L(j, "since"), false, Proto.S(j, "what"));
         if (Proto.B(j, "keep")) return;
-        cc.Send(Proto.Obj(("t", "turn_a"), ("id", id), ("ok", no == null), ("why", no == null ? "" : Why(no))));
+        cc.Send(Proto.Obj(("t", "turn_a"), ("id", id), ("ok", no == null), ("soon", no is Desk.Hold { Trial: true }), ("why", no == null ? "" : Why(no))));
     }
     public static void OnEnd(string id) => D.Done(id);
 
     /// <summary>A file is offered: null when it may come now, else why not. One from an older Velox takes its turn here.</summary>
     public static string? Offered(Peer p, string xfer, string title)
     {
-        var h = Live();
+        var h = D.Live();
         if (h?.Id == xfer || h == null && Knows(p)) return null;
         return D.Ask(xfer, p.Id, "file", false, Proto.NowMs(), false, title) is { } no ? Why(no) : null;
     }

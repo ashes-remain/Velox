@@ -457,7 +457,7 @@ public static class Sender
             }
             if (p.Control == null) continue;
             // One thing at a time (v0.2.5.4): both devices, or it queues, and the card says for what.
-            var turn = Turn.Take(p, "file", xfer, job.At, ev.Title, () => !ev.Finished && !ev.Cancelled && !ev.Paused, w => { ev.Status = w.Length > 0 ? w : "Queued"; Ui.Run(ev.RaiseAll); });
+            var turn = Turn.Take(p, "file", xfer, job.At, ev.Title, () => !ev.Finished && !ev.Cancelled && !ev.Paused, w => { ev.Status = w.Length > 0 ? w : "Queued"; Ui.Run(() => { ev.RaiseAll(); p.RaiseAll(); }); });
             if (turn == "gone") continue;
             if (turn == "no")
             {
@@ -505,7 +505,7 @@ public static class Sender
             {
                 // Nobody keeps this PC while the other one is busy. An older Velox has no queue: asked again after 5, 10, 20, then every 30 s.
                 Turn.Done(p, xfer); bool old = !Turn.Knows(p); var why = Proto.S(reply, "why");
-                ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer") + (old ? " (older Velox there)" : ""); Ui.Run(ev.RaiseAll);
+                ev.Status = "Waiting: " + (why.Length > 0 ? why : $"{p.Name} is busy with another transfer") + (old ? " (older Velox there)" : ""); Ui.Run(() => { ev.RaiseAll(); p.RaiseAll(); });
                 long gap = !old ? 1_500 : waits switch { 0 => 5_000, 1 => 10_000, 2 => 20_000, _ => 30_000 }; waits++;
                 for (long until = Proto.NowMs() + gap; Proto.NowMs() < until && !ev.Finished && !ev.WantRetry;) Thread.Sleep(200);
                 ev.WantRetry = false; continue;

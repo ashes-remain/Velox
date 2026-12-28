@@ -188,7 +188,7 @@ object Clean {
         val n = j.optInt("n")
         if (n == 0) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(here(p, "a speed test with ${p.name}", 0, but = p.takeIf { it.plat == "windows" }).map { it.what }))); return }
         cc.send(Proto.obj("t" to "clean_ack", "n" to n)); p.cleanNo = n
-        val left = here(p, j.optString("why").ifEmpty { "a route with ${p.name}" }, n, j.optBoolean("hand"), but = p.takeIf { it.plat == "windows" })
+        val left = here(p, j.optString("why").replace("with ${Core.myName}", "with ${p.name}").ifEmpty { "a route with ${p.name}" }, n, j.optBoolean("hand"), but = p.takeIf { it.plat == "windows" })
         val a = Proto.obj("t" to "clean_done", "n" to n, "left" to JSONArray(left.map { it.what }))
         if (!cc.send(a)) Core.send(p, a)
     }
