@@ -1552,7 +1552,7 @@ public static class Race
                 if (AskedHands.ContainsKey(p.Id) && Hotspot.AnyOn() && !Hotspot.OursOn)
                     p.Add(new InfoItem($"{p.Name} is still on {Node.MyName}'s hotspot, joined by hand. Put it back on your own Wi-Fi in its Wi-Fi settings."));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
-                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.N(best / 8)} MB/s" : win.line.Length > 0 ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
+                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.Short(best / 8)} MB/s" : win.line.Length > 0 ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
                 // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
                 // goes back to its router (and can't hop onto it later).
                 if ((win.fastest.Length > 0 ? win.fastest : winner) != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
@@ -1594,7 +1594,7 @@ public static class Race
             int mine = Proto.I(my, "linkMbps"), theirs = pl != null ? Proto.I(pl, "linkMbps") : 0;
             // v0.2.0: no guessed "Bottleneck: Wi-Fi link"; a router known to cap every device here says so instead.
             var lim = RouterLimit.Line();
-            return $"Best: {Label(winner)} at {Fmt.N(best / 8)} MB/s ({FastMetric.Label(FastMetric.Mode).ToLowerInvariant()})" + (lim.Length > 0 && winner != "router" ? " · " + lim : "");
+            return $"Best: {Label(winner)} at {Fmt.Short(best / 8)} MB/s ({FastMetric.Label(FastMetric.Mode).ToLowerInvariant()})" + (lim.Length > 0 && winner != "router" ? " · " + lim : "");
         }
         catch { return ""; }
     }

@@ -1297,9 +1297,9 @@ object PhoneSwitch {
             val limit = RouterLimit.line()
             val verdict = when {
                 winner.isEmpty() -> ""
-                dfs && winner == "router" -> "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
+                dfs && winner == "router" -> "Best: Router at ${SpeedState.short(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
                 win.line.isNotEmpty() -> win.line
-                else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
+                else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.short(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
             }
             val res = Proto.obj("t" to "race_result", "routes" to routes, "winner" to winner, "streams" to streams,
                 "secs" to (now() - started) / 1000, "tap" to SpeedState.waitMs / 1000, "verdict" to verdict, "a" to Core.myName, "b" to p.name,
@@ -1333,7 +1333,7 @@ object PhoneSwitch {
         SpeedState.line("Done in ${(now() - started) / 1000} s")
         SpeedState.onRaceResult(p, Proto.obj("t" to "race_result", "routes" to routes, "winner" to if (u > 0 || d > 0) r else "",
             "streams" to JSONObject().put(r, n), "secs" to (now() - started) / 1000,
-            "verdict" to if (u > 0 || d > 0) "Current link (${Proto.routeLabel(r)}): ${SpeedState.fmt(minOf(u, d) / 8)} MB/s" else ""))
+            "verdict" to if (u > 0 || d > 0) "Current link (${Proto.routeLabel(r)}): ${SpeedState.short(minOf(u, d) / 8)} MB/s" else ""))
     }
 
     /** The other phone ran a test with us: keep its results as ours (its "they host" is our "we host"). */
