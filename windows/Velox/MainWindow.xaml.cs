@@ -98,7 +98,7 @@ public partial class MainWindow : Window
                 PeerStatus.Text = _peer.StatusText; PeerStatus.ToolTip = _peer.Ip;
                 ConnectBtn.Visibility = _peer.CanBtConnect ? Visibility.Visible : Visibility.Collapsed;
             }
-            BtText.Text = Beacon.Status;
+            BtText.Text = Beacon.Status; ShowCopy();
             ShowBt(n);
             // Who's busy with this PC stands first and glows (v0.2.5.2).
             if (n % 2 == 0) { bool moved = false; foreach (var p in Node.Peers.ToList()) moved |= p.LookBusy(); if (moved) Node.Publish(); }
@@ -249,6 +249,13 @@ public partial class MainWindow : Window
     /// <summary>The speed panel: 320 wide, up to 380 where there's room, less in a window under 1000.</summary>
     void FitSpeed() => SpeedCol.Width = new GridLength(Math.Clamp(ActualWidth * 0.27, ActualWidth < 1000 ? 260 : 320, 380));
 
+    void ShowCopy()
+    {
+        var cb = (_peer ?? Race.LastPeer) is { } p ? Copy.Now(p.Id) : null;
+        CopyBox.Visibility = cb != null ? Visibility.Visible : Visibility.Collapsed;
+        if (cb != null) { CopyWay.Text = cb.Way; CopyNow.Text = cb.Mbps > 0 ? $"{Fmt.Short(cb.Mbps / 8)} MB/s" : "…"; CopyBar.Value = cb.Part * 100; CopyPart.Text = $"{(int)(cb.Part * 100)} %"; }
+    }
+
     static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.Short(v)} MB/s";
 
     /// <summary>
@@ -307,9 +314,7 @@ public partial class MainWindow : Window
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
         // The copy that runs now (v0.2.5.5): 0 to 100 % over its 20 seconds, like copying a file. Setting up and joining stay in words, below.
-        var cb = live || Race.RemoteWith != null ? Copy.Now(p.Id) : null;
-        CopyBox.Visibility = cb != null ? Visibility.Visible : Visibility.Collapsed;
-        if (cb != null) { CopyWay.Text = cb.Way; CopyNow.Text = cb.Mbps > 0 ? $"{Fmt.Short(cb.Mbps / 8)} MB/s" : "…"; CopyBar.Value = cb.Part * 100; CopyPart.Text = $"{(int)(cb.Part * 100)} %"; }
+        ShowCopy();
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
         string winner = "", same = "", pick = ""; var links = new List<LinkRow>();
         if (!live)

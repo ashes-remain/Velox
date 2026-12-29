@@ -1264,6 +1264,8 @@ public static class Race
     /// <summary>This PC's own addresses (and loopback).</summary>
     public static bool IsOwnAddress(string ip)
     {
+        // The run-through on a test machine has its fake phone on 127.0.0.2.
+        if (ip == "127.0.0.2" && Environment.GetEnvironmentVariable("VELOX_FAKE_PHONE") == "1") return false;
         if (ip.StartsWith("127.") || ip == "::1") return true;
         try
         {
