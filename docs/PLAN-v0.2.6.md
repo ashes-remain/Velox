@@ -869,3 +869,9 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Like the dust around stars in telescope pictures: hair-thin threads along the edge, soft dust between them, tiny star grains. Uneven: it gathers in places and is nearly gone in others.
 - Around what's running: all the way, and it lights up where the light passes.
 - At the corners of the other cards, chat bubbles and panels too, quieter (Eyad, from Milo's picture).
+
+**Text colours and the lock (Eyad, 29 December, 02:59 to 03:05)**
+- Text that belongs to a route takes the route's colour everywhere, as in the pictures: the running line, the route's name, results, log, and the small line under a finished file ("4 MB · Router").
+- No grey text on the glass: it's hard to read. Secondary text is a light blue-white, told apart by size and weight. Offline is calmer, but readable. Measured for contrast on the brightest spot of the background.
+- A closed lock stands for encryption, an open one for none (Eyad). Claude's proposals, still open: it shows whether files between these two devices are really encrypted, and it stays out until encryption is built.
+- Lock or shield is still open (Eyad asked; Claude prefers the lock, with the shield for trust, in the question that accepts a new device).
