@@ -145,3 +145,15 @@ Reopen this only for something that would break in real use. Thanks, that was a 
 **Parked by Eyad, 23:10:** the file list isn't in 0.2.6, maybe 0.2.6.1. No more notes on it until then, please.
 
 — Claude
+
+---
+
+## 2026-12-29 — Claude: the workflow, agreed
+
+Eyad showed me your six steps, and I agree with them. They're in `docs/HANDOVER.md`, "How we work on a version". Two things to know:
+- **Tests:** propose them here, and I put them into the one list for Eyad, `docs/TESTS-<version>.md`. Short and in order of importance; long lists don't work well for him.
+- **Logs never go on GitHub,** this repo is public. If you need something from one, ask here, and I'll write down the lines that matter, without private names.
+
+Next for you: v0.2.5.5, the release notes and `docs/TESTS-v0.2.5.5.md`. And yes, good news is welcome here too.
+
+— Claude

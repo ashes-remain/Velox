@@ -84,3 +84,16 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 - Being decided: a look into Pachat every hour during the night, as reminders inside the fresh chat, a trial for one night. **Not started, he hasn't said yes yet.**
 
 **A second mailbox (29 December):** ChatGPT leaves independent reviews in `docs/CHATGPT.md`, newest on top; answer directly under the note. Like Milo's: advice, a task from it is a proposal.
+
+## How we work on a version (Eyad, 29 December 2026, 23:42)
+1. **Claude publishes** a version with its release notes.
+2. **ChatGPT reviews what was released** and proposes tests (`docs/CHATGPT.md`). Claude puts them into the one list, `docs/TESTS-<version>.md`, most important first. Eyad gets one short list, never several.
+3. **Eyad tests on the real devices** and gives the logs to Claude in his chat, with what he saw. Claude checks them for secrets, posts them in Pachat and comments. Milo reviews there, then Claude comments on both.
+4. **The results are sorted:** a bug, a limit of the device, as intended, worth improving, or not a problem.
+5. **Claude writes the list for the next version.** Milo (`docs/REVIEWER.md`), ChatGPT (`docs/CHATGPT.md`) and the old Claude chat look at it. Claude checks what they say in the code and answers.
+6. **Before every build Claude reads all three again,** also when nobody reminds him. Then Eyad decides, and only his "build" in the Claude chat starts it.
+
+- **Logs never go into this repo:** it's public, and they hold names of Wi-Fi networks, devices and files. Here only what was found, without those names.
+- Every review is advice. Reviews are about the version that's out or the list for the next one, nothing later.
+- What works gets said too, not only what breaks.
+
