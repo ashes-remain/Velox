@@ -14,9 +14,15 @@ object KeepAlive {
     const val IDLE_MS = 5 * 60_000L
     private const val PICK_MAX = 10 * 60_000L
     private val lastUse = ConcurrentHashMap<String, Long>()
+    private val readyAt = ConcurrentHashMap<String, Long>()
+    /** The link with [p] is up: only now the five minutes begin. A link was closed one second after it was made (29 Dec). */
+    fun ready(p: Peer) { readyAt[p.id] = now(); touch(p) }
     private val picking = ConcurrentHashMap<String, Long>()
 
-    /** A transfer or a chat message with [p]: the 5 minutes start again. */
+    /** Quiet long enough to close it? [last]: the last file, message or pick; [ready]: when the link came up (v0.2.5.5). */
+    fun due(last: Long, ready: Long, t: Long) = t - maxOf(last, ready) >= IDLE_MS
+
+    /** A transfer, a chat message or a pick with [p], or a link that's ready: the 5 minutes start again. */
     fun touch(p: Peer) { lastUse[p.id] = now() }
 
     /** The file picker opened or closed, here ([tell] the other device) or there. */
@@ -42,7 +48,7 @@ object KeepAlive {
         lastUse.putIfAbsent(p.id, now())
         picking[p.id]?.let { if (now() - it < PICK_MAX) { lastUse[p.id] = now(); return false } else picking.remove(p.id) }
         val route = p.activeRoute ?: return false
-        if (p.linkHow == "external" || now() - (lastUse[p.id] ?: now()) < IDLE_MS) return false
+        if (p.linkHow == "external" || !due(lastUse[p.id] ?: now(), readyAt[p.id] ?: 0L, now())) return false
         p.add(InfoEvent("${Proto.routeLabel(route)} closed: nothing sent for 5 min"))
         close()
         return true

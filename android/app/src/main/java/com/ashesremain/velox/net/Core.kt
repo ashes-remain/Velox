@@ -140,6 +140,8 @@ class TransferEvent(
     /** The line about moving to another link ("Moved to Wi-Fi Direct · 12 → 58 MB/s") and what its button does. */
     @Volatile var moveNote = ""
     @Volatile var moveAct = ""
+    /** "Try now" was tapped: the second round doesn't wait for its two minutes. */
+    @Volatile var tryNow = false
     /** A question about this file, on its card (v0.2.4). */
     @Volatile var offer: CardOffer? = null
     /** The link being set up for this transfer (to skip it), and that you skipped it. */

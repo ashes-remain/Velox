@@ -750,6 +750,7 @@ object PhoneSwitch {
     }
 
     private fun watch(p: Peer) {
+        KeepAlive.ready(p)
         if (watching) return
         watching = true
         thread(isDaemon = true, name = "route-watch") {

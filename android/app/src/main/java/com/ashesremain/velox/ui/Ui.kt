@@ -1330,7 +1330,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 val act = if (e.finished && e.moveAct != "test") "" else e.moveAct
-                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
+                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("now:") -> "Try now"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
                 if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else if (act == "test") Icons.Filled.Bolt else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
             }
             // A question about this file: silent, and the file goes on either way (v0.2.4).
