@@ -171,6 +171,7 @@ object PhoneSwitch {
             // A link's start: only one that was made for this file, came up at the first try and carried it to the end.
             if (full > 0 && ev.startFor == r0 && ev.turns <= 1 && ms < 85_000 && bytes >= (200L shl 20)) Auto.noteStart(p, r0, ms / 1000.0 - bytes * 8.0 / (full * 1e6))
         }
+        if (slowDisk && bytes >= (200L shl 20)) Auto.noteStorage(p, out, maxOf(full, if (ms > 0) bytes * 8.0 / ms / 1000.0 else 0.0), bytes, "file over ${ev.via}")
         // Only big transfers count (short ones never reach full speed), averaged with what's saved.
         if (p.plat != "android" || bytes < (1L shl 30) || ms <= 0) return
         run {

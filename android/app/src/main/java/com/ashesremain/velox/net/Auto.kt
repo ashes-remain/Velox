@@ -94,6 +94,19 @@ object Auto {
         }
     }
 
+    /**
+     * What a real file got between these two when a storage held it back (v0.2.5.5). It says nothing about the route, only "at least", so it's
+     * kept apart from the routes' speeds: routes are compared by what they carry, the time left is worked out with what a file gets.
+     */
+    fun noteStorage(p: Peer, out: Boolean, mbps: Double, bytes: Long, from: String) {
+        if (mbps <= 0) return
+        val h = load("aud_${p.id}"); h.put(if (out) "out" else "in", JSONObject().put("m", mbps).put("at", now()).put("bytes", bytes).put("from", from)); prefs().edit().putString("aud_${p.id}", h.toString()).apply()
+        Dbg.log("auto", "a file ${if (out) "to" else "from"} ${p.name} gets ${SpeedState.mb(mbps)} at a storage's pace ($from): kept as that, not as the route's speed")
+    }
+    /** A file won't go faster than this, whatever the route carries; 0: no storage has held one back in the last 7 days. */
+    fun storage(p: Peer, out: Boolean): Double = load("aud_${p.id}").optJSONObject(if (out) "out" else "in")?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0) ?: 0.0
+    fun asFile(route: Double, storage: Double) = if (route > 0 && storage > 0) minOf(route, storage) else route
+
     /** What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days. */
     fun know(p: Peer, route: String, out: Boolean): Double {
         val h = load(key(p)); val age = if (route == "router") 3_600_000L else 7 * DAY
@@ -140,6 +153,7 @@ object Auto {
      */
     fun byItself(p: Peer, r: String): Boolean = when {
         r == "router" -> true
+        !Core.ready -> if (p.plat == "windows") r == "hotspot" || p.cable else r == "direct"      // (only in the unit tests)
         p.plat == "windows" -> if (r == "direct") p.cable || always(p) else Mover.quietHotspot(p)
         r == "direct" -> android.os.Build.VERSION.SDK_INT >= 29 && !(Hosts.tapped(p, "us") && Hosts.tapped(p, "them"))
         else -> false
@@ -168,10 +182,31 @@ object Auto {
         return Verdict(out, f == null, Rows.line(p, rows, pick, other), f?.route ?: if (rs.size == 1) rs[0].optString("route") else "")
     }
 
+    /**
+     * Once, at the first start of 0.2.5.5: the router's and the hotspot's stored speeds, and who hosts the hotspot better, came from tests that
+     * measured in bursts, and some were copies of another link's number. Wi-Fi Direct's stay, unless it was joined as ordinary Wi-Fi.
+     */
+    fun clearOld() {
+        val pr = prefs(); if (pr.getBoolean("clear255", false)) return
+        val e = pr.edit().putBoolean("clear255", true); var n = 0
+        for ((k, v) in pr.all) {
+            if (v !is String || !(k == "aub" || listOf("auh_", "rs_", "hr_").any { k.startsWith(it) })) { if (k.startsWith("rt_")) { e.remove(k); n++ }; continue }
+            val j = try { JSONObject(v) } catch (_: Exception) { continue }
+            val asWifi = k.startsWith("hr_") || try { JSONObject(pr.getString("hr_${k.substringAfter('_')}", "{}") ?: "{}").optJSONObject("direct")?.let { d -> d.keys().asSequence().any { h -> d.optJSONObject(h)?.optInt("how") == 2 } } == true } catch (_: Exception) { false }
+            for (x in j.keys().asSequence().toList()) {
+                val r = if (k.startsWith("auh_")) x.split('|').getOrElse(2) { "" }.substringBefore('~') else x.substringBefore('|')
+                if (k.startsWith("hr_") && r == "direct") { val d = j.optJSONObject(x) ?: continue; for (h in d.keys().asSequence().toList()) d.optJSONObject(h)?.takeIf { it.optInt("how") == 2 }?.let { o -> for (y in listOf("fwd", "back", "lastFwd", "lastBack")) if (o.has(y)) { o.remove(y); n++ } }; continue }
+                if (r == "router" || r == "hotspot" || r == "direct" && asWifi) { j.remove(x); n++ }
+            }
+            e.putString(k, j.toString())
+        }
+        e.apply(); if (n > 0) Dbg.log("start", "old speeds of the router and the hotspot cleared once ($n): they came from tests that measured another way")
+    }
+
     /** These two went through a speed test at some point. */
     fun tested(p: Peer) = prefs().getBoolean("tested_${p.id}", false)
 
-    fun forget(p: Peer) = prefs().edit().remove(key(p)).remove("always_${p.id}").remove("tested_${p.id}").remove("autotest_${p.id}").remove("aus_${p.id}_direct").remove("aus_${p.id}_hotspot").apply()
+    fun forget(p: Peer) = prefs().edit().remove("aud_${p.id}").remove(key(p)).remove("always_${p.id}").remove("tested_${p.id}").remove("autotest_${p.id}").remove("aus_${p.id}_direct").remove("aus_${p.id}_hotspot").apply()
 
     /** Told to the other device in the hello: this phone's best per route and direction, with how many partners, and its fastest link. */
     fun card(): JSONObject {

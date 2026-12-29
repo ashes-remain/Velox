@@ -108,6 +108,13 @@ object Turn {
 
     /** What runs here right now, whoever leads it. */
     fun live(): Desk.Hold? = desk.live()?.takeIf { !it.trial }
+    private var told = ""
+    /** Once a second: when what runs here begins or ends, the other devices hear of it (v0.2.5.5; 0.2.6 draws it). Only over connections that are open anyway. */
+    fun tellBusy() {
+        val h = live(); val id = h?.id ?: ""; if (id == told) return
+        told = id; val w = h?.let { name(it.peer) } ?: ""
+        for (q in Core.peers.value) if (q.control != null && q.id != h?.peer && knows5(q)) Core.send(q, Proto.obj("t" to "busy", "on" to (h != null), "with" to if (Trust.accepted(q)) w else ""))
+    }
     /** Something with another device than [p] has this phone. */
     fun others(p: Peer): Boolean = live()?.let { it.peer != p.id } == true
 

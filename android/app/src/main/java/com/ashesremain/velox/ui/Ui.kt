@@ -89,6 +89,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ashesremain.velox.MainActivity
@@ -974,6 +976,13 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             VChip("Files", Icons.Filled.AttachFile) { KeepAlive.pick(p, true, tell = true); pickFiles.launch(arrayOf("*/*")) }
             VChip("Folder", Icons.Filled.Folder) { KeepAlive.pick(p, true, tell = true); pickFolder.launch(lastDir("pick_dir")) }
             VChip("Speed test", Icons.Filled.Speed) { onTest() }
+            Spacer(Modifier.weight(1f))
+            // The log, one tap away in every chat (v0.2.5.5): both devices, the last hour. The rest is in the menu above.
+            val lact = LocalContext.current as? MainActivity
+            Box(Modifier.size(36.dp).glass(CircleShape).clip(CircleShape).clickable {
+                Toast.makeText(lact, "Collecting both logs…", Toast.LENGTH_SHORT).show()
+                kotlin.concurrent.thread(isDaemon = true) { val f = Logs.collect("hour2", p); lact?.runOnUiThread { Toast.makeText(lact, if (f != null) "Both logs, last hour: saved and copied" else "Couldn't collect the logs", Toast.LENGTH_LONG).show() } }
+            }.semanticsText("Collect both logs: last hour"), contentAlignment = Alignment.Center) { Notepad(17.dp) }
         }
         Row(Modifier.fillMaxWidth().background(Color(0xB30A0605)).padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -2169,3 +2178,6 @@ fun routeTitle(p: Peer, r: String): String {
     return if (Proto.net(rip) == Proto.net(ap)) "Router (this phone's hotspot)" else "Router"
 }
 
+
+/** What a button without words is called, for TalkBack. */
+private fun Modifier.semanticsText(s: String) = this.then(Modifier.semantics { contentDescription = s })

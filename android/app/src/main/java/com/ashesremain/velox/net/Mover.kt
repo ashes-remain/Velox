@@ -19,12 +19,14 @@ object Pace {
                 var on = code(ev.route); var onFreq = 0
                 var fresh = false; var best = 0.0; var low = 0; val told = HashSet<Long>()
                 Dbg.log("pace", "${ev.title}: with ${p.name}, router: ${Beacon.wifiSsid().ifEmpty { if (Home.onRouter()) "name hidden by Android" else "none" }} · ${Platform.shape(Platform.full())}")
+                val secs = ArrayList<Pair<Long, Double>>(); var before = ev.shown(); var beforeAt = now()
                 var n = 0; var lastBytes = ev.shown(); var lastAt = now(); var net0 = ev.netNs.get(); var disk0 = ev.diskNs.get()
                 while (!ev.finished) {
                     Thread.sleep(1000)
                     // The file goes another way now: the route it left gets its own part of it (v0.2.5.3).
                     val r = code(ev.route)
                     if (r != on) { ev.turns++; left(p, ev, on, onFreq); on = r; fresh = true; best = 0.0; low = 0 }
+                    (now() to ev.shown()).let { (t, b) -> if (!ev.paused && ev.startMs > 0 && t > beforeAt) secs += r to (b - before).coerceAtLeast(0) / 1000.0 / (t - beforeAt); before = b; beforeAt = t }
                     Hop.linkFreq(p).let { if (it > 0 && r != 0L) onFreq = it }
                     synchronized(ev.pace) {
                         val odd = ev.paused || ev.startMs == 0L || now() < ev.settleAt || ev.setupRun != null
@@ -55,8 +57,16 @@ object Pace {
                     lastBytes = b; lastAt = t; net0 += net; disk0 += disk
                     Core.send(p, Proto.obj("t" to "xfer_disk", "xfer" to ev.xfer, "share" to ev.diskShare()))
                 }
+                if (secs.size > 3) Dbg.log("pace", "${ev.title}: ${if (ev.mine) "${Core.myName} → ${p.name}" else "${p.name} → ${Core.myName}"}, ${perSecond(secs) { p.nameOf(name(it)) }} · waiting for the storage ${ev.diskShare()} % here${if (ev.otherDisk > 0) ", ${ev.otherDisk} % there" else ""}")
             } catch (e: Throwable) { Dbg.log("pace", e.toString()) } finally { on.remove(ev.xfer) }
         }
+    }
+
+    /** Every second's speed of a run in one line (v0.2.5.5); a long one in steps, so the line stays under 120 numbers. A change of route is named. */
+    fun perSecond(l: List<Pair<Long, Double>>, name: (Long) -> String): String {
+        val step = (l.size + 119) / 120; val out = StringBuilder(if (step == 1) "MB/s each second:" else "MB/s every $step s:"); var on = -1L
+        for (c in l.chunked(step)) { if (c[0].first != on) { on = c[0].first; out.append(" [").append(name(on)).append("]") }; out.append(' ').append(SpeedState.short(c.map { it.second }.average())) }
+        return out.toString()
     }
 
     private fun heat(): String = if (android.os.Build.VERSION.SDK_INT < 29) "temperature unknown" else try {
@@ -439,8 +449,10 @@ object Mover {
 
     /** The sum, and its one line in the log. */
     private fun weigh(p: Peer, ev: TransferEvent, v: Double, w: Auto.Way, left: Long, how: String, on: String = "router", mine: Boolean = false): String {
-        val what = Auto.decide(v, left, w.mbps, w.cost, w.setupS)
-        val s = Auto.saves(v, left, w.mbps, w.setupS)
+        // Routes are compared by what they carry; the time by what a file really gets there, storage included (v0.2.5.5).
+        val m = Auto.asFile(w.mbps, Auto.storage(p, true))
+        val what = Auto.decide(v, left, m, w.cost, w.setupS)
+        val s = Auto.saves(v, left, m, w.setupS)
         Dbg.log("auto", "${ev.title}: $on ${SpeedState.mb(v)} ($how) · ${Platform.size(left)} left · ${p.nameOf(w.route)} expected ${if (w.mbps > 0) SpeedState.mb(w.mbps) else "faster"} (${if (w.known) "history" else if (w.mbps > 0) "guess" else "never tried"})" +
             (if (w.mbps <= 0) "" else if (s > 0) " · saves ${Auto.time(s)}" else " · would take longer") + " · " + when (what) { "go" -> if (mine) "asking (the route is your pick)" else "moving by itself"; "ask" -> "asking"; else -> "staying" })
         return what

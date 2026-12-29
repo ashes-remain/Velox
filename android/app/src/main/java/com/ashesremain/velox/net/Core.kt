@@ -239,6 +239,8 @@ class Peer(val id: String) {
     @Volatile var byeAt = 0L
     /** The change of route both devices are cleaning up for. */
     @Volatile var cleanNo = 0
+    /** Who it's busy with right now, "" when it isn't (v0.2.5.5: only noted). */
+    @Volatile var busyWith = ""
     /** That number came from the other device. */
     @Volatile var cleanFrom = false
     @Volatile var foundAt = 0L
@@ -497,6 +499,7 @@ object Core {
         } catch (_: Exception) {}
         Dbg.load()
         Bad.wipeOld()
+        Auto.clearOld()
         History.load()
         Resume.load()
         try { endOldPicks() } catch (e: Throwable) { Dbg.log("start", e.toString()) }
@@ -531,6 +534,7 @@ object Core {
                 try {
                     if (++n % 2000 == 0) Resume.sweepDaily()
                     if (n % 2 == 0) Alerts.tick()
+                    if (n % 3 == 0) Turn.tellBusy()
                 } catch (e: Throwable) { Dbg.log("tick", android.util.Log.getStackTraceString(e).take(1500)) }
             }
         }
@@ -1102,6 +1106,8 @@ object Core {
             "copy_live" -> Copy.onLive(p, j)
             "copy_end" -> Copy.onEnd(j)
             "copy_q" -> Copy.onAsk(p, j)
+            // Not shown before 0.2.6: who [p] is busy with.
+            "busy" -> { val w = if (j.optBoolean("on")) j.optString("with").ifEmpty { "?" } else ""; if (w != p.busyWith) { p.busyWith = w; Dbg.log("busy", if (w.isEmpty()) "${p.name} is free again" else "${p.name} is busy${if (w == "?") "" else " with $w"}") } }
             "tdls_a" -> pending["tdls:" + p.id]?.complete(j)
             "got" -> pending["got:" + j.optString("rid")]?.complete(j)
             // One thing at a time, and a clean start on both devices (v0.2.5.4).

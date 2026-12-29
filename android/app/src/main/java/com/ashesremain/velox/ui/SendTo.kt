@@ -70,7 +70,7 @@ fun SendTo(sh: ShareIn.Shared, chat: String?, onSent: (Peer) -> Unit, onClose: (
                 }
             }
         }
-        BigButton(if (p == null) "Pick a device" else if (text || route == "auto") "Send" else "Send over ${Proto.routeLabel(route)}", Yellow,
+        BigButton(if (p == null) "Pick a device" else if (text || route == "auto") "Send" else "Send over ${p.nameOf(route)}", Yellow,
             Modifier.fillMaxWidth().padding(bottom = 14.dp).height(54.dp), dark = true, enabled = p != null) {
             p?.let { ShareIn.send(it, sh, route); onSent(it) }
         }
@@ -90,10 +90,10 @@ private fun Routes4(d: Peer, route: String, pick: (String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(18.dp).border(2.dp, if (on) Yellow else TextLo, CircleShape), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(9.dp).background(Yellow, CircleShape)) }
                     Spacer(Modifier.width(10.dp))
-                    Text(if (r == "auto") "Auto" else Proto.routeLabel(r), color = TextHi, fontSize = 14.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.width(92.dp), maxLines = 1)
-                    if (r == "auto") Text(if (best == null) "the fastest way for each file" else "takes the fastest: ${Proto.routeLabel(best)} last time", color = TextLo, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+                    Text(if (r == "auto") "Auto" else d.nameOf(r), color = TextHi, fontSize = 14.5.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.width(if (d.plat == "windows") 168.dp else 92.dp), maxLines = 1)
+                    if (r == "auto") Text(if (best == null) "the fastest way for each file" else "takes the fastest: ${d.nameOf(best)} last time", color = TextLo, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
                     else {
-                        Box(Modifier.weight(1f).height(8.dp)) { if (v > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.02f, 1f)).clip(RoundedCornerShape(4.dp)).background(routeCol(r))) }
+                        Box(Modifier.weight(1f).height(8.dp)) { if (v > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.02f, 1f)).clip(RoundedCornerShape(4.dp)).background(routeCol(d.shown(r)))) }
                         Spacer(Modifier.width(10.dp))
                         Text(if (v > 0) SpeedState.mb(v) else "not tested yet", color = if (v > 0) TextHi else TextLo, fontSize = 13.sp, fontWeight = if (v > 0) FontWeight.Bold else FontWeight.Normal)
                     }

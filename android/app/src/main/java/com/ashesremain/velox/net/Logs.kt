@@ -22,7 +22,7 @@ object Logs {
     const val DIVIDER = "━━━━━━"
 
     /** The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed test, on phone and PC. */
-    val KINDS = listOf("hour2" to "Both logs: last hour", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
+    val KINDS = listOf("hour2" to "Collect both: last hour", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
 
     /**
      * This phone's part. With [p]: only lines about the two (and about this phone itself); lines with other devices are
