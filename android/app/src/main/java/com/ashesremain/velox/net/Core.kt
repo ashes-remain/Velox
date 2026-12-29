@@ -229,6 +229,8 @@ class Peer(val id: String) {
     @Volatile var linkHow: String = ""
     /** Which link this is (its host's number), so a late "it ended" about an older one is ignored (v0.2.5.4). */
     @Volatile var linkNo = 0L
+    /** It said goodbye (it closed Velox, or the link) at this moment: nothing is set up again by itself after that (v0.2.5.5). */
+    @Volatile var byeAt = 0L
     /** The change of route both devices are cleaning up for. */
     @Volatile var cleanNo = 0
     @Volatile var foundAt = 0L
@@ -1095,7 +1097,12 @@ object Core {
             "ask_done" -> SharedAsk.onDone(p, j)
             "tdls" -> thread(isDaemon = true) { Tdls.onAsk(p, j) }
             // v0.2.1 join pop-up: the other device waits for you to join its network (or Skip from either side).
-            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"))
+            "join_wait" -> Routes.onRemoteJoin(p, j.optString("ssid"), j.optBoolean("on"), j.optBoolean("hb"), j.optString("wid"), j.optLong("ms"))
+            // It's looking for this phone's hotspot (v0.2.5.5): nothing runs out of time here meanwhile.
+            "join_look" -> { Routes.lookedAt = now(); Budget.hold() }
+            "lohs_up" -> Routes.hostSaid(j.optString("ssid"), j.optBoolean("ok", true))
+            "hs_q" -> thread(isDaemon = true) { send(p, Proto.obj("t" to "hs_a", "up" to PhoneHotspot.isOpen(j.optString("ssid")))) }
+            "hs_a" -> pending["hsq:" + p.id]?.complete(j)
             "test_end" -> if (firstTime(j)) SpeedState.remoteEnded(p)
             "join_skip" -> { Dbg.log("join", "${p.name} skipped the join"); Routes.remoteSkip(p.name) }
             "xfer_alive" -> cc.send(Proto.obj("t" to "xfer_alive_a", "xfer" to xfer, "alive" to Sender.isBusy(xfer), "state" to Sender.state(xfer)))
@@ -1153,12 +1160,13 @@ object Core {
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
-                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.linkHow = "us"; p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
+                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.linkHow = "us"; p.linkNo = Routes.groupNo(); p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
             "p2p_join" -> thread(isDaemon = true) { PhoneSwitch.onJoinRequest(p, j) }
             "resume_offer" -> Resume.onOffer(p, j)
             "resume_info" -> Resume.onInfo(p, j)
             "resume_answer" -> Resume.onAnswer(p, j)
             "p2p_end" -> thread(isDaemon = true) {
+                p.byeAt = now()
                 PhoneSwitch.onGroupEnd(p, j.optLong("no"))
             }
             // Phone hotspot between two phones
@@ -1169,7 +1177,7 @@ object Core {
             "lohs_ready", "lohs_failed" -> pending["lohs:" + p.id]?.complete(j)
             "lohs_join" -> thread(isDaemon = true) { PhoneHotspot.onJoinRequest(p, j) }
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)
-            "lohs_end" -> thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() }
+            "lohs_end" -> { p.byeAt = now(); Routes.hostClosed(p, j.optLong("no")); thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() } }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> if (SpeedState.fresh(p, j.optString("run"), j.optInt("no"))) SpeedState.remoteLine(p, j.optString("text"), prefix = false, late = j.optBoolean("late"), left = j.optInt("left"))
             // Stops any measuring on this side at once (also the hotspot leg a PC asked for).

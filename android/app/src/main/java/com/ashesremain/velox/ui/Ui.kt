@@ -371,7 +371,7 @@ fun Home(onOpen: (String) -> Unit, onPrefs: () -> Unit) {
             val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
             Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(notHomeText(n), color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+                SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx, byYou = true) }
             }
         }
         Leftover(null)
@@ -491,7 +491,7 @@ fun OnceCards(act: android.content.Context) {
         { var n = 0; for (f in old) if (f.delete()) n++; Dbg.log("update", "deleted $n of ${old.size} old Velox downloads"); pr.edit().putString("old_asked", Proto.VERSION).apply(); old = emptyList() },
         { pr.edit().putString("old_asked", Proto.VERSION).apply(); old = emptyList() })
     else if (wifi) card("Older Velox versions left hotspots in this phone's Wi-Fi list (\"DIRECT-…\"). Only you can remove them there.", "Open Wi-Fi settings", Icons.Filled.Wifi,
-        { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false; Routes.openWifi(act) }, { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false })
+        { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false; Routes.openWifi(act, byYou = true) }, { pr.edit().putBoolean("old_wifi_done", true).apply(); wifi = false })
 }
 
 @Composable
@@ -1984,7 +1984,7 @@ fun JoinMessage(ssid: String, pass: String, soft: Boolean) {
             }
             if (note.isNotEmpty()) Text(note, color = Orange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
             Spacer(Modifier.height(14.dp))
-            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.byHand(); Routes.openWifi(ctx) }
+            BigButton("Copy password and open Wi-Fi", Yellow, Modifier.fillMaxWidth().height(54.dp), dark = true) { copy(); Routes.byHand(); Routes.openWifi(ctx, byYou = true) }
             Text("Saved already? Just tap it in the list.", color = Cream.copy(alpha = 0.8f), fontSize = 13.sp)
             Spacer(Modifier.height(4.dp))
             BigButton(if (inTest) "Skip hotspot" else "Cancel", Surface2, Modifier.fillMaxWidth().height(48.dp)) { cancel() }
@@ -2038,7 +2038,7 @@ fun ManualJoinBanner() {
         val ctx = LocalContext.current; val sh = RoundedCornerShape(16.dp)
         Row(Modifier.padding(horizontal = 12.dp, vertical = 5.dp).fillMaxWidth().glass(sh).border(1.dp, Yellow.copy(alpha = 0.5f), sh).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("You're still on ${still.first}." + if (still.second.isNotEmpty()) " Back to ${still.second}?" else "", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+            SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx, byYou = true) }
         }
     }
 }
@@ -2075,7 +2075,7 @@ fun NotHome(p: Peer?) {
     val n = here
     if (n != null) Row(m, verticalAlignment = Alignment.CenterVertically) {
         Text(notHomeText(n), color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx) }
+        SmallAction("Open Wi-Fi", Icons.Filled.Wifi) { Routes.openWifi(ctx, byYou = true) }
     } else if (p != null && p.notHome) Row(m, verticalAlignment = Alignment.CenterVertically) {
         Text("${p.name} isn't back on its Wi-Fi yet. Tap its network there; a file goes over Wi-Fi Direct meanwhile", color = Cream, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
     }

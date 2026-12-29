@@ -279,6 +279,15 @@ object PhoneSwitch {
         } finally { Core.pending.remove(key); if (sure) Core.pending.remove("got:$rid") }
     }
 
+    /** Is [p]'s hotspot [ssid] still open? Null: no answer. */
+    fun askOpen(p: Peer, ssid: String): Boolean? {
+        val f = CompletableFuture<JSONObject>(); Core.pending["hsq:" + p.id] = f
+        try { return if (!Core.send(p, Proto.obj("t" to "hs_q", "ssid" to ssid))) null else try { f.get(3, java.util.concurrent.TimeUnit.SECONDS).optBoolean("up") } catch (_: Exception) { null } }
+        finally { Core.pending.remove("hsq:" + p.id, f) }
+    }
+    /** The joining phone gave a sign of life in the last [ms]: it still looks for this phone's hotspot, or its question is open. */
+    private fun stillJoining(p: Peer, ms: Long = 10_000) = now() - Routes.lookedAt < ms || Routes.remoteJoin.value?.first == p.id
+
     /** Points transfers to [p] at [ip] and checks it answers there (2 s). */
     private fun useLink(p: Peer, ip: String, route: String, factory: javax.net.SocketFactory?): Boolean {
         Proto.learn(ip, route)
@@ -312,7 +321,8 @@ object PhoneSwitch {
             if (!shared) {
                 // Over Bluetooth the other phone always hosts: that's no answer to "this phone hosts" (a test named the wrong host).
                 if (only == "us") throw IllegalStateException("the devices weren't connected yet")
-                return activateOverBt(p)
+                try { return activateOverBt(p) }
+                catch (e: BackAgain) { Dbg.log("route", "${p.name} is back on the router: no need to wait for Bluetooth any longer"); p.noRouter = false }
             }
             // For a file that's running, a way that's known to need a tap isn't tried at all (v0.2.5.3): it can't work, and costs time.
             val plans = if (only != null) listOf(only) else Hosts.order(p, "direct").let { l -> if (Routes.quietJoin.get() != true) l else l.filter { !Hosts.tapped(p, it) }.ifEmpty { l.take(1) } }
@@ -420,10 +430,12 @@ object PhoneSwitch {
             Dbg.log("p2p", "$ssid offers WPA2 and WPA3 together: asking ${p.name} to open it with WPA2 only")
             reopen()?.takeIf { it.optString("t") == "p2p_ready" }?.let { s = it.getString("ssid"); pw = it.getString("pass") }
         }
+        if (Hosts.locked(p, "them")) throw IllegalStateException("${Core.myName} can't open the lock of ${p.name}'s group as ordinary Wi-Fi")
         Routes.joinPeer = p.id
         if (notSeen) Routes.lastTry.set(freq)
         return try { asWifi(Routes.joinWifi(s, pw, pc = false)) }
             catch (e: Routes.InByDirect) { Triple(e.gip, Routes.ipNear(e.gip), null) }
+            catch (e: LockRefused) { Hosts.lockRefused(p, "them"); throw e }
             finally { Routes.joinPeer = null; Routes.lastTry.set(null) }
     }
 
@@ -480,11 +492,24 @@ object PhoneSwitch {
         return true
     }
 
+    /** The other phone can be reached over the router again, while this one was still waiting for its answer over Bluetooth. */
+    private class BackAgain : Exception("back on the router")
+    /** [ask] over Bluetooth, until it answers, the two meet on the router again, or a newer pick ends it (v0.2.5.5; 29 Dec: 24 s for nothing). */
+    private fun overBt(p: Peer, ask: () -> JSONObject): JSONObject {
+        val f = CompletableFuture<JSONObject>()
+        thread(isDaemon = true, name = "velox-bt-ask") { Dbg.with(p); try { f.complete(ask()) } catch (e: Throwable) { f.completeExceptionally(e) } }
+        while (!f.isDone) {
+            if (Budget.stopped) throw IllegalStateException("stopped")
+            if (viaRouter(p)) throw BackAgain()
+            Thread.sleep(200)
+        }
+        return try { f.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+    }
     /** No shared router: ask over Bluetooth for a group and join it (Wi-Fi Direct connect, else as Wi-Fi). */
     private fun activateOverBt(p: Peer): Boolean {
         if (!p.btHeard) throw IllegalStateException("not reachable (no shared Wi-Fi, not heard over Bluetooth)")
         p.add(InfoEvent("Asking ${p.name} over Bluetooth to create a Wi-Fi Direct group…"))
-        val creds = Beacon.askPhoneGroup(p)
+        val creds = overBt(p) { Beacon.askPhoneGroup(p) }
         if (creds.optString("t") != "p2p_ready") throw IllegalStateException(creds.optString("reason", "group creation failed"))
         val real = if (creds.optString("id").isNotEmpty()) Core.peerFor(creds.optString("id")) else p
         val (ip, _, jn) = enterGroup(real, creds.getString("ssid"), creds.getString("pass"), creds.optInt("freq"))
@@ -528,6 +553,8 @@ object PhoneSwitch {
         if (Routes.joinedP2p || groupWifi?.first === p) deactivateQuietly(p) else { if (p.linkHow == "us_group") Thread.sleep(900); Routes.removeP2p() }
         if (Proto.routeOf(p.routeIp) == "direct") { p.routeIp = null; p.routeFactory = null }
         if (p.activeRoute == "direct") p.activeRoute = null
+        // This link's number is over with it (v0.2.5.5; 29 Dec: it stayed, and the next link's goodbye was taken for an old one's).
+        if (p.activeRoute == null) p.linkNo = 0
         Core.publish()
     }
     private fun deactivateQuietly(p: Peer) { leaveGroupWifi(); if (Routes.joinedP2p) Routes.leaveP2p(); if (p.activeRoute == "direct") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null; p.linkHow = ""; p.linkFreq = 0; p.lostAt = 0 } }
@@ -584,7 +611,9 @@ object PhoneSwitch {
                 // Only when that phone couldn't make its group: a join that failed says nothing about the group (v0.2.3).
                 val skip = !handTest() && pl.endsWith("_group") && failedNow("direct:" + pl.substringBefore('_'))
                 if (skip) Dbg.log("route", "hotspot: not trying ${Hosts.name(p, pl.substringBefore('_'))}'s group as a hotspot (it couldn't make one a moment ago)")
-                !skip
+                val lock = pl.endsWith("_group") && Hosts.locked(p, pl.substringBefore('_'))
+                if (lock) Dbg.log("route", "hotspot: ${Hosts.name(p, pl.substringBefore('_'))}'s group has a lock ${if (pl.startsWith("us")) p.name else "this phone"} can't open: not tried")
+                !skip && !lock
             }
             if (plans.isEmpty()) throw IllegalStateException("every way was just tried")
             var why = ""; var skipHost = ""
@@ -594,7 +623,7 @@ object PhoneSwitch {
                 if (!handTest() && failedNow("hotspot:$plan") && plans.size > 1 && i < plans.size - 1) { Dbg.log("route", "hotspot $plan failed a moment ago: skipped"); continue }
                 val share = if (i == plans.size - 1) Budget.left() else maxOf(Budget.left() / (plans.size - i), 24_000)
                 val ok = try { Budget.step(share) { hotspotPlan(p, plan) } }
-                    catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); if (!Outcome.byUser(why)) justFailed["hotspot:$plan"] = now(); false }
+                    catch (e: Exception) { why = e.message ?: e.toString(); Dbg.log("route", "hotspot $plan failed: $why"); if (e is LockRefused) { val h = plan.substringBefore('_'); Hosts.lockRefused(p, h); if (onlyHost == null) skipHost = h; continue }; if (!Outcome.byUser(why)) justFailed["hotspot:$plan"] = now(); false }
                 val host = plan.substringBefore('_')
                 if (ok) {
                     Hosts.up(p, "hotspot", host, p.linkFreq)
@@ -640,11 +669,12 @@ object PhoneSwitch {
         if (mine?.optString("t") != "lohs_ready") throw IllegalStateException("this phone couldn't open its hotspot (${mine?.optString("reason") ?: "no answer"})")
         Budget.onStop { PhoneHotspot.end(p, tell = true) }
         val ans = ask(p, "lohsjoin:" + p.id, Proto.obj("t" to "lohs_join", "ssid" to mine.optString("ssid"), "pass" to mine.optString("pass"),
-            "ip" to mine.optString("ip"), "manual" to true, "quiet" to (Routes.quietJoin.get() == true), "ms" to Budget.left()), maxOf(40_000L, Budget.left() + 5_000))
+            "ip" to mine.optString("ip"), "no" to mine.optLong("no"), "manual" to true, "quiet" to (Routes.quietJoin.get() == true), "ms" to Budget.left()), maxOf(40_000L, Budget.left() + 5_000))
         val ip = ans?.optString("ip") ?: ""
         if (ip.isEmpty() || !useLink(p, ip, "hotspot", null)) {
             PhoneHotspot.stopHosting()
             if (ans == null && unsent.isNotEmpty()) throw IllegalStateException(unsent)
+            if (ans?.optBoolean("lock") == true) throw LockRefused(ans.optString("reason"))
             throw IllegalStateException("${p.name} couldn't join this phone's hotspot (${ans?.optString("reason")?.ifEmpty { null } ?: if (ip.isEmpty()) "no answer" else "no reply on it"})")
         }
         // The joining phone says which channel it found us on (Android doesn't tell the host its hotspot's channel).
@@ -1037,30 +1067,41 @@ object PhoneSwitch {
      * the router in between (on 27 Dec that cost the P30 Pro a tap every time). Gives what sets the next one up, or null.
      */
     private fun relay(p: Peer, next: String): (() -> Boolean)? {
-        if (!Turn.knows(p) || p.control == null) return null
+        // An older Velox doesn't say when its hotspot is open: with that one the test goes by the router (v0.2.5.5).
+        if (!Turn.knows5(p) || p.control == null || Hosts.locked(p, next)) return null
         val mine = if (next == "us") Routes.creds() else null
         val a = ask(p, "next:" + p.id, Proto.obj("t" to "lohs_next", "host" to (next == "them")).also { j -> mine?.let { j.put("ssid", it.first).put("pass", it.second) } }, 6_000) ?: return null
         if (!a.optBoolean("ok")) return null
         Dbg.log("test", "straight on to ${Hosts.name(p, next)}'s hotspot, without the router in between")
-        Home.quiet = true
+        Home.quiet = true; val near = p.linkFreq
+        if (next == "them") Routes.forgetTold(a.getString("ssid"))
         return {
             PhoneHotspot.end(p, tell = true)
             if (next == "them") {
-                PhoneHotspot.joinAndUse(p, Proto.obj("ssid" to a.getString("ssid"), "pass" to a.getString("pass"), "ip" to ""), allowManual = true)
+                // It opens its hotspot as soon as it's out of this one, and says so. Nobody looks or asks before that.
+                Routes.later.set(true)
+                try { PhoneHotspot.joinAndUse(p, Proto.obj("ssid" to a.getString("ssid"), "pass" to a.getString("pass"), "ip" to ""), allowManual = true) } catch (e: LockRefused) { Hosts.lockRefused(p, next); throw e } finally { Routes.later.set(false) }
                 p.linkHow = "them_group"
             } else {
+                Routes.nearFreq = near
                 val wait = CompletableFuture<JSONObject>(); Core.pending["lohsjoin:" + p.id] = wait
                 try {
                     val mf = CompletableFuture<JSONObject>()
                     PhoneHotspot.host("group") { mf.complete(it) }
                     val h = mf.getNow(null) ?: Budget.await(mf, 15_000)
-                    if (h?.optString("t") != "lohs_ready") throw IllegalStateException("this phone couldn't open its hotspot (${h?.optString("reason") ?: "no answer"})")
+                    val open = h?.optString("t") == "lohs_ready"
+                    PhoneHotspot.announce(p, mine!!.first, open)
+                    if (!open) throw IllegalStateException("this phone couldn't open its hotspot (${h?.optString("reason") ?: "no answer"})")
                     Budget.onStop { PhoneHotspot.end(p, tell = true) }
-                    val r = Budget.await(wait, 60_000)
+                    // Open for at least a minute, and as long as the other phone looks for it or its question is open there (v0.2.5.5;
+                    // 29 Dec: closed after 20 s, while the user was in the Wi-Fi settings: a network that was only a name in a list).
+                    val t0 = now(); var r: JSONObject? = null
+                    while (r == null && !Budget.stopped && (now() - t0 < 60_000 || stillJoining(p))) { Budget.hold(); r = try { wait.get(500, java.util.concurrent.TimeUnit.MILLISECONDS) } catch (_: Exception) { null } }
                     val ip = r?.optString("ip") ?: ""
+                    if (r?.optBoolean("lock") == true) { Hosts.lockRefused(p, next); throw LockRefused(r.optString("reason")) }
                     if (ip.isEmpty() || !useLink(p, ip, "hotspot", null)) throw IllegalStateException("${p.name} couldn't join this phone's hotspot (${r?.optString("reason")?.ifEmpty { null } ?: "no answer"})")
                     p.linkHow = "us_group"; p.linkFreq = r?.optInt("freq") ?: 0
-                } finally { Core.pending.remove("lohsjoin:" + p.id, wait) }
+                } finally { Core.pending.remove("lohsjoin:" + p.id, wait); Routes.nearFreq = 0 }
             }
             Hosts.up(p, "hotspot", next, p.linkFreq); Core.publish(); watch(p)
             p.add(InfoEvent("Now on ${if (next == "us") "this phone's hotspot (${p.name} joined)" else "${p.name}'s hotspot"}${chanNote(p.linkFreq)}"))
@@ -1070,7 +1111,8 @@ object PhoneSwitch {
     /** The other phone leads the test and goes straight on: this one hosts next, or joins next. */
     fun onNext(p: Peer, j: JSONObject) {
         val host = j.optBoolean("host"); val c = if (host) Routes.creds() else null
-        Home.quiet = true
+        Home.quiet = true; val near = p.linkFreq
+        if (!host) Routes.forgetTold(j.optString("ssid"))
         Core.send(p, Proto.obj("t" to "lohs_next_a", "ok" to true).also { a -> c?.let { a.put("ssid", it.first).put("pass", it.second) } })
         thread(isDaemon = true, name = "velox-next-leg") {
             Dbg.with(p)
@@ -1080,8 +1122,15 @@ object PhoneSwitch {
             Thread.sleep(400)
             Budget.start(80_000)
             try {
-                if (host) PhoneHotspot.host("group") { a -> if (a.optString("t") != "lohs_ready") Dbg.log("hotspot", "couldn't open the next one: ${a.optString("reason")}") }
-                else PhoneHotspot.onJoinRequest(p, Proto.obj("ssid" to j.optString("ssid"), "pass" to j.optString("pass"), "ip" to "", "manual" to true, "ms" to 75_000L))
+                if (host) {
+                    Routes.nearFreq = near
+                    PhoneHotspot.host("group") { a ->
+                        val open = a.optString("t") == "lohs_ready"
+                        if (!open) Dbg.log("hotspot", "couldn't open the next one: ${a.optString("reason")}")
+                        PhoneHotspot.announce(p, c!!.first, open)
+                    }
+                    Routes.nearFreq = 0
+                } else PhoneHotspot.onJoinRequest(p, Proto.obj("ssid" to j.optString("ssid"), "pass" to j.optString("pass"), "ip" to "", "manual" to true, "later" to true, "ms" to 75_000L))
             } finally { Budget.finish() }
         }
     }
@@ -1296,6 +1345,10 @@ object PhoneHotspot {
     @Volatile private var reservation: WifiManager.LocalOnlyHotspotReservation? = null
     /** Android's local-only hotspot is on. */
     @Volatile var hosting = false
+    /** The name of the hotspot this phone has open for a link, and its number (a late "it's closed" about an older one doesn't count). */
+    @Volatile private var openSsid = ""
+    @Volatile private var openNo = 0L
+    fun isOpen(ssid: String) = ssid.isNotEmpty() && ssid == openSsid && (if (hostingGroup) Routes.groupOpen(ssid) else reservation != null)
     /** Our Wi-Fi Direct group is serving as the hotspot. */
     @Volatile private var hostingGroup = false
     @Volatile private var joined: Routes.Joined? = null
@@ -1318,8 +1371,8 @@ object PhoneHotspot {
             if (hosting) stopLohs()
             Routes.hostP2p(wpa2 = true) { j ->      // always joined as ordinary Wi-Fi: plain WPA2 (v0.2.4)
                 if (j.optString("t") == "p2p_ready") {
-                    hostingGroup = true
-                    out(Proto.obj("t" to "lohs_ready", "ssid" to j.optString("ssid"), "pass" to j.optString("pass"), "ip" to j.optString("ip"), "kind" to "group"))
+                    hostingGroup = true; openSsid = j.optString("ssid"); openNo = j.optLong("no")
+                    out(Proto.obj("t" to "lohs_ready", "ssid" to j.optString("ssid"), "pass" to j.optString("pass"), "ip" to j.optString("ip"), "kind" to "group", "no" to openNo, "freq" to j.optInt("freq")))
                 } else out(Proto.obj("t" to "lohs_failed", "reason" to j.optString("reason", "no group")))
             }
             return
@@ -1402,7 +1455,9 @@ object PhoneHotspot {
         if (ip.isNotEmpty()) Proto.learn(ip, "hotspot")
         SpeedState.line("Hotspot $ssid open${if (ip.isNotEmpty()) " at $ip" else ""}")
         Routes.nets[ssid] = pass
-        out(Proto.obj("t" to "lohs_ready", "ssid" to ssid, "pass" to pass, "ip" to ip, "kind" to "lohs"))
+        openSsid = ssid; openNo = now()
+        if (Build.VERSION.SDK_INT >= 30) Dbg.log("lohs", "$ssid: lock ${when (r.softApConfiguration.securityType) { 0 -> "none"; 1 -> "WPA2"; 2 -> "WPA2 and WPA3"; 3 -> "WPA3"; else -> "type ${r.softApConfiguration.securityType}" }}")
+        out(Proto.obj("t" to "lohs_ready", "ssid" to ssid, "pass" to pass, "ip" to ip, "kind" to "lohs", "no" to openNo))
         // Safety: close it if nobody uses it.
         val res = r
         thread(isDaemon = true, name = "lohs-idle") {
@@ -1438,6 +1493,7 @@ object PhoneHotspot {
 
     /** Stops whatever this phone hosts for the hotspot route. */
     fun stopHosting() {
+        openSsid = ""
         stopLohs()
         if (hostingGroup) { hostingGroup = false; Routes.removeP2p() }
     }
@@ -1454,17 +1510,23 @@ object PhoneHotspot {
         Core.publish()
     }
 
+    /** A join of [p]'s hotspot: whose it is, its number, and how to ask whether it's still open. */
+    private fun joinOf(p: Peer, ssid: String, no: Long, join: () -> Routes.Joined): Routes.Joined {
+        Routes.joinPeer = p.id; Routes.hostNo.set(no)
+        Routes.stillOpen.set { if (!Turn.knows5(p) || p.control == null) null else PhoneSwitch.askOpen(p, ssid) }
+        try { return join() } finally { Routes.joinPeer = null; Routes.hostNo.set(0L); Routes.stillOpen.set(null) }
+    }
+
     /** Joiner side: joins the hotspot as Wi-Fi, finds the host by the network's gateway, checks it answers. */
     fun joinAndUse(p: Peer, creds: JSONObject, allowManual: Boolean) {
         val ssid = creds.getString("ssid"); val pass = creds.getString("pass")
         joined?.leave(); joined = null
-        Routes.joinPeer = p.id
-        val jn = try { Routes.joinWifi(ssid, pass, pc = false, allowManualAsked = allowManual) } finally { Routes.joinPeer = null }
+        val jn = joinOf(p, ssid, creds.optLong("no")) { Routes.joinWifi(ssid, pass, pc = false, allowManualAsked = allowManual) }
         Budget.onStop { jn.leave() }
         val host = jn.gateway ?: creds.optString("ip").ifEmpty { null }
             ?: run { jn.leave(); throw IllegalStateException("joined, but found no host address") }
         adopt(p, jn, host)
-        if (!Core.reachable(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }
+        if (!answers(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }
         // The router link may have dropped if this phone can't stay on two Wi-Fi networks: reconnect over the hotspot.
         if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8000) }
         Core.send(p, Proto.obj("t" to "lohs_joined", "ip" to (jn.myIp ?: ""), "freq" to p.linkFreq))
@@ -1491,16 +1553,17 @@ object PhoneHotspot {
         if (own) Budget.start(j.optLong("ms", 25_000).coerceIn(5_000, 90_000))
         try {
             joined?.leave(); joined = null
-            Routes.joinPeer = p.id
-            Routes.quietJoin.set(j.optBoolean("quiet"))
-            val jn = try { Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true)) } finally { Routes.joinPeer = null; Routes.quietJoin.set(false) }
+            Routes.quietJoin.set(j.optBoolean("quiet")); Routes.later.set(j.optBoolean("later"))
+            val jn = try { joinOf(p, j.getString("ssid"), j.optLong("no")) { Routes.joinWifi(j.getString("ssid"), j.getString("pass"), pc = false, allowManualAsked = j.optBoolean("manual", true)) } } finally { Routes.quietJoin.set(false); Routes.later.set(false) }
             val host = jn.gateway ?: j.optString("ip").ifEmpty { null } ?: throw IllegalStateException("joined, but found no host address")
             adopt(p, jn, host)
-            if (!Core.reachable(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }
+            if (!answers(p)) { leaveJoined(p); throw IllegalStateException("joined, but ${p.name} doesn't answer at $host") }
             if (p.control == null) { p.lostAt = 0; Core.awaitControl(p, 8000) }
             Core.send(p, Proto.obj("t" to "lohs_joined", "ip" to (jn.myIp ?: ""), "swap" to true, "freq" to p.linkFreq))
         } catch (e: Exception) {
-            Core.send(p, Proto.obj("t" to "lohs_joined", "ip" to "", "swap" to true, "reason" to (e.message ?: "join failed")))
+            Dbg.log("hotspot", "not on ${p.name}'s hotspot: ${e.message ?: e}")
+            val a = Proto.obj("t" to "lohs_joined", "ip" to "", "swap" to true, "reason" to (e.message ?: "join failed"), "lock" to (e is LockRefused))
+            if (!Core.send(p, a) && Turn.knows5(p)) Beacon.tell(p, a)
         } finally { if (own) Budget.finish() }
     }
 
@@ -1513,6 +1576,11 @@ object PhoneHotspot {
         if (ip.isNotEmpty()) { Proto.learn(ip, "hotspot"); p.routeIp = ip; p.routeFactory = null; p.activeRoute = "hotspot"; Core.publish() }
     }
 
+    /** The host answers on the new link. A link that came up a moment ago gets a second look (v0.2.5.5). */
+    private fun answers(p: Peer): Boolean {
+        repeat(3) { if (Core.reachable(p)) return true; Budget.hold(); Thread.sleep(1_500) }
+        Dbg.log("hotspot", "on ${p.name}'s hotspot, but ${p.name} doesn't answer there"); return false
+    }
     private fun leaveJoined(p: Peer) {
         joined?.leave(); joined = null; joinedPeer = null
         p.routeFactory = null; p.routeIp = null; if (p.activeRoute == "hotspot") p.activeRoute = null
@@ -1520,13 +1588,27 @@ object PhoneHotspot {
 
     /** Closes the hotspot link with [p] (either role). */
     fun end(p: Peer, tell: Boolean = true) {
-        val sent = tell && Core.sendAny(p, Proto.obj("t" to "lohs_end"))
+        val sent = tell && Core.sendAny(p, Proto.obj("t" to "lohs_end").also { if (hosting || hostingGroup) it.put("no", openNo) })
         if (joined != null) leaveJoined(p)
         // The other phone leaves first, then this one closes its hotspot (v0.2.4).
         if (hosting || hostingGroup) { if (sent || !tell) Thread.sleep(900); stopHosting() }
         if (p.activeRoute == "hotspot") { p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
         p.control?.let { if (Proto.routeOf(it.remoteIp) == "hotspot") it.close() }
         Proto.forget("hotspot")
+    }
+
+    /**
+     * "My hotspot is open" (or "it couldn't be opened") to the phone that waits for it (v0.2.5.5): over any link there is, else over
+     * Bluetooth, and again until it's heard or the phone is on it.
+     */
+    fun announce(p: Peer, ssid: String, open: Boolean) = thread(isDaemon = true, name = "velox-its-up") {
+        Dbg.with(p); val m = Proto.obj("t" to "lohs_up", "ssid" to ssid, "ok" to open); val t0 = now(); var said = 0
+        while (said < 3 && now() - t0 < 40_000 && p.activeRoute != "hotspot" && (!open || isOpen(ssid))) {
+            val way = if (p.control != null && Core.send(p, m)) "the link" else if (p.btHeard && Beacon.tell(p, m)) "Bluetooth" else ""
+            if (way.isNotEmpty() && said++ == 0) Dbg.log("hotspot", "told ${p.name} over $way: $ssid is ${if (open) "open" else "not open"}")
+            Thread.sleep(if (way.isEmpty()) 1_000 else 3_000)
+        }
+        if (said == 0 && p.activeRoute != "hotspot") Dbg.log("hotspot", "${p.name} couldn't be told that $ssid is open: it has to see it")
     }
 
     /** The other phone closed it. */

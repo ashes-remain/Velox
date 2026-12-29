@@ -386,7 +386,11 @@ object Beacon {
             }
             "end" -> thread(isDaemon = true) { Routes.removeP2p() }
             // The answer to a question asked over Wi-Fi, from a phone that lost its Wi-Fi with its hotspot on (v0.2.5.4).
-            "tell" -> { val a = j.optJSONObject("j"); if (a != null && a.optString("t") in listOf("lohs_ready", "lohs_failed")) { Dbg.log("bt", "${p.name} answers over Bluetooth"); Core.pending["lohs:" + p.id]?.complete(a) }; s.answer(JSONObject().put("told", true)) }
+            "tell" -> { val a = j.optJSONObject("j"); if (a != null) { Dbg.log("bt", "${p.name} says over Bluetooth: ${a.optString("t")}"); when (a.optString("t")) {
+                "lohs_ready", "lohs_failed" -> Core.pending["lohs:" + p.id]?.complete(a)
+                "lohs_up" -> Routes.hostSaid(a.optString("ssid"), a.optBoolean("ok", true))
+                "lohs_joined" -> PhoneHotspot.onJoined(p, a)
+            } }; s.answer(JSONObject().put("told", true)) }
             // It hears this phone but can't reach it: this phone calls instead.
             "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) { w -> s.answer(JSONObject().put("called", w.ifEmpty { "ok" })) } } }
             // A message, in pieces.

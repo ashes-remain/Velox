@@ -93,6 +93,8 @@ object Turn {
     private fun word(kind: String) = when (kind) { "test" -> "speed test"; "pick" -> "change of route"; else -> "file" }
 
     /** The other device keeps a desk too (0.2.5.4 and newer). */
+    /** Its Velox is 0.2.5.5 or newer: it says when its hotspot is open, numbers its goodbyes and copies like a file in a test. */
+    fun knows5(p: Peer) = p.version.isNotEmpty() && !Logs.newerThan("0.2.5.5", p.version)
     fun knows(p: Peer) = p.version.isNotEmpty() && !Logs.newerThan("0.2.5.4", p.version)
 
     /** What runs here right now, whoever leads it. */

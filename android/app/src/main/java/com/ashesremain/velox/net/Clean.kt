@@ -32,12 +32,15 @@ object Opened {
 
 /**
  * All Wi-Fi searches of the app go through here (v0.2.5.4). Android allows an app four in two minutes; joining, coming home and
- * looking for a group counted each for itself and used up the others' share. One is always kept for coming home.
+ * looking for a group counted each for itself and used up the others' share. Two are always kept for coming home (v0.2.5.5): one was
+ * enough only when it found the router.
  */
 object Scans {
     private val times = ArrayDeque<Long>()
     @Volatile private var refusedAt = 0L
-    /** How many of the four are left at [t]; one of them is only for the way home. */
+    /** Kept for the way home. */
+    const val KEPT = 2
+    /** How many of the four are left at [t]; two of them are only for the way home. */
     fun left(times: Collection<Long>, t: Long) = (4 - times.count { t - it < 120_000 }).coerceAtLeast(0)
     /** True: a search runs (or a fresh one counts). False: none will come, so nobody waits for it. */
     @Suppress("DEPRECATION")
@@ -47,7 +50,7 @@ object Scans {
         if (times.isNotEmpty() && t - times.last() < 5_000) return true
         if (!home && !Alerts.foreground && !Alerts.visible) { Dbg.log("search", "none for $why: Velox isn't on screen, and the few Android allows then are for the way home"); return false }
         val n = left(times, t)
-        if (n <= (if (home) 0 else 1)) { Dbg.log("search", "none for $why: ${if (home) "the four of these two minutes are used" else "the last one is kept for the way home"}"); return false }
+        if (n <= (if (home) 0 else KEPT)) { Dbg.log("search", "none for $why: ${if (home) "the four of these two minutes are used" else "the last two are kept for the way home"}"); return false }
         if (!home && t - refusedAt < 20_000) { Dbg.log("search", "none for $why: Android refused one ${(t - refusedAt) / 1000} s ago"); return false }
         val ok = try { (Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).startScan() } catch (_: Exception) { false }
         if (ok) times.addLast(t) else refusedAt = t

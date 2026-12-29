@@ -303,6 +303,7 @@ object Hosts {
     /** A setup with [host] hosting worked: its band; failures start again from zero. */
     fun up(p: Peer, route: String, host: String, freq: Int) = put(p, route, host) {
         if (freq > 0) it.put("band", freq); it.put("fails", 0); it.put("at", now())
+        if (route == "hotspot" && p.linkHow.endsWith("_group")) it.remove("lockAt")
         // How the other one got in: 1 with Wi-Fi Direct (no tap, both keep their router), 2 as ordinary Wi-Fi.
         if (route == "direct") { it.put("how", if (p.linkHow.endsWith("_group")) 2 else 1); it.remove("howUntil") }
         Bad.works(p, route)
@@ -314,6 +315,9 @@ object Hosts {
         put(p, route, host) { if (it.optInt("how") == 0 || it.optLong("howUntil") > 0) { it.put("how", 2); it.put("howUntil", now() + 3_600_000L) } }
         Dbg.log("route", "${label(route)} with ${name(p, host)} hosting didn't come up by itself: the other way round first for an hour")
     }
+    /** The guest can't open the lock of [host]'s group (v0.2.5.5). Kept for a month, or until it gets in after all. */
+    fun lockRefused(p: Peer, host: String) { put(p, "hotspot", host) { it.put("lockAt", now()) }; Dbg.log("route", "${if (host == "us") p.name else Core.myName} can't open the lock of ${name(p, host)}'s group: ${name(p, other(host))} hosts from now on") }
+    fun locked(p: Peer, h: String) = rec(p, "hotspot", h)?.optLong("lockAt")?.let { it > 0 && now() - it < 30 * 86_400_000L } == true
     fun tapped(p: Peer, h: String) = how(p, h) == 2
     /** This setup is for a file going this way (true: from here). Null: for both ways. */
     val toward = object : InheritableThreadLocal<Boolean?>() { override fun initialValue(): Boolean? = null }
@@ -434,6 +438,7 @@ object Hosts {
                 why = "with ${name(p, first)} hosting ${if (first == "us") p.name else "this phone"} would need a tap or leave the router"; first = o
             }
         }
+        if (route == "hotspot" && locked(p, first) && !locked(p, other(first))) { why = "the lock of ${name(p, first)}'s hotspot can't be opened by ${if (first == "us") p.name else "this phone"}"; first = other(first) }
         // One failure in a row from the recorded host, in the last 10 minutes: the other device hosts this time.
         if (rec(p, route, first)?.let { it.optInt("fails", 0) == 1 && now() - it.optLong("failAt") < 600_000L } == true && how(p, other(first)) != 2) {
             why = "${name(p, first)} failed to host last time, so ${name(p, other(first))} hosts this time"
