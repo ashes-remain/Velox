@@ -869,7 +869,7 @@ public static class Receiver
         if (Turn.Offered(p, xfer, Proto.S(j, "title", "a file")) is { } busy) { cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", busy))); return; }
         if (Node.ActiveBulk > 0 || (!Turn.Knows(p) && p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
-            var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
+            Turn.Gone(p, xfer); var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
             cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", why))); return;
         }
         try
@@ -1024,6 +1024,8 @@ public static class Receiver
         {
             cc.Send(Proto.Obj(("t", "reject"), ("xfer", xfer), ("reason", "Receiver error: " + e.Message)));
         }
+        // Everything was here already, or it was refused: nothing runs, so it holds nobody up (v0.2.5.5). It blocked the next one for 30 s.
+        finally { if (!Active.ContainsKey(xfer)) Turn.Gone(p, xfer); }
     }
 
     /// <summary>Transfers that were complete a moment ago: a stream that comes late is read to its end, not cut off.</summary>
