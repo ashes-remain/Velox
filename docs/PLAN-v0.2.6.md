@@ -842,7 +842,7 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
-**It replaces the older 0.2.6 look.** What of the older list stays is still to be gone through with Eyad. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
+**It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 
 **Said by Eyad**
 - Black sky with stars, red on the right behind the logo, glass cards. The left edge of a card glows in the colour of its connection.
@@ -851,7 +851,7 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - The glow moves around the card and around the file in the chat, and takes the colour of each part of the edge as it passes: left the connection's colour, bottom melting into blue, top and right blue. ("One of the most beautiful things I've ever seen.")
 - The progress bar glows the same way, with the shine of Windows 7 and Vista sweeping through it to the tip.
 
-**Proposed by Claude, Eyad's word still open**
+**Proposed by Claude; Eyad agreed at 03:09, details in "Settled" at the end**
 - Under a busy device's name: who it's busy with; a device that isn't trusted only sees "Busy".
 - A device moves to "Busy right now" only after about 3 seconds, and nothing moves while a finger is on the list.
 - A busy device can still be tapped; the file waits its turn.
@@ -875,3 +875,13 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - No grey text on the glass: it's hard to read. Secondary text is a light blue-white, told apart by size and weight. Offline is calmer, but readable. Measured for contrast on the brightest spot of the background.
 - **The lock is for encryption, the shield for trust (Eyad, 03:06: "I agree on all of it").** Closed lock: files between these two devices are really encrypted, both have it on. Open lock: one of them has it off or can't; tapping it says which one and why. The large shield stands in the question that accepts a new device ("Do you trust this device?"), not on the home screen.
 - **No lock in 0.2.6.** It appears together with encryption; its place in the card stays free.
+
+**Settled (Eyad, 29 December, 03:09)**
+1. Under a busy device: "Busy". Who with ("Busy with P30 Pro") only where it costs nothing (Eyad: "unless that doesn't cost much resources"): it rides in the same short message over a connection that's open anyway, to trusted devices only. Found over Bluetooth alone: just "Busy", one flag in the beacon. Never an extra connection, scan or question for the name.
+2. A device moves to "Busy right now" after 3 seconds; nothing moves while a finger is on the list.
+3. A busy device can be tapped and sent to; the file waits its turn.
+4. Speed tests follow the same rules as files.
+5. Of the small pieces of the look, 0.2.5.5 takes only the log button in every chat and "Collect both" = last hour. The glowing "Speed test running" and the new log dots come with 0.2.6.
+6. Of the old 0.2.6 list, the old look goes, these things stay, in the new look: the file list in a bubble with Pause and Skip, dragging a finished file into a Windows folder, the S9 in landscape (devices left, log right), the small speed window from the speedometer.
+- Today other devices don't learn that two are busy. The message for it (`busy {on, with}` on the open control connection, at start and end; the beacon's flag) goes into 0.2.5.5 without showing anything, so 0.2.6 stays only the look.
+
