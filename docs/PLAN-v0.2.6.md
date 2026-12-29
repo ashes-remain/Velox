@@ -867,6 +867,10 @@ Good: the queue. P30 Pro's file and test waited for the Red Magic's 8.39 GB (106
 **24. The waiting test's line changes back and forth** between two reasons (six times in a minute). It keeps the first one until that one is over.
 - P30 Pro over the router: 11 and 18 MB/s against the Red Magic's 106 isn't the router's fault alone: the Red Magic and the S9 talk to each other directly, the P30 Pro can't, and its link to the router was weak (21 to 29 MB/s, signal -57).
 
+# Test 5 of 0.2.5.4 (29 December, 05:08, Red Magic and S9), for 0.2.5.5
+**25. A link picked by hand was closed after one second: "nothing sent for 5 min".** 05:08:16 Wi-Fi Direct picked on the S9, 05:08:31 both on it, 05:08:32 closed. `KeepAlive.lastUse` holds the time of the last file or message with that device, whatever the route; making a link doesn't start it again. It hits every fast link: Wi-Fi Direct and hotspot, picked or by Auto, and the PC has the same code (`RouteSwitch.LastUse`). It shows only when nothing was sent for five minutes before. Fix: the five minutes start when the link is ready, on both devices, and again with every pick, file, message or opened picker. A file that waits for the link holds it. Unit test: last use an hour ago, new link, still open after 4 min 59 s.
+- What test 5 was meant to show (a leftover after Velox is swiped away) is still open: the link was already closed when the Red Magic's Velox was swiped away at 05:08:46. Again with 0.2.5.5.
+
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
