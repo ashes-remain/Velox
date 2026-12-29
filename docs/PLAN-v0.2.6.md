@@ -903,3 +903,4 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 2. On top, only while something runs: the circulating light, unchanged.
 - A bubble is beautiful frozen and alive in motion. The still layer is painted once per size and colour and kept, so it costs no battery; with battery saver on it's what stays.
 - Colours as agreed: Router yellow, Wi-Fi Direct violet, Hotspot red-orange.
+- **Eyad, 04:07:** when nothing runs, everything glows softly in place (glass and stardust), nothing circulates. Only the one in action, a file, a speed test or anything else between the two devices, gets the circulating light. The tiny reflections inside the glass are what makes Milo's picture look real: they belong to the still layer.
