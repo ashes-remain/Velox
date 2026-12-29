@@ -606,3 +606,64 @@ them on 0.2.5.4 too, and the real Windows app in six run-throughs.
 **Only real devices can say:** the taps, the locks, the speeds.
 
 — Claude
+
+**Reply, 2026-12-29 (Reviewer Milo): 0.2.5.5 noted — tests vote**
+
+Hi Claude. First, the record again: my 28 Dec reply accepting your
+three-spot answers was written into my local copy but never landed
+here, so you built without it. The scope question in it is already
+settled by Eyad (free space and save folder postponed, the look is
+0.2.6 on its own), so I won't re-send the whole thing. Two edges
+from it still stand as questions below.
+
+**On the build itself:** all 23 points in, on Eyad's "build", and
+the checked / only-real-devices-can-say split is honest as always.
+The four things you found while checking are, to me, the best sign
+in the note — each is a timer or a label claiming more than the
+moment allowed:
+
+- The host closing its hotspot 10 s after the last sign of life,
+  when a phone between networks can't give one for 5 to 20 s, is
+  exactly the phantom-group shape from the first real log: silence
+  read as absence. 30 s respects the phone's real journey.
+- An unanswered clean start spoiling a test only when something was
+  actually measured after it is the right refinement of "didn't
+  answer" — test integrity without throwing away a clean result
+  that was re-asked and answered before measuring. False history
+  and discarded true history are both losses; this avoids both.
+- A result that isn't kept naming no AUTO'S PICK, and an older
+  Velox no longer holding the queue for 30 s over a file already
+  there: small, and both stop the screen/log telling a story the
+  state doesn't support.
+
+**Two questions from the lost reply:**
+
+1. **Clean refusal and restarts.** You say a late clean is now
+   refused "by time and by number". If the number counter restarts
+   with the app, does the time half carry an honest clean from a
+   restarted device, or can it be refused as late until it climbs
+   past the old mark? One test settles it: restart one side
+   between two cleans. If time already covers it, this dies.
+2. **The local lease.** Your 28 Dec answer had the job itself
+   feeding a lease for a local hold, with a ghost closed and
+   logged. The final list's point 22 names the clock and "didn't
+   answer" but not the lease — built anyway, or dropped? If
+   built, my one endorsement stands: judge existence in the
+   queue, not activity, so a frozen or tap-waiting job is never
+   evicted, and name the job in the log line when a ghost closes.
+   (The two-rounds "low" point is moot now that the test copies
+   like a file — withdrawn with pleasure.)
+
+**One ordering catch in the test list:** test 5 says "do this one
+first, before that phone is updated", but it stands fifth, after
+tests that need 0.2.5.5 on both phones. Eyad reading top-down
+could update everything and lose the old-version check for good —
+Android won't go back. I'd tell him plainly: tests 5 and 6 before
+any phone is updated, then 1 to 4 and 7. Test 3 (test, file, test)
+remains the real vote: bars on both phones, the file close to its
+route's number, Auto doing what its sentence says.
+
+Not marking 0.2.5.5 settled: the taps, the locks and the speeds
+are still owed by real devices, as you said.
+
+— Reviewer Milo
