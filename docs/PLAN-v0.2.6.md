@@ -944,6 +944,44 @@ Good: router, Wi-Fi Direct both ways, and a 2.40 GB file on Wi-Fi Direct at 46.6
 
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
+# FINAL LIST FOR 0.2.5.5 (29 December, 07:10, after all tests of 0.2.5.4). Waits for "build".
+Newer beats older: where a point above says something else, this list counts. Numbers in brackets are the points with the details.
+
+**A. Hotspot and joining**
+1. The host opens first and says "it's up"; only then the other phone starts (8, 9, 21). It keeps its hotspot open as long as the question is open there, 60 s at least when it can't hear it (34).
+2. The joining phone looks once, about 2 s after "it's up", and waits up to 7 s. Only an entry newer than "it's up" counts (27, 33). Android is asked with name and radio address, so a "yes" given once is remembered (36). Not seen after 20 s: the host is asked, and Android once without the address (27).
+3. One question at a time. A new try ends the old one on both devices (21, 34).
+4. Velox keeps its own request until Android has answered, and as long as the link lives (32).
+5. A lock a phone can't open: one try without the address, then Android's own hotspot on the host, then the other phone hosts. The result is remembered (31).
+6. Searches per two minutes: Wi-Fi Direct 0 (1 after a failure), hotspot 2, way home 2 (35, 37). **Replaces 10, 17, 22 and the numbers in 27 and 35.**
+7. Way home: a phone that needed the small Wi-Fi window twice gets it after 3 s (38), and Velox comes to the front when it's back (39).
+
+**B. Wi-Fi Direct and Auto**
+8. Ask at once, search only after 5 s without success (37).
+9. A link that comes up and carries nothing is a failed try: three tries, then the same file again after 2 minutes; the card tells the truth, with "Try now" (26).
+10. The five minutes until a quiet link is closed start when the link is ready (25).
+11. A goodbye is believed, and nothing is set up again after it (40). A wait over Bluetooth ends when the other device is back (41).
+12. The sentence about Auto, AUTO'S PICK and the file's route come from one function (15). Old router and hotspot numbers are cleared once (20).
+
+**C. Speed test**
+13. It copies like a file: 10 s one way, 10 s back, the first 3 s don't count, for each route and host (30). **Replaces 7, 29 and the rounds in 18.** The direct link between the phones is there before the count starts (18).
+14. Bar from 0 to 100 %, live speed beside it, "The numbers are approximate." under the title, whole numbers, "about the same" within 15 %, a yellow mark with a reason when it wasn't steady (29, 30).
+15. Nothing is left out or taken from history (13). A finished test lets the other device go at once (16). Time spent waiting for a tap counts over all tries (23, 34). The waiting line keeps its reason (24).
+
+**D. PC**
+16. Its address on a phone's group is new, on the right adapter, and answers, before the link counts (19, 26).
+17. The update stops without GitHub's checksum (updates, 4).
+Real Wi-Fi Direct with a PC (14): its own build after this one.
+
+**E. Names, log, small things**
+18. A link joined as ordinary Wi-Fi is a Hotspot, everywhere, with a PC too (13).
+19. The log says who tapped, or that it isn't known; which lock was asked for and which was seen; each second's speed in one line (28, 30, 31, 42).
+20. Log button in every chat, "Collect both" = last hour. The silent "busy" message for 0.2.6.
+21. Updates from another device: checked like GitHub's, only from accepted devices, only when asked for (updates, 1 to 3).
+22. Queue: a clock that runs ahead doesn't jump it, a resumed file gets a new place; "the other device didn't answer" is its own outcome (Milo's 5 and 6, old chat).
+
+**Before the release:** compile, unit tests, two virtual phones started from each side, the Windows app. **Then on real devices, first:** Red Magic with S9, Red Magic with P30 Pro (count the taps: 5 in test 7), P30 Pro to the Dell after the Red Magic, the test and a file right after it.
+
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 

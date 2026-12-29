@@ -3,9 +3,7 @@ For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIE
 
 ## 1. Where we are
 - **Out:** v0.2.5.4-beta (28 Dec): every route starts clean, one thing at a time on all devices, a test waits for a tap, middle round, one bubble per route, a log that says who did what. What's in it: `docs/PLAN-v0.2.6.md`, "FINAL LIST FOR 0.2.5.4" and "What was decided while building 0.2.5.4". Messages: `docs/PROTOCOL.md`, section 45. Before it: 0.2.5.3 (F1 to F17 in the same plan).
-- **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.4.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
-- **First 0.2.5.4 is tested** (`docs/TESTS-v0.2.5.4.md`); Eyad doesn't start the next build before that (29 December).
-- **Then 0.2.5.5,** when Eyad says "build": a link is named for how it was joined, first real Wi-Fi Direct with a PC to test, the fixes from the 0.2.5.4 logs, the small pieces of the look he picks. Free space and the save folder are postponed, no version yet (Eyad, 29 December). **0.2.6 is only the look,** no change to any route.
+- **0.2.5.4 is tested, all 8 tests (29 December). Next is 0.2.5.5,** when Eyad says "build": "FINAL LIST FOR 0.2.5.5" in `docs/PLAN-v0.2.6.md`. **After it a build of its own for real Wi-Fi Direct with a PC.** Free space and the save folder are postponed, no version yet. **0.2.6 is only the look,** no change to any route.
 - **Then 0.2.6:** the new look (`docs/PLAN-v0.2.6.md`, "The new look for 0.2.6" to the end). **First remind Eyad to check the place of each button.** **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.
