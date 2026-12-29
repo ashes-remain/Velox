@@ -37,8 +37,8 @@ public static class Clean
                 {
                     if (q.ActiveRoute is not { } r || ReferenceEquals(q, but) || Running(q)) continue;
                     if (q.LinkHow == "external" && !byHand) continue;
-                    closed.Add($"{Proto.RouteLabel(r)} with {q.Name}");
-                    if (p != null && !ReferenceEquals(q, p)) q.Add(new InfoItem($"{Proto.RouteLabel(r)} was closed for {why}"));
+                    closed.Add($"{q.NameOf(r)} with {q.Name}");
+                    if (p != null && !ReferenceEquals(q, p)) q.Add(new InfoItem($"{q.NameOf(r)} was closed for {why}"));
                     RouteSwitch.Deactivate(q, true, quiet: true);
                 }
             }

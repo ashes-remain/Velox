@@ -10,7 +10,7 @@ public static class Logs
     public const string Divider = "━━━━━━";
 
     /// <summary>The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed panel, on phone and PC.</summary>
-    public static readonly (string kind, string label)[] Kinds = { ("hour2", "Both logs: last hour"), ("all", "Both logs: everything"), ("hour", "All logs: last hour"), ("half", "All logs: last 12 hours") };
+    public static readonly (string kind, string label)[] Kinds = { ("hour2", "Collect both: last hour"), ("all", "Both logs: everything"), ("hour", "All logs: last hour"), ("half", "All logs: last 12 hours") };
 
     /// <summary>
     /// This PC's part. With [p]: only lines about the two (and about this PC itself); lines with other devices are left

@@ -27,7 +27,7 @@ public static class Bad
     {
         var k = Key(p, route, "fail"); int n = Marks.TryGetValue(k, out var old) && Proto.NowMs() - old.At < 2 * Again ? old.N + 1 : 1; long ms = n == 1 ? First : Again;
         Marks[k] = new Mark(Proto.NowMs(), Proto.NowMs() + ms, n, why);
-        Dbg.Log("auto", $"{Proto.RouteLabel(route)} with {p.Name} is left out for {ms / 60_000} min ({why})");
+        Dbg.Log("auto", $"{p.NameOf(route)} with {p.Name} is left out for {ms / 60_000} min ({why})");
     }
     /// <summary>It carried a file and was slower than the router: an hour.</summary>
     public static void Slow(Peer p, string route) => Marks[Key(p, route, "slow")] = new Mark(Proto.NowMs(), Proto.NowMs() + Again, 1, "it was slower than the router");

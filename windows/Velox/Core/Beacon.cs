@@ -648,9 +648,9 @@ public static class Beacon
         var b = p.Bt;
         if (b == null) return false;
         // Joining needs the Wi-Fi radio: on first (it was the missing step when Wi-Fi had been switched off).
-        if (Hotspot.EnsureRadio(m => p.Add(new InfoItem(m))) is { } bad) { RouteSwitch.LastFail = bad; p.Add(new InfoItem($"Wi-Fi Direct: {bad}")); return false; }
+        if (Hotspot.EnsureRadio(m => p.Add(new InfoItem(m))) is { } bad) { RouteSwitch.LastFail = bad; p.Add(new InfoItem($"{p.Name}'s hotspot: {bad}")); return false; }
         RouteSwitch.Step = "asking the phone over Bluetooth for its group";
-        p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to create a Wi-Fi Direct group…"));
+        p.Add(new InfoItem($"Asking {p.Name} over Bluetooth to open its hotspot…"));
         try
         {
             using var link = OpenTalk(p, "a connection");
@@ -675,16 +675,16 @@ public static class Beacon
             Proto.Learn(gip, "direct");
             RouteSwitch.Step = "joining the group";
             if (Budget.Over) throw new IOException("skipped");
-            if (!Wlan.Join(ssid, pass) || Wlan.WaitForIp(Proto.Net(gip), Budget.Cap(25_000), () => Wlan.Join(ssid, pass)) == null) { Wlan.Leave(ssid, restore); throw new IOException(Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC could not join the group"); }
+            if (Wlan.JoinPhone(ssid, pass, gip, Budget.Cap(40_000)) == null) { Wlan.Leave(ssid, restore); throw new IOException(Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC could not join the group"); }
             Thread.Sleep(1000);
             RouteSwitch.AdoptBt(real, "direct", gip, ssid, restore);
             Node.Dial(real, gip);
             bool ok = Node.AwaitControl(real, 10_000);
-            if (ok) real.Add(new InfoItem("Connected over Wi-Fi Direct (set up over Bluetooth)"));
+            if (ok) real.Add(new InfoItem($"Connected over {real.Name}'s hotspot (set up over Bluetooth)"));
             Node.Publish();
             return ok;
         }
-        catch (Exception e) { p.Add(new InfoItem("Bluetooth connect (Wi-Fi Direct) failed: " + e.Message)); return false; }
+        catch (Exception e) { p.Add(new InfoItem($"Connecting over {p.Name}'s hotspot (asked over Bluetooth) failed: " + e.Message)); return false; }
     }
 }
 

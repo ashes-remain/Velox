@@ -16,6 +16,9 @@ public static class PcPc
     static JsonObject Entry(string route, bool ok, double up = 0, double down = 0, double rtt = -1, string note = "", int streams = 0) =>
         Proto.Obj(("route", route), ("ok", ok), ("up", up), ("down", down), ("rtt", rtt), ("note", note), ("streams", streams));
 
+    /// <summary>Marks a number that wasn't steady, each way.</summary>
+    static JsonObject Odd(JsonObject o, string up, string down) { if (up.Length > 0) o["odd_up"] = up; if (down.Length > 0) o["odd_down"] = down; return o; }
+
     // ---------------- the test ----------------
     public static void RunTest(Peer p, HashSet<string> want, JsonArray routes, Action<string> say)
     {
@@ -35,7 +38,7 @@ public static class PcPc
                 bool ok = up > 0 || down > 0;
                 if (ok) say($"Router: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
                 else say(Race.ThrownOut.Length > 0 ? $"Router: {Race.ThrownOut}" : "Router: didn't work (no data got through)");
-                routes.Add(Entry("router", ok, up, down, rtt, ok ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n));
+                routes.Add(Race.Tag(Entry("router", ok, up, down, rtt, ok ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n)));
             }
             else { say("Router: skipped (not connected through a router)"); routes.Add(Entry("router", false, note: "not connected through a router")); }
         }
@@ -54,7 +57,7 @@ public static class PcPc
                 try { e = Budget.Step(180_000, () => us ? HotspotLeg(p, say) : OtherHosts(p)); }
                 catch (OutOfTimeException x) when (!Budget.Stopped) { e = Entry("hotspot", false, note: x.Message == "stalled" ? "nothing happened for 20 s" : "not in time"); }
                 bool ok = Proto.B(e, "ok"); var why = Proto.S(e, "note", "no reason given");
-                ways.Add(Proto.Obj(("host", host), ("ok", ok), ("up", Proto.D(e, "up")), ("down", Proto.D(e, "down")), ("why", ok ? "" : why)));
+                ways.Add(Proto.Obj(("host", host), ("ok", ok), ("up", Proto.D(e, "up")), ("down", Proto.D(e, "down")), ("why", ok ? "" : why), ("odd_up", Proto.S(e, "odd_up")), ("odd_down", Proto.S(e, "odd_down"))));
                 if (!ok) { lastWhy = why; say($"Hotspot · {host} hosts: didn't work ({why})"); continue; }
                 say($"Hotspot · {host} hosts: {Node.MyName} → {p.Name} {Fmt.MB(Proto.D(e, "up"))} · {p.Name} → {Node.MyName} {Fmt.MB(Proto.D(e, "down"))}{(why.Length > 0 ? " · " + why : "")}");
                 e["host"] = host;
@@ -106,7 +109,7 @@ public static class PcPc
             if (!Proto.B(r, "ok")) return Entry("hotspot", false, note: Proto.S(r, "reason", "failed"));
             // Its upload came to this PC; its download went from this PC: "up" here is this PC → the other one.
             double up = Proto.D(r, "down"), down = Proto.D(r, "up");
-            return Entry("hotspot", true, up, down, Proto.D(r, "rtt", -1), Race.Band(Proto.I(r, "freq")), 8);
+            return Odd(Entry("hotspot", true, up, down, Proto.D(r, "rtt", -1), Race.Band(Proto.I(r, "freq")), 8), Proto.S(r, "odd_down"), Proto.S(r, "odd_up"));
         }
         finally { Hotspot.StopAsync().GetAwaiter().GetResult(); }
     }
@@ -122,7 +125,7 @@ public static class PcPc
         var r = t.Task.IsCompletedSuccessfully ? t.Task.Result : null;
         if (r == null) return Entry("hotspot", false, note: Budget.Stopped ? "stopped" : p.Version is "0.2.2" ? $"{p.Name} needs Velox {Proto.Version} to host" : $"{p.Name} didn't report back");
         // From the host's point of view "up" is host → joiner: this PC is the joiner.
-        return Proto.B(r, "ok") ? Entry("hotspot", true, Proto.D(r, "down"), Proto.D(r, "up"), Proto.D(r, "rtt", -1), Proto.S(r, "note"), 8) : Entry("hotspot", false, note: Proto.S(r, "note", "failed"));
+        return Proto.B(r, "ok") ? Odd(Entry("hotspot", true, Proto.D(r, "down"), Proto.D(r, "up"), Proto.D(r, "rtt", -1), Proto.S(r, "note"), 8), Proto.S(r, "odd_down"), Proto.S(r, "odd_up")) : Entry("hotspot", false, note: Proto.S(r, "note", "failed"));
     }
 
     /// <summary>The other PC asks this one to host: for its test, or for a file (its own hotspot didn't work).</summary>
@@ -329,11 +332,10 @@ public static class PcPc
             Thread.Sleep(500);
             Say("Joined. Measuring the PC hotspot…");
             double rtt = Speed.TcpRttMs(ip);
-            Speed.Upload(ip, 2, 8); Speed.Download(ip, 2, 8);          // warm-up, not counted
-            double up = 0, down = 0;
-            up = Speed.Upload(ip, 3, 8, 1000); down = Speed.Download(ip, 3, 8, 1000);         // one counted round (v0.2.4)
+            var (ca, cb) = Copy.Both(p, ip, 8, Tuning.Pick(new List<Src> { new("test", 4L << 30, 0, 0, false, null) }, "hotspot", p.Id).chunk, $"Hotspot · {p.Name} hosts");     // like a file (v0.2.5.5)
+            double up = ca.Mbps, down = cb.Mbps;
             int ch = Wlan.Current()?.Channel ?? 0;
-            result = Proto.Obj(("t", "pchs_result"), ("ok", up > 0 || down > 0), ("reason", up > 0 || down > 0 ? "" : "no data got through"), ("up", up), ("down", down), ("rtt", rtt), ("freq", ch > 0 ? (ch <= 14 ? 2407 + 5 * ch : 5000 + 5 * ch) : 0));
+            result = Proto.Obj(("t", "pchs_result"), ("ok", up > 0 || down > 0), ("reason", up > 0 || down > 0 ? "" : "no data got through"), ("up", up), ("down", down), ("odd_up", ca.Odd), ("odd_down", cb.Odd), ("rtt", rtt), ("freq", ch > 0 ? (ch <= 14 ? 2407 + 5 * ch : 5000 + 5 * ch) : 0));
             // The result goes before leaving the hotspot, and again once back on the router (the host keeps the first).
             bool sent = Node.OneShot(ip, result);
             Dbg.Log("pcpc", "result sent over the hotspot: " + (sent ? "yes" : "no"));

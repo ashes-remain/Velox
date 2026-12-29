@@ -120,6 +120,7 @@
                                 Style="{StaticResource Btn}" Click="OnResultShrink" ToolTip="Make it small again" Visibility="{Binding CanShrink, Converter={StaticResource Vis}}"/>
                         <TextBlock Text="Speed test" FontWeight="Bold" FontSize="15" Foreground="{StaticResource Yellow}" Cursor="Hand" ToolTip="Click for the whole log" MouseLeftButtonUp="OnResultClick" Background="Transparent"/>
                     </DockPanel>
+                    <TextBlock Text="The numbers are approximate." FontSize="11.5" Foreground="{StaticResource TextLo}"/>
                     <TextBlock Text="{Binding When}" FontSize="11" Foreground="{StaticResource TextLo}"/>
                     <TextBlock Text="{Binding Body}" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource TextHi}" Margin="0,4,0,0" Visibility="{Binding OldKind, Converter={StaticResource Vis}}"/>
                     <TextBlock Text="{Binding Hint}" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource Orange}" Margin="0,6,0,0" Visibility="{Binding HasHint, Converter={StaticResource Vis}}"/>
@@ -142,6 +143,7 @@
                                             <Border CornerRadius="6" BorderThickness="1" BorderBrush="{Binding Color}" Padding="4,0" Margin="5,0,0,0" VerticalAlignment="Center" Visibility="{Binding Pick, Converter={StaticResource Vis}}"><TextBlock Text="AUTO'S PICK" FontSize="9.5" FontWeight="ExtraBold" Foreground="{Binding Color}"/></Border>
                                             <TextBlock Text="{Binding Mbs}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}" Margin="7,0,0,0"/>
                                             <TextBlock Text=" MB/s" FontSize="10.5" Foreground="{Binding Color}" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
+                                            <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource Yellow}" Background="Transparent" VerticalAlignment="Center" Padding="7,3,2,3" Cursor="Hand" ToolTip="{Binding Odd}" MouseLeftButtonUp="OnOdd" Visibility="{Binding HasOdd, Converter={StaticResource Vis}}"/>
                                         </StackPanel>
                                     </Grid>
                                     <StackPanel Visibility="{Binding Ok, Converter={StaticResource Vis}}">
@@ -555,6 +557,7 @@
                         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                             <Button Style="{StaticResource Btn}" VerticalAlignment="Bottom" Content="Files" Click="OnPickFiles"/>
                             <Button Style="{StaticResource Btn}" VerticalAlignment="Bottom" Content="Folder" Click="OnPickFolder"/>
+                            <Button Style="{StaticResource Btn}" VerticalAlignment="Bottom" Content="&#xE70B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Click="OnLogs" ToolTip="Collect both logs: last hour" AutomationProperties.Name="Collect both logs: last hour"/>
                         </StackPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource RedBtn}" VerticalAlignment="Bottom" Content="Send" Click="OnSendText" Margin="0"/>
                         <TextBox x:Name="MsgBox" Margin="0,0,8,0" PreviewKeyDown="OnMessageKey" VerticalContentAlignment="Center" AcceptsReturn="True" TextWrapping="Wrap" MaxLines="5" VerticalScrollBarVisibility="Auto"
@@ -616,6 +619,17 @@
                         <Border core:Glass.Kind="card" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,8">
                             <StackPanel>
                                 <TextBlock x:Name="BarsTitle" Text="LAST TEST" FontSize="10" FontWeight="Bold" Foreground="{StaticResource TextLo}" Margin="0,0,0,10"/>
+                                <TextBlock Text="The numbers are approximate." FontSize="11.5" Foreground="{StaticResource TextLo}" Margin="0,-6,0,10"/>
+                                <StackPanel x:Name="CopyBox" Visibility="Collapsed" Margin="0,0,0,14">
+                                    <DockPanel>
+                                        <TextBlock x:Name="CopyNow" DockPanel.Dock="Right" FontSize="15" FontWeight="Bold" Foreground="{StaticResource Yellow}" Margin="8,0,0,0"/>
+                                        <TextBlock x:Name="CopyWay" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextHi}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,5,0,0">
+                                        <TextBlock x:Name="CopyPart" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource TextHi}" Width="38" TextAlignment="Right"/>
+                                        <ProgressBar x:Name="CopyBar" Height="8" Maximum="100" Foreground="{StaticResource Yellow}" Background="{StaticResource Line}" BorderThickness="0" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </StackPanel>
                                 <TextBlock x:Name="NoTestText" Text="No test with this device yet. Press Test." FontSize="12" Foreground="{StaticResource TextLo}" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="SameText" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,10" Visibility="Collapsed"/>
                                 <ItemsControl x:Name="RouteBars">
@@ -651,6 +665,7 @@
                                                             <StackPanel Margin="0,7,0,0">
                                                                 <!-- Each way on its own line, so no name is cut while there's room (v0.2.4). -->
                                                                 <DockPanel ToolTip="{Binding Full}" LastChildFill="False">
+                                                                    <TextBlock DockPanel.Dock="Right" Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Yellow}" Background="Transparent" VerticalAlignment="Center" Padding="6,2,0,2" Cursor="Hand" ToolTip="{Binding Odd}" MouseLeftButtonUp="OnOdd" Visibility="{Binding HasOdd, Converter={StaticResource Vis}}"/>
                                                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Value}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0" Visibility="{Binding OneLine, Converter={StaticResource Vis}}"/>
                                                                 <WrapPanel>
                                                                     <TextBlock Text="{Binding FromGlyph}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12" Foreground="#C9C8CF" VerticalAlignment="Center"/>

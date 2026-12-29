@@ -109,9 +109,12 @@ public static class Outcome
 public sealed class ResultRow
 {
     public string Route { get; init; } = "";
-    public string Name => Race.Label(Route);
-    public string Icon => Route switch { "router" => "\uE839", "direct" => "\uE8AB", _ => "\uE701" };
-    public System.Windows.Media.Brush Color => RouteColors.Of(Route);
+    /// <summary>With a phone both ways are a hotspot (v0.2.5.5); in one box, its hosts as sections.</summary>
+    public string Shown { get; init; } = "";
+    string R => Shown.Length > 0 ? Shown : Route;
+    public string Name => R == Route ? Race.Label(R) : "Hotspot";
+    public string Icon => R switch { "router" => "\uE839", "direct" => "\uE8AB", _ => "\uE701" };
+    public System.Windows.Media.Brush Color => RouteColors.Of(R);
     public string Host { get; init; } = "";
     public bool HasHost => Host.Length > 0;
     public bool Fastest { get; init; }
@@ -119,7 +122,10 @@ public sealed class ResultRow
     public bool Pick { get; init; }
     /// <summary>The first host of its route: only there stands the route's name (v0.2.5.4: one bubble per route, its hosts as sections).</summary>
     public bool First { get; init; } = true;
-    public string Mbs => Ok ? (About ? "about " : "") + Fmt.N(FastMetric.Score(Out, In) / 8) : "";
+    public string Mbs => Ok ? Fmt.Short(FastMetric.Score(Out, In) / 8) : "";
+    /// <summary>Not steady (v0.2.5.5, the owner's idea): the number always stands there, and the yellow mark beside it says what happened.</summary>
+    public string Odd { get; init; } = "";
+    public bool HasOdd => Ok && Odd.Length > 0;
     /// <summary>What it takes from somebody: "needs a tap", "Dell is offline on it".</summary>
     public string Cost { get; init; } = "";
     public bool HasCost => Ok && Cost.Length > 0;
@@ -135,9 +141,8 @@ public sealed class ResultRow
     public double InWidth => Math.Max(3, W * In / Top);
     public string OutName { get; init; } = "";
     public string InName { get; init; } = "";
-    public bool About { get; init; }
-    public string OutText => (About ? "about " : "") + Fmt.N(Out / 8);
-    public string InText => (About ? "about " : "") + Fmt.N(In / 8);
+    public string OutText => Fmt.Short(Out / 8);
+    public string InText => Fmt.Short(In / 8);
     /// <summary>Under the route: why it failed, or what's worth knowing ("2.4 GHz, slow", "same link as Wi-Fi Direct").</summary>
     public string Note { get; init; } = "";
     public bool HasNote => Note.Length > 0;
@@ -192,7 +197,7 @@ public sealed class ResultItem : EventItem
         {
             var all = Data == null ? new() : Links.Of(With, Routes); var w = PickOf(all) ?? all.Where(r => r.Ok).OrderByDescending(r => r.Score).FirstOrDefault();
             if (w == null) return $"{Title}  ·  {Time:d MMM HH:mm}";
-            return $"{w.Name}  {Fmt.N(w.Out / 8)} / {Fmt.N(w.In / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
+            return $"{w.Name}  {Fmt.Short(w.Out / 8)} / {Fmt.Short(w.In / 8)} MB/s  ·  {Time:d MMM HH:mm}  ·  {(Routes.Count() > 1 ? "all routes" : "one route")}";
         }
     }
     public string When => $"{Time:d MMM HH:mm}{(Data != null && Proto.L(Data, "secs") is > 0 and var s ? $" · took {(s < 60 ? $"{s} s" : $"{s / 60} min {s % 60} s")}{(Proto.L(Data, "tap") is > 0 and var tp ? $", {(tp < 60 ? $"{tp} s" : $"{tp / 60} min {tp % 60} s")} of it waiting for a tap" : "")}" : "")}{(Data != null && Proto.S(Data, "wifi").Length > 0 ? " · " + Proto.S(Data, "wifi") : "")}";
@@ -226,15 +231,17 @@ public sealed class ResultItem : EventItem
             if (Compare) foreach (var o in rs) if (Was(o).row is { } y) top = Math.Max(top, Math.Max(y.Out, y.In));
             string me = Short(Node.MyName), other = Short(OtherName), mine = Data == null ? "" : Proto.S(Data, "wifi");
             var seen = new HashSet<string>();
-            return rs.OrderBy(o => rs.FindIndex(x => x.Route == o.Route)).Select(o =>
+            string Sh(string r) => With?.Shown(r) ?? r;
+            return rs.OrderBy(o => rs.FindIndex(x => Sh(x.Route) == Sh(o.Route))).Select(o =>
             {
                 var (y, wifi) = Compare && o.Ok ? Was(o) : (null, "");
                 return new ResultRow
                 {
-                    First = seen.Add(o.Route), Route = o.Route, Host = o.Host.Length > 0 ? $"{Short(o.Host)} hosts" : "", Fastest = ReferenceEquals(o, fast), Pick = ReferenceEquals(o, pick), Cost = o.Cost, Ok = o.Ok,
+                    First = seen.Add(Sh(o.Route)), Route = o.Route, Shown = Sh(o.Route),
+                    Odd = string.Join("\n", new[] { (o.OddOut, $"{me} → {other}"), (o.OddIn, $"{other} → {me}") }.Where(x => x.Item1.Length > 0).Select(x => $"{x.Item2}: {Copy.Words(x.Item1)}")), Host = o.Host.Length > 0 ? $"{Short(o.Host)} hosts" : "", Fastest = ReferenceEquals(o, fast), Pick = ReferenceEquals(o, pick), Cost = o.Cost, Ok = o.Ok,
                     Gigabyte = o.Ok && With is { } p ? Auto.Gigabyte(p, o.Route, o.Out, o.In) : "",
                     Out = o.Out, In = o.In, Top = Math.Max(1, top), OutName = $"{me} → {other}", InName = $"{other} → {me}",
-                    Note = o.Ok ? o.Note : (o.State == "skipped" ? "–  " : "") + o.Why, About = o.About, WasOut = y?.Out ?? 0, WasIn = y?.In ?? 0,
+                    Note = o.Ok ? o.Note : (o.State == "skipped" ? "–  " : "") + o.Why, WasOut = y?.Out ?? 0, WasIn = y?.In ?? 0,
                     WasNote = y != null && wifi.Length > 0 && mine.Length > 0 && wifi != mine ? $"on {wifi} last time" : ""
                 };
             }).ToList();
@@ -257,7 +264,7 @@ public sealed class ResultItem : EventItem
         var other = p?.Name ?? "the other device"; var me = Node.MyName;
         var lines = new List<string>(); var routes = new JsonArray();
         void Turn(JsonObject o) { double u = Proto.D(o, "up"), d = Proto.D(o, "down"); o["out"] = there ? d : u; o["in"] = there ? u : d; o.Remove("up"); o.Remove("down");
-            if (o.ContainsKey("low_up")) { o["low_out"] = Proto.D(o, there ? "low_down" : "low_up"); o["low_in"] = Proto.D(o, there ? "low_up" : "low_down"); o.Remove("low_up"); o.Remove("low_down"); } }
+            foreach (var (a, b) in new[] { ("odd_up", there ? "odd_in" : "odd_out"), ("odd_down", there ? "odd_out" : "odd_in") }) if (o.ContainsKey(a)) { o[b] = Proto.S(o, a); o.Remove(a); } }
         bool one = r["routes"] is JsonArray ra && ra.Count == 1;
         if (r["routes"] is JsonArray arr)
             foreach (var n in arr)
@@ -275,7 +282,7 @@ public sealed class ResultItem : EventItem
         if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
-        var title = w.Length > 0 ? (one ? $"Speed test · {Race.Label(w)}" : $"Speed test · {fast?.Said ?? Race.Label(fastest.Length > 0 ? fastest : w)} fastest") : "Speed test · no working route";
+        var title = w.Length > 0 ? (one ? $"Speed test · {p?.NameOf(w) ?? Race.Label(w)}" : fast == null ? "Speed test" : $"Speed test · {fast.Said} fastest") : "Speed test · no working route";
         var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")), ("tap", Proto.L(r, "tap")), ("unclean", Proto.S(r, "unclean")));
         // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
         if (p != null) foreach (var o in routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok"))) o["gb"] = Auto.Gigabyte(p, Proto.S(o, "route"), Proto.D(o, "out"), Proto.D(o, "in"));
@@ -423,7 +430,13 @@ public sealed class TransferItem : EventItem
     /// <summary>A storage (a memory card, say) held this file back, not the route (v0.2.4).</summary>
     public bool DiskSlow => DiskShare >= 25 || OtherDisk >= 25;
     public bool HasMoveNote => MoveNote.Length > 0;
-    public string MoveLabel => MoveAct == "test" ? "Test" : Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Proto.RouteLabel(MoveAct[6..])} again" : "";
+    public string MoveLabel => MoveAct == "test" ? "Test" : Finished || !Mine ? "" : MoveAct == "skip" ? "Skip" : MoveAct == "back" ? "Back to router" : MoveAct.StartsWith("again:") ? $"Try {Named(MoveAct[6..])} again" : MoveAct.StartsWith("now:") ? "Try now" : "";
+    /// <summary>"Try now" was clicked: the second round doesn't wait for its two minutes.</summary>
+    public volatile bool TryNow;
+    Peer? Who => Node.AllPeers().FirstOrDefault(x => x.Id == PeerId);
+    string Named(string r) => Who?.NameOf(r) ?? Proto.RouteLabel(r);
+    /// <summary>The route its data runs on, by the name it has with this device.</summary>
+    public string Via => Named(Route);
     public bool HasMoveAct => MoveLabel.Length > 0;
     /// <summary>The files' names (the first 200), so the card can say what was sent.</summary>
     public List<string> Names = new();
@@ -501,7 +514,7 @@ public sealed class TransferItem : EventItem
         }
     }
     public bool CanOpen => Finished && Ok && Paths.Count > 0 && !Gone;
-    public string RouteText => Route.Length == 0 ? "" : "via " + Proto.RouteLabel(Route);
+    public string RouteText => Route.Length == 0 ? "" : "via " + Via;
 
     public HorizontalAlignment Align => Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
     public double Percent => Total > 0 ? Math.Clamp(Shown * 100.0 / Total, 0, 100) : (Finished ? 100 : 0);
@@ -566,7 +579,7 @@ public sealed class Peer : Notify
     public volatile bool LinkMine, PickMine;
     /// <summary>Route picked by hand ("router", "hotspot", "direct"); null = Auto. Not saved: Auto after a restart.</summary>
     public volatile string? ManualRoute;
-    public string RouteMode => ManualRoute == null ? "Auto" : Proto.RouteLabel(ManualRoute);
+    public string RouteMode => ManualRoute == null ? "Auto" : NameOf(ManualRoute);
     /// <summary>Messages and transfers from this device you haven't seen (a batch counts once).</summary>
     public int Unread { get; set; }
     /// <summary>The Velox version the other device runs (from its hello).</summary>
@@ -603,6 +616,15 @@ public sealed class Peer : Notify
     /// <summary>Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works).</summary>
     public bool BtHeard => Bt is { } b && Proto.NowMs() - b.At < 60_000;
     /// <summary>That Velox can carry one file over two links at once, and says which pieces it has when one of them dies (0.2.5).</summary>
+    /// <summary>Who it's busy with right now, "" when it isn't (v0.2.5.5: only noted).</summary>
+    public volatile string BusyWith = "";
+    /// <summary>
+    /// What [r] is called with this device (v0.2.5.5). With a phone, this PC joins the phone's network as ordinary Wi-Fi, so both ways are a
+    /// hotspot, named by its host; real Wi-Fi Direct with a PC comes later.
+    /// </summary>
+    public string NameOf(string r) => Plat == "windows" ? Proto.RouteLabel(r) : r switch { "direct" => "Hotspot · phone hosts", "hotspot" => "Hotspot · PC hosts", _ => "Router" };
+    /// <summary>The colour and the sign of [r] with this device.</summary>
+    public string Shown(string r) => Plat != "windows" && r == "direct" ? "hotspot" : r;
     /// <summary>The number of the other device's newest request for a clean start.</summary>
     public volatile int CleanNo;
     public bool Lanes => Version.Length > 0 && !Logs.NewerThan("0.2.5", Version);
@@ -717,7 +739,7 @@ public sealed class Peer : Notify
     /// <summary>This PC is connected to the phone's own hotspot: the "router" is the phone itself.</summary>
     public bool ViaItsHotspot => ApIp.Length > 0 && Control?.C.RemoteIp == ApIp;
     /// <summary>The route's name for people: "RM11's hotspot" instead of "Router" when the router is the phone.</summary>
-    public string RouteName => ViaItsHotspot && Route == "router" ? $"{Name}'s hotspot" : Proto.RouteLabel(Route);
+    public string RouteName => ViaItsHotspot && Route == "router" ? $"{Name}'s hotspot" : NameOf(Route);
     public bool Visible => Online || BtShown;
     /// <summary>v0.2.0: found over Bluetooth only counts as online too (the green dot, the Bluetooth mark).</summary>
     public bool Reachable => Online || BtShown;
@@ -733,8 +755,8 @@ public sealed class Peer : Notify
     public string StatusText => Switching.Length > 0 ? Switching : (Online || BtShown) && Trust.State(this) is { Length: > 0 } st ? $"{st} · asks when you start" : Control != null
         ? ManualRoute == null ? $"Online · {RouteName} (Auto)"
           : ManualRoute == Route ? $"Online · {RouteName} (chosen)"
-          : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {Proto.RouteLabel(ManualRoute)} waits for this PC's Wi-Fi"
-          : $"Online · {RouteName} now · {Proto.RouteLabel(ManualRoute)} chosen"
+          : RouteSwitch.WaitingForWifi.ContainsKey(Id) ? $"No route right now · {NameOf(ManualRoute)} waits for this PC's Wi-Fi"
+          : $"Online · {RouteName} now · {NameOf(ManualRoute)} chosen"
         : Online ? "Connecting…"
         : BtShown ? "Online over Bluetooth · " + Beacon.Describe(this) : "Offline";
     public string LastSeenText
@@ -839,6 +861,8 @@ public sealed record Src(string Path, long Size, long Mtime, long Ctime, bool Di
 public static class Fmt
 {
     public static string N(double d) => d >= 100 ? d.ToString("0") : d.ToString("0.0");
+    /// <summary>A test's number on the screen (v0.2.5.5): whole, under 10 with one decimal. The log keeps the decimals.</summary>
+    public static string Short(double mbs) => mbs >= 9.95 ? mbs.ToString("0") : mbs.ToString("0.0");
     /// <summary>Everything on screen is in megabytes per second (speeds are measured in megabits).</summary>
     public static string MB(double mbps) => $"{N(mbps / 8)} MB/s";
     /// <summary>A Wi-Fi or cable link rate as the most it could carry.</summary>

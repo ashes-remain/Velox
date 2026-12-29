@@ -113,7 +113,7 @@ public sealed class Attempt
         lock (this) { old = List.Where(x => !ReferenceEquals(x, l) && !x.Dead).ToList(); foreach (var o in old) o.Dead = true; }
         foreach (var o in old) o.Cut();
         Interlocked.Exchange(ref Ev.SettleAt, Proto.NowMs() + Pace.SettleMs);
-        Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} carries {Ev.Title} now, without a stop ({(Proto.NowMs() - l.BornAt) / 1000.0:0.0} s after it joined)");
+        Dbg.Log("xfer", $"{_p.NameOf(l.Route)} carries {Ev.Title} now, without a stop ({(Proto.NowMs() - l.BornAt) / 1000.0:0.0} s after it joined)");
         RouteSwitch.LogChannels(_p); Ui.Run(Ev.RaiseAll);
         foreach (var o in old) Missing(o, "");
         Interlocked.Decrement(ref _asking); Wake();
@@ -145,7 +145,7 @@ public sealed class Attempt
         if (Delivered || Ev.Paused || PausedStop || Ev.Cancelled) { Wake(); return; }
         var others = List.Where(x => !ReferenceEquals(x, l) && !x.Dead && Volatile.Read(ref x.Running) > 0).ToList();
         if (others.Count == 0 || !_p.Lanes) { Broke(reason); return; }
-        Dbg.Log("xfer", $"{Proto.RouteLabel(l.Route)} stopped carrying {Ev.Title} ({reason}): going on over {Proto.RouteLabel(others[0].Route)}");
+        Dbg.Log("xfer", $"{_p.NameOf(l.Route)} stopped carrying {Ev.Title} ({reason}): going on over {_p.NameOf(others[0].Route)}");
         Interlocked.Add(ref Ev.Turns, 2);
         if (l.Proven && Ev.Route == l.Route) { Interlocked.Exchange(ref Ev.SettleAt, Proto.NowMs() + Pace.SettleMs); Ev.Route = others[0].Route; }
         Missing(l, reason);
@@ -189,7 +189,7 @@ public sealed class Attempt
             if (whole.Contains(ck.Index) || got.TryGetValue(ck.Index, out var g) && g.Contains(ck.Offset / _chunk)) continue;
             _remaining.AddOrUpdate(ck.Index, 1, (_, v) => v + 1); Interlocked.Add(ref Ev.Done, -ck.Len); _chunks.Enqueue(ck); n++;
         }
-        if (n > 0) Dbg.Log("xfer", $"{n} pieces didn't arrive over {Proto.RouteLabel(l.Route)}: sent again");
+        if (n > 0) Dbg.Log("xfer", $"{n} pieces didn't arrive over {_p.NameOf(l.Route)}: sent again");
     }
 
     /// <summary>Nothing goes through for 5 s: the link is closed, never waited for (before v0.2.5 a dead one held a file for minutes).</summary>
@@ -293,12 +293,7 @@ public sealed class Attempt
                 Interlocked.Exchange(ref l.At, Proto.NowMs()); Interlocked.Increment(ref l.Writing);
                 try
                 {
-                    BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(0), ck.Index);
-                    BinaryPrimitives.WriteInt64BigEndian(hdr.AsSpan(4), ck.Offset);
-                    BinaryPrimitives.WriteInt32BigEndian(hdr.AsSpan(12), ck.Len);
-                    BinaryPrimitives.WriteUInt32BigEndian(hdr.AsSpan(16), crc);
-                    c.Out.Write(hdr); c.Out.Flush();
-                    for (int o = 0; o < ck.Len; o += Slice) { c.Net.Write(buf, o, Math.Min(Slice, ck.Len - o)); Interlocked.Exchange(ref l.At, Proto.NowMs()); }
+                    Pieces.Write(c, hdr, ck.Index, ck.Offset, buf, ck.Len, crc, () => Interlocked.Exchange(ref l.At, Proto.NowMs()));
                 }
                 finally { Interlocked.Decrement(ref l.Writing); }
                 Interlocked.Add(ref Ev.DiskTicks, t1 - t0); Interlocked.Add(ref Ev.NetTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t1);

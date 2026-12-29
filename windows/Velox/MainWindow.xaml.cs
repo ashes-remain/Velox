@@ -181,6 +181,8 @@ public partial class MainWindow : Window
         public string FromGlyph { get; init; } = ""; public string FromName { get; init; } = "";
         public string ToGlyph { get; init; } = ""; public string ToName { get; init; } = "";
         public string Value { get; init; } = ""; public double Percent { get; init; }
+        /// <summary>Not steady: what the yellow mark says (v0.2.5.5).</summary>
+        public string Odd { get; init; } = ""; public bool HasOdd => Odd.Length > 0;
         public System.Windows.Media.Brush Brush { get; init; } = null!;
         public string Full => $"{FromName} → {ToName}";
         /// <summary>Names and speed fit on one line.</summary>
@@ -247,7 +249,7 @@ public partial class MainWindow : Window
     /// <summary>The speed panel: 320 wide, up to 380 where there's room, less in a window under 1000.</summary>
     void FitSpeed() => SpeedCol.Width = new GridLength(Math.Clamp(ActualWidth * 0.27, ActualWidth < 1000 ? 260 : 320, 380));
 
-    static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.N(v)} MB/s";
+    static string Mb(double v) => v <= 0 ? "—" : $"{Fmt.Short(v)} MB/s";
 
     /// <summary>
     /// The speed panel (v0.1.24): each route as a coloured capsule, a bar per direction with device names, one
@@ -304,6 +306,10 @@ public partial class MainWindow : Window
             }
         NoTestText.Visibility = nums.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         BarsTitle.Text = (live ? $"TESTING NOW{(Race.LeftText.Length > 0 ? " · " + Race.LeftText : "")}" : "LAST TEST") + (_peer == null ? $" · {p.Name}" : "");
+        // The copy that runs now (v0.2.5.5): 0 to 100 % over its 20 seconds, like copying a file. Setting up and joining stay in words, below.
+        var cb = live || Race.RemoteWith != null ? Copy.Now(p.Id) : null;
+        CopyBox.Visibility = cb != null ? Visibility.Visible : Visibility.Collapsed;
+        if (cb != null) { CopyWay.Text = cb.Way; CopyNow.Text = cb.Mbps > 0 ? $"{Fmt.Short(cb.Mbps / 8)} MB/s" : "…"; CopyBar.Value = cb.Part * 100; CopyPart.Text = $"{(int)(cb.Part * 100)} %"; }
         double max = nums.Values.SelectMany(x => new[] { x.up, x.down }).DefaultIfEmpty(0).Max();
         string winner = "", same = "", pick = ""; var links = new List<LinkRow>();
         if (!live)
@@ -311,7 +317,7 @@ public partial class MainWindow : Window
             // Exactly what the test's card says: FASTEST and AUTO'S PICK once each, with the host (v0.2.5.3).
             var rs = new System.Text.Json.Nodes.JsonArray();
             foreach (var x in nums.Where(x => x.Value.ok && (x.Value.up > 0 || x.Value.down > 0)))
-                rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("host", HostOf(p, x.Key, last)), ("out", x.Value.up * 8), ("in", x.Value.down * 8)));
+                rs.Add(Proto.Obj(("route", x.Key), ("ok", true), ("host", HostOf(p, x.Key, last)), ("tap", Odd(last, x.Key, "tap") == "true"), ("out", x.Value.up * 8), ("in", x.Value.down * 8)));
             if (rs.Count > 1)
             {
                 links = Links.Of(p, rs.OfType<System.Text.Json.Nodes.JsonObject>()); winner = Links.Fastest(links)?.Route ?? "";
@@ -323,27 +329,27 @@ public partial class MainWindow : Window
         foreach (var route in Race.All)
         {
             if (!nums.TryGetValue(route, out var n) || route == "direct" && p.Plat == "windows") continue;      // two PCs have no Wi-Fi Direct
-            var col = RouteColors.Of(route);
+            var col = RouteColors.Of(p.Shown(route));
             bool win = route == winner;
             var dirs = new List<DirRow>();
             if (n.up > 0 || n.down > 0 || n.state != "next")
             {
                 // The other device's own icon: a PC gets the PC icon, never the phone's.
                 var otherGlyph = p.Plat == "windows" ? GlyphPc : GlyphPhone;
-                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = otherGlyph, ToName = phone, Value = Mb(n.up), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
-                dirs.Add(new DirRow { FromGlyph = otherGlyph, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = otherGlyph, ToName = phone, Value = Mb(n.up), Odd = live ? "" : OddWords(last, route, "odd_up"), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = otherGlyph, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Odd = live ? "" : OddWords(last, route, "odd_down"), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
             }
             if (n.state is "failed" || (n.state == "next" && live)) dirs.Clear();
             bool running = live && n.state == "running";
             bars.Add(new RouteBar
             {
-                Route = route, Name = Race.LabelFor(p, route) + (HostOf(p, route, last) is { Length: > 0 } hn ? $" · {hn} hosts" : ""), Icon = Icons[route], Color = col,
-                PillBg = RouteColors.TintOf(route), PillFg = col,
+                Route = route, Name = HostOf(p, route, last) is { Length: > 0 } hn ? $"Hotspot · {hn} hosts" : Race.LabelFor(p, route), Icon = Icons[p.Shown(route)], Color = col,
+                PillBg = RouteColors.TintOf(p.Shown(route)), PillFg = col,
                 IsWinner = win || route == pick, WinText = string.Join(" · ", new[] { win ? "FASTEST" : "", route == pick ? "AUTO'S PICK" : "" }.Where(x => x.Length > 0)), WinColor = col, Cost = links.FirstOrDefault(x => x.Route == route)?.Cost ?? "", ShowCheck = live && n.state == "done",
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
                 Fade = live && n.state == "next" ? 0.45 : 1,
                 Dirs = dirs, Why = n.state == "failed" || n.why.Length > 0 ? (n.why.Length > 0 ? "Didn't work: " + n.why : "") : "",
-                Lines = n.lines.Select((l, i) => { bool bad = LiveTest.Failed(l), last = running && i == n.lines.Count - 1; return new Step(LiveTest.Under(l), !bad && !last, bad && !last, last, bad ? RouteColors.Problem : RouteColors.TextOf(route)); }).ToList(), ShowLines = n.lines.Count > 0 && (running || _showDetails),
+                Lines = n.lines.Select((l, i) => { bool bad = LiveTest.Failed(l), last = running && i == n.lines.Count - 1; return new Step(LiveTest.Under(l), !bad && !last, bad && !last, last, bad ? RouteColors.Problem : RouteColors.TextOf(p.Shown(route))); }).ToList(), ShowLines = n.lines.Count > 0 && (running || _showDetails),
             });
         }
         // The test waits for its turn (v0.2.5.4): what for, and the button cancels it.
@@ -358,6 +364,10 @@ public partial class MainWindow : Window
         LastTestAge.Text = live ? "" : at > 0 ? Ago(at) : "";
         VerdictText.Text = "";
     }
+
+    static string Odd(System.Text.Json.Nodes.JsonObject? last, string route, string key) => (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == route)?[key]?.ToString() ?? "";
+    /// <summary>What the yellow mark beside a number says, "" when it was steady.</summary>
+    static string OddWords(System.Text.Json.Nodes.JsonObject? last, string route, string key) => Copy.Words(Odd(last, route, key));
 
     /// <summary>Who hosts [route]: this PC its hotspot, the phone its Wi-Fi Direct group; between two PCs the test says.</summary>
     static string HostOf(Peer p, string route, System.Text.Json.Nodes.JsonObject? last) =>
@@ -376,7 +386,7 @@ public partial class MainWindow : Window
     void ShowRouteMode()
     {
         if (_peer is not { } p) return;
-        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : Race.Label(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
+        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : p.NameOf(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
         RouteBtn.IsEnabled = !_picking;
         VisitText.Text = Visit.Status; VisitText.Visibility = Visit.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -398,8 +408,8 @@ public partial class MainWindow : Window
         }
         Add("auto", "Auto", "Finds the fastest way for each file", null);
         Add("router", "Router", "Always the shared Wi-Fi", null);
-        if (!pc) Add("direct", "Wi-Fi Direct", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
-        Add("hotspot", "Hotspot", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
+        if (!pc) Add("direct", "Hotspot · phone hosts", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
+        Add("hotspot", pc ? "Hotspot" : "Hotspot · PC hosts", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (cur != "auto")
         {
             cm.Items.Add(new Separator());
@@ -1130,6 +1140,15 @@ public partial class MainWindow : Window
         Dbg.Log("update", $"deleted {n} of {_old.Count} old Velox downloads"); OnOldKeep(sender, e);
     }
     void OnOldKeep(object sender, RoutedEventArgs e) { Settings.Set("old_asked", Proto.Version); OldBar.Visibility = Visibility.Collapsed; }
+    /// <summary>The log, one click away in every chat (v0.2.5.5): both devices, the last hour. The rest is in the menu above.</summary>
+    void OnLogs(object sender, RoutedEventArgs e)
+    {
+        if (_peer is not { } p) return;
+        ShowCopied("Collecting both logs…");
+        Task.Run(() => { var f = Velox.Core.Logs.Collect("hour2", p, out var text); Ui.Run(() => LogsReady(text, f, "")); });
+    }
+    /// <summary>The yellow mark: a click shows its words, for who doesn't hover.</summary>
+    void OnOdd(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (sender is FrameworkElement { ToolTip: string s }) { e.Handled = true; ShowCopied(s); } }
     void OnUpdatePage(object sender, RoutedEventArgs e) => Velox.Core.Logs.OpenReleases();
     void OnUpdateLater(object sender, RoutedEventArgs e) { _laterFor = Velox.Core.Logs.Newer ?? ""; ShowUpdate(); }
 
@@ -1223,7 +1242,7 @@ public partial class MainWindow : Window
         if (p.ActiveRoute != null && p.Route != "router" && !p.Events.OfType<TransferItem>().Any(x => x.IsMoving))
         {
             bool wired = Lan.All().Any(a => a.Wired);
-            LinkBarText.Text = (p.ActiveRoute == "direct" && !wired ? "This PC is offline while Wi-Fi Direct is open. " : $"On {Race.Label(p.ActiveRoute ?? "direct")}. ") + "It closes when you leave this chat";
+            LinkBarText.Text = (p.ActiveRoute == "direct" && !wired ? $"This PC is offline while {p.Name}'s hotspot is open. " : $"On {p.NameOf(p.ActiveRoute ?? "direct")}. ") + "It closes when you leave this chat";
             LinkBar.Visibility = Visibility.Visible;
         }
         else LinkBar.Visibility = Visibility.Collapsed;
@@ -1354,14 +1373,14 @@ public partial class MainWindow : Window
         if (_testing) { AddSpeedLine("Stopping…"); Task.Run(() => Race.Stop(_peer)); return; }
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
-        if (p.Plat != "android" && p.Plat != "windows" && route != "current") { OnFullTest(sender, e); return; }
-        if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so Wi-Fi Direct isn't possible."); return; }
+        if (p.Plat != "android" && p.Plat != "windows" && route != "current") return;
+        if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so it can't join a phone's hotspot."); return; }
         // A PC without a cable is offline on Wi-Fi Direct: said before the test, not in the middle of it.
         if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable()
-            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet for about 30 seconds while Wi-Fi Direct is measured. Then it goes back to your Wi-Fi.", "Test", "Cancel") != true) return;
+            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet for about a minute while it's on {p.Name}'s hotspot. Then it goes back to your Wi-Fi.", "Test", "Cancel") != true) return;
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
-                                    : $"Testing {Race.Label(route)} with {p.Name} (this can take a few minutes)…");
+                                    : $"Testing {(route == "current" ? "the current link" : p.NameOf(route))} with {p.Name} (this can take a few minutes)…");
         if (route == "current") AddSpeedLine("Current link: measuring what connects you now…");
         var only = route == "all" ? null : new List<string> { route };
         Task.Run(() =>
@@ -1387,74 +1406,16 @@ public partial class MainWindow : Window
             {
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
-                var name = Race.Label(route) + (route == winner && !Proto.B(r, "same") ? "  ·  FASTEST" : "");
+                var name = (Race.LastPeer?.NameOf(route) ?? Race.Label(route)) + (route == winner && !Proto.B(r, "same") ? "  ·  FASTEST" : "");
                 string a = Proto.S(r, "a").Length > 0 ? Proto.S(r, "a") : Node.MyName, b = Proto.S(r, "b").Length > 0 ? Proto.S(r, "b") : (Race.LastPeer?.Name ?? "the other device");
                 AddSpeedLine(Proto.B(o, "ok")
                     ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
-        if (winner == "") AddSpeedLine("No working route found."); else if (Proto.S(r, "verdict").Length == 0) AddSpeedLine($"Fastest: {Race.Label(winner)}");
+        if (winner == "") AddSpeedLine("No working route found."); else if (Proto.S(r, "verdict").Length == 0) AddSpeedLine($"Fastest: {Race.LastPeer?.NameOf(winner) ?? Race.Label(winner)}");
         if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); AddSpeedLine(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
     }
-
-    void OnFullTest(object sender, RoutedEventArgs e)
-    {
-        var p = _peer; if (p == null || _testing || p.Ip == null) return;
-        OpenSpeed(); _speed.Clear(); SetTesting(true);
-        var ip = p.Ip;
-        Task.Run(() =>
-        {
-            void L(string s) => Ui.Run(() => AddSpeedLine(s));
-            Node.AwaitControl(p, 20_000);
-            try
-            {
-                var r = Proto.Obj(("kind", "full"), ("peer", p.Name), ("at", Proto.NowMs()), ("route", p.Route));
-                L($"Testing via {Proto.RouteLabel(p.Route)} ({ip})");
-                var pings = Enumerable.Range(0, 10).Select(_ => Node.Ping(p)).Where(x => x >= 0).OrderBy(x => x).ToList();
-                double rtt = pings.Count > 0 ? pings[pings.Count / 2] / 1000.0 : -1;
-                r["rttMs"] = rtt;
-                L($"Latency: {(rtt >= 0 ? $"{rtt:0.0} ms" : "n/a")}");
-                var my = Wlan.LinkInfo(); r["myLink"] = my;
-                L(my.Count > 0 ? $"This PC: {Proto.S(my, "standard")} · {Proto.S(my, "band")} · {Fmt.Link(Proto.I(my, "linkMbps"))}" : "This PC: wired or no Wi-Fi link");
-                var t = Node.Expect("linkinfo:" + p.Id);
-                Node.Send(p, Proto.Obj(("t", "linkinfo_req")));
-                var pl = Node.Await("linkinfo:" + p.Id, t, 3000)?["wifi"] as JsonObject;
-                if (pl != null)
-                {
-                    r["peerLink"] = pl.DeepClone();
-                    L($"{p.Name}: {Proto.S(pl, "standard", "Wi-Fi")} · {Proto.S(pl, "band")} · {Fmt.Link(Proto.I(pl, "linkMbps"))}");
-                }
-                var up = new JsonObject(); var down = new JsonObject();
-                double best = 0;
-                foreach (var s in new[] { 1, 2, 4, 8 })
-                {
-                    double u = Speed.Upload(ip, 3, s); up[s.ToString()] = u;
-                    double d = Speed.Download(ip, 3, s); down[s.ToString()] = d;
-                    best = Math.Max(best, Math.Max(u, d));
-                    L($"{s} stream{(s > 1 ? "s" : "")}: {Node.MyName} → {p.Name} {Fmt.MB(u)} · back {Fmt.MB(d)}");
-                }
-                r["up"] = up; r["down"] = down;
-                RouteSwitch.SaveRace(p, Proto.Obj(("route", p.Route), ("ok", best > 0),
-                    ("up", up.Select(x => (double)x.Value!).DefaultIfEmpty(0).Max()), ("down", down.Select(x => (double)x.Value!).DefaultIfEmpty(0).Max())));
-                var (w, rd) = Speed.Disk(Files.ReceiveRoot);
-                r["diskWrite"] = w; r["diskRead"] = rd;
-                L($"This PC's disk: write {w:0} MB/s · read {rd:0} MB/s");
-                int link = new[] { Proto.I(my, "linkMbps"), pl != null ? Proto.I(pl, "linkMbps") : 0 }.Where(x => x > 0).DefaultIfEmpty(0).Min();
-                string verdict = w > 0 && w * 8 < best ? "Bottleneck: this PC's disk"
-                    : link > 0 && best < link * 0.35 ? "Bottleneck: network path (interference, router hop, or CPU)"
-                    : link > 0 ? $"Bottleneck: Wi-Fi link ({Fmt.Link(link)})"
-                    : $"Best: {Fmt.MB(best)}";
-                r["verdict"] = verdict;
-                L(verdict);
-                Speed.Save(r);
-                p.Add(new InfoItem($"Speed test: best {Fmt.MB(best)}"));
-            }
-            catch (Exception ex) { L("Speed test failed: " + ex.Message); }
-            finally { Ui.Run(() => SetTesting(false)); }
-        });
-    }
-
 }
 
 /// <summary>Settings window, built in code.</summary>

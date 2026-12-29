@@ -125,6 +125,14 @@ public static class Turn
     /// <summary>Its Velox is 0.2.5.5 or newer: it says when its hotspot is open, numbers its goodbyes and copies like a file in a test.</summary>
     public static bool Knows5(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.5", p.Version);
     public static Desk.Hold? Live() => D.Live() is { Trial: false } h ? h : null;
+    static string _told = "";
+    /// <summary>Once a second: when what runs here begins or ends, the other devices hear of it (v0.2.5.5; 0.2.6 draws it). Only over connections that are open anyway.</summary>
+    public static void TellBusy()
+    {
+        var h = Live(); var id = h?.Id ?? ""; if (id == _told) return;
+        _told = id; var w = h == null ? "" : Name(h.Peer);
+        foreach (var q in Node.AllPeers()) if (q.Control != null && q.Id != h?.Peer && Knows5(q)) Node.Send(q, Proto.Obj(("t", "busy"), ("on", h != null), ("with", Trust.Accepted(q) ? w : "")));
+    }
     /// <summary>Something with another device than [p] has this PC.</summary>
     public static bool Others(Peer p) => Live() is { } h && h.Peer != p.Id;
 
@@ -147,8 +155,9 @@ public static class Turn
     /// </summary>
     public static string Take(Peer p, string kind, string id, long since, string what, Func<bool> live, Action<string> say)
     {
-        bool elsewhere = false; var said = "";
-        void Tell(string t) { if (t == said) return; said = t; Dbg.Log("turn", t.Length == 0 ? $"{what}: its turn now" : $"{what}: {t}"); say(t); }
+        bool elsewhere = false; var said = ""; long heard = 0;
+        // The first reason stays until it's really over (v0.2.5.5): two that took turns made the line change six times a minute.
+        void Tell(string t) { if (t == said) { heard = Proto.NowMs(); return; } if (t.Length > 0 && said.Length > 0 && Proto.NowMs() - heard < 5_000) return; said = t; heard = Proto.NowMs(); Dbg.Log("turn", t.Length == 0 ? $"{what}: its turn now" : $"{what}: {t}"); say(t); }
         while (live())
         {
             var no = D.Ask(id, p.Id, kind, true, since, elsewhere, what);
