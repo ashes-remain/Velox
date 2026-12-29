@@ -59,6 +59,11 @@ os.makedirs("shots", exist_ok=True)
 a, b = Dev("a", 5554, "Alpha"), Dev("b", 5556, "Beta")
 try:
     a.boot(); b.boot()
+    for d in (a, b):
+        for k in range(12):
+            if "10.0.2" in d.su("ip -4 addr show wlan0"): break
+            if k % 3 == 0: d.su("svc wifi disable; sleep 2; svc wifi enable"); say(d.n, "no Wi-Fi address yet: Wi-Fi off and on")
+            time.sleep(10)
     ipb = re.search(r"inet (10\.\S+|192\.\S+)/\d+.*wlan0", b.su("ip -4 addr show wlan0")); say("b's wlan0:", ipb and ipb[1]); say("ping a → b:", a.su(f"ping -c 2 -W 2 {ipb[1]}" if ipb else "echo no ip").strip()[-160:])
     a.setup("apk/six.apk"); b.setup("apk/five.apk"); [d.su(f"appops set {P} REQUEST_INSTALL_PACKAGES allow") for d in (a, b)]; say("a sees b:", a.waitlog(r"heard Beta.*|.*Beta.*", 60)); time.sleep(15); a.shot("1"); b.shot("1"); say("listed:", a.find("Beta"), b.find("Alpha"))
     step("small file, first contact"); n = len(a.log()); a.share(4, "small.bin"); a.shot("2"); a.tap("Beta"); a.shot("2b"); a.tap("Send", True); time.sleep(6); b.shot("3"); a.shot("3"); b.tap("Accept", True, 12); r = a.waitlog(r"Sent 1 file.*small.bin", 90, n); say("small:", r); a.shot("4"); b.shot("4")
