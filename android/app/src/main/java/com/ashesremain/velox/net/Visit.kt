@@ -25,7 +25,7 @@ object Visit {
 
     fun keep(p: Peer, route: String?, tell: Boolean = true) {
         val e = Core.ctx.prefs().edit(); if (route == null) e.remove(key(p)) else e.putString(key(p), route); e.apply()
-        Dbg.log("route", if (route == null) "no kept route for ${p.name} any more" else "${Proto.routeLabel(route)} is kept for ${p.name}: every visit starts there")
+        Dbg.log("route", if (route == null) "no kept route for ${p.name} any more" else "${p.nameOf(route)} is kept for ${p.name}: every visit starts there")
         if (tell) Core.send(p, Proto.obj("t" to "keep_route", "route" to (route ?: "")))
         Core.publish()
     }
@@ -62,7 +62,7 @@ object Visit {
 
     /** The question's words. */
     fun question(p: Peer): String {
-        val r = Proto.routeLabel(p.activeRoute ?: "direct")
+        val r = p.linkLabel
         val hand = if (p.activeRoute == "hotspot" && Routes.joinedByHand()) " You joined this one by hand, so you'd have to do it again." else ""
         return "This closes $r and takes you back to the router.$hand"
     }
@@ -96,8 +96,8 @@ object Visit {
         val mine = p.linkHow != "external"
         if (p.pickMine || mine || r == null) { if (p.manualRoute != kept(p)) p.manualRoute = kept(p); p.pickMine = false }
         if (r != null && mine) {
-            val what = "${Proto.routeLabel(r)} with ${p.name}"
-            Dbg.log("visit", "you left the chat with ${p.name}: closing ${Proto.routeLabel(r)}")
+            val what = "${p.nameOf(r)} with ${p.name}"
+            Dbg.log("visit", "you left the chat with ${p.name}: closing ${p.nameOf(r)}")
             status.value = "Closing $what…"
             try {
                 if (p.plat == "windows") { Core.sendAny(p, Proto.obj("t" to "route_close")); val u = now() + 6_000; while (p.activeRoute != null && now() < u) Thread.sleep(200) }
@@ -118,7 +118,7 @@ object Visit {
      */
     fun only(p: Peer) {
         for (q in Core.peers.value) if (q !== p && q.activeRoute != null && q.linkHow != "external" && Mover.liveWith(q).isEmpty() && SpeedState.testingWith() == null) {
-            Dbg.log("visit", "${p.name} is next: closing ${Proto.routeLabel(q.activeRoute ?: "")} with ${q.name} first")
+            Dbg.log("visit", "${p.name} is next: closing ${q.linkLabel} with ${q.name} first")
             close(q.also { it.linkMine = true })
         }
     }

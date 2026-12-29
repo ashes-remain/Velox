@@ -74,8 +74,10 @@ object LiveTest {
      * No "up" and "down" on any screen or in any log (v0.2.5): the devices' names instead. [a]: the device that measures.
      * What travels between the devices stays as it was, since both read their numbers out of it.
      */
-    fun named(s: String, a: String, b: String) = updown.replace(s) { "$a → $b ${it.groupValues[1]} MB/s · back ${it.groupValues[2]} MB/s" }
-        .replace("measuring upload, then download", "measuring $a → $b, then back")
+    fun named(s: String, a: String, b: String, pc: Boolean = false) = (if (pc) pcNames(s) else s).let { x -> updown.replace(x) { "$a → $b ${it.groupValues[1]} MB/s · back ${it.groupValues[2]} MB/s" }
+        .replace("measuring upload, then download", "measuring $a → $b, then back") }
+    /** With a PC there's no Wi-Fi Direct (v0.2.5.5): the phone's network is joined as ordinary Wi-Fi, so it's a hotspot, named by its host. */
+    fun pcNames(s: String): String = s.replace(Regex("Wi-Fi Direct · (.+?) hosts"), "Hotspot · $1 hosts").replace("PC hotspot", "Hotspot · PC hosts").replace("Wi-Fi Direct", "Hotspot · phone hosts")
     /** Under a route's own heading its name isn't said again. */
     fun under(l: String) = l.replace(Regex("^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )"), "").replaceFirstChar { it.uppercase() }
 
@@ -107,7 +109,7 @@ object LiveTest {
             }
             hostDone.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.put(LegHost(m.groupValues[2], true, m.groupValues[3].toDoubleOrNull() ?: 0.0, m.groupValues[4].toDoubleOrNull() ?: 0.0, "")) }
                 ?: hostFail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.put(LegHost(m.groupValues[2], false, 0.0, 0.0, m.groupValues[3].ifEmpty { m.groupValues[4] })) }
-            fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = (if (raw.contains("impossible result")) "impossible result thrown out: " else if (raw.contains(": skipped (")) "skipped: " else "") + m.groupValues[2] }; tick.value = now(); return }
+            fail.find(raw)?.let { m -> legs[key(m.groupValues[1])]?.let { l -> l.state = "failed"; l.why = (if (raw.contains("impossible result")) "impossible result thrown out: " else if (raw.contains(": skipped (not ")) "" else if (raw.contains(": skipped (")) "skipped: " else "") + m.groupValues[2] }; tick.value = now(); return }
             if (raw.startsWith("Best:") || raw.contains("Race finished") || raw.contains("Speed test finished") || raw.contains("Done: ") || raw.contains("Fastest route:") || raw.startsWith("Done in ")) {
                 active = false; current = null; endedAt = now(); tick.value = now(); return
             }

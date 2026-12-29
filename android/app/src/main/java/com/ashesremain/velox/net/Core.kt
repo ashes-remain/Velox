@@ -52,14 +52,14 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             val one = (rs?.length() ?: 0) == 1
             val me = Core.myName; val other = p?.name ?: "the other device"
             fun turned(o: JSONObject) { val u = o.optDouble("up", 0.0); val d = o.optDouble("down", 0.0); o.put("out", if (there) d else u); o.put("in", if (there) u else d); o.remove("up"); o.remove("down")
-                if (o.has("low_up")) { o.put("low_out", o.optDouble(if (there) "low_down" else "low_up")); o.put("low_in", o.optDouble(if (there) "low_up" else "low_down")); o.remove("low_up"); o.remove("low_down") } }
+                for ((a, b) in listOf("odd_up" to (if (there) "odd_in" else "odd_out"), "odd_down" to (if (there) "odd_out" else "odd_in"))) if (o.has(a)) { o.put(b, o.optString(a)); o.remove(a) } }
             val routes = JSONArray()
             if (rs != null) for (i in 0 until rs.length()) {
                 val o = JSONObject(rs.getJSONObject(i).toString()); turned(o)
                 o.optJSONArray("ways")?.let { a -> for (k in 0 until a.length()) turned(a.getJSONObject(k)) }
                 routes.put(o)
                 if (p != null) continue
-                out += if (o.optBoolean("ok")) "${Proto.routeLabel(o.optString("route"))}: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" else "${Proto.routeLabel(o.optString("route"))}: ${Outcome.words(o)}"
+                out += if (o.optBoolean("ok")) "${p?.nameOf(o.optString("route")) ?: Proto.routeLabel(o.optString("route"))}: $me → $other ${SpeedState.mb(o.optDouble("out"))} · $other → $me ${SpeedState.mb(o.optDouble("in"))}" else "${Proto.routeLabel(o.optString("route"))}: ${Outcome.words(o)}"
             }
             // Every link by itself, with its host (v0.2.5.3).
             val rows = if (p == null) emptyList() else Rows.of(p, routes); val fast = Rows.fastest(rows)
@@ -69,7 +69,7 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
             val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("tap", j.optLong("tap")).put("unclean", j.optString("unclean")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${Proto.routeLabel(w)}" else "Speed test · ${fast?.said ?: Proto.routeLabel(win?.fastest ?: w)} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${p?.nameOf(w) ?: Proto.routeLabel(w)}" else if (fast == null) "Speed test" else "Speed test · ${fast.said} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -164,6 +164,10 @@ class TransferEvent(
     /** A storage (a memory card, say) held this file back, not the route (v0.2.4). */
     fun diskSlow() = diskShare() >= 25 || otherDisk >= 25
     val via: String get() = how.ifEmpty { Proto.routeLabel(route) }
+    /** The route by its true name, for its colour and for what's learned from it. */
+    val shownRoute: String get() = if (how.startsWith(JOINED_AS_WIFI)) "hotspot" else route
+    /** What its speed is learned for. With a PC the two hotspots stay two routes. */
+    val learnRoute: String get() = if (route == "direct" && how == JOINED_AS_WIFI) "hotspot" else route
 
     private val samples = ArrayDeque<LongArray>()
     /** The speed over the last ~5 s (Mbit/s): what the card and "time left" show while it runs. The average is for the end. */
@@ -307,6 +311,16 @@ class Peer(val id: String) {
      * in use yet shows as what it is, usually Router).
      */
     val route: String get() = routeIp?.let { activeRoute ?: Proto.routeOf(it) } ?: Routes.realRoute(Proto.routeOf(ip), plat)
+
+    /** Joined as ordinary Wi-Fi: a hotspot by name, whatever Android calls the network (v0.2.5.5). [route] is how Velox handles it. */
+    val asWifi: Boolean get() = activeRoute == "direct" && linkHow.endsWith("_group")
+    val shownRoute: String get() = if (route == "direct" && (asWifi || plat == "windows")) "hotspot" else route
+    /** The open link's name. */
+    val linkLabel: String get() = if (asWifi) "Hotspot" else nameOf(activeRoute ?: route)
+    /** What [r] is called with this device. With a PC, Velox joins networks as ordinary Wi-Fi, so both ways are a hotspot, named by its host. */
+    fun nameOf(r: String): String = if (plat == "windows") when (r) { "direct" -> "Hotspot · phone hosts"; "hotspot" -> "Hotspot · PC hosts"; else -> Proto.routeLabel(r) } else Proto.routeLabel(r)
+    /** The colour group of [r] with this device. */
+    fun shown(r: String) = if (plat == "windows" && r == "direct") "hotspot" else r
 
     /** Paths seen in the last 8 seconds, plus the one in use. */
     val paths: List<String>
@@ -687,8 +701,8 @@ object Core {
                     cc.loop()
                 }
                 Proto.KIND_DATA -> Receiver.handleData(c, Proto.readFrame(c.inp))
-                Proto.KIND_SINK -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) Speed.serveSink(c, it) else c.close() }
-                Proto.KIND_SOURCE -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) Speed.serveSource(c, it) else c.close() }
+                Proto.KIND_SINK -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) (if (it.optBoolean("copy")) Copy.serveSink(c, it) else Speed.serveSink(c, it)) else c.close() }
+                Proto.KIND_SOURCE -> Proto.readFrame(c.inp).let { if (Trust.mayTest(it.optString("from"))) (if (it.optBoolean("copy")) Copy.serveSource(c, it) else Speed.serveSource(c, it)) else c.close() }
                 else -> c.close()
             }
         } catch (e: Exception) {
@@ -1077,13 +1091,18 @@ object Core {
         val p = cc.peer ?: return
         p.lastSeen = now()
         if (!cc.trusted && t !in Trust.FREE) { Trust.refused(cc, p, t); return }
-        if (t != "ka" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
+        if (t != "ka" && t != "copy_live" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
         // "This PC" in a reason means the device that says it.
         j.optString("rid").takeIf { it.isNotEmpty() }?.let { r -> cc.send(Proto.obj("t" to "got", "rid" to r)); if (gotMids.size > 300) gotMids.clear(); if (!gotMids.add(r)) return }
         j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
             "ka" -> cc.clock(j)
+            // The speed test copies like a file (v0.2.5.5): how it goes, and what arrived.
+            "copy_live" -> Copy.onLive(p, j)
+            "copy_end" -> Copy.onEnd(j)
+            "copy_q" -> Copy.onAsk(p, j)
+            "tdls_a" -> pending["tdls:" + p.id]?.complete(j)
             "got" -> pending["got:" + j.optString("rid")]?.complete(j)
             // One thing at a time, and a clean start on both devices (v0.2.5.4).
             "turn_ask" -> Turn.onAsk(p, cc, j)
@@ -1170,7 +1189,7 @@ object Core {
             "p2p_ready", "p2p_failed" -> { if (j.optString("t") == "p2p_ready") Proto.learn(j.optString("ip"), "direct"); pending["p2p:" + p.id]?.complete(j) }
             // The other phone joined our group: send to it over Wi-Fi Direct too (both ways).
             "p2p_joined" -> if (j.optBoolean("swap")) pending["p2pjoin:" + p.id]?.complete(j)
-                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.linkHow = "us"; p.linkNo = Routes.groupNo(); p.add(InfoEvent("Now on Wi-Fi Direct (both ways)")); publish() }
+                else if (j.optString("ip").isNotEmpty()) { Proto.learn(j.optString("ip"), "direct"); p.routeIp = j.optString("ip"); p.activeRoute = "direct"; p.linkHow = if (j.optBoolean("wifi")) "us_group" else "us"; p.linkNo = Routes.groupNo(); KeepAlive.ready(p); p.add(InfoEvent("Now on ${if (p.asWifi) "this phone's hotspot" else "Wi-Fi Direct"} (both ways)")); publish() }
             "p2p_join" -> thread(isDaemon = true) { PhoneSwitch.onJoinRequest(p, j) }
             "resume_offer" -> Resume.onOffer(p, j)
             "resume_info" -> Resume.onInfo(p, j)

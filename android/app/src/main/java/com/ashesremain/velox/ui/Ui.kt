@@ -673,7 +673,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
                     is TransferEvent -> (if (last.mine) "You: " else "") + last.title + " · " + last.status
                     is ResumeEvent -> "Continue ${last.title}?"
                     is RouteAskEvent -> "Choose how to send"
-                    else -> if (p.control != null) "Online · ${Proto.routeLabel(p.route)}" else if (p.online) "Online"
+                    else -> if (p.control != null) "Online · ${p.linkLabel}" else if (p.online) "Online"
                         else if (p.btShown) "Online · Bluetooth" else "Last seen ${ago(p.lastSeen)}"
                 },
                 color = if (unseen) Color(0xFFFFC2A8) else TextLo, fontWeight = if (unseen) FontWeight.SemiBold else FontWeight.Normal,
@@ -693,7 +693,7 @@ fun PeerRow(p: Peer, onClick: () -> Unit) {
         }
         // A route tag only for a real link on that route; found over Bluetooth only: the Bluetooth mark.
         if (running || test) {}         // the row itself says it all while a transfer or a test runs
-        else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.route) }
+        else if (p.control != null) { Spacer(Modifier.width(8.dp)); RouteTag(p.shownRoute) }
         else if (p.btShown) { Spacer(Modifier.width(8.dp)); BtTag() }
     }
 }
@@ -889,13 +889,13 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     else if (stranger.isNotEmpty() && (p.online || p.btNearby)) stranger
                     else if (p.control != null) {
                         val m = p.manualRoute
-                        if (m == null) "${Proto.routeLabel(p.route)} · Auto"
-                        else if (Visit.isKept(p)) (if (m == p.route) "${Proto.routeLabel(m)} · kept" else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} kept")
-                        else if (m == p.route) "${Proto.routeLabel(p.route)} · chosen"
-                        else "${Proto.routeLabel(p.route)} now · ${Proto.routeLabel(m)} chosen"
+                        if (m == null) "${p.linkLabel} · Auto"
+                        else if (Visit.isKept(p)) (if (m == p.route || m == p.shownRoute) "${p.nameOf(m)} · kept" else "${p.linkLabel} now · ${p.nameOf(m)} kept")
+                        else if (m == p.route || m == p.shownRoute) "${p.linkLabel} · chosen"
+                        else "${p.linkLabel} now · ${p.nameOf(m)} chosen"
                     } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
-                    color = if (stranger.isNotEmpty()) Yellow else if (p.control != null) routeTextCol(p.route) else TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = if (stranger.isNotEmpty()) Yellow else if (p.control != null) routeTextCol(p.shownRoute) else TextLo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -938,7 +938,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Glass).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text((if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while Wi-Fi Direct is open. " else "On ${Proto.routeLabel(p.route)}. ") +
+            Text((if (p.plat == "windows" && p.route == "direct" && !p.cable) "${p.name} is offline while this phone's hotspot is open. " else "On ${p.linkLabel}. ") +
                 "It closes when you leave this chat", color = TextLo, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text("Back to router", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
@@ -1029,7 +1029,7 @@ fun SpeedSheet(act: MainActivity, p: Peer, size: Int, top: Dp, onSize: (Int) -> 
                 Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x66FF6A3D)))
                 Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Speed test", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Column { Text("Speed test", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 18.sp); Text("The numbers are approximate.", color = TextLo, fontSize = 12.sp) }
                         Text("with ${p.name}" + if (!full) " · drag up for the full log" else " · drag down to shrink", color = TextLo, fontSize = 12.sp)
                     }
                     IconButton(onClick = { onSize(0) }) { Icon(Icons.Filled.Close, "Close", tint = TextHi) }
@@ -1237,7 +1237,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
     val moving = e.moving.isNotEmpty() && !e.finished
     var showNames by remember { mutableStateOf(false) }
     // A file wears the colour of the way it goes, and changes it when it moves (v0.2.5.3).
-    val way = if (e.route.isEmpty()) Yellow else routeCol(e.route)
+    val way = if (e.route.isEmpty()) Yellow else routeCol(e.shownRoute)
     val waiting = !e.finished && e.startMs == 0L && (e.status.startsWith("Waiting for") || e.status.startsWith("Connecting"))
 
     fun x() {
@@ -1330,7 +1330,7 @@ fun TransferCard(e: TransferEvent, p: Peer) {
             if (e.moveNote.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(e.moveNote, color = TextHi, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 val act = if (e.finished && e.moveAct != "test") "" else e.moveAct
-                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("now:") -> "Try now"; act.startsWith("again:") -> "Try ${Proto.routeLabel(act.substringAfter(':'))} again"; else -> "" }
+                val word = when { act == "skip" -> "Skip"; act == "test" -> "Test"; act == "back" -> "Back to router"; act.startsWith("now:") -> "Try now"; act.startsWith("again:") -> "Try ${p.nameOf(act.substringAfter(':'))} again"; else -> "" }
                 if (word.isNotEmpty() && e.mine) SmallAction(word, if (act == "skip") Icons.Filled.Close else if (act == "back") Icons.Filled.Router else if (act == "test") Icons.Filled.Bolt else Icons.Filled.Refresh) { Thread { try { Mover.act(p, e) } catch (x: Throwable) { Dbg.log("mover", x.toString()) } }.start() }
             }
             // A question about this file: silent, and the file goes on either way (v0.2.4).
@@ -1404,22 +1404,24 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 for (r in listOf("all", "current") + Rows.ORDER) {
                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                     val sel = route == r
-                    Text(routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    Text(if (r in Rows.ORDER) p.nameOf(r) else routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Yellow else Color(0x14FF6A3D))
                             .border(1.dp, if (sel) Yellow else Line, RoundedCornerShape(50))
                             .then(if (off || here || there) Modifier else Modifier.clickable { route = r }).padding(horizontal = 13.dp, vertical = 8.dp))
                 }
             }
             val hint = when (route) {
-                "current" -> "Whatever connects you now, ~10 s, nothing set up"
+                "current" -> "Whatever connects you now, about 20 s, nothing set up"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
                 else -> if (!here && !there) "Tests every route. Takes about 4 minutes." else ""
             }
-            if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
+            if (SpeedState.tooOld(p)) Text("Update Velox on the other device first (${p.name} has ${p.version}).", color = Yellow, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            else if (hint.isNotEmpty()) Text(hint, color = TextLo, fontSize = 11.5.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (here) BigButton("Stop", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stop(p) }.start() }
                 else if (there) BigButton("Stop the test on ${p.name}", Red, Modifier.weight(1f).height(50.dp)) { Thread { SpeedState.stopRemote(p) }.start() }
+                else if (SpeedState.tooOld(p)) BigButton(if (Logs.newerThan(Proto.VERSION, p.version)) "Send ${p.name} the update" else "Update", Yellow, Modifier.weight(1f).height(50.dp), dark = true) { Thread { Core.askToUpdate(p) }.start() }
                 // One thing at a time (v0.2.5.4): it can always be asked for, and waits for its turn.
                 else if (queued?.first == p.id) BigButton("Cancel", Red, Modifier.weight(1f).height(50.dp)) { SpeedState.stop(p) }
                 else BigButton("Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !(pc && other) && queued == null) { SpeedState.startTest(p, route) }
@@ -1432,9 +1434,22 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 CircularProgressIndicator(color = Yellow, strokeWidth = 2.dp, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(8.dp))
                 Text(q.second.ifEmpty { "Asking ${p.name}…" }, color = Cream, fontSize = 13.sp)
             } }
-            if (here || there) {
+            // The copy that runs now (v0.2.5.5): 0 to 100 % over its 20 seconds, like copying a file. Setting up and joining stay in words, below.
+            val copy by Copy.bar.collectAsState()
+            val cb = remember(copy, tk) { Copy.barOf(copy, p.id) }
+            if ((here || there) && cb != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(cb.way, color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(if (cb.mbps > 0) SpeedState.whole(cb.mbps) else "…", color = Yellow, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                val at by androidx.compose.animation.core.animateFloatAsState(cb.part, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.LinearEasing), label = "copy")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(progress = { at }, modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)), color = Yellow, trackColor = Line)
+                    Text("${(at * 100).toInt()} %", color = TextHi, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(44.dp))
+                }
+                Text((if (there) "Running on ${p.name}" else "Running") + SpeedState.leftText().let { if (it.isEmpty()) "" else " · whole test: $it" }, color = TextLo, fontSize = 12.sp)
+            } else if (here || there) {
                 val secs = if (here) ((tk - SpeedState.startedAt) / 1000).coerceIn(0, 9999) else -1L
-                LinearProgressIndicator(progress = { SpeedState.part() }, modifier = Modifier.fillMaxWidth(), color = Yellow, trackColor = Line)
                 Text((if (there) "Running on ${p.name}" else "Running") + SpeedState.leftText().let { if (it.isEmpty()) "" else " · $it" } + if (secs >= 0) " · ${SpeedState.dur(secs * 1000)}" else "",
                     color = TextLo, fontSize = 12.sp)
             }
@@ -1505,15 +1520,15 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
     fun link(r: CheckRow) = links.firstOrNull { it.route == r.route && (r.host.isEmpty() || it.host == r.host) }
     // One bubble per route, its hosts as sections in it (v0.2.5.4).
     for ((r, hs) in rows.groupBy { it.route }) {
-        val col = routeCol(r); val next = hs.all { it.state == "next" }; val run = live && hs.any { it.state == "running" }
-        RouteBox(r, routeTitle(p, r), dim = next, state = {
+        val col = routeCol(p.shown(r)); val next = hs.all { it.state == "next" }; val run = live && hs.any { it.state == "running" }
+        RouteBox(p.shown(r), routeTitle(p, r), dim = next, state = {
             if (run) { Text("measuring…", color = col, fontSize = 12.sp, fontWeight = FontWeight.SemiBold); Spacer(Modifier.width(6.dp)); Mark("running", 15.dp) } else if (next) Text("next", color = TextLo, fontSize = 12.sp)
         }) {
             for (row in hs) {
                 val lk = if (live) null else link(row); val on = live && row.state == "running"
                 if (row.state == "done" && (row.up > 0 || row.down > 0)) HostLines(row.host, listOfNotNull(if (lk != null && lk === top) "FASTEST" else null, if (lk != null && lk === pick) "AUTO'S PICK" else null),
                     if (row.down < 0) 0.0 else FastMetric.score(row.up, row.down), col,
-                    if (row.down < 0) "about ${SpeedState.fmt(row.up)} MB/s (an older test, one number only)" else "$a → $b ${SpeedState.fmt(row.up)} MB/s · back ${SpeedState.fmt(row.down)} MB/s" + (lk?.cost?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""))
+                    if (row.down < 0) "about ${SpeedState.short(row.up)} MB/s (an older test, one number only)" else "$a → $b ${SpeedState.short(row.up)} MB/s · back ${SpeedState.short(row.down)} MB/s" + (lk?.cost?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), lk?.let { oddWords(it, a, b) } ?: emptyList())
                 if (row.state == "failed") HostLines(row.host, emptyList(), 0.0, col, "", why = row.why)
                 // The running route's steps, as a small checklist (the newest one spinning).
                 if (on && row.lines.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1810,7 +1825,7 @@ fun RoutePicker(p: Peer) {
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (mode == "auto") "Auto" else Proto.routeLabel(mode) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (mode == "auto") "Auto" else p.nameOf(mode) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
         }
         VMenu(open, { open = false }) {
@@ -1824,7 +1839,7 @@ fun RoutePicker(p: Peer) {
                     enabled = why.isEmpty(),
                     text = {
                         Column {
-                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else Proto.routeLabel(r), fontWeight = FontWeight.SemiBold)
+                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else p.nameOf(r), fontWeight = FontWeight.SemiBold)
                             Text(
                                 why.ifEmpty {
                                     when (r) {
@@ -2148,7 +2163,7 @@ fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Rout
 
 /** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */
 fun routeTitle(p: Peer, r: String): String {
-    if (r != "router") return routeName(r)
+    if (r != "router") return p.nameOf(r)
     val ap = Routes.ownApIp() ?: return "Router"
     val rip = p.control?.remoteIp ?: return "Router"
     return if (Proto.net(rip) == Proto.net(ap)) "Router (this phone's hotspot)" else "Router"

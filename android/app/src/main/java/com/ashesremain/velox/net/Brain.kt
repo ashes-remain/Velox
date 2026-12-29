@@ -663,6 +663,17 @@ object Tdls {
         set(ip, true); Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine))
         Dbg.log("tdls", "direct link with ${p.name} asked for ($why)")
     }
+    /** Before a test counts anything (v0.2.5.5): both ask Android for the direct link, and it gets time to come up (10 s at most). */
+    fun before(p: Peer) {
+        if (!supported()) { Dbg.log("tdls", "this phone can't talk straight to another one: through the router"); return }
+        val ip = p.control?.remoteIp ?: return; val mine = myIpNear(ip) ?: return
+        val f = java.util.concurrent.CompletableFuture<JSONObject>(); Core.pending["tdls:" + p.id] = f; val t0 = now()
+        lastOn[p.id] = t0; set(ip, true); Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine, "say" to true))
+        val a = try { f.get(7, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { null } finally { Core.pending.remove("tdls:" + p.id, f) }
+        val ok = a?.optBoolean("ok")
+        Dbg.log("tdls", "direct link with ${p.name} for the test: ${if (ok == true) "both asked for it, 3 s to come up" else if (ok == false) "${p.name} can't do it" else "${p.name} didn't answer"}")
+        if (ok != false) Budget.sleep((10_000 - (now() - t0)).coerceIn(0, 3_000))
+    }
     private fun myIpNear(ip: String): String? = try {
         java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }
             .filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }.firstOrNull { Proto.net(it) == Proto.net(ip) }

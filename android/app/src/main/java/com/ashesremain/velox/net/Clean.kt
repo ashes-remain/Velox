@@ -102,14 +102,14 @@ object Clean {
             // Every idle link of Velox's, also with a third device; only one with a running file is left alone.
             // A PC makes and closes its links itself: it's asked to, so it doesn't sit on a dead one.
             for (q in Core.peers.value) if (q.plat == "windows" && q.activeRoute != null && q !== but && !running(q)) {
-                closed += "${if (q.activeRoute == "hotspot") "the hotspot" else Proto.routeLabel(q.activeRoute!!)} with ${q.name}"
-                if (p != null && q !== p) q.add(InfoEvent("${Proto.routeLabel(q.activeRoute!!)} was closed for $why"))
+                closed += "${if (q.linkLabel == "Hotspot") "the hotspot" else q.linkLabel} with ${q.name}"
+                if (p != null && q !== p) q.add(InfoEvent("${q.linkLabel} was closed for $why"))
                 if (Core.send(q, Proto.obj("t" to "route_close"))) { val u = now() + 5_000; while (q.activeRoute != null && now() < u) Thread.sleep(200) }
             }
             for (q in Core.peers.value) if (q.plat != "windows" && q.activeRoute != null && q !== but && !running(q)) {
-                val what = "${if (q.activeRoute == "hotspot") "the hotspot" else Proto.routeLabel(q.activeRoute!!)} with ${q.name}"
+                val what = "${if (q.linkLabel == "Hotspot") "the hotspot" else q.linkLabel} with ${q.name}"
                 closed += what
-                if (p != null && q !== p && q.linkHow != "external") q.add(InfoEvent("${Proto.routeLabel(q.activeRoute!!)} was closed for $why"))
+                if (p != null && q !== p && q.linkHow != "external") q.add(InfoEvent("${q.linkLabel} was closed for $why"))
                 PhoneSwitch.deactivate(q, say = false)
             }
         } catch (e: Exception) { Dbg.log("clean", e.toString()) }

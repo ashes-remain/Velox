@@ -132,8 +132,9 @@ object Turn {
      * connection went meanwhile. [say] gets what it waits for, in words, "" when it's its turn.
      */
     fun take(p: Peer, kind: String, id: String, since: Long, what: String, live: () -> Boolean, say: (String) -> Unit): String {
-        var elsewhere = false; var said = ""
-        fun tell(t: String) { if (t != said) { said = t; Dbg.log("turn", if (t.isEmpty()) "$what: its turn now" else "$what: $t"); say(t) } }
+        var elsewhere = false; var said = ""; var heard = 0L
+        // The first reason stays until it's really over (v0.2.5.5): two that took turns made the line change six times a minute.
+        fun tell(t: String) { if (t == said) heard = now(); if (t != said && (t.isEmpty() || said.isEmpty() || now() - heard > 5_000)) { said = t; heard = now(); Dbg.log("turn", if (t.isEmpty()) "$what: its turn now" else "$what: $t"); say(t) } }
         while (live()) {
             val no = desk.ask(id, p.id, kind, true, since, elsewhere, what)
             if (no == null) {

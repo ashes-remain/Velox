@@ -278,9 +278,7 @@ class Attempt(
                 l.sent += ck; ev.done.addAndGet(len.toLong())
                 l.at = now(); l.writing.incrementAndGet()
                 try {
-                    c.out.writeInt(idx); c.out.writeLong(off); c.out.writeInt(len); c.out.writeInt(crc.value.toInt()); c.out.flush()
-                    var o = 0
-                    while (o < len) { val n = minOf(SLICE, len - o); raw.write(bb.array(), o, n); o += n; l.at = now() }
+                    Pieces.write(c, raw, idx, off, bb.array(), len, crc.value) { l.at = now() }
                 } finally { l.writing.decrementAndGet() }
                 ev.diskNs.addAndGet(t1 - t0); ev.netNs.addAndGet(System.nanoTime() - t1)
                 if (remaining[idx]?.decrementAndGet() == 0) readers.remove(idx)?.close()

@@ -55,10 +55,6 @@ object Speed {
         } catch (_: Exception) {} finally { c.close() }
     }
 
-    /**
-     * Measures one route. Quick (the race): with a known best stream count for the route, one 2 s run each way;
-     * otherwise 4 and 8 streams for 1 s, then 2 s with the better. Deep (one route picked): 1, 2, 4, 8 streams, 3 s.
-     */
     /** The other device's link is strong enough for 16 streams (set by each test; a PC counts as strong). */
     @Volatile var peerStrong = false
 
@@ -79,8 +75,8 @@ object Speed {
     /** Set by the last measurement when its number was impossible and got thrown out ("" otherwise). */
     @Volatile var thrownOut = ""
 
-    fun measure(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
-        thrownOut = ""; about = false; low = null
+    fun measure(ip: String, route: String, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
+        thrownOut = ""; odd = "" to ""
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
         Dbg.log("test", "$label: measured on $ip")
@@ -88,7 +84,7 @@ object Speed {
         // (v0.2.5.1; seen 26 Dec: 93 MB/s thrown out because it said 76 a second later, 92 and 102 before).
         val link = java.util.concurrent.atomic.AtomicInteger(linkNow()); val on = java.util.concurrent.atomic.AtomicBoolean(true)
         thread(isDaemon = true, name = "velox-linkspeed") { while (on.get()) { Thread.sleep(500); link.updateAndGet { maxOf(it, linkNow()) } } }
-        val r = try { measureRaw(ip, route, deep, label, factory, peerId) } finally { on.set(false) }
+        val r = try { measureRaw(ip, route, label, factory, peerId) } finally { on.set(false) }
         return checked(r, link.updateAndGet { maxOf(it, linkNow()) }, route, label, peerId)
     }
     private fun linkNow() = Platform.linkInfo().let { maxOf(it.optInt("linkMbps"), it.optInt("rxMbps"), it.optInt("txMbps")) }
@@ -103,92 +99,39 @@ object Speed {
             thrownOut = if (route != "direct" && route != "hotspot" && link > 0) "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s on a ${SpeedState.fmt(link / 8.0)} MB/s link)"
                 else "impossible result thrown out (${SpeedState.fmt(top / 8)} MB/s; over 500 MB/s isn't possible here)"
             SpeedState.line("$label: $thrownOut")
-            return Triple(0.0, 0.0, r.third)
+            odd = "" to ""; return Triple(0.0, 0.0, r.third)
         }
         return r
     }
 
-    private fun measureRaw(ip: String, route: String, deep: Boolean, label: String, factory: SocketFactory = SocketFactory.getDefault(), peerId: String = ""): Triple<Double, Double, Int> {
-        var best = -1.0; var up = 0.0; var down = 0.0; var bestN = 8
-        val saved = Core.ctx.prefs().getInt("bs2_${peerId}_$route", 0)
-        // Measured the way transfers run: 8 streams (more if a test proved more), for a few seconds each way, so the
-        // result is the steady speed, not a 2-second sprint. A link that gives nothing is dead and skipped.
-        // Measured the way transfers run: always 8 streams in a quick test (old "best" counts were often noise).
-        val first = 8
-        // A deep test's first round only warms the link up: 2 s each way (v0.2.3; was 3-4).
-        val secs0 = if (deep) 2 else if (route == "router") 3 else 4
-        // A new link starts slow (Wi-Fi rate, TCP ramp-up): a warm-up second first, not counted. Before calling a
-        // link dead, knock a few times and log exactly why it doesn't answer.
-        if (route != "router") {
-            var why = probe(ip, factory)
-            var tries = 1
-            while (why != null && tries < 4 && !Budget.over()) { Budget.sleep(1000); why = probe(ip, factory); tries++ }
-            if (why != null) {
-                Dbg.log("test", "$label: no answer from $ip after $tries tries: $why")
-                if (Budget.active) { SpeedState.line("$label: no data gets through ($why); skipping"); return Triple(0.0, 0.0, first) }
-            }
-            // A link joined a moment ago often needs a few seconds before data flows: settle, then knock once more.
-            // (It answered at the first knock: no warm-up second.)
-            if (tries > 1 && upload(ip, 1, first, factory) <= 0 && Budget.active && !Budget.over()) {
-                SpeedState.line("$label: settling in…")
-                Budget.sleep(3000)
-                upload(ip, 1, first, factory)
-            }
+    /** Sets nothing up: the link answers, then it copies like a file, 10 s one way and 10 s back (v0.2.5.5, see Copy). */
+    private fun measureRaw(ip: String, route: String, label: String, factory: SocketFactory, peerId: String): Triple<Double, Double, Int> {
+        // As a file is sent (Tuning.pick): 8 streams with 2 MB pieces, 16 on a strong router link; the file then uses the same.
+        val chunk = 2 shl 20
+        val n = Tuning.fit(if (route == "router" && allow16()) 16 else if (route == "router" && Platform.linkInfo().optInt("freq") in 1..4899) 4 else 8, chunk)
+        val p = Core.allPeers().firstOrNull { it.id == peerId } ?: return Triple(0.0, 0.0, n)
+        // Before calling a link dead, knock a few times and log exactly why it doesn't answer.
+        var why = probe(ip, factory); var tries = 1
+        while (why != null && tries < 4 && !Budget.over()) { Budget.sleep(1000); why = probe(ip, factory); tries++ }
+        if (why != null) {
+            Dbg.log("test", "$label: no answer from $ip after $tries tries: $why")
+            SpeedState.line("$label: no data gets through ($why); skipping"); return Triple(0.0, 0.0, n)
         }
-        SpeedState.line("$label: measuring upload, then download (about ${secs0 * 2 + 2} s)…")
-        val warm = if (deep) 0 else 1000
-        val u0 = upload(ip, secs0, first, factory, warm)
-        if (u0 <= 0 && Budget.active) { SpeedState.line("$label: no data gets through; skipping"); return Triple(0.0, 0.0, first) }
-        val d0 = download(ip, secs0, first, factory, warm)
-        up = u0; down = d0; bestN = first
-        // A quick test: this one round is the result (Velox sends with 8 streams unless a deep test proved 16).
-        if (!deep) {
-            SpeedState.line("$label · $first streams: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-            return Triple(up, down, if (saved == 16 && allow16()) 16 else first)
-        }
-        // Measured until two rounds in a row say about the same, four at most, and the middle one counts. One round
-        // said 18 MB/s on a link that did 45, and others ended while the speed still rose (27 Dec).
-        SpeedState.line("$label · warming up: up ${SpeedState.mb(u0)} / down ${SpeedState.mb(d0)}")
-        val n = if (route == "router" && allow16()) 16 else 8
-        val rounds = mutableListOf<Pair<Double, Double>>()
-        for (k in 1..4) {
-            // A slow link would eat the other routes' time: a third and fourth round only on one that's worth it.
-            if (k > 1 && Budget.left() < 10_000 || k > 2 && maxOf(u0, d0) < 40) break
-            val u = upload(ip, 3, n, factory, 1000); val d = download(ip, 3, n, factory, 1000)
-            Dbg.log("test", "$label · round $k: ${Platform.shape(Platform.full())}")
-            SpeedState.line("$label · ${if (k == 1) "measured" else "once more"}: up ${SpeedState.mb(u)} / down ${SpeedState.mb(d)}")
-            if (u <= 0 && d <= 0) break
-            rounds += u to d
-            // The warming up is no number in the result (v0.2.5.4): it may only confirm the round after it.
-            if (apart(if (k == 1) u0 to d0 else rounds[rounds.size - 2], rounds.last()) <= Auto.CLOSE) break
-        }
-        if (rounds.isEmpty()) { about = true; return Triple(up, down, first) }
-        val a = middle(rounds.map { it.first }); val b = middle(rounds.map { it.second })
-        up = a.value; down = b.value
-        about = a.apart > 1.25 || b.apart > 1.25
-        low = a.low to b.low
-        return Triple(up, down, n)
+        // A link joined a moment ago often needs a few seconds before data flows.
+        if (tries > 1) { SpeedState.line("$label: settling in…"); Budget.sleep(3000) }
+        SpeedState.line("$label: measuring upload, then download (${Copy.SECS * 2} s)…")
+        Dbg.log("test", "$label: ${Platform.shape(Platform.full())}")
+        val (a, b) = Copy.both(p, ip, factory, n, chunk, label)
+        odd = a.odd to b.odd
+        for ((r, w) in listOf(a to "${Core.myName} → ${p.name}", b to "${p.name} → ${Core.myName}")) if (r.odd.isNotEmpty()) SpeedState.line("$label · $w: ${Copy.words(r.odd)}")
+        return Triple(a.mbps, b.mbps, n)
     }
 
-    /** How far two rounds are from each other: 1.0 is the same, the worse direction counts. */
-    fun apart(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
-        fun x(u: Double, v: Double) = if (u <= 0 && v <= 0) 1.0 else if (minOf(u, v) <= 0) 99.0 else maxOf(u, v) / minOf(u, v)
-        return maxOf(x(a.first, b.first), x(a.second, b.second))
-    }
-    /** The middle one of a direction's rounds; of an even number the mean of the two in the middle (v0.2.5.4: two bad ones that agree by chance don't win). */
-    class Middle(val value: Double, val low: Double, val apart: Double)
-    fun middle(l: List<Double>): Middle {
-        val s = l.sorted(); val n = s.size; if (n == 0) return Middle(0.0, 0.0, 1.0)
-        if (n % 2 == 1) { val m = s[n / 2]; val near = if (n == 1) m else listOf(s[n / 2 - 1], s[n / 2 + 1]).minByOrNull { kotlin.math.abs(it - m) }!!; return Middle(m, minOf(m, near), ratio(m, near)) }
-        val a = s[n / 2 - 1]; val b = s[n / 2]; return Middle((a + b) / 2, a, ratio(a, b))
-    }
-    private fun ratio(a: Double, b: Double) = if (a <= 0 && b <= 0) 1.0 else if (minOf(a, b) <= 0) 99.0 else maxOf(a, b) / minOf(a, b)
-
-    @Volatile private var about = false
-    @Volatile private var low: Pair<Double, Double>? = null
-    fun newTest() { about = false; low = null }
-    /** Marks a result whose rounds were far apart. */
-    fun tag(o: JSONObject) { if (about) { o.put("about", true); low?.let { o.put("low_up", it.first).put("low_down", it.second) } } }
+    /** Why the last measurement wasn't steady, each way; "" when it was. */
+    @Volatile var odd: Pair<String, String> = "" to ""; private set
+    fun newTest() { odd = "" to "" }
+    /** Marks a result that wasn't steady: the card shows a yellow mark beside it, and Auto trusts it less. */
+    fun tag(o: JSONObject) { if (odd.first.isNotEmpty()) o.put("odd_up", odd.first); if (odd.second.isNotEmpty()) o.put("odd_down", odd.second) }
 
     /** The other device's Wi-Fi link (band, link speed), or null. */
     fun peerLink(p: Peer): JSONObject? {
@@ -199,113 +142,14 @@ object Speed {
     }
 
     // ---------- client side (results in Mbit/s) ----------
-    /**
-     * Closes every socket of a measurement a few seconds after it should have ended. A write to a link that died
-     * can otherwise block for minutes (this is what made tests hang).
-     */
-    private fun watchdog(socks: MutableList<java.net.Socket>, ms: Long) = thread(isDaemon = true) {
-        val until = now() + ms
-        try { while (now() < until && !Budget.stopped) Thread.sleep(100) } catch (_: InterruptedException) { return@thread }
-        synchronized(socks) { socks.forEach { try { it.close() } catch (_: Exception) {} } }
-    }
-
     /** Null if Velox on [ip] answers; otherwise why not (refused, timed out, no route…). */
     fun probe(ip: String, factory: SocketFactory = SocketFactory.getDefault()): String? = try {
         factory.createSocket().use { s -> s.connect(java.net.InetSocketAddress(ip, Proto.PORT), 2500) }
         null
     } catch (e: Exception) { e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "") }
 
-    /**
-     * How long to wait for the other side's count after sending stops. On a slow link the data still queued in the
-     * sockets takes seconds to arrive (seen: a 2.4 GHz hotspot reported as "no data" because 4 s wasn't enough).
-     */
-    /** Send queue per test stream: plenty for full speed, and a slow link drains it in a second or two. */
+    /** Send queue per stream for an older Velox's test. */
     const val TEST_BUF = 1 shl 20
-    private const val QUEUED = TEST_BUF.toLong()
-    private fun drainMs(): Long = (Budget.left() - 2000).coerceIn(4_000, 20_000)
-
-    /** [warm]: that many ms at the start aren't counted (and are added on top). */
-    fun upload(ip: String, count: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(), warm: Int = 0): Double {
-        val secs = count + (warm + 999) / 1000
-        val bytes = AtomicLong(0); val maxMicros = AtomicLong(0)
-        val run = java.util.UUID.randomUUID().toString().take(12)
-        // If the other side's count never comes back, what we sent (and for how long) still says the link works.
-        val sent = AtomicLong(0); val sentMicros = AtomicLong(0)
-        val socks = mutableListOf<java.net.Socket>()
-        val drain = drainMs()
-        val dog = watchdog(socks, secs * 1000L + drain + 2000)
-        val ts = (0 until streams).map {
-            thread(isDaemon = true) {
-                var w = 0L; var t0 = 0L
-                try {
-                    val c = Proto.connect(ip, Proto.KIND_SINK, Proto.obj("secs" to secs, "run" to run, "from" to Core.myId, "skip" to warm), factory, 3000)
-                    synchronized(socks) { socks += c.socket }
-                    try { c.socket.sendBufferSize = TEST_BUF } catch (_: Exception) {}
-                    t0 = System.nanoTime()
-                    val end = t0 + secs * 1_000_000_000L
-                    var tick = t0
-                    while (System.nanoTime() < end) {
-                        c.out.write(payload); w += payload.size
-                        if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
-                    }
-                    c.out.flush()
-                    c.socket.shutdownOutput()
-                    c.socket.soTimeout = drain.toInt()
-                    val b = c.inp.readLong(); val us = c.inp.readLong()
-                    bytes.addAndGet(b)
-                    synchronized(maxMicros) { if (us > maxMicros.get()) maxMicros.set(us) }
-                    c.close()
-                } catch (_: Exception) {
-                    // Minus what socket buffers hold (~8 MB a stream): a dead link that only filled them counts as 0.
-                    val real = w - QUEUED
-                    if (real > 0 && t0 > 0) { sent.addAndGet(real); val us = (System.nanoTime() - t0) / 1000; synchronized(sentMicros) { if (us > sentMicros.get()) sentMicros.set(us) } }
-                }
-            }
-        }
-        ts.forEach { it.join() }
-        dog.interrupt()
-        if (maxMicros.get() > 0) return bytes.get() * 8.0 / maxMicros.get()
-        if (sentMicros.get() > 0 && sent.get() > 0) {
-            Dbg.log("test", "upload: the other side's count didn't come back; counting what was sent")
-            return sent.get() * 8.0 / sentMicros.get()
-        }
-        return 0.0
-    }
-
-    fun download(
-        ip: String, count: Int, streams: Int, factory: SocketFactory = SocketFactory.getDefault(), warm: Int = 0
-    ): Double {
-        val secs = count + (warm + 999) / 1000; val skip = warm * 1_000_000L
-        val bytes = AtomicLong(0); val early = AtomicLong(0)
-        val firstAll = AtomicLong(Long.MAX_VALUE); val lastAll = AtomicLong(0)
-        val socks = mutableListOf<java.net.Socket>()
-        val dog = watchdog(socks, secs * 1000L + drainMs() + 2000)
-        val ts = (0 until streams).map {
-            thread(isDaemon = true) {
-                try {
-                    val c = Proto.connect(ip, Proto.KIND_SOURCE, Proto.obj("secs" to secs, "from" to Core.myId), factory, 3000)
-                    synchronized(socks) { socks += c.socket }
-                    c.socket.soTimeout = 4_000
-                    val buf = ByteArray(1 shl 20)
-                    var tick = System.nanoTime()
-                    while (true) {
-                        val n = c.inp.read(buf)
-                        if (n < 0) break
-                        val t = System.nanoTime()
-                        firstAll.updateAndGet { minOf(it, t) }; lastAll.updateAndGet { maxOf(it, t) }
-                        if (skip > 0 && t < firstAll.get() + skip) early.addAndGet(n.toLong()) else bytes.addAndGet(n.toLong())
-                        if (System.nanoTime() - tick > 1_000_000_000L) { tick = System.nanoTime(); Budget.progress() }
-                    }
-                    c.close()
-                } catch (_: Exception) {}     // what arrived, arrived: it counts, also when the stream ends badly
-            }
-        }
-        ts.forEach { it.join() }
-        dog.interrupt()
-        val us = (lastAll.get() - firstAll.get()) / 1000; val cut = skip / 1000
-        val b = if (us > cut + 300_000) bytes.get() else bytes.get() + early.get(); val t = if (us > cut + 300_000) us - cut else us
-        return if (b <= 0 || us <= 0) 0.0 else b * 8.0 / t
-    }
 
     fun tcpRttMs(ip: String, factory: SocketFactory = SocketFactory.getDefault()): Double {
         val samples = (0 until 3).mapNotNull {
@@ -420,7 +264,7 @@ object SpeedState {
 
     fun line(s: String, mirror: Boolean = true) {
         val o = (if (running.value) peer else helping)?.name ?: "the other device"
-        val w = LiveTest.named(s, Core.myName, o)
+        val w = LiveTest.named(s, Core.myName, o, (if (running.value) peer else helping)?.plat == "windows")
         keep(w); Dbg.log("test", w)
         Budget.progress()
         LiveTest.feed(s, shown = w)
@@ -451,7 +295,7 @@ object SpeedState {
             if (remote.value != p.id) { remote.value = p.id; lines.value = emptyList(); stamped.value = emptyList() }
             remoteAt = now(); linesFor = p.id
         }
-        val w = LiveTest.named(s, p.name, Core.myName)
+        val w = LiveTest.named(s, p.name, Core.myName, p.plat == "windows")
         val t = if (prefix && running.value) "${p.name}: $w" else w
         keep(t); Dbg.log("test", "${p.name}: $w")
         Budget.progress()
@@ -561,8 +405,13 @@ object SpeedState {
         line("Stopped.")
     }
 
+    fun tooOld(p: Peer) = p.version.isNotEmpty() && !Turn.knows5(p)
+    fun updateFirst(p: Peer) = "Update Velox on ${p.name} first: its version tests in another way, and the numbers couldn't be compared"
+
     /** [nested]: a test that belongs to a file ("Test first"): the file has both devices already. */
     fun startTest(p: Peer, route: String, ready: Boolean = false, nested: Boolean = false, turn: String = "") {
+        // It couldn't copy like a file, and nothing measured the old way is shown (v0.2.5.5).
+        if (tooOld(p)) { Dbg.log("test", "no test with ${p.name}: it runs Velox ${p.version}"); p.add(InfoEvent(updateFirst(p))); return }
         if (running.value || turn.isEmpty() && queued.value != null) return
         // Connected, and accepted on both sides (v0.2.5.1): then it starts, never before.
         if (!ready && (p.control == null || !Trust.isOpen(p))) {
@@ -664,6 +513,9 @@ object SpeedState {
     }
 
     fun fmt(d: Double) = if (d >= 100) "%.0f".format(d) else "%.1f".format(d)
+    /** A test's number on the screen (v0.2.5.5): whole, under 10 with one decimal. Mbit/s in; the log keeps the decimals. */
+    fun whole(mbps: Double) = "${short(mbps / 8)} MB/s"
+    fun short(mbs: Double) = if (mbs >= 9.95) "%.0f".format(mbs) else "%.1f".format(mbs)
     /** Everything on screen is in megabytes per second (speeds are measured in megabits). */
     fun mb(mbps: Double) = "${fmt(mbps / 8)} MB/s"
     /** "45.2 s" under a minute, "3 min 20 s" under an hour, "1 h 05 min" after that. */

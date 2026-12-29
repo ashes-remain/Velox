@@ -63,7 +63,9 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
     (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
 
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
-internal fun howText(p: Peer, route: String) = if (p.linkHow.endsWith("_group") && route == "direct") "joined as Wi-Fi" else ""       // a hotspot is called Hotspot, however it's made (v0.2.5.4)
+/** A Wi-Fi Direct group joined as ordinary Wi-Fi is a hotspot, and is called one everywhere (v0.2.5.5, the owner's rule). */
+internal const val JOINED_AS_WIFI = "Hotspot"
+internal fun howText(p: Peer, route: String) = if (p.plat == "windows" && route != "router") p.nameOf(route) else if (p.linkHow.endsWith("_group") && route == "direct") JOINED_AS_WIFI else ""       // a hotspot is called Hotspot, however it's made (v0.2.5.4)
 
 /** Whose storage held a big file back, in words, or null (v0.2.4). */
 fun slowStorage(p: Peer, ev: TransferEvent): String? = if (ev.total < (200L shl 20) || !ev.diskSlow()) null
@@ -459,7 +461,7 @@ object Sender {
         Mover.begin(p, job, left)
         if (ev.finished) return
         if (p.route != "router" && !Core.reachable(p, 10_000)) {
-            ev.detail = "the ${Proto.routeLabel(p.route)} link didn't answer; using the router"
+            ev.detail = "the ${p.linkLabel} link didn't answer; using the router"
             if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
             else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
             Core.awaitControl(p, 15_000)
@@ -475,13 +477,13 @@ object Sender {
         ev.begin()
         ev.route = p.route
         ev.how = howText(p, ev.route)
-        if (job.tries > 1) Dbg.log("xfer", "${ev.title} goes on over ${Proto.routeLabel(ev.route)} at ${Platform.size(ev.shown())}" + if (ev.resumedAt > 0) " · ${SpeedState.fmt((now() - ev.resumedAt) / 1000.0)} s after Resume" else "")
+        if (job.tries > 1) Dbg.log("xfer", "${ev.title} goes on over ${ev.via} at ${Platform.size(ev.shown())}" + if (ev.resumedAt > 0) " · ${SpeedState.fmt((now() - ev.resumedAt) / 1000.0)} s after Resume" else "")
         ev.resumedAt = 0
         Hop.log(p)
         // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
         // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
-        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
-        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${Proto.routeLabel(ev.route)}")
+        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${ev.via}")
+        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${ev.via}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)
         if (ev.route == "router") Tdls.checkFar(p, ev)
@@ -512,13 +514,13 @@ object Sender {
                 if (ev.shown() - job.breakAt > (32L shl 20)) job.breaks = 0
                 if (!source && !ev.cancelled && job.breaks < 8) {
                     job.breaks++; job.cuts++; ev.turns += 2; job.breakAt = ev.shown()
-                    Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
+                    Dbg.log("xfer", "the ${ev.via} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
                     if (p.route != "router" && (job.breaks >= 2 || !Core.reachable(p, 2_500))) {
                         if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
                         else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
-                        Mover.note(p, ev, "The ${Proto.routeLabel(ev.route)} link broke · going on over what's left")
+                        Mover.note(p, ev, "The ${ev.via} link broke · going on over what's left")
                     }
                     job.resumeChunk = chunk
                     Resume.saveOut(p, job, chunk)
@@ -966,7 +968,7 @@ object Receiver {
                     return
                 }
                 if (len < 0 || len > buf.size) throw BadPiece("a piece with a wrong length ($len)")
-                c.inp.readFully(buf, 0, len)
+                Pieces.body(c.inp, buf, len) { }
                 val t1 = System.nanoTime()
                 crc.reset(); crc.update(buf, 0, len)
                 if (crc.value != sum) throw BadPiece("a piece arrived damaged (checksum)")
@@ -999,7 +1001,7 @@ object Receiver {
                 if (lane > 0 && inc.lanes.add(lane)) {
                     if (Core.send(inc.peer, Proto.obj("t" to "xfer_lane", "xfer" to xfer, "lane" to lane))) {
                         if (route != null) { inc.ev.settleAt = now() + Pace.SETTLE_MS; inc.ev.route = route; inc.ev.how = howText(inc.peer, route) }
-                        Dbg.log("xfer", "${inc.ev.title} arrives over ${Proto.routeLabel(inc.ev.route)} now, without a stop"); Core.tick.value = now()
+                        Dbg.log("xfer", "${inc.ev.title} arrives over ${inc.ev.via} now, without a stop"); Core.tick.value = now()
                     } else inc.lanes.remove(lane)
                 }
                 if (f.doneChunks.add(piece)) {

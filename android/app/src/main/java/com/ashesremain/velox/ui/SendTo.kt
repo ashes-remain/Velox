@@ -62,7 +62,7 @@ fun SendTo(sh: ShareIn.Shared, chat: String?, onSent: (Peer) -> Unit, onClose: (
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(d.name, color = TextHi, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (d.activeRoute != null) "Connected · ${Proto.routeLabel(d.activeRoute!!)}" else if (d.online) "Online" else if (d.btShown) "Online · Bluetooth" else "Last seen ${ago(d.lastSeen)} · ${if (text) "it waits" else "the files wait"} until it's back",
+                            Text(if (d.activeRoute != null) "Connected · ${d.linkLabel}" else if (d.online) "Online" else if (d.btShown) "Online · Bluetooth" else "Last seen ${ago(d.lastSeen)} · ${if (text) "it waits" else "the files wait"} until it's back",
                                 color = if (here) Green else TextLo, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
