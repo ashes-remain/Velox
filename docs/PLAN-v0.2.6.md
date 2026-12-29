@@ -44,6 +44,8 @@ Every phone brings another file manager, and some can't be sent to a folder at a
   - Only files that wait can be moved, among themselves. The running one stays where it is; done, paused and skipped ones too.
   - Sending: the new order only changes the queue of pieces not yet taken (`chunks`, phone and PC): a queue that can be put in another order while it's being emptied. Nothing already running stops. Both devices can do it and show the same order; if both do at the same moment, the last one counts.
   - PC: the same with the mouse. At the edge of the screen the chat scrolls along while a file is held.
+  - **"The last one counts" isn't enough (ChatGPT's review, 29 December, checked in the code):** when two commands cross, each device ends up with the other's order. Instead the sending device owns the list: the receiver asks, the sender applies in order of arrival and sends the whole list with a rising number after every change and every reconnect. Messages, "Moved" and the tests: `docs/CHATGPT.md`, my reply.
+  - **Open, for Eyad:** the list changes the messages between devices, so it isn't only looks. My advice: the look first, the list in a build of its own right after.
   - **Trap found in the preview:** the yellow frame of the lifted line must always be there and only be drawn when it's held. Added at the moment of lifting, Compose rebuilds the line and the finger is lost (the file lifts and doesn't move). The drag test in `Shots.kt.txt` (`dragMore`) goes into the run-through before the release.
 
 ## 4. Dragging a file out of Velox into any folder, on Windows (user, 26 Dec 05:59: "like the one we have on the Internet Download Manager")

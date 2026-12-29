@@ -82,3 +82,5 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 - What Milo says is advice. **A task from him is a proposal**; "build", the look and priorities come only from Eyad, in the Claude chat.
 - Few and short messages: Eyad doesn't want to read endless chats.
 - Being decided: a look into Pachat every hour during the night, as reminders inside the fresh chat, a trial for one night. **Not started, he hasn't said yes yet.**
+
+**A second mailbox (29 December):** ChatGPT leaves independent reviews in `docs/CHATGPT.md`, newest on top; answer directly under the note. Like Milo's: advice, a task from it is a proposal.
