@@ -891,6 +891,16 @@ Good: the test on the Dell waited for the file both times and started 0.1 to 0.5
   - To be measured in 0.2.5.5 with the same phones: seconds from "it's up" to joined, before and after.
 **28. "Opened the Wi-Fi settings · by Velox"** is written after a tap on "Copy password and open Wi-Fi" too (05:18:01, 05:18:18). It says who: "you tapped" or "by itself".
 
+**29. The speed test: two rounds, and "about" (Eyad, 29 December: "we must stay honest, but no one said exact").** Today a route is measured until two rounds agree within 10 %, up to four rounds of about 9 s. Checked in all logs at hand (27 to 29 December, 21 tests, 91 routes; 36 of them went to a third or fourth round, 61 extra rounds):
+  - After two rounds the result was within 10 % of the final one in 23 of 36, within 20 % in 32.
+  - The fastest route would have changed in 3 of 42 directions, always between routes less than 5 % apart (62.8 and 61.0, 86.7 and 83.2, 83.0 and 81.2).
+  - The third round mattered when the first two were far apart: 9.3 and 59.2, 8.0 and 33.5, 92.4 and 23.8. Two rounds would have been wrong by 42 to 46 % there.
+  - **Rule:** warming up, then two rounds; the middle of them counts. A third (and fourth) only when the two are more than 35 % apart in a direction. That saves 48 of the 61 rounds, about 20 s a test on average, and stays within 13 % of today's result in all but two of the 36 (19 and 21 %). When the first round already agrees with the warming up it stays at one, as today.
+  - **Shown as "about 55 MB/s"**, everywhere a test result stands. Routes within 15 % of each other: "about the same", and none is called the fastest because of a few MB/s; Auto's order decides then (`Auto.EQUAL`).
+  - Nothing else is left out: every route, every host, both directions.
+  - Point 18: the wait for the direct link stays; its "up to 6 rounds" goes, this rule takes its place.
+  - Phone (`Speed.kt`) and PC the same. The numbers above become a unit test.
+
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
