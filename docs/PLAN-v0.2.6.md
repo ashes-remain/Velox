@@ -839,6 +839,18 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
   - Can't be tested without real Wi-Fi cards: only Eyad's PCs can prove it.
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
+# Tests 1 and 2 of 0.2.5.4 (29 December, 04:10 to 04:30, Red Magic with the S9 and with the Dell), for 0.2.5.5
+Good: all five tests ran to the end with nothing skipped, 3:40 and 3:50 with the S9 (6:01 the day before), files at 112, 98.6 and 71.6 MB/s over the router, 61.5 and 73.1 with the Dell, moved to Wi-Fi Direct without a stop.
+
+**15. "Auto takes it" says something else than Auto does, two out of three times.** Test 5: "Auto takes Wi-Fi Direct", the next file stayed on the router. With the Dell: "Hotspot … Auto takes it", the file went over Wi-Fi Direct. Causes: `Auto.decide` compares with routes Auto never takes by itself (the hotspot between two phones pushed the router just out of the 15 %), and a PC hotspot that needs somebody's hand to join counts as free. Fix: the sentence, the mark AUTO'S PICK and the file's choice come from one function, only over routes Auto can take by itself. A PC hotspot whose join needed a hand is marked with "needed a tap", as between phones.
+**16. A finished test holds the other phone up to 30 s.** Test 4 was over at 04:14:12, the S9 let go at 04:14:38 ("no sign of RM11 for 30 s"); a file sent at 04:14:23 waited until 04:14:37. `turn_end` is sent once, while the S9 was still on its way back from the hotspot. Fix: it's sent again until it's answered, as soon as the devices see each other; the test's end result frees the place too.
+**17. Android's "Something came up. The application has cancelled the request to choose a device".** Velox closes its own question to Android after 10 s without a find (`joinWifi`, "Android's question found nothing in 10 s"). The network was seen 1.2 s after that in test 14. Fix, with point 9: the first search starts about 2 s after the hotspot is up; Android is asked only once the network is in the list; an open question of Android's isn't closed under the user's eyes, and Velox's own card waits until it's gone.
+**18. The router test starts before the direct link between the phones is there.** Test 4: 63.6, 91.5, 97.6, 102 and still rising; the middle (94.6) is too low, the file did 112. Fix: the direct link is asked for first and the count starts when it answers (or after 10 s); as long as every round is more than 5 % faster than the last, it goes on, up to 6 rounds.
+**19. PC joining a phone: old address.** Test 15: "address after 0.0 s", then 5 s lost ("no answer in 5 s"). An address counts only when it's new since this join.
+- My bug with the missing network (points 8 and 9) didn't show: it needs the other phone to be the guest first, and this time the S9 hosted first. Not fixed, only not met.
+- With the Dell, the PC as host was faster and steadier (70 to 73, once 63) than the phone as host (50 to 66), three times out of three. That's how point 14 starts: PC hosts first.
+- The borrowed number (point 13) was hit once in the logs kept: 27 December, 06:20, P30 Pro hosts. Its hotspot row 67.4 / 79.1 was Wi-Fi Direct's. "P30 Pro hosts the faster hotspot" from that test rests on nothing.
+
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
