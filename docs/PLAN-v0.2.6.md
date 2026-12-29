@@ -865,7 +865,7 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - The texts in Milo's pictures aren't to be copied; the right ones come from the app (Eyad).
 - **Battery (Milo's advice, Eyad: "keep that in memory"):** animations stop the moment Velox isn't on screen or the screen goes off; the glow and smoke run at a capped frame rate; with battery saver or Android's "remove animations" stars and edges stand still. Stars and smoke are ready-made pictures, nothing is blurred anew per frame. To be measured on the A15, the weakest phone: battery and file speed, with and without.
 
-**Stardust, not smoke and not fire (Eyad, 29 December, 02:26 to 02:34; "very close to what I have in mind").** It replaces the smoke above, and it's a little less than that. Pictures: `stardust-*.webp`; the two videos still show the smoke.
+**Stardust, not smoke and not fire (Eyad, 29 December, 02:26 to 02:34; "very close to what I have in mind").** It replaces the smoke above, and it's a little less than that. Pictures: `stardust-*.webp`, and both videos.
 - Like the dust around stars in telescope pictures: hair-thin threads along the edge, soft dust between them, tiny star grains. Uneven: it gathers in places and is nearly gone in others.
 - Around what's running: all the way, and it lights up where the light passes.
 - At the corners of the other cards, chat bubbles and panels too, quieter (Eyad, from Milo's picture).
@@ -884,4 +884,9 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 5. Of the small pieces of the look, 0.2.5.5 takes only the log button in every chat and "Collect both" = last hour. The glowing "Speed test running" and the new log dots come with 0.2.6.
 6. Of the old 0.2.6 list, the old look goes, these things stay, in the new look: the file list in a bubble with Pause and Skip, dragging a finished file into a Windows folder, the S9 in landscape (devices left, log right), the small speed window from the speedometer.
 - Today other devices don't learn that two are busy. The message for it (`busy {on, with}` on the open control connection, at start and end; the beacon's flag) goes into 0.2.5.5 without showing anything, so 0.2.6 stays only the look.
+
+**Backgrounds, name and pace (Eyad, 29 December, 03:12)**
+- The background is Milo's space picture: `space-portrait-milo.webp` (1440 x 3200) upright, `space-landscape-milo.webp` (2560 x 1792) in landscape and on the PC. Cut to fit, never stretched; on the PC it keeps the red corner at the top right.
+- The Velox name has the same stardust, in red only. Thin close to the letters, so the name stays easy to read.
+- **All motion is slow, smooth and subtle: visible, but only just (Eyad, also for the battery).** As in the videos: the light goes around once in about 11 seconds, the shine through the bar takes about 4.6 seconds, the dust drifts at less than half the earlier pace. Slower alone saves little; it lets fewer frames a second still look smooth, and that's what saves. Lowest frame rate that still looks smooth: found on the devices.
 
