@@ -79,6 +79,7 @@ object Speed {
         thrownOut = ""; odd = "" to ""
         val own = try { java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.map { it.hostAddress } } catch (_: Exception) { emptyList() }
         if (ip in own || ip.startsWith("127.")) { SpeedState.line("$label: skipped ($ip is this device itself)"); return Triple(0.0, 0.0, 8) }
+        Clean.measured()
         Dbg.log("test", "$label: measured on $ip")
         // Android's link speed goes up and down by a third within a minute: the best one while it was measured counts
         // (v0.2.5.1; seen 26 Dec: 93 MB/s thrown out because it said 76 a second later, 92 and 102 before).
@@ -332,7 +333,7 @@ object SpeedState {
         }
         val w = j.optString("winner")
         val one = (j.optJSONArray("routes")?.length() ?: 0) == 1
-        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "about the same" in it || "Auto takes" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
+        line(if (w.isEmpty()) "Race finished: no working route" else if (one) "Done: ${label(w)} measured" else j.optString("verdict").takeIf { "Auto keeps" in it || "about the same" in it || "Auto takes" in it || " · " in it && "→" in it } ?: "Fastest route: ${label(w)}")
         LiveTest.end()
         // The results stay in the chat (both devices), with the whole log behind a tap.
         val clean = j.optString("unclean").isEmpty()

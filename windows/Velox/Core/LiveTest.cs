@@ -75,8 +75,11 @@ public static class LiveTest
     /// No "up" and "down" on any screen or in any log (v0.2.5): the devices' names instead. What travels between the devices
     /// stays as it was, since both read their numbers out of it.
     /// </summary>
+    /// <summary>With a phone there's no Wi-Fi Direct (v0.2.5.5): its network is joined as ordinary Wi-Fi, so it's a hotspot, named by its host.</summary>
+    public static string PcNames(string s) => Regex.Replace(s, "Wi-Fi Direct · (.+?) hosts", "Hotspot · $1 hosts").Replace("PC hotspot", "Hotspot · PC hosts").Replace("Wi-Fi Direct", "Hotspot · phone hosts");
     public static string Named(string s)
     {
+        if ((Race.With ?? Race.TestPeer ?? Race.LastPeer) is { Plat: "android" }) s = PcNames(s);
         if (!s.Contains("up ") && !s.Contains("upload")) return s;
         var o = (Race.With ?? Race.TestPeer ?? Race.LastPeer)?.Name ?? "the other device"; var me = Node.MyName;
         // Measured by the other PC: "up" is its way to this one.

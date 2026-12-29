@@ -1189,7 +1189,7 @@ object PhoneSwitch {
         }
         asWifi.clear(); theirRf = 0; Speed.newTest(); Routes.remoteDone(p, "a new test starts"); SpeedState.waitMs = 0
         // What's known now, in case this test turns out to be worth nothing (stopped, or something else ran meanwhile).
-        val before = Unclean.keep(p); val clean = Unclean.watch(p); Clean.silent = ""
+        val before = Unclean.keep(p); val clean = Unclean.watch(p); Clean.fresh()
         // Every test starts from zero on both phones, with the connection back on the router.
         val left0 = cleanBoth(p)
         if (left0.isNotEmpty()) SpeedState.line("Still open: $left0. What it blocks isn't measured")
@@ -1279,7 +1279,7 @@ object PhoneSwitch {
             // Stopped by hand: no result. Out of time (v0.2.5.3): what was measured is shown all the same.
             if (Budget.stopped) throw OutOfTime("stopped")
             // Something else ran meanwhile, here or there: shown, and never learned from (v0.2.5.4).
-            val dirty = clean.end().ifEmpty { Clean.silent.let { if (it.isEmpty()) "" else "$it didn't answer when both had to start clean" } }; if (dirty.isNotEmpty()) { Unclean.back(p, before); SpeedState.line("Not measured cleanly: $dirty. These numbers aren't kept") }
+            val dirty = clean.end().ifEmpty { Clean.dirty.let { if (it.isEmpty()) "" else "$it didn't answer when both had to start clean" } }; if (dirty.isNotEmpty()) { Unclean.back(p, before); SpeedState.line("Not measured cleanly: $dirty. These numbers aren't kept") }
             if (Budget.over() && !Budget.stalled()) SpeedState.line("The test reached its 10-minute safety limit: here is what it measured")
             var best = 0.0
             val streams = JSONObject()
@@ -1297,9 +1297,10 @@ object PhoneSwitch {
             val limit = RouterLimit.line()
             val verdict = when {
                 winner.isEmpty() -> ""
-                dfs && winner == "router" -> "Best: Router at ${SpeedState.fmt(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
+                dirty.isNotEmpty() -> "Auto keeps what it knew before"
+                dfs && winner == "router" -> "Best: Router at ${SpeedState.short(best / 8)} MB/s. Your router's channel ${chan(mine.optInt("freq"))} (radar) slows the fast routes: set it to 36"
                 win.line.isNotEmpty() -> win.line
-                else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.fmt(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
+                else -> "Best: ${Proto.routeLabel(winner)} at ${SpeedState.short(best / 8)} MB/s (${FastMetric.label(FastMetric.mode).lowercase()})" + if (limit.isNotEmpty() && winner != "router") " · $limit" else ""
             }
             val res = Proto.obj("t" to "race_result", "routes" to routes, "winner" to winner, "streams" to streams,
                 "secs" to (now() - started) / 1000, "tap" to SpeedState.waitMs / 1000, "verdict" to verdict, "a" to Core.myName, "b" to p.name,
@@ -1333,7 +1334,7 @@ object PhoneSwitch {
         SpeedState.line("Done in ${(now() - started) / 1000} s")
         SpeedState.onRaceResult(p, Proto.obj("t" to "race_result", "routes" to routes, "winner" to if (u > 0 || d > 0) r else "",
             "streams" to JSONObject().put(r, n), "secs" to (now() - started) / 1000,
-            "verdict" to if (u > 0 || d > 0) "Current link (${Proto.routeLabel(r)}): ${SpeedState.fmt(minOf(u, d) / 8)} MB/s" else ""))
+            "verdict" to if (u > 0 || d > 0) "Current link (${Proto.routeLabel(r)}): ${SpeedState.short(minOf(u, d) / 8)} MB/s" else ""))
     }
 
     /** The other phone ran a test with us: keep its results as ours (its "they host" is our "we host"). */

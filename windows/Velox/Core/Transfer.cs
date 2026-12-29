@@ -113,7 +113,7 @@ public static class Files
 
     /// <summary>One log line per finished transfer: what, how much, how long, how fast, over which link.</summary>
     public static void Summary(TransferItem ev, string who) => Dbg.Log("xfer",
-        $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)}{(ev.Mbps > 0 ? " · " + Fmt.MB(ev.Mbps) : "")} · {Proto.RouteLabel(ev.Route)}" +
+        $"{(ev.Mine ? "Sent" : "Received")} {ev.Files} file{(ev.Files == 1 ? "" : "s")} ({Fmt.Size(ev.Total)}) {(ev.Mine ? "to" : "from")} {who} in {Fmt.Dur(ev.ActiveMs)}{(ev.Mbps > 0 ? " · " + Fmt.MB(ev.Mbps) : "")} · {ev.Via}" +
         (Interlocked.Read(ref ev.Skipped) > 0 ? $" · {Fmt.Size(Interlocked.Read(ref ev.Skipped))} was already there" : "") + $" · {ev.Title}");
 
     public static List<Src> Gather(IEnumerable<string> paths)
@@ -576,7 +576,7 @@ public static class Sender
         }
         if (!reach)
         {
-            ev.Detail = $"the {Proto.RouteLabel(p.Route)} link didn't answer; using the router";
+            ev.Detail = $"the {p.NameOf(p.Route)} link didn't answer; using the router";
             if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
             Node.AwaitControl(p, 15_000);
         }
@@ -591,14 +591,14 @@ public static class Sender
         }
         ev.Status = "Sending";
         ev.Begin();
-        if (job.Tries > 1) Dbg.Log("xfer", $"{ev.Title} goes on over {Proto.RouteLabel(p.Route)} at {Fmt.Size(ev.Shown)}" + (ev.ResumedAt > 0 ? $" · {(Proto.NowMs() - ev.ResumedAt) / 1000.0:0.0} s after Resume" : ""));
+        if (job.Tries > 1) Dbg.Log("xfer", $"{ev.Title} goes on over {p.NameOf(p.Route)} at {Fmt.Size(ev.Shown)}" + (ev.ResumedAt > 0 ? $" · {(Proto.NowMs() - ev.ResumedAt) / 1000.0:0.0} s after Resume" : ""));
         Interlocked.Exchange(ref ev.ResumedAt, 0);
         // Named after the address the data really goes to (v0.2.4: "Sent · Router" once stood on a file that went over Wi-Fi Direct).
         ev.Route = p.RouteIp != null ? p.Route : Proto.RouteOf(p.Ip);
         // Velox went against the pick, because the file comes first: said once, quietly, on its card.
         // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
-        if (p.ManualRoute == "router" && ev.Route != "router" && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {Proto.RouteLabel(ev.Route)}");
-        else if (byBt && ev.Route != "router" && p.ManualRoute == null && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"The router didn't connect the two, so it went over {Proto.RouteLabel(ev.Route)}");
+        if (p.ManualRoute == "router" && ev.Route != "router" && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"{Proto.RouteLabel(p.ManualRoute)} didn't answer, so it went over {ev.Via}");
+        else if (byBt && ev.Route != "router" && p.ManualRoute == null && ev.MoveNote.Length == 0) Mover.Note(p, ev, $"The router didn't connect the two, so it went over {ev.Via}");
         RouteSwitch.Busy(p);
         RouteSwitch.LogChannels(p);
         Pace.Start(p, ev);
@@ -640,13 +640,13 @@ public static class Sender
                 if (!source && !ev.Cancelled && job.Breaks < 8)
                 {
                     job.Breaks++; job.Cuts++; Interlocked.Add(ref ev.Turns, 2); job.BreakAt = ev.Shown;
-                    Dbg.Log("xfer", $"the {Proto.RouteLabel(ev.Route)} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
+                    Dbg.Log("xfer", $"the {ev.Via} link broke at {Fmt.Size(ev.Shown)} ({err}): going on by itself ({job.Breaks})");
                     Node.SendAny(p, Proto.Obj(("t", "xfer_stop"), ("xfer", xfer), ("reason", err), ("again", true)));
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
                     if (p.Route != "router" && (job.Breaks >= 2 || !Reachable(p)))
                     {
                         if (p.ActiveRoute != null) RouteSwitch.Deactivate(p); else p.RouteIp = null;
-                        Mover.Note(p, ev, $"The {Proto.RouteLabel(ev.Route)} link broke · going on over what's left");
+                        Mover.Note(p, ev, $"The {ev.Via} link broke · going on over what's left");
                     }
                     job.ResumeChunk = chunk;
                     Resume.SaveOut(p, job, chunk);
@@ -869,7 +869,7 @@ public static class Receiver
         if (Turn.Offered(p, xfer, Proto.S(j, "title", "a file")) is { } busy) { cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", busy))); return; }
         if (Node.ActiveBulk > 0 || (!Turn.Knows(p) && p.OfferOutstanding && string.CompareOrdinal(Node.MyId, p.Id) < 0))
         {
-            var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
+            Turn.Gone(p, xfer); var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
             cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", why))); return;
         }
         try
@@ -1024,6 +1024,8 @@ public static class Receiver
         {
             cc.Send(Proto.Obj(("t", "reject"), ("xfer", xfer), ("reason", "Receiver error: " + e.Message)));
         }
+        // Everything was here already, or it was refused: nothing runs, so it holds nobody up (v0.2.5.5). It blocked the next one for 30 s.
+        finally { if (!Active.ContainsKey(xfer)) Turn.Gone(p, xfer); }
     }
 
     /// <summary>Transfers that were complete a moment ago: a stream that comes late is read to its end, not cut off.</summary>
@@ -1068,7 +1070,7 @@ public static class Receiver
                 }
                 if (len < 0 || len > buf.Length) throw new BadPiece($"a piece with a wrong length ({len})");
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                c.In.ReadExactly(buf, 0, len);
+                Pieces.Body(c, buf, len, null);
                 long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
                 if (Crc32.HashToUInt32(buf.AsSpan(0, len)) != sum) throw new BadPiece("a piece arrived damaged (checksum)");
                 if (Volatile.Read(ref inc.Finished) == 1) { if (DoneLately.ContainsKey(xfer)) continue; throw new IOException("this try is over"); }
@@ -1093,7 +1095,7 @@ public static class Receiver
                     if (Node.Send(inc.Peer, Proto.Obj(("t", "xfer_lane"), ("xfer", xfer), ("lane", lane))))
                     {
                         if (route.Length > 0) { Interlocked.Exchange(ref inc.Ev.SettleAt, Proto.NowMs() + Pace.SettleMs); inc.Ev.Route = route; }
-                        Dbg.Log("xfer", $"{inc.Ev.Title} arrives over {Proto.RouteLabel(inc.Ev.Route)} now, without a stop"); Ui.Run(inc.Ev.RaiseAll);
+                        Dbg.Log("xfer", $"{inc.Ev.Title} arrives over {inc.Ev.Via} now, without a stop"); Ui.Run(inc.Ev.RaiseAll);
                     }
                     else inc.Lanes.TryRemove(lane, out _);
                 }

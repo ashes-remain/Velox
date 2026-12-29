@@ -214,7 +214,7 @@ public static class Node
         MyName = string.IsNullOrWhiteSpace(n) ? Environment.MachineName : n;
         Proto.AutoBuffers = Settings.GetBool("lab_auto_buf", false);
         History.Load();
-        Resume.Load(); Bad.WipeOld();
+        Resume.Load(); Bad.WipeOld(); Auto.ClearOld();
         try { EndOldPicks(); } catch (Exception e) { Dbg.Log("start", e.Message); }
         try { Trust.AtStart(); } catch (Exception e) { Dbg.Log("trust", e.Message); }
         Publish();
@@ -272,6 +272,7 @@ public static class Node
         while (true)
         {
             Thread.Sleep(2000);
+            try { Turn.TellBusy(); } catch (Exception e) { Dbg.Log("busy", e.Message); }
             foreach (var p in PeerMap.Values)
             {
                 var c = p.Control;
@@ -416,8 +417,8 @@ public static class Node
                     cc.Loop();
                     break;
                 case Proto.KindData: Receiver.HandleData(c, Proto.ReadFrame(c.In)); break;
-                case Proto.KindSink: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) Speed.ServeSink(c, a); else c.Dispose(); break; }
-                case Proto.KindSource: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) Speed.ServeSource(c, a); else c.Dispose(); break; }
+                case Proto.KindSink: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) { if (Proto.B(a, "copy")) Copy.ServeSink(c, a); else Speed.ServeSink(c, a); } else c.Dispose(); break; }
+                case Proto.KindSource: { var a = Proto.ReadFrame(c.In); if (Trust.MayTest(Proto.S(a, "from"))) { if (Proto.B(a, "copy")) Copy.ServeSource(c, a); else Speed.ServeSource(c, a); } else c.Dispose(); break; }
                 default: c.Dispose(); break;
             }
         }
@@ -708,7 +709,7 @@ public static class Node
             Interlocked.Exchange(ref p.ManualAt, Math.Max(Proto.L(j, "mat"), Interlocked.Read(ref p.ManualAt)));
             var m = Proto.S(j, "manual");
             string? manual = m.Length > 0 ? m : null;
-            if (manual != p.ManualRoute) { p.PickMine = false; p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : Proto.RouteLabel(manual))}", true)); }
+            if (manual != p.ManualRoute) { p.PickMine = false; p.ManualRoute = manual; p.Add(new InfoItem($"Route set on {p.Name}: {(manual == null ? "Auto" : p.NameOf(manual))}", true)); }
             p.SentManual = manual; NotePick(p);
         }
         if (Proto.I(j, "freq") > 0 && p.ActiveRoute == null) p.LinkFreq = Proto.I(j, "freq");
@@ -924,6 +925,12 @@ public static class Node
             case "clean_ack": Complete("cleana:" + p.Id); break;
             case "clean_slate": Bg(() => Clean.OnAsk(p, cc, j), "clean"); break;
             case "ka": cc.Clock(j); break;
+            // The speed test copies like a file (v0.2.5.5): how it goes, and what arrived.
+            case "copy_live": Copy.OnLive(p, j); break;
+            case "copy_end": Copy.OnEnd(j); break;
+            case "copy_q": Copy.OnAsk(p, j); break;
+            // Not shown before 0.2.6: who [p] is busy with.
+            case "busy": { var w = Proto.B(j, "on") ? Proto.S(j, "with") is { Length: > 0 } bw ? bw : "?" : ""; if (w != p.BusyWith) { p.BusyWith = w; Dbg.Log("busy", w.Length == 0 ? $"{p.Name} is free again" : $"{p.Name} is busy{(w == "?" ? "" : " with " + w)}"); } break; }
             case "gate": Trust.OnGate(cc, p, j); break;
             case "knock": Trust.OnKnock(cc, p, j); break;
             case "qr": Trust.OnQr(cc, p, j); break;
@@ -936,6 +943,9 @@ public static class Node
                 if (nn.Length > 0 && nn != p.Name) { p.Name = nn; Publish(); History.Changed(p); }
                 break;
             }
+            // The joining phone looks for this PC's hotspot, or asks whether it's still up (v0.2.5.5).
+            case "join_look": Interlocked.Exchange(ref JoinWait.LookedAt, Proto.NowMs()); Budget.Hold(); break;
+            case "hs_q": Bg(() => Send(p, Proto.Obj(("t", "hs_a"), ("up", Hotspot.AnyOn()))), "hs-q"); break;
             case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), Proto.B(j, "on"), Proto.B(j, "hb"), Proto.S(j, "wid")); break;
             case "join_skip": JoinWait.Done(p, "skipped there"); break;
             case "test_wait": Race.OnWait(p, Proto.S(j, "why")); break;

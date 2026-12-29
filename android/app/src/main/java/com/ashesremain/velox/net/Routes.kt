@@ -1321,13 +1321,14 @@ object Routes {
         remoteJoin.value = p.id to ssid; rjFrom = now() - ms.coerceIn(0L, 600_000L)      // it may have been asked while this phone couldn't hear it (v0.2.5.5)
         SpeedState.line("Waiting for ${p.name} to join $ssid…")
         // Our side of the test waits too: its clock is held while the other device's message is open. Without a sign of
-        // life the line goes by itself: 10 s while connected, 45 s while the phone is between networks (v0.2.3).
+        // life the line goes by itself: 30 s while connected (v0.2.5.5: after a tap on Connect it's between networks for
+        // 5 to 20 s, and the connection here doesn't know yet; 10 s closed the hotspot in front of it), 45 s while the phone is between networks (v0.2.3).
         kotlin.concurrent.thread(isDaemon = true) {
             while (remoteJoin.value?.first == p.id) {
                 Budget.hold(); Thread.sleep(700)
                 SpeedState.tapThere = p.name
                 val quiet = now() - rjAt
-                if (rjHb && quiet > (if (p.control != null) 10_000 else 45_000)) remoteDone(p, "no sign of life for ${quiet / 1000} s")
+                if (rjHb && quiet > (if (p.control != null) 30_000 else 45_000)) remoteDone(p, "no sign of life for ${quiet / 1000} s")
             }
         }
     }

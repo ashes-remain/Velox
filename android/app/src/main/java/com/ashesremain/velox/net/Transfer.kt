@@ -767,6 +767,7 @@ object Receiver {
         Quiet.touch()
         Turn.offered(p, xfer, j.optString("title").ifEmpty { "a file" })?.let { cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to it)); return }
         if (Core.activeBulk.get() > 0 || (!Turn.knows(p) && p.offerOutstanding && Core.myId < p.id)) {
+            if (!Turn.knows(p)) Turn.gone(xfer)
             val why = if (incoming.isNotEmpty()) "${Core.myName} is receiving another transfer" else if (Core.activeBulk.get() > 0) "${Core.myName} is busy with another transfer" else "both sent at once; this one goes next"
             cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to why)); return
         }
@@ -887,6 +888,9 @@ object Receiver {
             }
         } catch (e: Exception) {
             cc.send(Proto.obj("t" to "reject", "xfer" to xfer, "reason" to "Receiver error: ${e.message}"))
+        } finally {
+            // Everything was here already, or it was refused: nothing runs, so it holds nobody up (v0.2.5.5). It blocked the next one for 30 s.
+            if (!incoming.containsKey(xfer) && !Turn.knows(p)) Turn.gone(xfer)
         }
     }
 

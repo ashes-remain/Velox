@@ -180,6 +180,7 @@ object Clean {
                     val limit = if (!Turn.knows(p)) 6_000 else if (ack.isDone) 14_000 else 3_000
                     if (now() - t0 > limit) break
                 }
+                if (theirs != null && test) silent = ""
                 if (theirs == null && !Budget.stopped) {
                     Dbg.log("clean", "${p.name} didn't answer for no. $n: going on alone")
                     if (test && Turn.knows(p)) silent = p.name
@@ -192,8 +193,12 @@ object Clean {
         } finally { if (asked) { Core.pending.remove("clean:" + p.id, f); Core.pending.remove("cleana:" + p.id, ack) } }
     }
 
-    /** The other device didn't answer a clean start during the test that runs now: whose, "" when all did (v0.2.5.5). */
-    @Volatile var silent = ""
+    /** The other device didn't answer the last clean start of the test that runs now: whose, "" when it did (v0.2.5.5). */
+    @Volatile private var silent = ""
+    /** ... and something was measured after it. One that was asked again and answered, before anything was measured, spoils nothing. */
+    @Volatile var dirty = ""; private set
+    fun fresh() { silent = ""; dirty = "" }
+    fun measured() { if (silent.isNotEmpty()) dirty = silent }
 
     /** The other device leads a change of route: this phone cleans up too, and says so. */
     fun onAsk(p: Peer, cc: ControlConn, j: JSONObject) {

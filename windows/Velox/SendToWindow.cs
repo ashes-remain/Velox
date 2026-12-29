@@ -61,7 +61,7 @@ public sealed class SendToWindow : Window
         if (peers.Count == 0) _list.Children.Add(new TextBlock { Text = "No devices yet. Open Velox on the other device.", Foreground = Res("TextLo"), Margin = new Thickness(0, 10, 0, 0) });
         foreach (var p in peers) _list.Children.Add(Device(p));
         _send.IsEnabled = _peer != null;
-        _send.Content = _peer == null ? "Pick a device" : _route == "auto" ? "Send" : $"Send over {Proto.RouteLabel(_route)}";
+        _send.Content = _peer == null ? "Pick a device" : _route == "auto" ? "Send" : $"Send over {_peer.NameOf(_route)}";
     }
 
     UIElement Device(Peer p)
@@ -72,7 +72,7 @@ public sealed class SendToWindow : Window
         var glyph = new TextBlock { Text = p.Glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 19, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 12, 0) };
         var names = new StackPanel();
         names.Children.Add(new TextBlock { Text = p.Name, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        names.Children.Add(new TextBlock { Text = p.ActiveRoute is { } ar ? "Connected · " + Proto.RouteLabel(ar) : p.Reachable ? "Online" : p.LastSeenText + " · the files wait until it's back", FontSize = 12, Foreground = p.Reachable ? Res("Green") : Res("TextLo") });
+        names.Children.Add(new TextBlock { Text = p.ActiveRoute is { } ar ? "Connected · " + p.NameOf(ar) : p.Reachable ? "Online" : p.LastSeenText + " · the files wait until it's back", FontSize = 12, Foreground = p.Reachable ? Res("Green") : Res("TextLo") });
         row.Children.Add(glyph); row.Children.Add(names);
         row.MouseLeftButtonUp += (_, _) => { if (ReferenceEquals(_peer, p)) return; _peer = p; _route = p.ManualRoute ?? "auto"; Fill(); };
         box.Children.Add(row);
@@ -97,11 +97,11 @@ public sealed class SendToWindow : Window
             dot.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = on ? Res("Yellow") : Res("TextLo"), StrokeThickness = 2 });
             if (on) dot.Children.Add(new System.Windows.Shapes.Ellipse { Fill = Res("Yellow"), Margin = new Thickness(4) });
             g.Children.Add(dot);
-            var name = new TextBlock { Text = r == "auto" ? "Auto" : Proto.RouteLabel(r), FontSize = 13.5, FontWeight = on ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
+            var name = new TextBlock { Text = r == "auto" ? "Auto" : p.NameOf(r), FontSize = 13.5, FontWeight = on ? FontWeights.Bold : FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(name, 1); g.Children.Add(name);
             if (r == "auto")
             {
-                var t = new TextBlock { Text = best == null ? "the fastest way for each file" : $"takes the fastest: {Proto.RouteLabel(best)} last time", FontSize = 12, Foreground = Res("TextLo"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+                var t = new TextBlock { Text = best == null ? "the fastest way for each file" : $"takes the fastest: {p.NameOf(best)} last time", FontSize = 12, Foreground = Res("TextLo"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
                 Grid.SetColumn(t, 2); Grid.SetColumnSpan(t, 2); g.Children.Add(t);
             }
             else
@@ -110,7 +110,7 @@ public sealed class SendToWindow : Window
                 {
                     var bar = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
                     bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.02, v / top), GridUnitType.Star) }); bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0, 1 - v / top), GridUnitType.Star) });
-                    bar.Children.Add(new Border { Height = 7, CornerRadius = new CornerRadius(3.5), Background = RouteColors.Of(r) });
+                    bar.Children.Add(new Border { Height = 7, CornerRadius = new CornerRadius(3.5), Background = RouteColors.Of(p.Shown(r)) });
                     Grid.SetColumn(bar, 2); g.Children.Add(bar);
                 }
                 var s = new TextBlock { Text = v > 0 ? Fmt.MB(v) : "not tested yet", FontSize = 12.5, FontWeight = v > 0 ? FontWeights.SemiBold : FontWeights.Normal, Foreground = v > 0 ? Res("TextHi") : Res("TextLo"), VerticalAlignment = VerticalAlignment.Center };

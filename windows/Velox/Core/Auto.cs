@@ -121,12 +121,13 @@ public static class Auto
         }
     }
 
-    /// <summary>A test's results, turned so that "out" is this PC → the other. Two rounds far apart: the lower one counts.</summary>
+    /// <summary>A test's results, turned so that "out" is this PC → the other. </summary>
     public static void Learn(Peer p, JsonObject? data)
     {
         if (data?["routes"] is not JsonArray a) return;
         foreach (var o in a.OfType<JsonObject>().Where(o => Proto.B(o, "ok")))
-            foreach (var k in new[] { "out", "in" }) Note(p, Proto.S(o, "route"), k == "out", Proto.D(o, "low_" + k) > 0 ? Proto.D(o, "low_" + k) : Proto.D(o, k), freq: Proto.I(o, "freq"));
+            // Not steady: trusted half as much (v0.2.5.5).
+            foreach (var k in new[] { "out", "in" }) Note(p, Proto.S(o, "route"), k == "out", Proto.D(o, k), Proto.S(o, "odd_" + k).Length > 0 ? Say.Half : Say.All, Proto.I(o, "freq"));
         Settings.Set("tested_" + p.Id, "1");
     }
     public static bool Tested(Peer p) => Settings.Get("tested_" + p.Id).Length > 0;
@@ -142,7 +143,7 @@ public static class Auto
         var b = (route == "direct" && ch is >= 36 and <= 48 or >= 149 and <= 165 ? At("~same") : null) ?? new[] { At(""), At("~same"), At("~hop") }.Where(x => x != null).OrderByDescending(x => Proto.L(x!, "at")).FirstOrDefault();
         return b == null ? 0 : Proto.D(b, "m");
     }
-    public static void Forget(Peer p) { Bad.Forget(p); foreach (var k in new[] { "auh_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); foreach (var r in new[] { "direct", "hotspot" }) Settings.Set($"aus_{p.Id}_{r}", ""); }
+    public static void Forget(Peer p) { Bad.Forget(p); foreach (var k in new[] { "auh_", "aud_", "hs_hand_", "always_", "tested_", "autotest_" }) Settings.Set(k + p.Id, ""); foreach (var r in new[] { "direct", "hotspot" }) Settings.Set($"aus_{p.Id}_{r}", ""); }
 
     /// <summary>Told to the other device in the hello: this PC's best per route and direction, with how many partners, and its fastest link.</summary>
     public static JsonObject Card()
@@ -188,18 +189,18 @@ public static class Auto
         {
             if (skip == r) return false;
             if (Bad.News(p, r) is not { } bad) return true;
-            if (Know(p, r, outward) > 0) Dbg.Log("auto", $"{Proto.RouteLabel(r)} with {p.Name} is left out: {bad}");
+            if (Know(p, r, outward) > 0) Dbg.Log("auto", $"{p.NameOf(r)} with {p.Name} is left out: {bad}");
             return false;
         }
         if (p.Plat == "windows")
         {
             // The joining PC has to leave the router.
-            if (Open("hotspot")) { double h = Know(p, "hotspot", outward); l.Add(new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, !p.Cable && !Lan.HasCable() && !Always(p), Start(p, "hotspot"))); }
+            if (Open("hotspot")) { double h = Know(p, "hotspot", outward); l.Add(new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, !ByItself(p, "hotspot"), Start(p, "hotspot"))); }
             return l;
         }
-        if (Open("direct")) { double d = Know(p, "direct", outward); l.Add(new Way("direct", d > 0 ? d : Guess(p, "direct", outward), d > 0, !Lan.HasCable() && !Always(p), Start(p, "direct"))); }
+        if (Open("direct")) { double d = Know(p, "direct", outward); l.Add(new Way("direct", d > 0 ? d : Guess(p, "direct", outward), d > 0, !ByItself(p, "direct"), Start(p, "direct"))); }
         // It comes right after the router (the owner's rule, 27 Dec), also when it was never measured: nobody loses the internet.
-        if (Open("hotspot")) { double h = Know(p, "hotspot", outward); l.Add(new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, false, Start(p, "hotspot"))); }
+        if (Open("hotspot")) { double h = Know(p, "hotspot", outward); l.Add(new Way("hotspot", h > 0 ? h : Guess(p, "hotspot", outward), h > 0, !ByItself(p, "hotspot"), Start(p, "hotspot"))); }
         // ... and Wi-Fi Direct, which takes this PC off its internet, only when it's about twice as fast.
         if (l.FirstOrDefault(w => w.Route == "hotspot") is { Mbps: > 0 } hs) l.RemoveAll(w => w.Route == "direct" && w.Cost && w.Mbps < hs.Mbps * Twice);
         return l;
@@ -208,8 +209,10 @@ public static class Auto
     public static Way? Free(Peer p, bool outward, string skip = "")
     {
         var l = Ways(p, outward, skip).Where(w => !w.Cost).ToList();
-        var h = l.FirstOrDefault(w => w.Route == "hotspot"); var d = l.FirstOrDefault(w => w.Route == "direct");
-        return h != null && d != null ? (d.Mbps > h.Mbps * Equal ? d : h) : h ?? d;
+        if (l.Count < 2) return l.FirstOrDefault();
+        // One of them was never measured: what costs least. Else the same choice the sentence after a test makes.
+        var r = l.Any(w => w.Mbps <= 0) ? Order(p).First(o => l.Any(w => w.Route == o)) : Choose(Order(p), l.ToDictionary(w => w.Route, w => w.Mbps));
+        return l.FirstOrDefault(w => w.Route == r);
     }
     /// <summary>The best way that costs somebody something: a question, never more.</summary>
     public static Way? Paid(Peer p, bool outward, string skip = "") => Ways(p, outward, skip).Where(w => w.Cost).OrderByDescending(w => w.Mbps).FirstOrDefault();
@@ -219,35 +222,56 @@ public static class Auto
 
     // ---------------- who wins a test ----------------
     /// <summary>
-    /// Each way by itself, never an average of both. Within 15 % it's the same, and then the one that costs least counts:
-    /// the router (nothing to set up), then Wi-Fi Direct; with a PC that isn't on a cable its hotspot first (nobody offline).
-    /// A route that takes somebody off the internet can be the fastest, but it isn't the one Auto takes (v0.2.5.2).
-    /// [winner]: what Auto takes; [fastest]: the clearly fastest one ("" if none is).
+    /// May Auto take [r] for a file without asking anybody (v0.2.5.5)? The one answer for the file, for the sentence and for AUTO'S PICK: a
+    /// link that needs a hand, or takes somebody off the internet, never. "Always" is the user's yes for it.
+    /// </summary>
+    public static bool ByItself(Peer p, string r) => r == "router" || (p.Plat == "windows" ? r == "hotspot" && (p.Cable || Lan.HasCable() || Always(p)) : r == "direct" ? Lan.HasCable() || Always(p) : !Race.NeedsHand(p));
+    /// <summary>What costs least first: the router, then its hotspot (nobody goes offline); with a cable the phone's one first.</summary>
+    static string[] Order(Peer p) => p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
+    /// <summary>The choice itself: of [m] (route to speed) what Auto takes. Within 15 % it's the same, then what costs least. "": nothing.</summary>
+    public static string Choose(string[] order, Dictionary<string, double> m)
+    {
+        double top = m.Values.DefaultIfEmpty(0).Max(); if (top <= 0) return "";
+        return m.Where(x => x.Value * Equal > top).Select(x => x.Key).OrderBy(r => Array.IndexOf(order, r)).First();
+    }
+    /// <summary>
+    /// Each way by itself, never an average of both, and only over what Auto can really take (v0.2.5.5; before, the sentence said one route
+    /// and the next file took another). [winner]: what Auto takes; [fastest]: the clearly fastest one ("" if none is), whoever has to help.
     /// </summary>
     public static (string winner, bool same, string line, string fastest) Verdict(Peer p, JsonArray routes, string outKey = "out", string inKey = "in")
     {
-        var v = Choose(p, routes, outKey, inKey); var rows = Links.Of(p, routes.OfType<JsonObject>(), outKey, inKey);
-        var host = routes.OfType<JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == v.winner) is { } w ? Proto.S(w, "host") : "";
-        return (v.winner, v.same, Links.Line(p, rows, Links.Pick(rows, v.winner, host)), v.fastest);
-    }
-    static (string winner, bool same, string fastest) Choose(Peer p, JsonArray routes, string outKey, string inKey)
-    {
+        var rows = Links.Of(p, routes.OfType<JsonObject>(), outKey, inKey);
         var rs = routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok")).ToList();
-        if (rs.Count == 0) return ("", false, "");
-        var order = p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
-        List<string> Near(string k, List<JsonObject>? of = null) { of ??= rs; double top = of.Max(o => Proto.D(o, k)); return top <= 0 ? new() : of.Where(o => Proto.D(o, k) * Equal > top).Select(o => Proto.S(o, "route")).OrderBy(r => Array.IndexOf(order, r)).ToList(); }
-        var a = Near(outKey); var b = Near(inKey);
-        if (rs.Count == 1 || a.Count == 0 || b.Count == 0) return (Proto.S(rs[0], "route"), false, Proto.S(rs[0], "route"));
-        bool Costly(string r) => p.Plat == "windows" ? r == "hotspot" && !p.Cable && !Lan.HasCable() : r == "direct" && !Lan.HasCable();
-        var both = a.Where(b.Contains).ToList();
-        var free = rs.Where(o => !Costly(Proto.S(o, "route"))).ToList();
-        if (both.Count > 0 && both.All(Costly) && free.Count > 0 && Near(outKey, free) is { Count: > 0 } fo)
-        {
-            var take = fo.FirstOrDefault(Near(inKey, free).Contains) ?? fo[0];
-            return (take, true, both[0]);
-        }
-        if (both.Count > 0) return (both[0], both.Count > 1, both.Count == 1 ? both[0] : "");
-        return (a.FirstOrDefault(r => !Costly(r)) ?? a[0], true, "");
+        if (rs.Count == 0) return ("", false, "", "");
+        var free = rs.Where(o => ByItself(p, Proto.S(o, "route")) && !Proto.B(o, "tap")).ToList();
+        string Take(string k) => Choose(Order(p), free.GroupBy(o => Proto.S(o, "route")).ToDictionary(g => g.Key, g => Proto.D(g.First(), k)));
+        LinkRow? Row(string r) => r.Length == 0 ? null : Links.Pick(rows, r, rs.FirstOrDefault(o => Proto.S(o, "route") == r) is { } o ? Proto.S(o, "host") : "");
+        string a = Take(outKey), b = Take(inKey); var f = Links.Fastest(rows);
+        return (a, f == null, Links.Line(p, rows, Row(a), b.Length == 0 || b == a ? null : Row(b)), f?.Route ?? (rs.Count == 1 ? Proto.S(rs[0], "route") : ""));
+    }
+
+    // ---------------- a storage's pace, kept apart from the routes' speeds (v0.2.5.5) ----------------
+    /// <summary>What a real file got when a storage held it back: "at least" for the route, and the pace a file to that device really has.</summary>
+    public static void NoteStorage(Peer p, bool outward, double mbps, long bytes, string from)
+    {
+        if (mbps <= 0) return;
+        lock (L) { var h = Load("aud_" + p.Id); h[outward ? "out" : "in"] = Proto.Obj(("m", mbps), ("at", Proto.NowMs()), ("bytes", bytes), ("from", from)); Settings.Set("aud_" + p.Id, h.ToJsonString()); }
+        Dbg.Log("auto", $"a file {(outward ? "to" : "from")} {p.Name} gets {Fmt.MB(mbps)} at a storage's pace ({from}): kept as that, not as the route's speed");
+    }
+    static double Storage(Peer p, bool outward) => Load("aud_" + p.Id)[outward ? "out" : "in"] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < 7 * Day ? Proto.D(o, "m") : 0;
+    /// <summary>What a file really gets on a route that carries [route]: never more than a storage that has held one back lately.</summary>
+    public static double AsFile(Peer p, bool outward, double route) => route > 0 && Storage(p, outward) is > 0 and var s ? Math.Min(route, s) : route;
+
+    /// <summary>
+    /// Once, at the first start of 0.2.5.5: the router's and the hotspots' stored speeds came from tests that measured in bursts, and what stood
+    /// under Wi-Fi Direct with a phone was its network joined as ordinary Wi-Fi all the time.
+    /// </summary>
+    public static void ClearOld()
+    {
+        if (Settings.Get("clear255").Length > 0) return;
+        Settings.Set("clear255", "1");
+        Settings.RemoveWhere(k => k == "aub" || new[] { "auh_", "rs_", "rt_", "tbl_", "lastrace_", "verdict_" }.Any(k.StartsWith));
+        Dbg.Log("start", "old speeds cleared once: they came from tests that measured another way");
     }
 
     public static string Mb(double x) => Fmt.N(x / 8);
