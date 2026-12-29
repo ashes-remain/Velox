@@ -897,3 +897,9 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - Phone home: the version, the pen to rename, the lines about Wi-Fi and Bluetooth, all cards and hints.
 - PC: the pen to rename, the text box, and everything else its window has today.
 - **REMINDER for the start of the 0.2.6 build (Eyad, 03:55): before any screen is built, go through the place of every button with Eyad,** phone and PC, screen by screen.
+
+**The edge is glass, the light travels through it (Milo's note, sent by Eyad, 29 December, 04:03).** Two layers, for every card, bubble, panel, button and the test pages. Model: `home-eyad-and-milo.webp`. Samples: `glass-*.webp`; the two videos don't have it yet.
+1. Below, standing still: a hair-thin bright rim, brightest at the corners and uneven like cut glass; a second thin line just inside it near the corners and on the left; a soft glow inside that fades into the calm middle; the left end in the route's colour, strongest at the bottom left, blue above it; the little device tile is glass too; a faint halo outside (the stardust, not smoke).
+2. On top, only while something runs: the circulating light, unchanged.
+- A bubble is beautiful frozen and alive in motion. The still layer is painted once per size and colour and kept, so it costs no battery; with battery saver on it's what stays.
+- Colours as agreed: Router yellow, Wi-Fi Direct violet, Hotspot red-orange.
