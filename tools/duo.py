@@ -227,8 +227,20 @@ try:
         time.sleep(1)
     time.sleep(8); shots("k1end"); grep(a, n, KJ, 160); grep(b, m, KJ, 120)
     step("K2: a file right after it"); n = len(a.log()); m = len(b.log()); a.share(60, "after.bin"); a.tap("Beta"); a.tap("Send", True); time.sleep(12); shots("k2"); say(a.waitlog(r"Sent 1 file.*after.bin", 240, n)); time.sleep(5); grep(a, n, KJ + r"|\[mover\]|\[xfer\]", 60); grep(b, m, KJ + r"|\[xfer\]", 40); shots("k2end")
-    step("K3: the log button in the chat"); chat(a, "Beta"); say(a.tap("Collect both logs: last hour")); time.sleep(12); shots("k3"); say(a.su("ls -la /sdcard/Download/Velox | tail -4"))
+    step("K3: the log button in the chat"); n = len(a.log()); x = a.ui(); m9 = re.search(r'content-desc="Collect both logs: last hour"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); say("there:", bool(m9)); (a.su(f"input tap {(int(m9[1]) + int(m9[3])) // 2} {(int(m9[2]) + int(m9[4])) // 2}") if m9 else None); time.sleep(12); shots("k3"); say(a.su("ls -la /sdcard/Download/Velox | tail -4")); grep(a, n, r"\[log|\[copy|log", 10); a.su("input keyevent 4"); time.sleep(2)
     step("K4: back is what the other one leads"); chat(b, "Alpha"); n = len(b.log()); m = len(a.log()); hook(b, "Alpha", "test|router"); time.sleep(25); shots("k4"); say(b.waitlog(r"Done in .*", 120, n)); grep(b, n, KJ, 60); grep(a, m, KJ, 40)
+    step("U1: Beta on 0.2.5.4: files both ways, no test, and the update from Alpha")
+    b.sh("uninstall", P); b.setup("apk/old.apk"); time.sleep(12); b.tap("Start", True, 3); time.sleep(20); say("Beta runs:", b.su(f"dumpsys package {P} | grep versionName").strip()); home(a); home(b); shots("u0")
+    make(a, "old1.bin", 15); n = len(a.log()); a.share(15, "old1.bin"); a.tap("Beta"); a.tap("Send", True); time.sleep(5); b.tap("Accept", True, 12); say("new to old:", a.waitlog(r"Sent 1 file .*old1.*", 120, n)); shots("u1")
+    for d in (a, b): d.tap("Keep running", True, 1)
+    m = len(a.log()); b.share(9, "old2.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); a.tap("Accept", True, 4); say("old to new:", a.waitlog(r"Received 1 file .*from .*", 120, m))
+    n = hook(a, "Beta", "test|router"); time.sleep(6); say("test:", a.waitlog(r"no test with.*", 15, n)); chat(a, "Beta"); a.tap("Speed test", True); time.sleep(3); shots("u2"); say([t for t in texts(a) if "pdate" in t])
+    n = len(a.log()); m = len(b.log()); a.tap("Send Beta the update", True, 2) or a.tap("Send", False, 1); time.sleep(5); shots("u3"); say("Beta says:", texts(b)[:14])
+    for w in ("Update", "Get it", "Install", "Open"):
+        if b.find(w): b.tap(w); time.sleep(6); shots("u4"); say("then:", texts(b)[:10])
+    say("sent:", a.waitlog(r"Sent 1 file.*", 90, n)); time.sleep(8); shots("u5"); say("Beta:", texts(b)[:14]); grep(a, n, r"\[(update|xfer|trust|turn)\]", 30); grep(b, m, r"\[(update|xfer|trust|turn)\]", 30)
+    for w in ("Install", "Update"): b.tap(w, True, 2)
+    time.sleep(25); shots("u6"); say("Beta runs:", b.su(f"dumpsys package {P} | grep versionName").strip())
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
