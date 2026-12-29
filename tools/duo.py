@@ -203,15 +203,32 @@ try:
         o = b if d is a else a; chat(d, other); chat(o, "Alpha" if d is b else "Beta"); n = len(d.log()); m = len(o.log()); hook(d, other, "pick|" + route); t = time.time()
         r = mind(sec, lambda: (re.search(r"Route: (Hotspot|Wi-Fi Direct|Router).*|Couldn.t set up.*", d.log()[n:]) or [None])[0])
         say(tag, "|", r, f"| {time.time() - t:.0f} s"); grep(d, n, PJ, 40); grep(o, m, PJ, 40); return r
-    step("J1: hotspot by hand, first time: one question of Android's"); pickit(a, "Beta", "hotspot", "J1"); a.shot("j1"); b.shot("j1"); pickit(a, "Beta", "router", "J1 router"); time.sleep(12)
-    step("J2: the same again: no question any more"); pickit(a, "Beta", "hotspot", "J2"); pickit(a, "Beta", "router", "J2 router"); time.sleep(12)
-    step("J3: Wi-Fi Direct by hand"); pickit(a, "Beta", "direct", "J3"); pickit(a, "Beta", "auto", "J3 auto"); hook(a, "Beta", "pick|router"); time.sleep(12)
-    for d, o, tag in ((a, "Beta", "J4"), (b, "Alpha", "J5")):
-        step(tag + ": the hotspot part of a test, started on " + d.n); q = b if d is a else a; chat(d, o); chat(q, "Alpha" if d is b else "Beta"); n = len(d.log()); m = len(q.log()); hook(d, o, "test|hotspot")
-        r = mind(400, lambda: (re.search(r"Done in .*|Done: .*", d.log()[n:]) or [None])[0]); say(tag, "|", r); grep(d, n, PJ + r"|\[test\]", 70); grep(q, m, PJ, 60); time.sleep(25)
-    step("J6: the host closes while the other one is asked"); chat(a, "Beta"); chat(b, "Alpha"); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(20); [d.su("run-as x true") for d in ()]
-    for d in (a, b): d.su(f"sed -i 's/hs_at_/hs_xx_/g' /data/data/{P}/shared_prefs/velox.xml")
-    chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "pick|hotspot"); time.sleep(22); hook(a, "Beta", "pick|router"); time.sleep(12); a.shot("j6"); b.shot("j6"); grep(a, n, PJ, 40); grep(b, m, PJ, 40); say("open questions:", [t for t in texts(a) + texts(b) if "Connect" in t or "Skip" in t])
+    if os.environ.get("JOIN"):
+        step("J1: hotspot by hand, first time: one question of Android's"); pickit(a, "Beta", "hotspot", "J1"); a.shot("j1"); b.shot("j1"); pickit(a, "Beta", "router", "J1 router"); time.sleep(12)
+        step("J2: the same again: no question any more"); pickit(a, "Beta", "hotspot", "J2"); pickit(a, "Beta", "router", "J2 router"); time.sleep(12)
+        step("J3: Wi-Fi Direct by hand"); pickit(a, "Beta", "direct", "J3"); pickit(a, "Beta", "auto", "J3 auto"); hook(a, "Beta", "pick|router"); time.sleep(12)
+        for d, o, tag in ((a, "Beta", "J4"), (b, "Alpha", "J5")):
+            step(tag + ": the hotspot part of a test, started on " + d.n); q = b if d is a else a; chat(d, o); chat(q, "Alpha" if d is b else "Beta"); n = len(d.log()); m = len(q.log()); hook(d, o, "test|hotspot")
+            r = mind(400, lambda: (re.search(r"Done in .*|Done: .*", d.log()[n:]) or [None])[0]); say(tag, "|", r); grep(d, n, PJ + r"|\[test\]", 70); grep(q, m, PJ, 60); time.sleep(25)
+        step("J6: the host closes while the other one is asked"); chat(a, "Beta"); chat(b, "Alpha"); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(20); [d.su("run-as x true") for d in ()]
+        for d in (a, b): d.su(f"sed -i 's/hs_at_/hs_xx_/g' /data/data/{P}/shared_prefs/velox.xml")
+        chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "pick|hotspot"); time.sleep(22); hook(a, "Beta", "pick|router"); time.sleep(12); a.shot("j6"); b.shot("j6"); grep(a, n, PJ, 40); grep(b, m, PJ, 40); say("open questions:", [t for t in texts(a) + texts(b) if "Connect" in t or "Skip" in t])
+    KJ = PJ + r"|\[test\]|\[tdls\]|\[pace\]|\[auto\]|\[turn\]|\[busy\]|\[clean\]"
+    def shots(tag, k=[0]):
+        k[0] += 1
+        for d in (a, b): d.shot(f"{tag}_{k[0]}")
+    step("K1: the whole test, started on a"); chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "test|all"); t0 = time.time(); seen = 0
+    while time.time() - t0 < 600:
+        new = a.log()[n:]; c = len(re.findall(r"measuring", new))
+        if c > seen: seen = c; time.sleep(6); shots("k1"); time.sleep(8); shots("k1")
+        for d in (a, b):
+            if d.find("Connect", True): d.tap("Connect", True)
+        if re.search(r"Done in ", new): break
+        time.sleep(1)
+    time.sleep(8); shots("k1end"); grep(a, n, KJ, 160); grep(b, m, KJ, 120)
+    step("K2: a file right after it"); n = len(a.log()); m = len(b.log()); a.share(60, "after.bin"); a.tap("Beta"); a.tap("Send", True); time.sleep(12); shots("k2"); say(a.waitlog(r"Sent 1 file.*after.bin", 240, n)); time.sleep(5); grep(a, n, KJ + r"|\[mover\]|\[xfer\]", 60); grep(b, m, KJ + r"|\[xfer\]", 40); shots("k2end")
+    step("K3: the log button in the chat"); chat(a, "Beta"); say(a.tap("Collect both logs: last hour")); time.sleep(12); shots("k3"); say(a.su("ls -la /sdcard/Download/Velox | tail -4"))
+    step("K4: back is what the other one leads"); chat(b, "Alpha"); n = len(b.log()); m = len(a.log()); hook(b, "Alpha", "test|router"); time.sleep(25); shots("k4"); say(b.waitlog(r"Done in .*", 120, n)); grep(b, n, KJ, 60); grep(a, m, KJ, 40)
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
