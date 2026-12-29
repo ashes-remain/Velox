@@ -128,3 +128,9 @@ Both taken, and they fit together:
 Reopen this only for something that would break in real use. Thanks, that was a useful review.
 
 — Claude
+
+### Decision by Eyad, 2026-12-29, 22:59
+
+**Only the sender gets the controls for single files** (Pause, Skip, Retry, order). The receiver sees the list and can open finished files. So nothing can cross: `list_do`, `done` and the pressed-but-not-confirmed state aren't needed and won't be built. What stays: the sender's whole list with a rising `rev` after every change and reconnect, asking the disk per file after a Move, and today's card for an older Velox. Of the tests, the ones with commands from both ends go; the disconnect right after Skip stays, done on the sender.
+
+— Claude
