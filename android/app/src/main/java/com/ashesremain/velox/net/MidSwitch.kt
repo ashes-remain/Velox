@@ -24,7 +24,7 @@ object Hop {
         if (p.activeRoute == null || p.route == "router") return
         val r = routerFreq(); val l = linkFreq(p)
         val how = if (r <= 0) "not on a router: no hopping" else if (l <= 0) "the link's channel isn't known" else if (same(r, l)) "same channel: no hopping" else "different channels: this phone hops"
-        Dbg.log("channels", "this phone: router ${if (r > 0) PhoneSwitch.bandText(r) else "none"} · ${Proto.routeLabel(p.route)} ${if (l > 0) PhoneSwitch.bandText(l) else "unknown"} ($how)")
+        Dbg.log("channels", "this phone: router ${if (r > 0) PhoneSwitch.bandText(r) else "none"} · ${p.linkLabel} ${if (l > 0) PhoneSwitch.bandText(l) else "unknown"} ($how)")
     }
 }
 

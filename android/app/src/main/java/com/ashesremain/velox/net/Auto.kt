@@ -94,6 +94,19 @@ object Auto {
         }
     }
 
+    /**
+     * What a real file got between these two when a storage held it back (v0.2.5.5). It says nothing about the route, only "at least", so it's
+     * kept apart from the routes' speeds: routes are compared by what they carry, the time left is worked out with what a file gets.
+     */
+    fun noteStorage(p: Peer, out: Boolean, mbps: Double, bytes: Long, from: String) {
+        if (mbps <= 0) return
+        val h = load("aud_${p.id}"); h.put(if (out) "out" else "in", JSONObject().put("m", mbps).put("at", now()).put("bytes", bytes).put("from", from)); prefs().edit().putString("aud_${p.id}", h.toString()).apply()
+        Dbg.log("auto", "a file ${if (out) "to" else "from"} ${p.name} gets ${SpeedState.mb(mbps)} at a storage's pace ($from): kept as that, not as the route's speed")
+    }
+    /** A file won't go faster than this, whatever the route carries; 0: no storage has held one back in the last 7 days. */
+    fun storage(p: Peer, out: Boolean): Double = load("aud_${p.id}").optJSONObject(if (out) "out" else "in")?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0) ?: 0.0
+    fun asFile(route: Double, storage: Double) = if (route > 0 && storage > 0) minOf(route, storage) else route
+
     /** What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days. */
     fun know(p: Peer, route: String, out: Boolean): Double {
         val h = load(key(p)); val age = if (route == "router") 3_600_000L else 7 * DAY
@@ -126,50 +139,74 @@ object Auto {
         for (i in 0 until a.length()) {
             val o = a.optJSONObject(i) ?: continue
             if (!o.optBoolean("ok") || o.optString("route") == "direct" && o.optBoolean("tap")) continue      // a file never gets that one by itself
-            for (out in listOf(true, false)) { val k = if (out) "out" else "in"; note(p, o.optString("route"), out, o.optDouble("low_$k", 0.0).takeIf { it > 0 } ?: o.optDouble(k, 0.0), freq = o.optInt("freq")) }
+            for (out in listOf(true, false)) { val k = if (out) "out" else "in"; note(p, o.optString("route"), out, o.optDouble("low_$k", 0.0).takeIf { it > 0 } ?: o.optDouble(k, 0.0),
+                // Not steady: trusted half as much (v0.2.5.5).
+                if (o.optString("odd_$k").isEmpty()) Say.ALL else Say.HALF, o.optInt("freq")) }
         }
         prefs().edit().putBoolean("tested_${p.id}", true).apply()
     }
     /** Who wins a test: the route Auto takes, whether others are as good, the words when it isn't one clear winner, and the clearly fastest one ("" if none is). */
     class Verdict(val winner: String, val same: Boolean, val line: String, val fastest: String = "")
-    /** Somebody loses the internet on [r], so Auto never takes it by itself. */
-    fun costly(p: Peer, r: String) = if (p.plat == "windows") r == "direct" && !p.cable else r == "hotspot"
     /**
-     * Each way by itself, never an average of both. Within 15 % it's the same, and then the one that costs least counts:
-     * the router (nothing to set up), then Wi-Fi Direct; with a PC that isn't on a cable its hotspot first (nobody offline).
-     * A route that takes somebody off the internet can be the fastest, but it isn't the one Auto takes (v0.2.5.2).
+     * May Auto take [r] for a file without asking anybody (v0.2.5.5)? The one answer for the file, for the sentence and for AUTO'S PICK: a
+     * link that needs a tap, or takes somebody off the internet, never. With a PC, "Always" is the user's yes for it.
+     */
+    fun byItself(p: Peer, r: String): Boolean = when {
+        r == "router" -> true
+        !Core.ready -> if (p.plat == "windows") r == "hotspot" || p.cable else r == "direct"      // (only in the unit tests)
+        p.plat == "windows" -> if (r == "direct") p.cable || always(p) else Mover.quietHotspot(p)
+        r == "direct" -> android.os.Build.VERSION.SDK_INT >= 29 && !(Hosts.tapped(p, "us") && Hosts.tapped(p, "them"))
+        else -> false
+    }
+    /** What costs least first: the router, then Wi-Fi Direct; with a PC on Wi-Fi its hotspot first (nobody goes offline). */
+    private fun order(p: Peer) = if (p.plat == "windows" && !p.cable) listOf("router", "hotspot", "direct") else listOf("router", "direct", "hotspot")
+    /** The choice itself: of [m] (route to speed) what Auto takes. Within 15 % it's the same, then what costs least. "": nothing. */
+    fun choose(order: List<String>, m: Map<String, Double>): String {
+        val top = m.values.maxOrNull() ?: return ""; if (top <= 0) return ""
+        return m.filter { it.value * EQUAL > top }.keys.minByOrNull { order.indexOf(it) } ?: ""
+    }
+    /**
+     * Each way by itself, never an average of both, and only over what Auto can really take (v0.2.5.5; before, the sentence said one
+     * route and the next file took another, two times out of three). The fastest route is named as well, whoever has to tap for it.
      */
     fun verdict(p: Peer, routes: org.json.JSONArray, outKey: String = "out", inKey: String = "in"): Verdict {
-        val v = decide(p, routes, outKey, inKey); val rows = Rows.of(p, routes, outKey, inKey)
-        val host = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.firstOrNull { it.optString("route") == v.winner }?.optString("host") ?: ""
-        return Verdict(v.winner, v.same, Rows.line(p, rows, Rows.pick(rows, v.winner, host)), v.fastest)
-    }
-    fun decide(p: Peer, routes: org.json.JSONArray, outKey: String, inKey: String): Verdict {
+        val rows = Rows.of(p, routes, outKey, inKey)
         val rs = (0 until routes.length()).mapNotNull { routes.optJSONObject(it) }.filter { it.optBoolean("ok") }
         if (rs.isEmpty()) return Verdict("", false, "")
-        val order = if (p.plat == "windows" && !p.cable) listOf("router", "hotspot", "direct") else listOf("router", "direct", "hotspot")
-        fun near(k: String): List<String> { val top = rs.maxOf { it.optDouble(k, 0.0) }; return rs.filter { it.optDouble(k, 0.0) * EQUAL > top }.map { it.optString("route") }.sortedBy { order.indexOf(it) } }
-        val o = near(outKey); val i = near(inKey)
-        if (rs.size == 1 || o.isEmpty() || i.isEmpty()) return Verdict(rs[0].optString("route"), false, "", rs[0].optString("route"))
-        val both = o.filter { it in i }
-        val dear = rs.filter { costly(p, it.optString("route")) || it.optBoolean("tap") }.map { it.optString("route") }
-        val free = rs.filter { it.optString("route") !in dear }
-        if (both.isNotEmpty() && both.all { it in dear } && free.isNotEmpty()) {
-            fun best(k: String): List<String> { val top = free.maxOf { it.optDouble(k, 0.0) }; return free.filter { it.optDouble(k, 0.0) * EQUAL > top }.map { it.optString("route") }.sortedBy { order.indexOf(it) } }
-            val fo = best(outKey); val fi = best(inKey); val take = fo.firstOrNull { it in fi } ?: fo.first()
-            return Verdict(take, true, "", both[0])
+        val free = rs.filter { byItself(p, it.optString("route")) && !it.optBoolean("tap") }
+        fun take(k: String) = choose(order(p), free.associate { it.optString("route") to it.optDouble(k, 0.0) })
+        val out = take(outKey); val back = take(inKey)
+        val host = rs.firstOrNull { it.optString("route") == out }?.optString("host") ?: ""
+        val pick = Rows.pick(rows, out, host); val f = Rows.fastest(rows)
+        val other = if (back.isEmpty() || back == out) null else Rows.pick(rows, back, rs.firstOrNull { it.optString("route") == back }?.optString("host") ?: "")
+        return Verdict(out, f == null, Rows.line(p, rows, pick, other), f?.route ?: if (rs.size == 1) rs[0].optString("route") else "")
+    }
+
+    /**
+     * Once, at the first start of 0.2.5.5: the router's and the hotspot's stored speeds, and who hosts the hotspot better, came from tests that
+     * measured in bursts, and some were copies of another link's number. Wi-Fi Direct's stay, unless it was joined as ordinary Wi-Fi.
+     */
+    fun clearOld() {
+        val pr = prefs(); if (pr.getBoolean("clear255", false)) return
+        val e = pr.edit().putBoolean("clear255", true); var n = 0
+        for ((k, v) in pr.all) {
+            if (v !is String || !(k == "aub" || listOf("auh_", "rs_", "hr_").any { k.startsWith(it) })) { if (k.startsWith("rt_")) { e.remove(k); n++ }; continue }
+            val j = try { JSONObject(v) } catch (_: Exception) { continue }
+            val asWifi = k.startsWith("hr_") || try { JSONObject(pr.getString("hr_${k.substringAfter('_')}", "{}") ?: "{}").optJSONObject("direct")?.let { d -> d.keys().asSequence().any { h -> d.optJSONObject(h)?.optInt("how") == 2 } } == true } catch (_: Exception) { false }
+            for (x in j.keys().asSequence().toList()) {
+                val r = if (k.startsWith("auh_")) x.split('|').getOrElse(2) { "" }.substringBefore('~') else x.substringBefore('|')
+                if (k.startsWith("hr_") && r == "direct") { val d = j.optJSONObject(x) ?: continue; for (h in d.keys().asSequence().toList()) d.optJSONObject(h)?.takeIf { it.optInt("how") == 2 }?.let { o -> for (y in listOf("fwd", "back", "lastFwd", "lastBack")) if (o.has(y)) { o.remove(y); n++ } }; continue }
+                if (r == "router" || r == "hotspot" || r == "direct" && asWifi) { j.remove(x); n++ }
+            }
+            e.putString(k, j.toString())
         }
-        if (both.isNotEmpty()) {
-            val same = both.filter { it != both[0] }
-            return Verdict(both[0], same.isNotEmpty(), "", if (same.isEmpty()) both[0] else "")
-        }
-        return Verdict(o.firstOrNull { it !in dear } ?: o[0], true, "")
+        e.apply(); if (n > 0) Dbg.log("start", "old speeds of the router and the hotspot cleared once ($n): they came from tests that measured another way")
     }
 
     /** These two went through a speed test at some point. */
     fun tested(p: Peer) = prefs().getBoolean("tested_${p.id}", false)
 
-    fun forget(p: Peer) = prefs().edit().remove(key(p)).remove("always_${p.id}").remove("tested_${p.id}").remove("autotest_${p.id}").remove("aus_${p.id}_direct").remove("aus_${p.id}_hotspot").apply()
+    fun forget(p: Peer) = prefs().edit().remove("aud_${p.id}").remove(key(p)).remove("always_${p.id}").remove("tested_${p.id}").remove("autotest_${p.id}").remove("aus_${p.id}_direct").remove("aus_${p.id}_hotspot").apply()
 
     /** Told to the other device in the hello: this phone's best per route and direction, with how many partners, and its fastest link. */
     fun card(): JSONObject {
@@ -209,14 +246,14 @@ object Auto {
         fun open(r: String): Boolean {
             if (skip == r || r == "direct" && android.os.Build.VERSION.SDK_INT < 29) return false
             val bad = Bad.news(p, r) ?: return true
-            if (known(p, r, out)) Dbg.log("auto", "${Proto.routeLabel(r)} with ${p.name} is left out: $bad")
+            if (known(p, r, out)) Dbg.log("auto", "${p.nameOf(r)} with ${p.name} is left out: $bad")
             return false
         }
         // Wi-Fi Direct takes a PC off its Wi-Fi; two phones keep theirs.
-        if (open("direct")) { val d = know(p, "direct", out); l += Way("direct", if (d > 0) d else guess(p, "direct", out), d > 0, pc && !p.cable && !always(p), start(p, "direct")) }
+        if (open("direct")) { val d = know(p, "direct", out); l += Way("direct", if (d > 0) d else guess(p, "direct", out), d > 0, !byItself(p, "direct"), start(p, "direct")) }
         // A phone that joins another phone's hotspot leaves its router. A PC's hotspot: only if it's joined without a tap.
         // With a PC it comes right after the router (the owner's rule, 27 Dec), also when it was never measured.
-        if (open("hotspot")) { val h = know(p, "hotspot", out); if (h > 0 || pc) l += Way("hotspot", if (h > 0) h else guess(p, "hotspot", out), h > 0, !pc || !Mover.quietHotspot(p), start(p, "hotspot")) }
+        if (open("hotspot")) { val h = know(p, "hotspot", out); if (h > 0 || pc) l += Way("hotspot", if (h > 0) h else guess(p, "hotspot", out), h > 0, !byItself(p, "hotspot"), start(p, "hotspot")) }
         // ... and Wi-Fi Direct, which takes the PC off its internet, only when it's about twice as fast.
         if (pc && !p.cable) { val h = l.firstOrNull { it.route == "hotspot" }; l.removeAll { it.route == "direct" && it.cost && h != null && h.mbps > 0 && it.mbps < h.mbps * TWICE } }
         return l
@@ -225,8 +262,10 @@ object Auto {
     /** The best way that costs nobody anything (v0.2.5: it's never held up by a faster one that does). */
     fun free(p: Peer, out: Boolean, skip: String = ""): Way? {
         val l = ways(p, out, skip).filter { !it.cost }
-        val h = l.firstOrNull { it.route == "hotspot" }; val d = l.firstOrNull { it.route == "direct" }
-        return if (h != null && d != null) (if (d.mbps > h.mbps * EQUAL) d else h) else h ?: d
+        if (l.size < 2) return l.firstOrNull()
+        // One of them was never measured: what costs least. Else the same choice the sentence after a test makes.
+        val r = if (l.any { it.mbps <= 0 }) order(p).first { o -> l.any { it.route == o } } else choose(order(p), l.associate { it.route to it.mbps })
+        return l.firstOrNull { it.route == r }
     }
     /** The best way that costs somebody something: a question, never more. */
     fun paid(p: Peer, out: Boolean, skip: String = ""): Way? = ways(p, out, skip).filter { it.cost }.maxByOrNull { it.mbps }

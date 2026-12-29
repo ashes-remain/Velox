@@ -37,7 +37,7 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     @Volatile var cuts = 0
     var breakAt = 0L
     /** When it was sent off: who came first goes first, on both devices (v0.2.5.4). */
-    val at = now()
+    @Volatile var at = now()
     /** A fresh test says the router and Wi-Fi Direct are about the same: one slow look isn't enough to move. */
     @Volatile var same = false
     /** Velox (or a rule) took it back to the router: that's no lost link. [again]: how often Auto has looked again. */
@@ -63,7 +63,9 @@ private fun summary(ev: TransferEvent, who: String) = Dbg.log("xfer", "${if (ev.
     (if (ev.skipped > 0) " · ${Platform.size(ev.skipped)} was already there" else "") + " · ${ev.title}")
 
 /** The link's real name when a Wi-Fi Direct group was joined as ordinary Wi-Fi (v0.2.2). */
-internal fun howText(p: Peer, route: String) = if (p.linkHow.endsWith("_group") && route == "direct") "joined as Wi-Fi" else ""       // a hotspot is called Hotspot, however it's made (v0.2.5.4)
+/** A Wi-Fi Direct group joined as ordinary Wi-Fi is a hotspot, and is called one everywhere (v0.2.5.5, the owner's rule). */
+internal const val JOINED_AS_WIFI = "Hotspot"
+internal fun howText(p: Peer, route: String) = if (p.plat == "windows" && route != "router") p.nameOf(route) else if (p.linkHow.endsWith("_group") && route == "direct") JOINED_AS_WIFI else ""       // a hotspot is called Hotspot, however it's made (v0.2.5.4)
 
 /** Whose storage held a big file back, in words, or null (v0.2.4). */
 fun slowStorage(p: Peer, ev: TransferEvent): String? = if (ev.total < (200L shl 20) || !ev.diskSlow()) null
@@ -206,6 +208,7 @@ object Sender {
         val (pp, job) = parked.remove(ev.xfer) ?: return
         ev.status = "Continuing…"
         pp.toBottom(ev)     // a continued transfer is the newest thing in the chat again (v0.2.2)
+        job.at = now()      // it stood aside: a new place in the row, not its old one (v0.2.5.5)
         jobs[ev.xfer] = pp to job
         pp.queue.add(job)
         startWorker(pp)
@@ -458,7 +461,7 @@ object Sender {
         Mover.begin(p, job, left)
         if (ev.finished) return
         if (p.route != "router" && !Core.reachable(p, 10_000)) {
-            ev.detail = "the ${Proto.routeLabel(p.route)} link didn't answer; using the router"
+            ev.detail = "the ${p.linkLabel} link didn't answer; using the router"
             if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
             else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
             Core.awaitControl(p, 15_000)
@@ -474,13 +477,13 @@ object Sender {
         ev.begin()
         ev.route = p.route
         ev.how = howText(p, ev.route)
-        if (job.tries > 1) Dbg.log("xfer", "${ev.title} goes on over ${Proto.routeLabel(ev.route)} at ${Platform.size(ev.shown())}" + if (ev.resumedAt > 0) " · ${SpeedState.fmt((now() - ev.resumedAt) / 1000.0)} s after Resume" else "")
+        if (job.tries > 1) Dbg.log("xfer", "${ev.title} goes on over ${ev.via} at ${Platform.size(ev.shown())}" + if (ev.resumedAt > 0) " · ${SpeedState.fmt((now() - ev.resumedAt) / 1000.0)} s after Resume" else "")
         ev.resumedAt = 0
         Hop.log(p)
         // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
         // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
-        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${Proto.routeLabel(ev.route)}")
-        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${Proto.routeLabel(ev.route)}")
+        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${ev.via}")
+        else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${ev.via}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)
         if (ev.route == "router") Tdls.checkFar(p, ev)
@@ -511,13 +514,13 @@ object Sender {
                 if (ev.shown() - job.breakAt > (32L shl 20)) job.breaks = 0
                 if (!source && !ev.cancelled && job.breaks < 8) {
                     job.breaks++; job.cuts++; ev.turns += 2; job.breakAt = ev.shown()
-                    Dbg.log("xfer", "the ${Proto.routeLabel(ev.route)} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
+                    Dbg.log("xfer", "the ${ev.via} link broke at ${Platform.size(ev.shown())} ($errMsg): going on by itself (${job.breaks})")
                     Core.sendAny(p, Proto.obj("t" to "xfer_stop", "xfer" to xfer, "reason" to errMsg, "again" to true))
                     // Broken twice in a row on this link without getting further: it isn't one (v0.2.4). Home, and on from there.
                     if (p.route != "router" && (job.breaks >= 2 || !Core.reachable(p, 2_500))) {
                         if (p.plat == "android") PhoneSwitch.deactivate(p, say = false)
                         else { Core.sendAny(p, Proto.obj("t" to "route_close")); p.routeIp = null; p.routeFactory = null; p.activeRoute = null }
-                        Mover.note(p, ev, "The ${Proto.routeLabel(ev.route)} link broke · going on over what's left")
+                        Mover.note(p, ev, "The ${ev.via} link broke · going on over what's left")
                     }
                     job.resumeChunk = chunk
                     Resume.saveOut(p, job, chunk)
@@ -965,7 +968,7 @@ object Receiver {
                     return
                 }
                 if (len < 0 || len > buf.size) throw BadPiece("a piece with a wrong length ($len)")
-                c.inp.readFully(buf, 0, len)
+                Pieces.body(c.inp, buf, len) { }
                 val t1 = System.nanoTime()
                 crc.reset(); crc.update(buf, 0, len)
                 if (crc.value != sum) throw BadPiece("a piece arrived damaged (checksum)")
@@ -998,7 +1001,7 @@ object Receiver {
                 if (lane > 0 && inc.lanes.add(lane)) {
                     if (Core.send(inc.peer, Proto.obj("t" to "xfer_lane", "xfer" to xfer, "lane" to lane))) {
                         if (route != null) { inc.ev.settleAt = now() + Pace.SETTLE_MS; inc.ev.route = route; inc.ev.how = howText(inc.peer, route) }
-                        Dbg.log("xfer", "${inc.ev.title} arrives over ${Proto.routeLabel(inc.ev.route)} now, without a stop"); Core.tick.value = now()
+                        Dbg.log("xfer", "${inc.ev.title} arrives over ${inc.ev.via} now, without a stop"); Core.tick.value = now()
                     } else inc.lanes.remove(lane)
                 }
                 if (f.doneChunks.add(piece)) {
@@ -1079,9 +1082,12 @@ object Receiver {
         val active = ev.activeMs(); val span = ev.endMs - ev.startMs
         if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow(), ev); ev.whole() }
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
-        // The Velox you asked another device for: its installer opens by itself.
-        if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {
-            Core.apkAskedAt = 0L; Logs.received(it)
+        // A Velox from another device (v0.2.5.5): looked at, asked for or not. Only the one you asked for opens by itself, and only
+        // when it comes from the device you asked.
+        if (ok && inc.files.size == 1) inc.files.values.first().final.takeIf { it.name.startsWith("Velox", true) && it.name.endsWith(".apk", true) }?.let { f ->
+            val asked = Core.apkAskedOf == inc.peer.id && now() - Core.apkAskedAt < 15 * 60_000L
+            if (asked) { Core.apkAskedAt = 0L; Core.apkAskedOf = "" }
+            Logs.received(f, inc.peer, asked)
         }
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"

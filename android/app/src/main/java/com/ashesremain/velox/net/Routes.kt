@@ -1447,8 +1447,7 @@ object Routes {
     /** Joins the PC's hotspot, measures, reports back, and leaves (the PC's route race). */
     fun joinHotspotAndTest(p: Peer, j: JSONObject) {
         val ssid = j.getString("ssid"); val pass = j.getString("pass")
-        val deep = j.optBoolean("deep")
-        val own = !Budget.active
+        val own = !Budget.active; val tap0 = SpeedState.waitMs
         if (own) Budget.start(j.optLong("ms", 40_000))
         var joined: Joined? = null
         var ip = j.optString("ip", "192.168.137.1")
@@ -1465,10 +1464,10 @@ object Routes {
             SpeedState.line("Joined. Measuring the hotspot route…")
             Speed.peerStrong = true   // a PC
             val rtt = Speed.tcpRttMs(ip, factory)
-            val (up, down, bestN) = Speed.measure(ip, "hotspot", deep, "Hotspot", factory, p.id)
+            val (up, down, bestN) = Speed.measure(ip, "hotspot", "Hotspot", factory, p.id)
             val wm = Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
             val kept = Build.VERSION.SDK_INT >= 31 && try { wm.isStaConcurrencyForLocalOnlyConnectionsSupported } catch (_: Exception) { false }
-            result = Proto.obj("t" to "hotspot_result", "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
+            result = Proto.obj("t" to "hotspot_result", "odd_up" to Speed.odd.first, "odd_down" to Speed.odd.second, "tapped" to (SpeedState.waitMs > tap0), "ok" to (up > 0 || down > 0), "up" to up, "down" to down, "rtt" to rtt,
                 "streams" to bestN, "keptWifi" to kept, "freq" to Platform.linkInfo().optInt("freq"), "rid" to java.util.UUID.randomUUID().toString())
             SpeedState.line("Hotspot measured: ${Core.myName} → ${p.name} ${SpeedState.mb(up)}, back ${SpeedState.mb(down)}")
             // v0.2.0: the result goes to the PC BEFORE leaving its hotspot, and again once back on the router (the

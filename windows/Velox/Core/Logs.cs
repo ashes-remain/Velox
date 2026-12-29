@@ -222,10 +222,12 @@ public static class Logs
     /// <summary>How far the download is (-1: none running), and the new exe once it's here and right.</summary>
     public static volatile int UpdatePercent = -1;
     public static volatile string? UpdateReady;
+    /// <summary>The last try didn't work: "Try again", and the Releases page beside it (v0.2.5.5).</summary>
+    public static volatile bool UpdateFailed;
     static CancellationTokenSource? _cancel;
     public static void CancelUpdate() { try { _cancel?.Cancel(); } catch { } }
 
-    /// <summary>GitHub's own SHA-256 of a release file ("" if it can't be read: then only the size is checked).</summary>
+    /// <summary>GitHub's own SHA-256 of a release file ("" if it can't be read: then there's no update).</summary>
     static async Task<(string sha, long size)> Digest(HttpClient http, string tag, string name)
     {
         try
@@ -263,8 +265,10 @@ public static class Logs
             var url = $"https://github.com/ashes-remain/Velox/releases/download/{tag}/{name}";
             Directory.CreateDirectory(Files.ReceiveRoot);
             var dest = Path.Combine(Files.ReceiveRoot, name); var tmp = dest + ".part";
-            UpdatePercent = 0; Updating = "Checking…";
+            UpdatePercent = 0; Updating = "Checking…"; UpdateFailed = false;
             var (sha, size) = await Digest(http, tag, name);
+            // Without GitHub's own checksum nothing is started (v0.2.5.5): the size alone says nothing about who made the file.
+            if (sha.Length == 0) throw new Exception("GitHub didn't say what the file has to look like, so nothing was downloaded. Try again, or take it from the Releases page");
             bool Right(string f) { var fi = new FileInfo(f); return fi.Exists && fi.Length > 0 && (size == 0 || fi.Length == size) && (sha.Length == 0 || Sha(f) == sha); }
             if (sha.Length > 0 && Right(dest)) Dbg.Log("update", $"{name} is already here and right: no download");
             else
@@ -299,13 +303,13 @@ public static class Logs
                 }
                 File.Move(tmp, dest, true);
             }
-            Dbg.Log("update", $"{name} is ready ({(sha.Length > 0 ? "checked against GitHub's SHA-256" : "GitHub's checksum couldn't be read: size only")})");
+            Dbg.Log("update", $"{name} is ready (checked against GitHub's SHA-256)");
             UpdateReady = dest;
             Updating = $"Downloaded. Velox closes and opens again as {best}. Your chats and settings stay.";
             say($"Velox {best} is downloaded: press Restart now when it suits you");
         }
         catch (OperationCanceledException) { Updating = ""; Dbg.Log("update", "download stopped by you (it goes on from there next time)"); }
-        catch (Exception e) { Updating = "Couldn't download it: " + e.Message; Dbg.Log("update", "download: " + e.Message); say("Couldn't download the update (" + e.Message + ")"); }
+        catch (Exception e) { UpdateFailed = true; Updating = "Couldn't download it: " + e.Message; Dbg.Log("update", "download: " + e.Message); say("Couldn't download the update (" + e.Message + ")"); }
         finally { UpdatePercent = -1; Interlocked.Exchange(ref _downloading, 0); }
     });
 

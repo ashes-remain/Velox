@@ -22,7 +22,7 @@ object Logs {
     const val DIVIDER = "━━━━━━"
 
     /** The four entries of the one log menu (v0.2.4), the same in the chat's ⋮ and in the speed test, on phone and PC. */
-    val KINDS = listOf("hour2" to "Both logs: last hour", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
+    val KINDS = listOf("hour2" to "Collect both: last hour", "all" to "Both logs: everything", "hour" to "All logs: last hour", "half" to "All logs: last 12 hours")
 
     /**
      * This phone's part. With [p]: only lines about the two (and about this phone itself); lines with other devices are
@@ -217,9 +217,19 @@ object Logs {
         // Android's own installer compares the keys once more, and never replaces Velox with somebody else's.
         if (its.isEmpty() || mine.isEmpty()) Dbg.log("update", "Android doesn't say who signed ${f.name}: its installer checks it")
         else if (its != mine) return "it isn't signed with Velox's own key"
-        if (!newerThan(a.versionName?.substringBefore("-") ?: "0", Proto.VERSION)) return "it's version ${a.versionName}, not newer than this one"
-        return null
+        val mineNo = try { code(pm.getPackageInfo(Core.ctx.packageName, 0)) } catch (_: Exception) { 0L }
+        return tooOld(a.versionName ?: "", code(a), Proto.VERSION, mineNo)
     }
+
+    @Suppress("DEPRECATION") private fun code(i: android.content.pm.PackageInfo): Long = if (android.os.Build.VERSION.SDK_INT >= 28) i.longVersionCode else i.versionCode.toLong()
+    /** Name and number both have to be newer (v0.2.5.5): Android refuses a file whose number isn't, whatever it calls itself. */
+    fun tooOld(name: String, no: Long, mine: String, mineNo: Long): String? {
+        val v = name.trim().substringBefore("-")
+        if (!Regex("[0-9]+([.][0-9]+)+").matches(v)) return "it doesn't say which version it is"
+        return if (!newerThan(v, mine) || no <= mineNo) "it's version $name, not newer than this one" else null
+    }
+    /** Is [f] a Velox by its own word (its package name)? Other apps' files are none of Velox's business. */
+    private fun isVelox(f: File): Boolean = try { Core.ctx.packageManager.getPackageArchiveInfo(f.path, 0)?.packageName == Core.ctx.packageName } catch (_: Exception) { false }
 
     /** GitHub's own SHA-256 and size of a release file ("" and 0 when they can't be read). */
     private fun digest(tag: String, name: String): Pair<String, Long> = try {
@@ -287,10 +297,12 @@ object Logs {
         }
     }
 
-    /** A Velox you asked another device for has arrived: it counts as downloaded, once it's looked at. */
-    fun received(f: File) {
-        val w = wrongWith(f)
-        if (w != null) { Dbg.log("update", "${f.name} from another device: not opened, $w"); updating.value = "${f.name} wasn't opened: $w"; return }
+    /** A Velox came from [p]. [asked]: you asked this very device for it, then it counts as downloaded, once it's looked at. */
+    fun received(f: File, p: Peer, asked: Boolean) {
+        val w = wrongWith(f) ?: if (!Trust.accepted(p)) "${p.name} isn't accepted here" else null
+        Dbg.log("update", "${f.name} from ${p.name} (${if (asked) "asked for" else "not asked for"}): ${w ?: "right"}")
+        if (w != null) { p.add(InfoEvent("${f.name} can't be used as an update: $w")); if (asked) updating.value = "${f.name} wasn't opened: $w"; return }
+        if (!asked) { p.add(InfoEvent("${f.name} is a newer Velox. Open it here when you want to update")); return }
         ready = f
         if (Alerts.foreground) install(Core.ctx, f) else { openWhenBack = true; updating.value = "Downloaded. Tap Install when Android asks." }
     }
@@ -304,6 +316,9 @@ object Logs {
     /** An .apk opened from a chat. Null: Android's installer is on its way. */
     fun openApk(ctx: Context, path: String): String? {
         val pr = Core.ctx.prefs()
+        // Something that says it's Velox gets Velox's own check first (v0.2.5.5), however it came here.
+        val f = File(path)
+        if (!path.startsWith("content://") && (isVelox(f) || f.name.startsWith("Velox", true))) wrongWith(f)?.let { Dbg.log("update", "${f.name} opened from the chat: not opened, $it"); return "Not opened: $it" }
         if (!allowed(ctx)) {
             pr.edit().putString("apk_wait", path).putLong("apk_wait_at", now()).apply()
             askInstallPermission(ctx)

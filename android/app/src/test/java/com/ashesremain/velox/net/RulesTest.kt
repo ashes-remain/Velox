@@ -27,7 +27,7 @@ class RulesTest {
     private fun with(plat: String) = Peer("id").also { it.name = "Dell AIO"; it.plat = plat }
     @Test fun aPcKeepsItsInternet() {
         val v = Auto.verdict(with("windows"), routes("router" to 14.0, "direct" to 80.0, "hotspot" to 50.0))
-        assertEquals("hotspot", v.winner); assertEquals("direct", v.fastest); assertEquals("Fastest: Wi-Fi Direct, 80.0 MB/s to Dell AIO. Auto takes Hotspot: nobody is offline on it.", v.line)
+        assertEquals("hotspot", v.winner); assertEquals("direct", v.fastest); assertEquals("Fastest: Hotspot, this phone hosts, 80 MB/s to Dell AIO. Auto takes Hotspot, Dell AIO hosts: nobody is offline on it.".replace("this phone", Core.myName), v.line)
     }
     @Test fun twoPhonesKeepTheirs() {
         val v = Auto.verdict(with("android"), routes("router" to 14.0, "direct" to 55.0, "hotspot" to 70.0))
@@ -52,20 +52,31 @@ class RulesTest {
         assertEquals(60.0, Pace.steadyOf(a).mbps / 8, 0.5); assertTrue(Pace.steadyOf(a).secs in 13.0..16.0)
         assertEquals(0.0, Pace.steadyOf(way(*(secs(9, 14.0, 0) + secs(4, 60.0, 1)).toTypedArray())).mbps, 0.0)
     }
-    @Test fun roundsFarApart() {
-        assertTrue(Speed.apart(20.0 to 20.0, 21.0 to 30.0) > 1.4); assertTrue(Speed.apart(10.0 to 0.0, 10.0 to 5.0) > 50)
-    }
     /** The test of 27 Dec 10:04: the S9's group was measured once and stood under two routes, and nobody could see whose was fastest. */
     @Test fun everyLinkOnceWithItsHost() {
         val s9 = Peer("s9").also { it.name = "S9"; it.plat = "android" }; val me = Core.myName
         fun way(h: String, u: Double, d: Double, tap: Boolean = false) = JSONObject().put("host", h).put("ok", true).put("out", u * 8).put("in", d * 8).put("tap", tap)
         fun route(r: String, w: List<JSONObject>) = JSONObject(w[0].toString()).put("route", r).put("ways", JSONArray(w)).also { if (r == "router") { it.remove("ways"); it.remove("host") } }
-        val a = JSONArray(listOf(route("router", listOf(way("", 79.5, 81.0))), route("direct", listOf(way(me, 66.3, 70.0), way("S9", 95.0, 90.0, true))), route("hotspot", listOf(way("S9", 95.0, 90.0), way(me, 60.0, 58.0)))))
+        fun no(h: String) = JSONObject().put("host", h).put("ok", false).put("why", "couldn't join").put("state", "not_set_up")
+        // Wi-Fi Direct couldn't join the S9's group, ordinary Wi-Fi did: no speed there, and the number stands once, as the S9's hotspot (v0.2.5.5).
+        val a = JSONArray(listOf(route("router", listOf(way("", 79.5, 81.0))), route("direct", listOf(way(me, 66.3, 70.0), no("S9"))), route("hotspot", listOf(way("S9", 95.0, 90.0), way(me, 60.0, 58.0)))))
         val rows = Rows.of(s9, a)
         assertEquals(listOf("router|", "direct|$me", "direct|S9", "hotspot|S9", "hotspot|$me"), rows.map { it.key })
-        assertEquals(Rows.ONLY_TAP, rows[2].why); assertEquals("needs a tap · $me leaves the router", rows[3].cost); assertEquals("", rows[1].cost)
-        val v = Auto.verdict(s9, a); assertEquals("router", v.winner); assertEquals("hotspot|S9", Rows.fastest(rows)!!.key)
-        assertEquals("Fastest: Hotspot, S9 hosts, 95.0 MB/s to S9. Auto takes the router: nobody has to tap or leave it.", Rows.line(s9, rows, Rows.pick(rows, v.winner, "")))
+        assertEquals("couldn't join", rows[2].why); assertEquals("needs a tap · $me leaves the router", rows[3].cost); assertEquals("", rows[1].cost)
+        // 90 against 79.5 is less than 15 %: nobody is called the fastest.
+        val v = Auto.verdict(s9, a); assertEquals("router", v.winner); assertNull(Rows.fastest(rows))
+        assertEquals("Router and Hotspot, S9 hosts do about the same. Auto takes the router: nothing has to be set up.", v.line)
+        val b = JSONArray(listOf(route("router", listOf(way("", 40.0, 41.0))), route("direct", listOf(way(me, 38.0, 39.0))), route("hotspot", listOf(way("S9", 95.0, 90.0)))))
+        val w = Auto.verdict(s9, b); assertEquals("router", w.winner); assertEquals("Fastest: Hotspot, S9 hosts, 95 MB/s to S9. Auto takes the router: nobody has to tap or leave it.", w.line)
+    }
+    /** Test 5 of 0.2.5.4: the sentence said Wi-Fi Direct, the next file stayed on the router. The hotspot must not push a route out of the 15 %. */
+    @Test fun theSentenceSaysWhatTheFileDoes() {
+        val o = listOf("router", "direct", "hotspot")
+        assertEquals("router", Auto.choose(o, mapOf("router" to 90.0, "direct" to 100.0))); assertEquals("direct", Auto.choose(o, mapOf("router" to 80.0, "direct" to 100.0)))
+        assertEquals("router", Auto.verdict(with("android"), routes("router" to 90.0, "direct" to 100.0, "hotspot" to 106.0)).winner)
+        assertEquals("", Auto.choose(o, emptyMap()))
+        // With a PC on a cable nobody goes offline: Wi-Fi Direct's place is before the hotspot. A hotspot that needed a hand isn't taken.
+        val a = routes("router" to 14.0, "hotspot" to 50.0); a.getJSONObject(1).put("tap", true); assertEquals("router", Auto.verdict(with("windows"), a).winner)
     }
     @Test fun theWordsFitTheBar() {
         assertEquals("about 2 min left", SpeedState.leftWords(100, 0.2f, false)); assertEquals("less than a minute left", SpeedState.leftWords(30, 0.7f, false))
@@ -164,10 +175,48 @@ class RulesTest {
             }
         }
     }
-    @Test fun theMiddleRoundCounts() {
-        assertEquals(60.0, Speed.middle(listOf(18.2, 63.9, 60.0)).value, 0.0); assertEquals(52.0, Speed.middle(listOf(18.2, 63.9, 60.0, 44.0)).value, 0.0)
-        assertEquals(50.0, Speed.middle(listOf(50.0)).value, 0.0); assertEquals(0.0, Speed.middle(emptyList()).value, 0.0)
-        assertTrue(Speed.middle(listOf(20.0, 60.0)).apart > 2.9)
+    // ---------------- 0.2.5.5 ----------------
+    /** The test copies like a file: seven of ten seconds count, and what makes a number not steady was fixed before it was built. */
+    @Test fun theSpeedTestCopiesAFile() {
+        val r = Copy.result(listOf(5.0, 20.0, 40.0, 60.0, 61.0, 59.0, 60.0, 60.0, 62.0, 58.0)); assertEquals(60.0, r.mbps, 0.01); assertEquals("", r.odd)
+        assertEquals("stall", Copy.odd(listOf(60.0, 60.0, 60.0, 20.0, 60.0, 60.0, 60.0))); assertEquals("falling", Copy.odd(listOf(70.0, 69.0, 68.0, 64.0, 58.0, 57.0, 56.0)))
+        assertEquals("rising", Copy.odd(listOf(50.0, 52.0, 53.0, 58.0, 62.0, 64.0, 65.0))); assertEquals("jump", Copy.odd(listOf(60.0, 40.0, 80.0, 60.0, 41.0, 79.0, 60.0)))
+        // Two seconds off are Wi-Fi, three are not; and the first three seconds never count.
+        assertEquals("", Copy.odd(listOf(60.0, 80.0, 60.0, 60.0, 60.0, 80.0, 60.0))); assertEquals("", Copy.result(listOf(0.0, 0.0, 1.0) + List(7) { 60.0 }).odd)
+        assertEquals(0.0, Copy.result(List(10) { 0.0 }).mbps, 0.0)
+        for (o in listOf("stall", "jump", "falling", "rising", "self")) assertTrue(Copy.words(o).endsWith("."))
+    }
+    @Test fun fiveMinutesFromWhenTheLinkIsReady() {
+        val h = 3_600_000L; val m = 60_000L
+        assertFalse(KeepAlive.due(0L, h, h + 1_000)); assertFalse(KeepAlive.due(0L, h, h + 5 * m - 1_000)); assertTrue(KeepAlive.due(0L, h, h + 5 * m)); assertFalse(KeepAlive.due(h + 4 * m, h, h + 6 * m))
+    }
+    @Test fun aSecondRoundOnlyWhenItSavesAMinute() {
+        assertTrue(Mover.worthLater(4 * gb, mb(10.0), mb(60.0), 8.0)); assertFalse(Mover.worthLater(gb / 2, mb(10.0), mb(60.0), 8.0)); assertFalse(Mover.worthLater(4 * gb, mb(50.0), mb(55.0), 8.0))
+        assertTrue(Mover.worthLater(4 * gb, mb(10.0), 0.0, 8.0)); assertFalse(Mover.worthLater(4 * gb, 0.0, mb(60.0), 8.0))
+    }
+    /** A clock two hours ahead isn't passed for ever, and doesn't jump the queue either. */
+    @Test fun aClockThatRunsAhead() {
+        val c = Clk(10_000_000L); val d = Desk { c.t }
+        assertNull(d.ask("x", "p0", "file", true, c.t, false, "x")); d.ask("ahead", "p1", "file", false, c.t + 7_200_000, false, "a"); c.t += 1_000
+        d.ask("later", "p2", "file", false, c.t, false, "b"); d.done("x")
+        assertEquals("ahead", (d.ask("later", "p2", "file", false, c.t, false, "b") as Desk.Wait).id); assertNull(d.ask("ahead", "p1", "file", false, c.t + 7_200_000, false, "a"))
+    }
+    /** A job that ended without giving its place back. */
+    @Test fun aPlaceNeedsAJob() {
+        val c = Clk(); val d = Desk { c.t }; var there = true; var lapsed = 0; d.exists = { there }; d.lapsed = { lapsed++ }
+        assertNull(d.ask("a", "p1", "file", true, 1, false, "a")); c.t += 60_000; assertNotNull(d.live()); there = false; assertNotNull(d.live()); c.t += 11_000; assertNull(d.live()); assertEquals(1, lapsed)
+    }
+    @Test fun onlyANewerVeloxIsAnUpdate() {
+        assertNull(Logs.tooOld("0.2.5.10-beta", 510, "0.2.5.9", 500)); assertNotNull(Logs.tooOld("0.2.5.9", 510, "0.2.5.10", 500)); assertNotNull(Logs.tooOld("0.2.5.6", 500, "0.2.5.5", 500))
+        assertNotNull(Logs.tooOld("0.2.5.6", 499, "0.2.5.5", 500)); assertNotNull(Logs.tooOld("newest", 999, "0.2.5.5", 500)); assertNotNull(Logs.tooOld("", 999, "0.2.5.5", 500)); assertNotNull(Logs.tooOld("0.2.5.5", 510, "0.2.5.5", 500))
+    }
+    @Test fun withAPcEveryLinkIsAHotspot() {
+        assertEquals("Hotspot · RM11 hosts: didn't work (x)", LiveTest.pcNames("Wi-Fi Direct · RM11 hosts: didn't work (x)")); assertEquals("Route 2/3: Hotspot · PC hosts", LiveTest.pcNames("Route 2/3: PC hotspot"))
+        val pc = with("windows"); assertEquals("Hotspot · phone hosts", pc.nameOf("direct")); assertEquals("Router", pc.nameOf("router")); assertEquals("Wi-Fi Direct", with("android").nameOf("direct"))
+    }
+    @Test fun everySecondInOneLine() {
+        assertEquals("MB/s each second: [r] 10 12 [d] 60", Pace.perSecond(listOf(0L to 10.0, 0L to 12.0, 1L to 60.0)) { if (it == 0L) "r" else "d" })
+        assertTrue(Pace.perSecond(List(1000) { 0L to 20.0 }) { "r" }.startsWith("MB/s every 9 s:"))
     }
     @Test fun fourSearchesInTwoMinutes() {
         val t = 1_000_000L

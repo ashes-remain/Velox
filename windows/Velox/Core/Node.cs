@@ -16,6 +16,11 @@ public sealed class ControlConn
     private int _closed;
     public long LastRx = Proto.NowMs(), LastTx = Proto.NowMs();
     public bool IsClosed => Volatile.Read(ref _closed) == 1;
+    /// <summary>The other device's clock against this one: the quickest message counts, the rest was late (v0.2.5.5).</summary>
+    long _off = long.MaxValue;
+    public void Clock(JsonObject j) { long at = Proto.L(j, "at"); if (at > 0) lock (C) _off = Math.Min(_off, Proto.NowMs() - at); }
+    /// <summary>How long [j] was on its way, in ms; 0 when that can't be said.</summary>
+    public long Late(JsonObject j) { long at = Proto.L(j, "at"); if (at <= 0) return 0; Clock(j); lock (C) return Proto.NowMs() - at - _off; }
     public ControlConn(Conn c, bool outgoing) { C = c; Outgoing = outgoing; }
 
     // ---- who's on the other end (v0.2.4) ----
@@ -273,7 +278,7 @@ public static class Node
                 if (c == null) continue;
                 long now = Proto.NowMs();
                 if (now - Interlocked.Read(ref c.LastRx) > 15_000) { c.Close(); continue; }
-                if (now - Interlocked.Read(ref c.LastTx) > 4000) c.Send(Proto.Obj(("t", "ka")));
+                if (now - Interlocked.Read(ref c.LastTx) > 4000) c.Send(Proto.Obj(("t", "ka"), ("at", Proto.NowMs())));
             }
         }
     }
@@ -914,10 +919,11 @@ public static class Node
             case "got": Complete("got:" + Proto.S(j, "rid")); break;
             case "turn_ask": Turn.OnAsk(p, cc, j); break;
             case "turn_a": Complete("turn:" + Proto.S(j, "id")); break;
-            case "turn_end": Turn.OnEnd(Proto.S(j, "id")); break;
+            case "turn_end": Turn.OnEnd(p, Proto.S(j, "id")); break;
+            case "turn_end_a": Complete("turnend:" + Proto.S(j, "id")); break;
             case "clean_ack": Complete("cleana:" + p.Id); break;
             case "clean_slate": Bg(() => Clean.OnAsk(p, cc, j), "clean"); break;
-            case "ka": break;
+            case "ka": cc.Clock(j); break;
             case "gate": Trust.OnGate(cc, p, j); break;
             case "knock": Trust.OnKnock(cc, p, j); break;
             case "qr": Trust.OnQr(cc, p, j); break;
@@ -1041,7 +1047,7 @@ public static class Node
                 // The other device runs a newer Velox and asks this PC to update. v0.2.0: the update is always the
                 // newest release on GitHub (checked now), never the asking device's version.
                 var v = Proto.S(j, "ver");
-                if (Logs.NewerThan(v, Proto.Version))
+                if (Trust.Accepted(p) && Logs.NewerThan(v, Proto.Version))
                 {
                     p.Add(new InfoItem($"{p.Name} runs Velox {v} and asks this PC to update (the yellow bar downloads the newest release)"));
                     Logs.CheckUpdate(0);

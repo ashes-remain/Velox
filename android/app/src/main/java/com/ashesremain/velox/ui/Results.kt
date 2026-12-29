@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
@@ -60,7 +61,7 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
                 Icon(if (win != null) routeIcon(win.route) else Icons.Filled.Speed, null, tint = if (win != null) routeCol(win.route) else Yellow, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(if (win == null) "${e.title} · ${dayFmt.format(Date(e.time))}"
-                    else "${win.name}  ${SpeedState.fmt(win.out / 8)} / ${SpeedState.fmt(win.back / 8)} MB/s · ${dayFmt.format(Date(e.time))} · ${if (rs.size > 1) "all routes" else "one route"}",
+                    else "${win.name}  ${SpeedState.short(win.out / 8)} / ${SpeedState.short(win.back / 8)} MB/s · ${dayFmt.format(Date(e.time))} · ${if (rs.size > 1) "all routes" else "one route"}",
                     color = Color(0xFFE6DDD6), fontSize = 12.sp, maxLines = 2)
             }
         }
@@ -70,6 +71,7 @@ fun ResultEventCard(e: ResultEvent, p: Peer) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable { if (!latest) open = false else log = true }) {
                 Text("Speed test", color = Yellow, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("The numbers are approximate.", color = TextLo, fontSize = 12.sp)
                 val secs = e.data?.optLong("secs") ?: 0
                 Text(dayFmt.format(Date(e.time)) + (if (secs > 0) " · took ${SpeedState.dur(secs * 1000)}" + ((e.data?.optLong("tap") ?: 0L).let { if (it > 0) ", ${SpeedState.dur(it * 1000)} of it waiting for a tap" else "" }) else "") + if (latest) " · tap for the log" else " · tap to make it small", color = TextLo, fontSize = 11.sp)
             }
@@ -100,13 +102,13 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     val fast = Rows.fastest(rows); val pick = if (rows.count { it.ok } > 1) pickOf(e, rs, rows) else null
     e.data?.optString("line")?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Cream, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp)) }
     // One bubble per route, its hosts as sections in it (v0.2.5.4): two bubbles would read as two routes.
-    for ((r, os) in rows.groupBy { it.route }) RouteBox(r, routeName(r)) {
+    for ((r, os) in rows.groupBy { p.shown(it.route) }) RouteBox(r, routeName(r)) {
         for (o in os) {
             val w = if (cmp && o.ok) was(o) else null
             HostLines(o.host, listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null), if (o.ok) o.score / 8 else 0.0, routeCol(r),
-                if (o.ok) "$me → $other ${SpeedState.fmt(o.out / 8)}${delta(o.out, w?.first?.out)} MB/s · back ${SpeedState.fmt(o.back / 8)}${delta(o.back, w?.first?.back)} MB/s" + (if (o.cost.isNotEmpty()) " · ${o.cost}" else "") else "", o.about,
+                if (o.ok) "$me → $other ${SpeedState.short(o.out / 8)}${delta(o.out, w?.first?.out)} MB/s · back ${SpeedState.short(o.back / 8)}${delta(o.back, w?.first?.back)} MB/s" + (if (o.cost.isNotEmpty()) " · ${o.cost}" else "") else "", oddWords(o, me, other),
                 if (o.ok) "" else (if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why)
-            if (o.ok && (o === pick || rows.count { it.ok } == 1)) gigabyteText(p, r, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp)) }
+            if (o.ok && (o === pick || rows.count { it.ok } == 1)) gigabyteText(p, o.route, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp)) }
             if (w != null) {
                 val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
                 if (net.isNotEmpty() && mine.isNotEmpty() && net != mine) Text("on $net last time", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
@@ -114,11 +116,17 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
         }
         os.firstOrNull { it.route == "router" && it.ok && it.note.isNotEmpty() }?.let { Text(it.note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp)) }
     }
+    val alike = Rows.alike(rows)
+    if (fast == null && alike.size > 1) Text("${alike.joinToString(", ") { it.said }}: about the same", color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
     e.data?.optString("unclean")?.takeIf { it.isNotEmpty() }?.let { Text("Not measured cleanly: $it. These numbers aren't kept.", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
     if (canCompare) Text((if (cmp) "▾" else "▸") + "  Compare with the last test", color = TextHi, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 13.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface2)
             .clickable { compareOpen.value = !compareOpen.value; Core.ctx.prefs().edit().putBoolean("cmp_open", compareOpen.value).apply() }.padding(horizontal = 12.dp, vertical = 9.dp))
 }
+
+/** What a tap on the yellow mark says: each way that wasn't steady, in one sentence. */
+fun oddWords(o: Row, me: String, other: String): List<String> = listOfNotNull(
+    if (o.oddOut.isNotEmpty()) "$me → $other: ${Copy.words(o.oddOut)}" else null, if (o.oddBack.isNotEmpty()) "$other → $me: ${Copy.words(o.oddBack)}" else null)
 
 /** "A 1 GB file: about 25 s", or both ways when they differ. */
 private fun gigabyteText(p: Peer, r: String, out: Double, back: Double): String? {
@@ -145,12 +153,16 @@ fun RouteBox(r: String, name: String, dim: Boolean = false, state: @Composable R
 }
 /** One host of a route: who, its marks right beside its number, and one line with both directions. */
 @Composable
-fun HostLines(host: String, marks: List<String>, mbs: Double, col: Color, dirs: String, about: Boolean = false, why: String = "") {
+fun HostLines(host: String, marks: List<String>, mbs: Double, col: Color, dirs: String, odd: List<String> = emptyList(), why: String = "") {
+    var said by remember(odd) { mutableStateOf(false) }
     if (host.isNotEmpty() || mbs > 0) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (host.isEmpty()) "" else "${short(host)} hosts", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         for (m in marks) Text(m, color = col, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 6.dp).border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
-        if (mbs > 0) { Text((if (about) "about " else "") + SpeedState.fmt(mbs), color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false); Text(" MB/s", color = col, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+        if (mbs > 0) { Text(SpeedState.short(mbs), color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false); Text(" MB/s", color = col, fontSize = 11.sp, maxLines = 1, softWrap = false);
+            // Not steady (v0.2.5.5, the owner's idea): the number always stands there, and a tap on the mark says what happened.
+            if (odd.isNotEmpty()) Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { said = !said }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.ErrorOutline, "Why this number isn't 100 % reliable", tint = Yellow, modifier = Modifier.size(17.dp)) } }
     }
+    if (said) for (l in odd) Text(l, color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
     if (dirs.isNotEmpty()) Text(dirs, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 1.dp))
     if (why.isNotEmpty()) Text(why, color = Color(0xFFFF8F80), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
 }

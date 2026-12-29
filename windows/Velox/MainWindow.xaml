@@ -345,6 +345,7 @@
                             </DockPanel>
                             <DockPanel x:Name="UpdateButtons" Margin="0,10,0,0">
                                 <TextBlock DockPanel.Dock="Right" Text="Later" Foreground="{StaticResource TextLo}" FontSize="12" VerticalAlignment="Center" Cursor="Hand" Margin="10,0,2,0" MouseLeftButtonUp="OnUpdateLater"/>
+                                <TextBlock x:Name="UpdatePage" DockPanel.Dock="Right" Text="Releases page" Visibility="Collapsed" Foreground="{StaticResource Yellow}" FontSize="12" VerticalAlignment="Center" Cursor="Hand" Margin="10,0,2,0" MouseLeftButtonUp="OnUpdatePage"/>
                                 <Button x:Name="UpdateBtn" Style="{StaticResource YellowBtn}" Content="Update now" Click="OnUpdateNow" Margin="0"/>
                             </DockPanel>
                         </StackPanel>

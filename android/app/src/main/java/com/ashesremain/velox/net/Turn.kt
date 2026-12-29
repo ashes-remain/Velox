@@ -20,6 +20,8 @@ class Desk(private val clock: () -> Long) {
         @Volatile var first = 0L
         /** Held here, and the other device hasn't said yes yet: nothing runs, so nobody is told that it does. */
         @Volatile var trial = false
+        /** When its job was last looked for on this device. */
+        @Volatile var looked = 0L
     }
     class Wait(val id: String, val peer: String, val kind: String, val since: Long, val first: Long) { @Volatile var at = 0L; @Volatile var elsewhere = false }
     @Volatile private var held: Hold? = null
@@ -27,10 +29,13 @@ class Desk(private val clock: () -> Long) {
     /** What another device leads is visibly still going on here (data, a test, a question that waits for a tap). */
     var alive: (Hold) -> Boolean = { false }
     var lapsed: (Hold) -> Unit = {}
+    /** A place held here needs a job that's still there (v0.2.5.5): one that ended without giving it back blocked everything. */
+    var exists: (Hold) -> Boolean = { true }
 
     @Synchronized fun live(): Hold? {
         val h = held ?: return null; val t = clock()
         if (h.freeAt in 1..t) { held = null; return null }
+        if (h.here && h.freeAt == 0L && t - h.looked > LOOK) { if (exists(h)) h.looked = t else { held = null; lapsed(h); return null } }
         if (!h.here && h.freeAt == 0L && t - h.seen > LEASE) { if (alive(h)) h.seen = t else { held = null; lapsed(h); return null } }
         return h
     }
@@ -38,17 +43,18 @@ class Desk(private val clock: () -> Long) {
     /**
      * [id] would like this device. Null: it's its turn. Else what's in the way: the [Hold] that runs, or the [Wait] that came
      * first. Who asked first is the same on both devices (the asker's own time, then its id), so two can't wait for each other.
+     * A time from the future (that device's clock runs ahead) counts as the moment it asked here (v0.2.5.5), or it would be passed for ever.
      * One that waits for its *other* device ([elsewhere]) lets later ones pass, for two minutes; then its place is kept.
      */
     @Synchronized fun ask(id: String, peer: String, kind: String, here: Boolean, since: Long, elsewhere: Boolean, what: String): Any? {
         val t = clock(); val h = live()
         if (h?.id == id) { h.seen = t; h.freeAt = 0L; waits.remove(id); return null }
         waits.values.removeAll { t - it.at > GONE }
-        val w = waits.getOrPut(id) { Wait(id, peer, kind, since, t) }; w.at = t; w.elsewhere = elsewhere
+        val w = waits.getOrPut(id) { Wait(id, peer, kind, minOf(since, t), t) }; w.at = t; w.elsewhere = elsewhere
         if (h != null) return h
-        waits.values.firstOrNull { it !== w && (it.since < since || it.since == since && it.id < id) && (!it.elsewhere || t - it.first > PATIENCE) }?.let { return it }
+        waits.values.firstOrNull { it !== w && (it.since < w.since || it.since == w.since && it.id < id) && (!it.elsewhere || t - it.first > PATIENCE) }?.let { return it }
         waits.remove(id)
-        held = Hold(id, peer, kind, here, what).also { it.seen = t; it.first = w.first; it.trial = here }
+        held = Hold(id, peer, kind, here, what).also { it.seen = t; it.looked = t; it.first = w.first; it.trial = here }
         return null
     }
 
@@ -65,13 +71,14 @@ class Desk(private val clock: () -> Long) {
     @Synchronized fun giveBack(id: String, peer: String, kind: String, since: Long) {
         val first = held?.takeIf { it.id == id }?.first?.takeIf { it > 0 } ?: clock()       // the two minutes don't start over with every try
         if (held?.id == id) held = null
-        waits.getOrPut(id) { Wait(id, peer, kind, since, first) }.also { it.at = clock(); it.elsewhere = true }
+        waits.getOrPut(id) { Wait(id, peer, kind, minOf(since, clock()), first) }.also { it.at = clock(); it.elsewhere = true }
     }
 
     companion object {
         /** Without a sign of life from the device that leads it, a place is free again after this. */
         const val LEASE = 30_000L
         const val GONE = 6_000L
+        const val LOOK = 10_000L
         const val PATIENCE = 120_000L
         /** A link that breaks in the middle of a file keeps its place this long while the file goes on by itself. */
         const val GRACE = 30_000L
@@ -86,19 +93,28 @@ object Turn {
             if (h.kind == "test") SpeedState.testingWith() == h.peer || Routes.waitingForUser()
             else p != null && Core.activeBulk.get() > 0 && Mover.liveWith(p).isNotEmpty()
         }
-        d.lapsed = { h -> Dbg.log("turn", "no sign of ${name(h.peer)} for ${Desk.LEASE / 1000} s: its ${word(h.kind)} no longer holds this phone") }
+        // A pick has no job to look for: it's over after five minutes at the latest.
+        d.exists = { h -> h.id in pinned || when (h.kind) { "file" -> Sender.isBusy(h.id); "test" -> SpeedState.running.value || SpeedState.queued.value != null; else -> now() - h.seen < 5 * 60_000L } }
+        d.lapsed = { h -> if (h.here) Dbg.log("turn", "the ${word(h.kind)} with ${name(h.peer)} is over but still held this phone: let go of") else Dbg.log("turn", "no sign of ${name(h.peer)} for ${Desk.LEASE / 1000} s: its ${word(h.kind)} no longer holds this phone") }
     }
     private val keeping = ConcurrentHashMap<String, Long>()
     private fun name(id: String) = Core.allPeers().firstOrNull { it.id == id }?.name ?: "another device"
     private fun word(kind: String) = when (kind) { "test" -> "speed test"; "pick" -> "change of route"; else -> "file" }
 
-    /** The other device keeps a desk too (0.2.5.4 and newer). */
     /** Its Velox is 0.2.5.5 or newer: it says when its hotspot is open, numbers its goodbyes and copies like a file in a test. */
     fun knows5(p: Peer) = p.version.isNotEmpty() && !Logs.newerThan("0.2.5.5", p.version)
+    /** The other device keeps a desk too (0.2.5.4 and newer). */
     fun knows(p: Peer) = p.version.isNotEmpty() && !Logs.newerThan("0.2.5.4", p.version)
 
     /** What runs here right now, whoever leads it. */
     fun live(): Desk.Hold? = desk.live()?.takeIf { !it.trial }
+    private var told = ""
+    /** Once a second: when what runs here begins or ends, the other devices hear of it (v0.2.5.5; 0.2.6 draws it). Only over connections that are open anyway. */
+    fun tellBusy() {
+        val h = live(); val id = h?.id ?: ""; if (id == told) return
+        told = id; val w = h?.let { name(it.peer) } ?: ""
+        for (q in Core.peers.value) if (q.control != null && q.id != h?.peer && knows5(q)) Core.send(q, Proto.obj("t" to "busy", "on" to (h != null), "with" to if (Trust.accepted(q)) w else ""))
+    }
     /** Something with another device than [p] has this phone. */
     fun others(p: Peer): Boolean = live()?.let { it.peer != p.id } == true
 
@@ -123,8 +139,9 @@ object Turn {
      * connection went meanwhile. [say] gets what it waits for, in words, "" when it's its turn.
      */
     fun take(p: Peer, kind: String, id: String, since: Long, what: String, live: () -> Boolean, say: (String) -> Unit): String {
-        var elsewhere = false; var said = ""
-        fun tell(t: String) { if (t != said) { said = t; Dbg.log("turn", if (t.isEmpty()) "$what: its turn now" else "$what: $t"); say(t) } }
+        var elsewhere = false; var said = ""; var heard = 0L
+        // The first reason stays until it's really over (v0.2.5.5): two that took turns made the line change six times a minute.
+        fun tell(t: String) { if (t == said) heard = now(); if (t != said && (t.isEmpty() || said.isEmpty() || now() - heard > 5_000)) { said = t; heard = now(); Dbg.log("turn", if (t.isEmpty()) "$what: its turn now" else "$what: $t"); say(t) } }
         while (live()) {
             val no = desk.ask(id, p.id, kind, true, since, elsewhere, what)
             if (no == null) {
@@ -139,13 +156,13 @@ object Turn {
             } else { elsewhere = false; if (!trying(no)) tell("Waiting: ${why(no)}") }
             Thread.sleep(600L + Crypto.rnd.nextInt(500))
         }
-        done(p, id); if (knows(p)) Core.send(p, Proto.obj("t" to "turn_end", "id" to id)); return "no"
+        done(p, id); sayEnd(p, id); return "no"
     }
 
     private fun there(p: Peer, id: String, kind: String, since: Long, what: String): JSONObject? {
         val f = CompletableFuture<JSONObject>(); val k = "turn:$id"
         Core.pending[k] = f
-        return try { if (Core.send(p, Proto.obj("t" to "turn_ask", "id" to id, "kind" to kind, "since" to since, "what" to what))) f.get(4, TimeUnit.SECONDS) else null }
+        return try { if (Core.send(p, Proto.obj("t" to "turn_ask", "id" to id, "kind" to kind, "since" to since, "age" to (now() - since).coerceAtLeast(0), "what" to what))) f.get(4, TimeUnit.SECONDS) else null }
         catch (_: Exception) { null } finally { Core.pending.remove(k, f) }
     }
 
@@ -155,9 +172,9 @@ object Turn {
         thread(isDaemon = true, name = "velox-turn") {
             while (keeping[id] == me) {
                 Thread.sleep(5_000)
-                if (keeping[id] == me && desk.live()?.id == id) Core.send(p, Proto.obj("t" to "turn_ask", "id" to id, "kind" to kind, "since" to since, "what" to what, "keep" to true)) else break
+                if (keeping[id] == me && desk.live()?.id == id) Core.send(p, Proto.obj("t" to "turn_ask", "id" to id, "kind" to kind, "since" to since, "age" to (now() - since).coerceAtLeast(0), "what" to what, "keep" to true)) else break
             }
-            if (keeping[id] == me && knows(p)) Core.send(p, Proto.obj("t" to "turn_end", "id" to id))
+            if (keeping[id] == me) sayEnd(p, id)
             keeping.remove(id, me)
         }
     }
@@ -167,7 +184,7 @@ object Turn {
         val mine = desk.live()?.let { it.id == id && !it.trial } == true
         if (graceMs > 0) thread(isDaemon = true) { Thread.sleep(graceMs / 2); while (id in pinned) { desk.done(id, graceMs); Thread.sleep(5_000) } }
         desk.done(id, graceMs)
-        if (graceMs <= 0) { keeping.remove(id); if (mine && knows(p)) Core.send(p, Proto.obj("t" to "turn_end", "id" to id)) }
+        if (graceMs <= 0) { keeping.remove(id); if (mine) sayEnd(p, id) }
     }
 
     /** A test that belongs to a file runs: the file is stopped for it and keeps its place all the while. */
@@ -177,11 +194,27 @@ object Turn {
     // ---------------- the other device's side ----------------
     fun onAsk(p: Peer, cc: ControlConn, j: JSONObject) {
         val id = j.optString("id")
-        val no = desk.ask(id, p.id, j.optString("kind"), false, j.optLong("since"), false, j.optString("what"))
+        // How long it has waited, not what its clock says: two clocks are never the same (v0.2.5.5).
+        val since = if (j.has("age")) now() - j.optLong("age") else j.optLong("since")
+        val no = desk.ask(id, p.id, j.optString("kind"), false, since, false, j.optString("what"))
         if (j.optBoolean("keep")) return
         cc.send(Proto.obj("t" to "turn_a", "id" to id, "ok" to (no == null), "soon" to (no != null && trying(no)), "why" to if (no == null) "" else why(no)))
     }
-    fun onEnd(id: String) = desk.done(id)
+    fun onEnd(p: Peer, id: String) { desk.done(id); if (knows5(p)) Core.send(p, Proto.obj("t" to "turn_end_a", "id" to id)) }
+    /** Over: said until the other device says it heard it (v0.2.5.5). One lost word held it for half a minute. */
+    private fun sayEnd(p: Peer, id: String) {
+        if (!knows(p)) return
+        if (!knows5(p)) { Core.send(p, Proto.obj("t" to "turn_end", "id" to id)); return }
+        val k = "turnend:$id"; val f = CompletableFuture<JSONObject>(); if (Core.pending.putIfAbsent(k, f) != null) return
+        thread(isDaemon = true, name = "velox-turn-end") {
+            try { for (n in 1..15) {
+                if (n > 1 && desk.live()?.id == id) return@thread         // it runs again
+                val went = Core.send(p, Proto.obj("t" to "turn_end", "id" to id))
+                if (went && try { f.get(2, TimeUnit.SECONDS); true } catch (_: Exception) { false }) return@thread
+                if (!went) Thread.sleep(2_000)
+            } } finally { Core.pending.remove(k, f) }
+        }
+    }
 
     /** A file is offered: null when it may come now, else why not. One from an older Velox takes its turn here. */
     fun offered(p: Peer, xfer: String, title: String): String? {

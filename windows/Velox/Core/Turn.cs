@@ -20,11 +20,14 @@ public sealed class Desk
         public long First;
         /// <summary>Held here, and the other device hasn't said yes yet: nothing runs, so nobody is told that it does.</summary>
         public bool Trial;
+        /// <summary>When its job was last looked for on this device.</summary>
+        public long Looked;
     }
     public sealed class Wait { public string Id = "", Peer = "", Kind = ""; public long Since, First, At; public bool Elsewhere; }
 
     /// <summary>Without a sign of life from the device that leads it, a place is free again after this.</summary>
     public const long Lease = 30_000;
+    const long Look = 10_000;
     const long Gone = 6_000, Patience = 120_000;
     /// <summary>A link that breaks in the middle of a file keeps its place this long while the file goes on by itself.</summary>
     public const long Grace = 30_000;
@@ -34,6 +37,8 @@ public sealed class Desk
     /// <summary>What another device leads is visibly still going on here (data, a test, a question that waits for a tap).</summary>
     public Func<Hold, bool> Alive = _ => false;
     public Action<Hold> Lapsed = _ => { };
+    /// <summary>A place held here needs a job that's still there (v0.2.5.5): one that ended without giving it back blocked everything.</summary>
+    public Func<Hold, bool> Exists = _ => true;
     public Desk(Func<long> clock) => _clock = clock;
 
     public Hold? Live()
@@ -42,6 +47,7 @@ public sealed class Desk
         {
             if (_held is not { } h) return null; long t = _clock();
             if (h.FreeAt > 0 && h.FreeAt <= t) { _held = null; return null; }
+            if (h.Here && h.FreeAt == 0 && t - h.Looked > Look) { if (Exists(h)) h.Looked = t; else { _held = null; Lapsed(h); return null; } }
             if (!h.Here && h.FreeAt == 0 && t - h.Seen > Lease) { if (Alive(h)) h.Seen = t; else { _held = null; Lapsed(h); return null; } }
             return h;
         }
@@ -60,12 +66,12 @@ public sealed class Desk
             if (h?.Id == id) { h.Seen = t; h.FreeAt = 0; _waits.RemoveAll(w => w.Id == id); return null; }
             _waits.RemoveAll(w => t - w.At > Gone);
             var me = _waits.FirstOrDefault(w => w.Id == id);
-            if (me == null) { me = new Wait { Id = id, Peer = peer, Kind = kind, Since = since, First = t }; _waits.Add(me); }
+            if (me == null) { me = new Wait { Id = id, Peer = peer, Kind = kind, Since = Math.Min(since, t), First = t }; _waits.Add(me); }       // a time from the future counts as now (v0.2.5.5)
             me.At = t; me.Elsewhere = elsewhere;
             if (h != null) return h;
-            if (_waits.FirstOrDefault(w => !ReferenceEquals(w, me) && (w.Since < since || w.Since == since && string.CompareOrdinal(w.Id, id) < 0) && (!w.Elsewhere || t - w.First > Patience)) is { } first) return first;
+            if (_waits.FirstOrDefault(w => !ReferenceEquals(w, me) && (w.Since < me.Since || w.Since == me.Since && string.CompareOrdinal(w.Id, id) < 0) && (!w.Elsewhere || t - w.First > Patience)) is { } first) return first;
             _waits.Remove(me);
-            _held = new Hold { Id = id, Peer = peer, Kind = kind, Here = here, What = what, Seen = t, First = me.First, Trial = here };
+            _held = new Hold { Id = id, Peer = peer, Kind = kind, Here = here, What = what, Seen = t, Looked = t, First = me.First, Trial = here };
             return null;
         }
     }
@@ -92,7 +98,7 @@ public sealed class Desk
             long first = _held?.Id == id && _held.First > 0 ? _held.First : _clock();       // the two minutes don't start over with every try
             if (_held?.Id == id) _held = null;
             var w = _waits.FirstOrDefault(x => x.Id == id);
-            if (w == null) { w = new Wait { Id = id, Peer = peer, Kind = kind, Since = since, First = first }; _waits.Add(w); }
+            if (w == null) { w = new Wait { Id = id, Peer = peer, Kind = kind, Since = Math.Min(since, _clock()), First = first }; _waits.Add(w); }
             w.At = _clock(); w.Elsewhere = true;
         }
     }
@@ -101,11 +107,14 @@ public sealed class Desk
 /// <summary>The desk of this PC, and the talk with the other device's.</summary>
 public static class Turn
 {
+    static readonly ConcurrentDictionary<string, byte> Pinned = new();
     static readonly Desk D = new(Proto.NowMs)
     {
         Alive = h => h.Kind == "test" ? Race.With?.Id == h.Peer || JoinWait.PeerId == h.Peer || Proto.NowMs() < Race.HelpingUntil
             : Volatile.Read(ref Node.ActiveBulk) > 0 && Node.AllPeers().FirstOrDefault(p => p.Id == h.Peer) is { } p && Mover.LiveWith(p).Count > 0,
-        Lapsed = h => Dbg.Log("turn", $"no sign of {Name(h.Peer)} for {Desk.Lease / 1000} s: its {Word(h.Kind)} no longer holds this PC"),
+        // A pick has no job to look for: it's over after five minutes at the latest.
+        Exists = h => Pinned.ContainsKey(h.Id) || h.Kind switch { "file" => Sender.IsBusy(h.Id), "test" => Race.With != null || Race.Running || Proto.NowMs() < Race.HelpingUntil, _ => Proto.NowMs() - h.Seen < 5 * 60_000 },
+        Lapsed = h => Dbg.Log("turn", h.Here ? $"the {Word(h.Kind)} with {Name(h.Peer)} is over but still held this PC: let go of" : $"no sign of {Name(h.Peer)} for {Desk.Lease / 1000} s: its {Word(h.Kind)} no longer holds this PC"),
     };
     static readonly ConcurrentDictionary<string, object> Keeping = new();
     static string Name(string id) => Node.AllPeers().FirstOrDefault(p => p.Id == id)?.Name ?? "another device";
@@ -113,6 +122,8 @@ public static class Turn
 
     /// <summary>The other device keeps a desk too (0.2.5.4 and newer).</summary>
     public static bool Knows(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.4", p.Version);
+    /// <summary>Its Velox is 0.2.5.5 or newer: it says when its hotspot is open, numbers its goodbyes and copies like a file in a test.</summary>
+    public static bool Knows5(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.5", p.Version);
     public static Desk.Hold? Live() => D.Live() is { Trial: false } h ? h : null;
     /// <summary>Something with another device than [p] has this PC.</summary>
     public static bool Others(Peer p) => Live() is { } h && h.Peer != p.Id;
@@ -158,11 +169,11 @@ public static class Turn
             else { elsewhere = false; if (no is not Desk.Hold { Trial: true }) Tell("Waiting: " + Why(no)); }
             Thread.Sleep(600 + Random.Shared.Next(500));
         }
-        Done(p, id); if (Knows(p)) Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id))); return "no";
+        Done(p, id); SayEnd(p, id); return "no";
     }
 
     static JsonObject Ask(string id, string kind, long since, string what, bool keep = false)
-    { var j = Proto.Obj(("t", "turn_ask"), ("id", id), ("kind", kind), ("since", since), ("what", what)); if (keep) j["keep"] = true; return j; }
+    { var j = Proto.Obj(("t", "turn_ask"), ("id", id), ("kind", kind), ("since", since), ("age", Math.Max(0, Proto.NowMs() - since)), ("what", what)); if (keep) j["keep"] = true; return j; }
 
     static JsonObject? There(Peer p, string id, string kind, long since, string what)
     {
@@ -184,7 +195,7 @@ public static class Turn
                 Thread.Sleep(5_000);
                 if (Mine() && D.Live()?.Id == id) Node.Send(p, Ask(id, kind, since, what, keep: true)); else break;
             }
-            if (Mine() && Knows(p)) Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id)));
+            if (Mine()) SayEnd(p, id);
             Keeping.TryRemove(new KeyValuePair<string, object>(id, me));
         }, "turn");
     }
@@ -195,22 +206,46 @@ public static class Turn
         bool mine = D.Live() is { Trial: false } h && h.Id == id;
         if (graceMs > 0) Node.Bg(() => { Thread.Sleep((int)graceMs / 2); while (Pinned.ContainsKey(id)) { D.Done(id, graceMs); Thread.Sleep(5_000); } }, "turn-pin");
         D.Done(id, graceMs);
-        if (graceMs <= 0) { Keeping.TryRemove(id, out _); if (mine && Knows(p)) Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id))); }
+        if (graceMs <= 0) { Keeping.TryRemove(id, out _); if (mine) SayEnd(p, id); }
     }
 
     /// <summary>A test that belongs to a file runs: the file is stopped for it and keeps its place all the while.</summary>
     public static void Pin(string id, bool on) { if (on) Pinned[id] = 0; else Pinned.TryRemove(id, out _); }
-    static readonly ConcurrentDictionary<string, byte> Pinned = new();
 
     // ---------------- the other device's side ----------------
     public static void OnAsk(Peer p, ControlConn cc, JsonObject j)
     {
         var id = Proto.S(j, "id");
-        var no = D.Ask(id, p.Id, Proto.S(j, "kind"), false, Proto.L(j, "since"), false, Proto.S(j, "what"));
+        // How long it has waited, not what its clock says: two clocks are never the same (v0.2.5.5).
+        long since = j.ContainsKey("age") ? Proto.NowMs() - Proto.L(j, "age") : Proto.L(j, "since");
+        var no = D.Ask(id, p.Id, Proto.S(j, "kind"), false, since, false, Proto.S(j, "what"));
         if (Proto.B(j, "keep")) return;
         cc.Send(Proto.Obj(("t", "turn_a"), ("id", id), ("ok", no == null), ("soon", no is Desk.Hold { Trial: true }), ("why", no == null ? "" : Why(no))));
     }
-    public static void OnEnd(string id) => D.Done(id);
+    public static void OnEnd(Peer p, string id) { D.Done(id); if (Knows5(p)) Node.Send(p, Proto.Obj(("t", "turn_end_a"), ("id", id))); }
+    static readonly ConcurrentDictionary<string, byte> Ending = new();
+    /// <summary>Over: said until the other device says it heard it (v0.2.5.5). One lost word held it for half a minute.</summary>
+    static void SayEnd(Peer p, string id)
+    {
+        if (!Knows(p)) return;
+        if (!Knows5(p)) { Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id))); return; }
+        if (!Ending.TryAdd(id, 0)) return;
+        Node.Bg(() =>
+        {
+            var k = "turnend:" + id; var t = Node.Expect(k);
+            try
+            {
+                for (int n = 1; n <= 15; n++)
+                {
+                    if (n > 1 && D.Live()?.Id == id) return;        // it runs again
+                    bool went = Node.Send(p, Proto.Obj(("t", "turn_end"), ("id", id)));
+                    if (went ? t.Task.Wait(2_000) : false) return;
+                    if (!went) Thread.Sleep(2_000);
+                }
+            }
+            finally { Node.Pending.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonObject>>(k, t)); Ending.TryRemove(id, out _); }
+        }, "turn-end");
+    }
 
     /// <summary>A file is offered: null when it may come now, else why not. One from an older Velox takes its turn here.</summary>
     public static string? Offered(Peer p, string xfer, string title)

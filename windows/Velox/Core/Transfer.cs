@@ -251,6 +251,7 @@ public static class Sender
         if (!Parked.TryRemove(ev.Xfer, out var pj)) return;
         ev.Status = "Continuing…";
         pj.p.ToBottom(ev);     // a continued transfer is the newest thing in the chat again (v0.2.2)
+        pj.job.At = Proto.NowMs();      // it stood aside: a new place in the row, not its old one (v0.2.5.5)
         Jobs[ev.Xfer] = pj;
         pj.p.Queue.Add(pj.job);
         StartWorker(pj.p);
