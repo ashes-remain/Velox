@@ -45,7 +45,7 @@ Every phone brings another file manager, and some can't be sent to a folder at a
   - Sending: the new order only changes the queue of pieces not yet taken (`chunks`, phone and PC): a queue that can be put in another order while it's being emptied. Nothing already running stops. Both devices can do it and show the same order; if both do at the same moment, the last one counts.
   - PC: the same with the mouse. At the edge of the screen the chat scrolls along while a file is held.
   - **"The last one counts" isn't enough (ChatGPT's review, 29 December, checked in the code):** when two commands cross, each device ends up with the other's order. Instead the sending device owns the list: the receiver asks, the sender applies in order of arrival and sends the whole list with a rising number after every change and every reconnect. Messages, "Moved" and the tests: `docs/CHATGPT.md`, my reply.
-  - **Open, for Eyad:** the list changes the messages between devices, so it isn't only looks. My advice: the look first, the list in a build of its own right after.
+  - **Open, Eyad decides at the start of the 0.2.6 build, together with the buttons' places:** the list changes the messages between devices, so it isn't only looks. My advice: the look first, the list in a build of its own right after.
   - **Trap found in the preview:** the yellow frame of the lifted line must always be there and only be drawn when it's held. Added at the moment of lifting, Compose rebuilds the line and the finger is lost (the file lifts and doesn't move). The drag test in `Shots.kt.txt` (`dragMore`) goes into the run-through before the release.
 
 ## 4. Dragging a file out of Velox into any folder, on Windows (user, 26 Dec 05:59: "like the one we have on the Internet Download Manager")
@@ -1056,6 +1056,7 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 - Phone home: the version, the pen to rename, the lines about Wi-Fi and Bluetooth, all cards and hints.
 - PC: the pen to rename, the text box, and everything else its window has today.
 - **REMINDER for the start of the 0.2.6 build (Eyad, 03:55): before any screen is built, go through the place of every button with Eyad,** phone and PC, screen by screen.
+- **SECOND REMINDER, same moment (Eyad, 29 December, 22:45: "let me decide before it, with the buttons' location"):** ask him whether the file list (pause, skip, order of single files) is built together with the look or in a build of its own right after. Nothing of 0.2.6 is built before both answers. My advice: the look first.
 
 **The edge is glass, the light travels through it (Milo's note, sent by Eyad, 29 December, 04:03).** Two layers, for every card, bubble, panel, button and the test pages. Model: `home-eyad-and-milo.webp`. Samples: `glass-*.webp`; the two videos don't have it yet.
 1. Below, standing still: a hair-thin bright rim, brightest at the corners and uneven like cut glass; a second thin line just inside it near the corners and on the left; a soft glow inside that fades into the calm middle; the left end in the route's colour, strongest at the bottom left, blue above it; the little device tile is glass too; a faint halo outside (the stardust, not smoke).
