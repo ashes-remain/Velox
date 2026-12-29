@@ -989,6 +989,13 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 
 **Before the release:** compile, unit tests, two virtual phones started from each side, the Windows app. **Then on real devices, first:** Red Magic with S9, Red Magic with P30 Pro (count the taps: 5 in test 7), P30 Pro to the Dell after the Red Magic; and test, file, test once more, to see which number moved (Milo). One device still on 0.2.5.4 for a short check of F.
 
+# After 0.2.5.5: notes for the next build (waits for "build")
+**From the old Claude chat's review of the finished 0.2.5.5 (29 December), all checked in the code**
+1. **A slow storage can hold Auto back for 7 days.** `Auto.noteStorage` / `asFile` (phone and PC) keep the pace of a file a storage held back, per device and direction, for every later file; a fast file doesn't clear it. Router 18, storage 20, Wi-Fi Direct 60: `decide()` says "stay". Use it only while this file itself is held back by its storage, and clear it after a fast file.
+2. **From one hotspot straight to the next in a test, the question lives 60 s only.** Without a connection between the two, no sign of life gets through (`relay`, `stillJoining`), so the host closes while the question is still open. Send the sign over Bluetooth too; until then say it on the card. (30 s after the last sign, new in 0.2.5.5, only helps when signs came.)
+3. **"Can't open this lock" stays for 30 days and can't correct itself:** a locked group is never tried again. Let a test started by hand try it once.
+4. Confirmed for Milo: the clean start's numbers come from the clock, so a restart doesn't matter. The local lease is built (`Desk.exists`, every 10 s).
+
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 

@@ -5,8 +5,10 @@ Velox 0.2.5.5 on both devices of a test. Most important first; each one stands a
 2. **Red Magic and P30 Pro: the same as 1.** Count the taps (test 7 of 0.2.5.4 had five). Expected: the P30 Pro comes back to the router with one tap at most, and Velox is in front again.
 3. **Red Magic and S9: test, file, test.** Speed test with all routes, a 2 GB file on Auto, the test once more. Expected: a bar from 0 to 100 % for each route and host on both phones; the file close to its route's number; Auto takes what the sentence says. A yellow mark beside a number: tap it, it says why.
 4. **P30 Pro to the Dell, right after the Red Magic was with the Dell.** A big file on Auto. Expected: it moves off the router by itself, without a tap on "Try again".
-5. **One phone still on 0.2.5.4** (do this one first, before that phone is updated). A small file each way, then press Speed test. Expected: both files arrive; the test says "Update Velox on the other device first" with a button.
-6. **An update from another device.** With that same phone: tap the button. Expected: the file arrives, and says it's a newer Velox; opening it there installs it.
+5. **Do this one first: A15, still on its old version, and the Red Magic on 0.2.5.5** (the old Claude chat's advice). A small file each way, then press Speed test on the Red Magic. Expected: both files arrive; the test says "Update Velox on the other device first" with a button.
+6. **The update from another device.** Tap that button. Expected: the file arrives on the A15; opening it there installs 0.2.5.5. After that the A15 is up to date and can be used like the others.
 7. **The friend's OnePlus and the Red Magic, hotspot part of a test,** when it's there. Expected: when the OnePlus hosts and its lock can't be opened, the Red Magic is asked once, not again and again, and the other way round is measured.
+
+**For tests 3 and 4:** send from the phone's own storage, not from a memory card. **In a full test:** when it goes from one hotspot to the next, tap Connect within a minute.
 
 What only real devices can show: the taps, the locks, the speeds. The rest ran on two virtual phones and on a real Windows before the release.
