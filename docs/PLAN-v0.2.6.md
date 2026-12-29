@@ -902,6 +902,14 @@ Good: the test on the Dell waited for the file both times and started 0.1 to 0.5
   - Point 18: the wait for the direct link stays; its "up to 6 rounds" goes, this rule takes its place.
   - Phone (`Speed.kt`) and PC the same. The numbers above become a unit test.
 
+**30. PROPOSAL, waits for Eyad's word: one steady run instead of rounds** (Eyad, 29 December: "what round 2 failed to make, round 3 and round 4 are not going to fix"; discussed with Milo, Pachat 234 and 235). If he agrees, it takes the place of the rounds in point 29; the line "The numbers are approximate", the whole numbers and "about the same" stay.
+  - **Why:** the test sends bursts of 1 + 3 s, closes all 8 connections, turns round and starts again (`Speed.upload`, `download`). A file runs one way without a stop. Where round 2 missed the file, all the rounds missed it too. Four times the file was faster than the test. Not proven yet that the bursts are the reason; the air changes as well.
+  - **How:** one run per direction, sent the way a file is sent (streams, pieces, buffers, answers), only without the storage. At least 5 s, at most 15; it ends when the last 3 s are within 10 % of the 3 s before. The median of the level seconds counts. Still jumping after 15 s: the result says "unstable".
+  - **Log:** the speed of every second, of the test and of a file, with direction and the time spent waiting for the storage. The first seconds of the run are today's burst, so one log shows both ways of counting. Then a real file right after it.
+  - **Two numbers, never mixed (Milo):** what the route carries (test, and files that didn't wait for the storage) and what a file really gets there (storage included). A file held up by the storage says only "at least" about the route. Each with direction, date, size and where it came from. Auto compares routes by the first and works out the time left by the second.
+  - **What no test can see:** the storage of the receiving phone. 27 December 15:46, 7.04 GB to the P30 Pro: 78 MB/s for a minute, then 47 to 66, waiting for its storage 95 to 98 % of the time.
+  - Open: the file right after that, from the P30 Pro, 46 MB/s against 73 in the test (waiting for the network, phone cool).
+
 **More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
