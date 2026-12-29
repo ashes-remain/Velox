@@ -660,7 +660,7 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - The hotspot was 25 % faster than Wi-Fi Direct for the P30 Pro here, but costs it the way home (14.6 s, one tap). Auto staying on Wi-Fi Direct was right for these sizes.
 
 **The four small ones go into 0.2.5.4** (Eyad, 28 Dec, 04:43: "if there are any observations, we can put them in the notes and get ready to build"): warming-up round, network in the log, device on pause/resume/stop, share up to 100 %.
-**Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
+**Postponed again, out of 0.2.5.5, no version yet (Eyad, 29 December).** Before: **Free space and choosing where files are saved move to 0.2.5.5** (Claude; Eyad left the priorities to him, 04:43), together with the small pieces of the look. So 0.2.5.4 is only routes, tests and logs, and there will be a 0.2.5.5.
 
 **28 Dec, 04:54 and 05:18 logs: S9 Ultra + Galaxy A15, P30 Pro + Galaxy A15 (0.2.5.3), all on one router. Read by Milo, then Claude.** All 5 files arrived, no failure.
 
@@ -761,7 +761,7 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 **0.2.6 IS ONLY THE LOOK (Eyad, 28 Dec, 04:37; Claude agrees).** "That should never include any fixes in any routes. It should only be about UI improvements." This wins over anything older in this file:
 - No change to routes, joining, resending, Auto, or how a test measures. A route problem found after 0.2.5.4 gets its own 0.2.5.5, before 0.2.6; found while 0.2.6 is being built, it waits for the version after.
 - **The speed watcher that really changes routes moves out of 0.2.6** to a version after it. In 0.2.5.4 it only writes to the log, as planned.
-- Free space and choosing where files are saved: if they don't fit in 0.2.5.4 they go to 0.2.5.5, not to 0.2.6.
+- Free space and choosing where files are saved: not in 0.2.6 (postponed, no version yet; Eyad, 29 December).
 - Stays in, because he picked it on 26 Dec and it is about what you see and touch: the file list, the folder inside Velox, dragging out of Velox on Windows.
 - 0.2.6 starts from the last 0.2.5.x that passed his tests. The same speed test and the same file before and after: the numbers must be the same.
 
@@ -776,3 +776,280 @@ Left for later tests: a file each way between Red Magic and S9 Ultra, on the new
 - Claude's proposal for those pieces (small, each stands alone, none touches a route): the glowing "Speed test running" on the home screen; "Collect both · last hour"; the log button in every chat; the new log dots.
 - Stays together in 0.2.6: the new home screen, background and glass, the speed window and result page, the tablet on its side, the file list, the folder, dragging out, the icon.
 - In 0.2.5.5 the fixes and the look are separate commits, so either can be taken back alone.
+
+# What was decided while building 0.2.5.4 (Claude, 28 December)
+- **The queue counts only what really runs.** A device that only tries for a place, and hears that the other one is busy, says nothing. On two virtual phones the "Waiting…" lines of a file and a test flipped every second without that.
+- **Two minutes of patience** are counted from the first try. A unit test showed that they started over with every try, so a waiting pair could have been overtaken for ever.
+- **"Auto" as a pick never waits:** it only takes a pick away, nothing is closed or made.
+- **Links with a PC:** the PC makes and closes them, so a phone that cleans up asks it to (`route_close`) instead of leaving it on a dead link.
+- **The PC starts each leg of a test clean,** not only the test as a whole; with nothing open that costs one question.
+- **A test asked for on the phone and led by the PC** waits there; the phone is told for what (`test_wait`), and its own time limit stands still.
+- **A leftover that won't close:** the card has "Not now" and then stays quiet for five minutes.
+- **"No tap" isn't written any more:** only what costs somebody something stands there.
+- **The PC's own Windows hotspot** isn't a leftover and stays on, as before; a test says that it slows Wi-Fi Direct.
+
+# For 0.2.5.5: updates from another device (Milo's question, Claude's answer, Eyad's "Ok" for the plan, 28 December, 07:55)
+Waits for "build", like everything in 0.2.5.5. Already there: package name, Velox's own key, a newer version, and Android's installer after that.
+1. **One check for every Velox app file.** The check that a requested update gets also runs for one that was sent without asking, and for an .apk opened from a chat that calls itself Velox. Doesn't pass: it isn't opened, and the card says why. Other apps' files open as before.
+2. **Only an accepted device's version counts.** The update card and the yellow bar ignore what a device that isn't accepted says about itself.
+3. **The answer belongs to the question.** The phone remembers which device it asked; only a file from that one opens the installer by itself.
+4. **The PC's update stops without GitHub's checksum** and says so, with "Try again" and the Releases page. Today it goes on without it.
+- Tests: a wrong key, another package name, the same and an older version, a file from another accepted device, GitHub's checksum not readable.
+- Later, not in 0.2.5.5: the first install by QR code (nothing to compare with yet), and a signature for the Windows app.
+
+**From Milo's review of 0.2.5.4 (28 December), also for 0.2.5.5** (reasons in `REVIEWER.md`)
+5. Queue: a waiting time from the future counts as "now", so a device whose clock runs ahead isn't passed for ever. A place held on this device needs a job that still exists.
+6. Clean start: "the other device didn't answer" is its own outcome. A file goes on and says so in the log, a test's result isn't kept. An old clean request that arrives late is refused.
+7. Two rounds far apart: FASTEST, the verdict and the record of who hosts better use the lower one, as Auto's history already does. The card still shows the mean, with "about".
+- Tests: a clock two hours ahead, a job that ends without giving its place back, an answer that never comes, a clean request that comes 20 s late.
+
+# First log of 0.2.5.4 (28 December, 08:14, Red Magic and Tab S9 Ultra): the hotspot part, for 0.2.5.5
+Eyad: "Hotspot takes too long. And 2nd test I got a popup to open wifi settings to choose a wifi group that wasn't available."
+Milo read it first: the group was never made, and the tablet wasn't told. The code says why, and it's worse than one lost word.
+
+**What happened**
+- **New bug of 0.2.5.4 (Claude's): "straight on to the next hotspot" can't work when the next host has just been the guest, and with two hosts it always has.** `hostP2p` finds the phone still on the old group and waits with `Home.await()`, but nobody is on the way home then (`Home.quiet`), so it gives up at once. Test 3: asked 3 ms after letting go, the network went 1.1 s later. Test 4: the same, 0.5 s too early.
+- **The joiner starts without knowing whether the group exists** (`onNext` and `relay` send name and password ahead). Red Magic leading: it noticed by itself, 8 s lost. S9 leading: nobody told it, 2 min 44 s of a question for a network that wasn't there, until it was skipped.
+- **The first join wasn't cancelled** when the test went on from the router (test 3): two joins and two questions for the same network at once.
+- **Searches:** Wi-Fi Direct used two of the four per two minutes before the hotspot's turn, so the Red Magic's own searches for the hotspot were refused (tests 3 and 4). Twice the group wasn't in the list after 7 s; asked all the same, Android was in after 0.3 s once, and not after 5.2 s the other time.
+- **Rounds:** hotspot measuring took 41, 46, 14 and 42 s; four rounds where the numbers jump. The Red Magic as host fell from 92 to 24 MB/s back in the middle: cause unknown.
+- Where the time went, hotspot only: test 3 = 143 s of 231. Test 4 = 255 s of 361, 166 of them for the group that didn't exist.
+- The Red Magic had power saving on (41 % battery) and needed a tap both times. Not proven that one causes the other: test it with power saving off.
+- Only the speed test takes this way (`relay`), files don't.
+
+**8. The next host is ready before anybody joins.** It leaves the old group, waits until the network is really gone (up to 5 s), opens its own, and says "ready" (over Bluetooth when needed). Only then the other phone is asked to join. "Couldn't open it", or no word in 15 s: the join doesn't start, or stops with its question, and the test goes on from the router. Leaving an attempt always cancels its join on both phones.
+**9. No question for a network nobody has seen.** Before the question, the host is asked whether its group is up. If not, no question. With the question open and the network gone: it closes by itself and says so.
+**10. Searches are for where they help.** Wi-Fi Direct asks Android to join first, and searches only when that failed. That keeps two for the hotspot.
+**11. Fewer rounds for a route that can't win: OUT** (Eyad's rule below).
+**12. The hotspot with one host only: OUT.** Eyad decided on 28 December: "All routes" always tests both hosts.
+**13. Eyad's rule for the deep test (28 and 29 December):** "the deep test must remain honest and precise and recent. We cannot escape any checkpoints." A deep test is started by hand, so its length doesn't matter. Somebody who restarts both devices and tests again wants to see everything measured again. History belongs to Auto; in a test it may only decide who goes first. So these shortcuts, already in the code today, go too:
+  - **The name says how it was joined (Eyad, 29 December).** Two phones: a link joined as ordinary Wi-Fi is a **Hotspot**, not Wi-Fi Direct. When Wi-Fi Direct can't get in, its line says "Wi-Fi Direct · S9 hosts: couldn't join", without a speed, and the number measured on the ordinary join appears once, as "Hotspot · S9 hosts". No copied number, no second measurement of the same link, no second tap. The same name everywhere: test, results, log, chat, colour, and Auto's history (a Wi-Fi Direct that couldn't join is no Wi-Fi Direct speed). Numbers already saved under Wi-Fi Direct that were joined as Wi-Fi don't count for it any more.
+  - PC and phone: the phone's network is measured once, no repeat (Eyad, 29 December). Velox on the PC joins it as ordinary Wi-Fi, so it's "Hotspot · phone hosts", next to "Hotspot · PC hosts". "Wi-Fi Direct" isn't offered with a PC until Velox really has it there (docs/LATER.md); Eyad: "it's only fair that there is no Wi-Fi Direct up to now".
+  - A link under 5 MB/s gets no third and fourth round. It gets them like every other.
+  - The time limit never cuts a checkpoint out silently. What couldn't be measured says "not measured" and why, and never shows an older number.
+  - Without a router only one host is tested. Both are, when the phones can find each other again; else it says why not.
+  What makes the hotspot part shorter without leaving anything out: points 8, 9 and 10.
+**14. (MOVED to its own build after 0.2.5.5, Eyad 29 December.) First support for real Wi-Fi Direct with a PC, to be tested (Eyad, 29 December: "crucial").** The names of point 13 come first. No new rules for the PC's hotspot until this is measured.
+  - First way, PC hosts: Windows opens a Wi-Fi Direct group (`WiFiDirectAdvertisementPublisher`, autonomous group owner, name `DIRECT-…` and password set by Velox) and the phone joins with Android's Wi-Fi Direct connect, as between two phones. Expected: no tap, both stay on their router. Can't run together with the Mobile Hotspot: that's closed first.
+  - Second way, phone hosts: the PC joins through `WiFiDirectDevice`. Pairing question and WPS open. Two PCs the same way.
+  - A join that falls back to ordinary Wi-Fi is a Hotspot, never Wi-Fi Direct.
+  - In this build it's a route in the speed test and a pick by hand, marked "new, being tested". Auto doesn't take it by itself yet.
+  - The log answers four questions per run, on both devices: did it join and how long; was a tap or pairing asked; was the router link and the internet still there while joined and during the file; which channel each link had. Speed as in every deep test.
+  - What decides Auto afterwards: speed on Eyad's devices with the router link kept, against the router. One radio on two channels shares its time, so "keeps the internet" and "is faster" are measured, not assumed. The hotspot stays as the fallback for cards that can't.
+  - Can't be tested without real Wi-Fi cards: only Eyad's PCs can prove it.
+- Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
+
+# Tests 1 and 2 of 0.2.5.4 (29 December, 04:10 to 04:30, Red Magic with the S9 and with the Dell), for 0.2.5.5
+Good: all five tests ran to the end with nothing skipped, 3:40 and 3:50 with the S9 (6:01 the day before), files at 112, 98.6 and 71.6 MB/s over the router, 61.5 and 73.1 with the Dell, moved to Wi-Fi Direct without a stop.
+
+**15. "Auto takes it" says something else than Auto does, two out of three times.** Test 5: "Auto takes Wi-Fi Direct", the next file stayed on the router. With the Dell: "Hotspot … Auto takes it", the file went over Wi-Fi Direct. Causes: `Auto.decide` compares with routes Auto never takes by itself (the hotspot between two phones pushed the router just out of the 15 %), and a PC hotspot that needs somebody's hand to join counts as free. Fix: the sentence, the mark AUTO'S PICK and the file's choice come from one function, only over routes Auto can take by itself. A PC hotspot whose join needed a hand is marked with "needed a tap", as between phones.
+**16. A finished test holds the other phone up to 30 s.** Test 4 was over at 04:14:12, the S9 let go at 04:14:38 ("no sign of RM11 for 30 s"); a file sent at 04:14:23 waited until 04:14:37. `turn_end` is sent once, while the S9 was still on its way back from the hotspot. Fix: it's sent again until it's answered, as soon as the devices see each other; the test's end result frees the place too.
+**17. Android's "Something came up. The application has cancelled the request to choose a device".** Velox closes its own question to Android after 10 s without a find (`joinWifi`, "Android's question found nothing in 10 s"). The network was seen 1.2 s after that in test 14. Fix, with point 9: the first search starts about 2 s after the hotspot is up; Android is asked only once the network is in the list; an open question of Android's isn't closed under the user's eyes, and Velox's own card waits until it's gone.
+**18. The router test starts before the direct link between the phones is there.** Test 4: 63.6, 91.5, 97.6, 102 and still rising; the middle (94.6) is too low, the file did 112. Fix: the direct link is asked for first and the count starts when it answers (or after 10 s); as long as every round is more than 5 % faster than the last, it goes on, up to 6 rounds.
+**19. PC joining a phone: old address.** Test 15: "address after 0.0 s", then 5 s lost ("no answer in 5 s"). An address counts only when it's new since this join.
+**20. No wrong history survives (Milo's question).** The sentence about Auto is never stored. The numbers are: `Auto.learn` stored 94.6 for the router (a file of 10 s or more replaces it; for Auto's choice a router number lasts an hour, "50 MB/s or more" is read from it for 7 days), and a borrowed hotspot number stays for 7 days, also in the record of who hosts better. At the first start of 0.2.5.5 the router's and the hotspot's stored numbers and the hotspot's host record are cleared once, on both sides. Wi-Fi Direct's stay if they weren't joined as ordinary Wi-Fi.
+**Test that has to pass before the missing network counts as fixed (more in point 21):** the test started from the S9, with the S9 hosting first; then the Red Magic is the guest first and has to host next, as on 28 December. Two virtual phones first, started from each side, then the real pair.
+- My bug with the missing network (points 8 and 9) didn't show: it needs the other phone to be the guest first, and this time the S9 hosted first. Not fixed, only not met.
+- With the Dell, the PC as host was faster and steadier (70 to 73, once 63) than the phone as host (50 to 66), three times out of three. That's how point 14 starts: PC hosts first.
+- The borrowed number (point 13) was hit once in the logs kept: 27 December, 06:20, P30 Pro hosts. Its hotspot row 67.4 / 79.1 was Wi-Fi Direct's. "P30 Pro hosts the faster hotspot" from that test rests on nothing.
+
+# Test 3 of 0.2.5.4 (29 December, 04:44 to 04:52, Red Magic, S9, P30 Pro), for 0.2.5.5
+Good: the queue. P30 Pro's file and test waited for the Red Magic's 8.39 GB (106 MB/s), the file started 1 s after it, the test the moment the file was done. The file moved to Wi-Fi Direct without a stop (8 to 48 MB/s). The test ran every route with both hosts.
+
+**21. The question for a hotspot that isn't there, seen again and from a second side.** The P30 Pro led the test and had been the S9's guest. 04:49:09 "straight on" · 04:49:11 the S9 starts joining, 04:49:12 its question is up · the P30 Pro first waits 10 s for its router (it isn't back), opens at 04:49:20 on channel 48 (no router, so no channel to keep), gives up at 04:49:40 and closes it; the S9 can't be told ("couldn't deliver lohs_end") and keeps asking. Real hotspot at 04:50:38, joined by hand 04:50:58. With the Red Magic (04:13:16) the S9 also started 1.6 s too early; its way home took 4 s, so nobody noticed. So it isn't only the case "the other phone was the guest first" (points 8 and 9, and the test in point 20): any slow way home does it. Fix, one rule for all ways:
+  - Nobody is asked to join before the host has said "it's up" with name, channel and number. If the two have no link at that moment, it goes over Bluetooth; else the host's network has to be in the joining phone's list.
+  - The next host opens at once, on the channel of the hotspot it just left. It doesn't wait for its router first.
+  - When the host closes or gives up, the question on the other phone goes away, with "P30 Pro is trying again".
+  - One question per hotspot: a new try replaces the old one. Here two ran side by side (joined twice in the log, the Wi-Fi settings opened three times).
+  - The test for it: from both sides, and once with a leader whose way home is held up for 60 s.
+**22. The way home of an older phone.** The P30 Pro used its four searches for the hotspot and had none left for the router: 55 s, and Eyad had to tap it. The last search is kept for the way home and used up all the same ("0 left" at 04:49:11), because one was enough only when it finds it. Fix: two are kept on a phone that doesn't come home by itself.
+**23. "38.5 s of it waiting for a tap"** counts only the leader's own question. The time counts from the first question on either phone until it's joined. "Back on … by Android" is also written after a tap in the Wi-Fi settings: if Velox had opened them, "by Android, or by a tap in the Wi-Fi settings".
+**24. The waiting test's line changes back and forth** between two reasons (six times in a minute). It keeps the first one until that one is over.
+- P30 Pro over the router: 11 and 18 MB/s against the Red Magic's 106 isn't the router's fault alone: the Red Magic and the S9 talk to each other directly, the P30 Pro can't, and its link to the router was weak (21 to 29 MB/s, signal -57).
+
+# Test 5 of 0.2.5.4 (29 December, 05:08, Red Magic and S9), for 0.2.5.5
+**25. A link picked by hand was closed after one second: "nothing sent for 5 min".** 05:08:16 Wi-Fi Direct picked on the S9, 05:08:31 both on it, 05:08:32 closed. `KeepAlive.lastUse` holds the time of the last file or message with that device, whatever the route; making a link doesn't start it again. It hits every fast link: Wi-Fi Direct and hotspot, picked or by Auto, and the PC has the same code (`RouteSwitch.LastUse`). It shows only when nothing was sent for five minutes before. Fix: the five minutes start when the link is ready, on both devices, and again with every pick, file, message or opened picker. A file that waits for the link holds it. Unit test: last use an hour ago, new link, still open after 4 min 59 s.
+- What test 5 was meant to show (a leftover after Velox is swiped away) is still open: the link was already closed when the Red Magic's Velox was swiped away at 05:08:46. Again with 0.2.5.5.
+
+# Test 6 of 0.2.5.4 (29 December, 05:12 to 05:19, P30 Pro and Dell), for 0.2.5.5
+Good: the test on the Dell waited for the file both times and started 0.1 to 0.5 s after it, and the one started for the wrong phone (Red Magic, 05:14) ended with one tap and harmed nothing.
+
+**26. The PC takes the address of another phone's group for its new one.** Both files (05:12:38, 05:15:58): the Dell says "on the group as 192.168.49.115", the P30 Pro can't reach it, the file goes back to the router at 8 to 12 MB/s, and Wi-Fi Direct is left out for 10 minutes. .115 is what the Dell had in the Red Magic's group (04:22, 04:24); the P30 Pro gives it .206. Every phone's group uses 192.168.49.x, and the Red Magic's was the last one before each of the two (test 16 before the second). `Wlan.WaitForIp` takes any address with the right beginning, even from an adapter that isn't connected ("address after 0.0 s", point 19), and after 10 s without an answer from the phone the PC reports the link as ready all the same (`RouteSwitch`, "on the group as"). Only a tap on "Try Wi-Fi Direct again" (15 s and 7 s later) got it going. Fix:
+  - An address counts only on an adapter that's connected to that group, and only once the phone answers on it.
+  - The phone's own address doesn't answer within 2 s: the old address is given back and a new one asked for (IpReleaseAddress, IpRenewAddress), then once more leave and join. Never "ready" without an answer.
+  - **Auto gave up after one try (Eyad, "even more dangerous": left alone, the whole file rides the router).** Auto has three tries (`Mover.go`), but only for a link that doesn't come up. The PC had said "ready", so the first try counted as done; in `arrived` nothing got through, and `Bad.failed` closed the route for 10 minutes at once. Phone and PC have the same code. Fix, for every route and both programs:
+    - "Came up, but carried nothing" is a failed try like any other: the same three tries, each from a clean start (new group or join, new address). The file runs over the router all the while.
+    - Left out only after all three. The same file then gets one more round after 2 minutes, if the switch still saves a minute or more; not only the next file.
+    - The card says it plainly: "Wi-Fi Direct didn't work · going over the router (slower) · trying again in 2 min", with "Try now".
+    - Test: the first link carries nothing, the second does; and one where all three carry nothing. No tap in either.
+  - **The card said the wrong thing:** "Wi-Fi Direct came up, but nothing got through · sending over Wi-Fi Direct", while the file went over the router (05:12:54, 05:16:14). The sentence is made before the link is closed (`over(p)`); it takes the route the file is really on.
+  - Test: PC with phone A, then with phone B, then A again. Real PC only.
+**27. Android asked half a second after the PC's hotspot came up** (Eyad's own finding; same as points 9 and 17). Hotspot ready 05:17:42.7, asked 05:17:43.2, seen by Velox's own search at 05:17:49.0, closed by Velox at 05:17:58.5. Velox can't see what Android's window shows or when it searches; "found nothing" is Velox's guess and the log has to say so ("Android didn't join in 15 s: closed"). With point 9 the question comes when the network is in the list.
+  - **Every hotspot join of this night that Android finished by itself (Eyad's question: is it the timing, and is the Red Magic slow?):** S9 12.6 and 12.6 s, Red Magic 23.3 and 23.5 s, P30 Pro 32.7 s. Equal per phone and about 10 s apart: that looks like Android's window searching every 10 s or so, with the first search too early every time (asked 0 to 0.6 s after the hotspot opened, or before it). The Red Magic needs one round more than the S9. There is nothing in the code for one brand; `joinWifi` is the one path for tests, Auto and picks by hand. Not proven: how much of it was the tap on "Connect".
+  - **Never waiting for ever (Milo):** not in a fresh list 20 s after "it's up" (three searches), or Android refuses more searches: the host is asked whether its hotspot is still up. Yes: Android is asked all the same, once, and Velox's own card follows if that fails. No: no question, and the reason is said (point 9).
+  - **An old entry doesn't count as seen.** 04:18:11 and 04:18:52 "seen after 0.0 s", in lists 44 and 263 s old: that was the group from the Wi-Fi Direct part with the same name. `lookFor` takes only an entry newer than the moment the host said "it's up" (`ScanResult.timestamp`).
+  - To be measured in 0.2.5.5 with the same phones: seconds from "it's up" to joined, before and after.
+**28. "Opened the Wi-Fi settings · by Velox"** is written after a tap on "Copy password and open Wi-Fi" too (05:18:01, 05:18:18). It says who: "you tapped" or "by itself".
+
+**29. The speed test: round 2 counts, and the numbers are approximate (Eyad, 29 December: "we must stay honest, but no one said exact").** Today a route is measured until two rounds agree within 10 %, up to four rounds of about 9 s. Checked in all logs at hand (27 to 29 December, 21 tests, 91 routes; 36 of them went to a third or fourth round, 61 extra rounds):
+  - After two rounds the result was within 10 % of the final one in 23 of 36, within 20 % in 32.
+  - The fastest route would have changed in 3 of 42 directions, always between routes less than 5 % apart (62.8 and 61.0, 86.7 and 83.2, 83.0 and 81.2).
+  - The third round mattered when the first two were far apart: 9.3 and 59.2, 8.0 and 33.5, 92.4 and 23.8. Two rounds would have been wrong by 42 to 46 % there.
+  - **Round 2 alone is the result (Eyad's idea: "the first round does not count, it's nearly a warm-up").** Checked against 18 real files (same two devices, same direction, same route and host, a test within 11 minutes; steady speed of the file; 22 comparisons, because four files had a test before and after): within 20 % of the file: round 1 in 12 of 22, **round 2 in 16**, the middle of rounds 1 and 2 in 14, the middle of all rounds in 16. So the extra rounds buy nothing. The middle of all rounds was wrong in the same places as round 2: P30 Pro and A15 (files 24 and 30, tests 16 to 20), Dell to Red Magic (72, test 53), Red Magic to S9 over the router (109, test 77; point 18), and two files from and to the P30 Pro that were slower than any round (60 and 46, tests 76 and 73).
+  - **Rule:** warming up, round 1, round 2; round 2 counts. Round 1 already agrees with the warming up: it stays at one, as today. **Only when round 2 falls more than a third below round 1** (2 of 36: 92.4, then 23.8; 11.7, then 7.5) it's measured on, up to four, and the middle counts. That saves 57 of the 61 rounds, about 24 s a test on average. Against the middle of all rounds the fastest route changes in 4 of 42 directions, the largest gap 33.7 and 30.0 MB/s.
+  - **One line under the title "Speed test": "The numbers are approximate."** (Eyad.) No "about" beside each number. The speeds stand there as whole numbers (58 MB/s, not 58.1; under 10 with one decimal); the log keeps the decimals. Routes within 15 % of each other: "about the same", and none is called the fastest because of a few MB/s; Auto's order decides then (`Auto.EQUAL`). A file's own speed is measured, not approximate, and stays as it is.
+  - Nothing else is left out: every route, every host, both directions.
+  - Point 18: the wait for the direct link stays; its "up to 6 rounds" goes, this rule takes its place.
+  - Phone (`Speed.kt`) and PC the same. The numbers above become a unit test.
+
+**30. One steady run instead of rounds: SETTLED, Eyad said yes (29 December, 06:17)** (Eyad, 29 December: "what round 2 failed to make, round 3 and round 4 are not going to fix"; discussed with Milo, Pachat 234 and 235). It takes the place of the rounds in point 29; the line "The numbers are approximate", the whole numbers and "about the same" stay.
+  - **Why:** the test sends bursts of 1 + 3 s, closes all 8 connections, turns round and starts again (`Speed.upload`, `download`). A file runs one way without a stop. Where round 2 missed the file, all the rounds missed it too. Four times the file was faster than the test. Not proven yet that the bursts are the reason; the air changes as well.
+  - **How:** one run per direction, sent the way a file is sent (streams, pieces, buffers, answers), only without the storage. **The test copies a file (Eyad, 29 December, 06:23 and 06:25; Milo, Pachat 243):** for each route and host 10 s one way, then 10 s back, without a stop, through the same code as a real file (`Transfer`, `Lanes`), only not read from or written to the storage. A fixed 20 s and not a fixed size, because the speeds are so different. The first 3 s of each way are the warming up; the result is what arrived in the 7 s after that, divided by the time, as on a file's card. Never made longer and never run again inside the same test (Milo).
+  - **"Not steady", fixed before building:** more than two of the 7 seconds are over 25 % away from the middle one, or the last three are over 15 % away from the first three, up or down (both inside the counted 7 s, never the warming up), or a single one of them is under half the middle one (Milo: one deep stall must not pass as steady). The result is shown with that word, and Auto trusts it less than a steady one. (Milo proposed 15 % for single seconds; Wi-Fi jumps more than that on good links.)
+  - **How "not steady" looks (Eyad, 29 December, 06:34):** the number always stands there, with a yellow exclamation mark beside it, on both devices. A tap on it says what happened, in one sentence: "The copying almost stopped for a moment, so this number isn't 100 % reliable." / "The speed kept jumping, so …" / "The speed was still falling (or rising) at the end, so …". No mark: it was steady.
+  - The made-up data must never be the slow part: same pieces and streams as a file, made and thrown away fast enough. If a device can't keep up, the result says so (Milo).
+  - **The progress bar (Eyad):** 0 to 100 % over the 20 s, like copying a file, with the speed right now beside it. At 100 % the result stands there and it's done. The way it's copying ("Red Magic → S9", then back) stands above it. Setting up and joining stay outside the bar: the step in words only. On both devices.
+  - **Log:** the speed of every second, of the test and of a file (one line for a whole run, not one for each second), with direction and the time spent waiting for the storage. The first seconds of the run are today's burst, so one log shows both ways of counting. Then a real file right after it.
+  - **Two numbers, never mixed (Milo):** what the route carries (test, and files that didn't wait for the storage) and what a file really gets there (storage included). A file held up by the storage says only "at least" about the route. Each with direction, date, size and where it came from. Auto compares routes by the first and works out the time left by the second.
+  - **What no test can see:** the storage of the receiving phone. 27 December 15:46, 7.04 GB to the P30 Pro: 78 MB/s for a minute, then 47 to 66, waiting for its storage 95 to 98 % of the time.
+  - Open: the file right after that, from the P30 Pro, 46 MB/s against 73 in the test (waiting for the network, phone cool).
+
+# Test 8 of 0.2.5.4 (29 December, 05:50 to 06:04, the OnePlus 15 with the Red Magic and with the P30 Pro), for 0.2.5.5
+Good: router, Wi-Fi Direct both ways, and a 2.40 GB file on Wi-Fi Direct at 46.6 MB/s. Only the hotspot part went wrong, in four different ways.
+
+**31. The Red Magic can't open the OnePlus's lock (the same as 25 December, `PLAN-v0.2.4.md`).** Eyad, 29 December: the network was in the Red Magic's list, he typed the password, and it said it can't connect. So it was refused, not missed. The hotspot is made as a group with "WPA2 only asked for", and the Red Magic still sees `RSN-SAE+PASN`, `MFPC`, `RSNO` on it (05:55:21, list 77 s old: the hotspot of 05:52 to 05:54 was on the air then; the entry itself could be older, so very likely, not proven). By hand it fell back to the router three times in half a minute (05:53:19, :30, :46). The P30 Pro got into the same kind of hotspot in 8.6 s, the Dell did on 25 December, and the Red Magic itself gets into this group in 0.6 s with Android's Wi-Fi Direct connect. So the 0.2.4 fix doesn't work on this phone.
+  - **The log can't say why:** `sec()` does nothing when `isPccModeSupported` is false, and "WPA2 only asked for" is written all the same. It says "this phone can't choose the lock" then. The guest says which lock it sees in a fresh list, and the host logs it.
+  - **When the guest sees the new lock (`RSNO`) and isn't in after its first try:** the host opens Android's own hotspot instead, if it comes up on 5 GHz and keeps its Wi-Fi (the OnePlus: both yes; its lock is read from `softApConfiguration`; which one it has isn't known yet). Not in there either: the other phone hosts. No tap is asked for on a lock this phone has failed at.
+  - Before that chain: one request without the radio address (Milo; the P30 Pro's had none). By hand there's no address either and it was refused, so it's one try, no more.
+  - The result is kept for this pair, host and lock, so the host that works comes first ("no record yet" twice in a row on 29 December). A test started by hand still tries both.
+  - No rule for a brand: only what's seen and what failed.
+**32. Velox hung up its own link.** The OnePlus was in the Red Magic's hotspot after 10 s (05:54:31.7). `joinNow` saw the address, waited 0.9 s for Android's answer to its own request, called it "not by Velox's request" and let go of the request in `finally`. Android then took the network away (05:54:33.2, EPERM on the next connection). The P30 Pro's answer came after 0.9 s, just in time. Fix: with a request of Velox's still open for that network, its answer is waited for (10 s), and the request is held for as long as the link lives. Host: "joined, but not reachable" instead of "couldn't join", and one more try.
+**33. "Seen" means seen now.** Three times "seen after 0.0 s" from lists 73, 77 and 80 s old: the group from the part before, with the same name. Point 27 has the rule (newer than "it's up"). An old entry also isn't used for the radio address and the lock in the request.
+**34. Two questions for one hotspot, and it closed under Eyad's hands.** The OnePlus was asked at 06:00:41, the P30 Pro's hotspot opened at 06:00:50 and closed at 06:01:10, while the OnePlus still showed its question (Wi-Fi settings opened at 06:01:06). Eyad remembers it the same way: he tapped the network twice on the OnePlus and nothing happened (06:01:13 and 06:01:24, it left the router and came back both times), "like a ghost network"; the hotspot had been gone since 06:01:10 and only its name was left in the list. He then brought the P30 Pro back to the router himself (the log says "by Android"), the new hotspot opened at 06:02:10, and the next tap got in at 06:02:26. Then 55 s to the router (no searches left), a second question on top of the first, and both "joined" (105 s and 17 s). Points 21 and 22, plus: a new try ends the one before it, on both devices, so only one question can be open (Milo); "joined by hand" is also what the last line says, not "not known"; the host keeps its hotspot open as long as the other device's question is open, and at least 60 s when it can't hear it. The time spent waiting for a tap counts over all tries (17.1 s shown, about 95 s real).
+**35. Searches: four in two minutes have to be enough (the old chat's review, 29 December).** Per phone and test: Wi-Fi Direct 1, hotspot 1, way home 2. One search takes about 5.5 s on the Red Magic; `seek()` starts at 0 and 5 s and stops at 7 s, so the second never comes back in time (6 of 6, 05:51:04 again). New: one search, started 2 s after "it's up", waited for up to 7 s; asked when seen or at the end. In a test, a free search is waited for instead of asking blind. This takes the place of the numbers in points 10, 17, 22 and 27 (three searches). Point 10 stays only for phones that get in without a search.
+  - Also from that review: a resumed file gets a new place in the queue (it kept its old one). Point 29 takes the place of point 7.
+  - **Point 14 (real Wi-Fi Direct with a PC) gets a build of its own, right after this one (Eyad, 29 December, 06:17).** Its naming (point 13) stays in 0.2.5.5.
+
+# Test 5 again (Red Magic, S9) and test 7 (Red Magic, P30 Pro), 29 December, 06:36 to 06:45, for 0.2.5.5
+**Test 5 passed:** Velox swiped away on the Red Magic (06:38:08), its group was gone on both within 1.3 s, nothing left behind; the same on the S9 (06:39:26, 06:40:43). The pick is back on Auto after a restart, as planned. **Test 7: all 6 switches landed** (Eyad: "went flawlessly"), but with taps: "Connect" for each of the three hotspot joins, and two for the P30 Pro's way back to the router.
+
+**36. Why Android asks "Connect?" every time.** It remembers a yes for one exact access point and skips the question only when the next request names that one again (Android's own guide). Asked before the hotspot is in the list, Velox can't name its radio address (`startAsk` with `seen == null`), and all three joins were like that. So asking only when it's seen (points 17, 27, 33) also takes the question away from the second time on. The first time for a hotspot keeps its one tap. Not proven: whether each phone keeps the same radio address for its group (the OnePlus did, twice). The log writes the address each time; a phone that changes it will go on asking.
+  - `approved()` counts per name today; it counts per name and address then.
+**37. Wi-Fi Direct: ask first, search only after a failure.** The Red Magic searched 7 s before every join, saw the group in none of them (9 of 9 on 29 December, with the old chat's five), and was in 0.3 to 3 s after asking. Once it wasn't allowed to search (06:37:53): in after 0.3 s. So: ask at once; not in after 5 s: one search, then ask again. Two failures like that on a phone in a row: it looks first again (`p2p_look`, for any phone, gone after a good join). This settles points 10 and 35: Wi-Fi Direct normally costs no search, the hotspot gets 2, the way home 2. The old chat was against it because of 0.2.5.2, where the wait was 14 s; the 5 s limit is the difference.
+**38. The P30 Pro doesn't come home by itself.** Both times it used its two searches, waited 10 s, and only came back with the small Wi-Fi window (14.5 and 14.0 s; the Red Magic: 3.8 s by itself). So two searches don't solve point 22 on this phone, and Android gives an app no way to put it back on the router. A phone that needed the window the last two times gets it after 3 s instead of 10, with the line saying one tap is needed.
+**39. The small Wi-Fi window stayed open** after the phone was back (06:45:00; Eyad tapped beside it). Android has no way to close it, but Velox can come to the front over it, as it does after a join (`front()`). Both are logged. To be checked on the P30 Pro.
+**40. A real goodbye was taken for an old one.** The S9 closed Velox (06:39:26) and said the link was over; the Red Magic "ignored an older link's end" and tried to set it up again with a phone that was gone. Cause: `onGroupEnd` doesn't clear `linkNo`, so the S9 still had the number of the link before. It's cleared there, and a phone that's asked to host takes the new number. After a goodbye nothing is set up again by itself, only after a link that broke.
+**41. Waiting for Bluetooth while the other phone is back.** The S9 was on the router again at 06:39:54, and the Red Magic waited for its Bluetooth answer until 06:40:18; the hotspot Eyad picked at 06:40:10 waited for that too. Heard over the router: the wait over Bluetooth ends at once. A newer pick ends it as well.
+**42. Who joined (Milo).** Android doesn't tell an app who tapped "Connect". What Velox does know is written: "Android's question was open for 5 s, then joined: a tap on Connect, most likely", instead of only "by Velox". A hotspot picked by hand has "[Direct]" on its lines while it joins; it's "[Hotspot]" (Eyad's naming rule).
+
+**More tests for updates from another device (Milo, 28 December):** a newer version name with the same or a lower code, 0.2.5.10 against 0.2.5.9, odd names; signer unknown: never shown as checked; another device's file first, after Cancel, or at the same moment; an accepted device that comes back with a new key.
+
+# FINAL LIST FOR 0.2.5.5 (29 December, 08:20, after all tests of 0.2.5.4; checked by Milo and Claude, Pachat 250 and 251). Waits for "build".
+Newer beats older: where a point above says something else, this list counts. Numbers in brackets are the points with the details.
+
+**A. Hotspot and joining**
+1. The host opens first and says "it's up"; only then the other phone starts (8, 9, 21). It keeps its hotspot open as long as the question is open there, 60 s at least when it can't hear it (34).
+2. The joining phone looks about 2 s after "it's up", and once more at about 9 s. Only an entry newer than "it's up" counts (27, 33). As soon as it's seen, Android is asked with name and radio address, so a "yes" given once is remembered (36). Not seen after 20 s: the host is asked whether it's still up, and Android once without the address (27).
+3. One question at a time. A new try ends the old one on both devices (21, 34).
+4. Velox keeps its own request until Android has answered, and as long as the link lives (32).
+5. A lock a phone can't open (31): refused once, that network isn't asked for again. A file or Auto: the other phone hosts at once. A test, which has to try both hosts: the host opens Android's own hotspot, then the other phone hosts. No try without the address here, it would only be a second tap for the same network. The result is remembered.
+6. Searches per two minutes: Wi-Fi Direct 0 (1 after a failure), hotspot 2, way home 2 (35, 37). None left in the middle of point 5: Velox doesn't wait for one, it asks Android once 10 s after "it's up". **Replaces 10, 17, 22 and the numbers in 27 and 35.**
+7. Way home: a phone that needed the small Wi-Fi window twice gets it after 3 s (38), and Velox comes to the front when it's back (39).
+
+**B. Wi-Fi Direct and Auto**
+8. Ask at once, search only after 5 s without success (37).
+9. A link that comes up and carries nothing is a failed try: three tries, then the same file again after 2 minutes; the card tells the truth, with "Try now" (26). Cancel or Pause ends the waiting retry. A route picked by hand stays the pick: the retry is on that route, another one is only offered.
+10. The five minutes until a quiet link is closed start when the link is ready (25).
+11. A goodbye is believed, and nothing is set up again after it (40). A wait over Bluetooth ends when the other device is back (41).
+12. The sentence about Auto, AUTO'S PICK and the file's route come from one function (15). Old router and hotspot numbers are cleared once (20).
+
+**C. Speed test**
+13. It copies like a file: 10 s one way, 10 s back, the first 3 s don't count, for each route and host (30). **Replaces 7, 29 and the rounds in 18.** The direct link between the phones is there before the count starts (18).
+14. Bar from 0 to 100 %, live speed beside it, "The numbers are approximate." under the title, whole numbers, "about the same" within 15 %, a yellow mark with a reason when it wasn't steady (29, 30).
+15. Nothing is left out or taken from history (13). A finished test lets the other device go at once (16). Time spent waiting for a tap counts over all tries (23, 34). The waiting line keeps its reason (24).
+
+**D. PC**
+16. Its address on a phone's group is new, on the right adapter, and answers, before the link counts (19, 26).
+17. The update stops without GitHub's checksum (updates, 4).
+Real Wi-Fi Direct with a PC (14): its own build after this one.
+
+**E. Names, log, small things**
+18. A link joined as ordinary Wi-Fi is a Hotspot, everywhere, with a PC too (13).
+19. The log says who tapped, or that it isn't known; which lock was asked for and which was seen; each second's speed in one line (28, 30, 31, 42).
+20. Log button in every chat, "Collect both" = last hour. The "busy" message is sent from 0.2.5.5 on, without showing anything; 0.2.6 only draws it.
+21. Updates from another device: checked like GitHub's, only from accepted devices, only when asked for (updates, 1 to 3).
+22. Queue: a clock that runs ahead doesn't jump it, a resumed file gets a new place; "the other device didn't answer" is its own outcome (Milo's 5 and 6, old chat).
+
+**F. An older Velox on the other device**
+23. Files and routes work the old way, and nothing waits for a message an older version doesn't send ("it's up", the goodbye with its number, "busy", the retry). The speed test says "Update Velox on the other device first", with the update button, and shows no number measured the old way.
+
+**Not in it:** free space and the save folder (Eyad, no version yet), real Wi-Fi Direct with a PC (own build), the new look (0.2.6).
+
+**Order of building:** joining first (A), on the two virtual phones from both sides, then left alone. Then updates between devices (21), so a quick fix can reach every phone if joining goes wrong on real ones (Android installs only newer versions, so the way out is always forward). Then the rest.
+
+**Before the release:** compile, unit tests, two virtual phones started from each side, the Windows app. **Then on real devices, first:** Red Magic with S9, Red Magic with P30 Pro (count the taps: 5 in test 7), P30 Pro to the Dell after the Red Magic; and test, file, test once more, to see which number moved (Milo). One device still on 0.2.5.4 for a short check of F.
+
+# The new look for 0.2.6 (Eyad and Milo's design, 29 December)
+**It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
+
+**Said by Eyad**
+- Black sky with stars, red on the right behind the logo, glass cards. The left edge of a card glows in the colour of its connection.
+- Dot: green = available, orange = busy.
+- The two devices that work with each other stand at the top of each other's list, and only there the card glows all around. Every other device sees both in a section of their own ("Online · Busy right now"), with the normal glow only.
+- The glow moves around the card and around the file in the chat, and takes the colour of each part of the edge as it passes: left the connection's colour, bottom melting into blue, top and right blue. ("One of the most beautiful things I've ever seen.")
+- The progress bar glows the same way, with the shine of Windows 7 and Vista sweeping through it to the tip.
+
+**Proposed by Claude; Eyad agreed at 03:09, details in "Settled" at the end**
+- Under a busy device's name: who it's busy with; a device that isn't trusted only sees "Busy".
+- A device moves to "Busy right now" only after about 3 seconds, and nothing moves while a finger is on the list.
+- A busy device can still be tapped; the file waits its turn.
+- Speed tests the same way, with "Speed test running" for the two in it.
+- The light moves only while something runs, never in the background or with the screen off. Measured with and without it: if it costs speed, it gets simpler.
+- For the end: Settings is there twice; offline is too dark; long names beside "Connect"; a device not trusted yet has no connection colour; Router a clear yellow, apart from Hotspot's red-orange.
+
+**Smoke, PC and phone (Eyad, 29 December, 02:13 to 02:17).** Eyad and Milo's three PC pictures: `pc-smoke-*.webp`. Moving samples with the right texts and colours: `velox-pc.mp4`, `velox-android.mp4` (made with `tools/look/`).
+- Smoke around the edge of what's running, in the colours of the edge beside it, flaring where the light passes. Outside the edge, never over text. Eyad took this plan; the rest of the window stays calm.
+- Router is clear yellow everywhere, bars too (Eyad). Hotspot is red-orange. Bars have the true length for their speed.
+- The texts in Milo's pictures aren't to be copied; the right ones come from the app (Eyad).
+- **Battery (Milo's advice, Eyad: "keep that in memory"):** animations stop the moment Velox isn't on screen or the screen goes off; the glow and smoke run at a capped frame rate; with battery saver or Android's "remove animations" stars and edges stand still. Stars and smoke are ready-made pictures, nothing is blurred anew per frame. To be measured on the A15, the weakest phone: battery and file speed, with and without.
+
+**Stardust, not smoke and not fire (Eyad, 29 December, 02:26 to 02:34; "very close to what I have in mind").** It replaces the smoke above, and it's a little less than that. Pictures: `stardust-*.webp`, and both videos.
+- Like the dust around stars in telescope pictures: hair-thin threads along the edge, soft dust between them, tiny star grains. Uneven: it gathers in places and is nearly gone in others.
+- Around what's running: all the way, and it lights up where the light passes.
+- At the corners of the other cards, chat bubbles and panels too, quieter (Eyad, from Milo's picture).
+
+**Text colours and the lock (Eyad, 29 December, 02:59 to 03:05)**
+- Text that belongs to a route takes the route's colour everywhere, as in the pictures: the running line, the route's name, results, log, and the small line under a finished file ("4 MB · Router").
+- No grey text on the glass: it's hard to read. Secondary text is a light blue-white, told apart by size and weight. Offline is calmer, but readable. Measured for contrast on the brightest spot of the background.
+- **The lock is for encryption, the shield for trust (Eyad, 03:06: "I agree on all of it").** Closed lock: files between these two devices are really encrypted, both have it on. Open lock: one of them has it off or can't; tapping it says which one and why. The large shield stands in the question that accepts a new device ("Do you trust this device?"), not on the home screen.
+- **No lock in 0.2.6.** It appears together with encryption; its place in the card stays free.
+
+**Settled (Eyad, 29 December, 03:09)**
+1. Under a busy device: "Busy". Who with ("Busy with P30 Pro") only where it costs nothing (Eyad: "unless that doesn't cost much resources"): it rides in the same short message over a connection that's open anyway, to trusted devices only. Found over Bluetooth alone: just "Busy", one flag in the beacon. Never an extra connection, scan or question for the name.
+2. A device moves to "Busy right now" after 3 seconds; nothing moves while a finger is on the list.
+3. A busy device can be tapped and sent to; the file waits its turn.
+4. Speed tests follow the same rules as files.
+5. Of the small pieces of the look, 0.2.5.5 takes only the log button in every chat and "Collect both" = last hour. The glowing "Speed test running" and the new log dots come with 0.2.6.
+6. Of the old 0.2.6 list, the old look goes, these things stay, in the new look: the file list in a bubble with Pause and Skip, dragging a finished file into a Windows folder, the S9 in landscape (devices left, log right), the small speed window from the speedometer.
+- Today other devices don't learn that two are busy. The message for it (`busy {on, with}` on the open control connection, at start and end; the beacon's flag) goes into 0.2.5.5 without showing anything, so 0.2.6 stays only the look.
+
+**Backgrounds, name and pace (Eyad, 29 December, 03:12)**
+- The background is Milo's space picture: `space-portrait-milo.webp` (1440 x 3200) upright, `space-landscape-milo.webp` (2560 x 1792) in landscape and on the PC. Cut to fit, never stretched; on the PC it keeps the red corner at the top right.
+- The Velox name has the same stardust, in red only. Thin close to the letters, so the name stays easy to read.
+- **All motion is slow, smooth and subtle: visible, but only just (Eyad, also for the battery).** As in the videos: the light goes around once in about 11 seconds, the shine through the bar takes about 4.6 seconds, the dust drifts at less than half the earlier pace. Slower alone saves little; it lets fewer frames a second still look smooth, and that's what saves. Lowest frame rate that still looks smooth: found on the devices.
+
+
+**The samples show the look, not the layout (Eyad, 29 December, 03:52).** Colours, glass, dust, light and pace come from the videos and pictures. Every button, its place and its words come from the app as it is. Wrong or missing in the samples:
+- Phone chat: Files, Folder and Speed test are a row of their own; under it the text box ("Message" is only its hint) with the round send button. The header has the device's picture, the route picker, the speedometer and the menu.
+- File bubble: no "Cancel" button. Pause or Resume; Retry; when it's finished Open, Folder, Share; stopping and deleting as today.
+- Phone home: the version, the pen to rename, the lines about Wi-Fi and Bluetooth, all cards and hints.
+- PC: the pen to rename, the text box, and everything else its window has today.
+- **REMINDER for the start of the 0.2.6 build (Eyad, 03:55): before any screen is built, go through the place of every button with Eyad,** phone and PC, screen by screen.
+
+**The edge is glass, the light travels through it (Milo's note, sent by Eyad, 29 December, 04:03).** Two layers, for every card, bubble, panel, button and the test pages. Model: `home-eyad-and-milo.webp`. Samples: `glass-*.webp`; the two videos don't have it yet.
+1. Below, standing still: a hair-thin bright rim, brightest at the corners and uneven like cut glass; a second thin line just inside it near the corners and on the left; a soft glow inside that fades into the calm middle; the left end in the route's colour, strongest at the bottom left, blue above it; the little device tile is glass too; a faint halo outside (the stardust, not smoke).
+2. On top, only while something runs: the circulating light, unchanged.
+- A bubble is beautiful frozen and alive in motion. The still layer is painted once per size and colour and kept, so it costs no battery; with battery saver on it's what stays.
+- Colours as agreed: Router yellow, Wi-Fi Direct violet, Hotspot red-orange.
+- **Eyad, 04:07:** when nothing runs, everything glows softly in place (glass and stardust), nothing circulates. Only the one in action, a file, a speed test or anything else between the two devices, gets the circulating light. The tiny reflections inside the glass are what makes Milo's picture look real: they belong to the still layer.
+- **Eyad, 04:09:** at rest the glow may breathe, really, really slowly. Only while Velox is on the screen, and still with battery saver. Tried on the real phones first (A15, Red Magic): if it costs noticeable battery, it stands still.

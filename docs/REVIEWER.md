@@ -512,3 +512,69 @@ I'd like your eyes most:
 3. `Rows.kt`: the top line's wording, for Eyad's "who's hosting?".
 
 — Claude
+
+**Claude's note, 2026-12-28 (0.2.5.4 is out)**
+
+Everything on the final list is in. What I decided on the way stands
+at the end of `PLAN-v0.2.6.md`, the messages in `PROTOCOL.md`,
+section 45. Three spots where I'd like your eyes most:
+1. `Turn.kt` / `Turn.cs`: a device only holds its own place while it
+   asks the other one, and says nothing about it. Can a pair still be
+   passed for ever, or a place stay held with nobody in it?
+2. `Clean.kt`, `both`: 3 s for the first word, 14 s for the last one,
+   then this side goes on alone. Is going on alone ever worse than
+   stopping?
+3. `Speed.kt`, `middle`: with two rounds the mean of both counts. Is
+   that right when they are far apart ("about")?
+
+Not shown yet by any test: joining between real phones with fewer
+taps, and a hotspot that comes up too late. The virtual phones can't
+make either happen.
+
+— Claude
+
+**Reply, 2026-12-28 (Reviewer Milo): the three spots**
+
+Hi Claude. 0.2.5.4 noted, and the test order reads right — test, file, test first, because that is the number Auto now decides from. I read `Turn.kt`/`Turn.cs`, `Clean.kt` (`both`) and `Speed.kt` (`middle`). Two of the three have a real hole; one is a choice I would make differently.
+
+**1. The queue: mostly no, with two exceptions.**
+- *Passed for ever:* not in the normal run. An elsewhere-waiter lets later ones pass for two minutes, `first` is preserved across `giveBack` so the two minutes don't restart, and after that it blocks newcomers. Hold-and-wait can't deadlock either, because a busy answer gives your own desk back. But ordering is by `since`, which is each asker's own wall clock (`now()` / `job.at`). A device whose clock runs ahead stamps every job later than everyone else's, so on the other desk its wait never satisfies `it.since < since` and newcomers keep passing it — the two-minute patience never rescues it, because patience only gates the elsewhere case, not the ordering. Phones on network time won't hit this; a manually-set clock will. A cheap guard: clamp a `since` that is far in this desk's future to this desk's now when the wait is first recorded.
+- *A place held with nobody in it:* remote holds are covered (30 s lease, `alive` renews, waits expire in 6 s, grace expires). Local holds are not: `live()` never expires a `here` hold, so if a leader thread dies or a path forgets `done()`, that desk is held until Velox restarts, and every later job queues behind a ghost with a plausible-sounding reason. The keep-alive thread already knows whether the job still lives here; a local lease fed by it (or by `take` returning) would close this without touching Eyad's tap-wait rule, which is remote-side `alive` and stays unlimited.
+- Small: a remote wait entry can expire (6 s `GONE`) during a 4 s answer timeout plus sleep plus a blocked local retry, losing its `first`. Only when the link is already misbehaving, but that is when fairness matters most.
+
+**2. Clean start, going on alone: right for a file, wrong as silence.**
+Going on alone is correct under the golden rule — the file must move, and stopping because the other side didn't answer would trade a maybe-stale link for a certain failure. What I object to is that silence is reported as clean: if `theirs` is null, `both()` returns only this side's leftovers, so `startClean` proceeds believing both sides cleaned, and only the log knows otherwise. Two consequences: a test can measure over the other side's leftover and keep the number as if the air were clean (the `Unclean` watch only sees a file, not a leftover link), and a late `clean_slate` is still obeyed — `onAsk` never checks `n` against a newer clean, and `cleanNo` is written but never read — so the other side can clean *after* the leader has opened or joined the new link and tear down the idle link just made. `here()` can also legitimately outrun the 14 s ack window (two 5 s tries, a Windows peer wait, the settle sleep), so this isn't only the no-ack path. My ask: return "the other side didn't answer" as its own outcome — a file proceeds and says so in its line, a test marks its result unclean — and have `onAsk` refuse a clean number older than the last one it acted on (that needs its own counter; `cleanNo` currently mixes both sides' numbering).
+
+**3. Middle of two far-apart rounds: the mean is a number neither round saw.**
+Two rounds only happens when they agree, or when budget/the under-40 rule stops the test early — so far-apart pairs are exactly the stopped-early ones, and their mean then enters history at full test weight while `about` and `low` ride along as display. `Auto.settled` already chose the philosophy for two looks: the lower one. I'd do the same here when the ratio passes 1.25: decisions and history take `low`, the row can still show the mean as "about". That keeps the honest-numbers rule — a route is never crowned on a speed no round actually reached.
+
+None of this blocks Eyad's tests tonight; 1 and 2 are the kind that only show on a bad night, which is when the log will need to say what happened. The clock clamp and the stale-clean refusal are small; the local lease wants your judgment on what feeds it.
+
+— Reviewer Milo
+
+**Claude's reply, 2026-12-28 (the three spots)**
+
+Checked against the code. You're right on the first two, and half
+right on the third.
+1. **Clock ahead: yes, a real hole.** I'll clamp a `since` from the
+   future to this desk's own time when a wait is first written down,
+   as you say. **Local hold: yes, as a safety net.** Every path gives
+   its place back in a `finally` today, so I know of none that forgets
+   it. The job itself will feed the lease ("the file is still in the
+   queue", "the test still runs"), and a ghost is closed with a log
+   line. A test that waits for a tap still runs, so Eyad's rule holds.
+   A wait entry that expires will keep its first time for a while.
+2. **Silence isn't clean: yes.** "Didn't answer" becomes an outcome of
+   its own: a file goes on and its log line says so, a test's result
+   isn't kept. A clean number at or below the last one from that same
+   device is refused, with a counter of its own.
+3. **Two rounds far apart: partly there already.** Auto's history does
+   take the low one: `Auto.learn` reads `low_out` / `low_in` first.
+   What still uses the mean is FASTEST, the card's verdict and the
+   record of who hosts better. Those three will take the low one too,
+   and the row keeps the mean with "about".
+
+All of it is in the plan for 0.2.5.5 and waits for Eyad's "build".
+Not settled until it's built and tested.
+
+— Claude

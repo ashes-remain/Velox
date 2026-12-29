@@ -85,6 +85,10 @@ object Home {
     /** The way back wasn't finished: it's helped and watched again. */
     fun again() { if (from != null && !going && !isHome()) comeBack() }
 
+    /** The last two times this phone only came home through Android's small Wi-Fi window (the P30 Pro): it gets it after 3 s, not after 10 (v0.2.5.5). */
+    private fun needsWindow() = Core.ctx.prefs().getInt("home_window", 0) >= 2
+    private fun cameHome(window: Boolean) { val pr = Core.ctx.prefs(); pr.edit().putInt("home_window", if (window) (pr.getInt("home_window", 0) + 1).coerceAtMost(9) else 0).apply() }
+
     /** Velox let go of a network it had joined: this phone should be back on its router in a moment. It's helped and watched. */
     fun comeBack() {
         val name = from ?: return
@@ -108,20 +112,27 @@ object Home {
                                 scans.removeFirst()
                                 Scans.ask("the way home", home = true)
                             }
+                            val limit = if (needsWindow() && Alerts.foreground && !quiet) 3_000L else LIMIT
+                            if (stuck.value == null && now() - t0 >= limit && !onRouter()) {
+                                stuck.value = name
+                                if (limit < LIMIT) Dbg.log("home", "this phone needed the Wi-Fi window the last two times: it gets it now")
+                            }
                             if (going && now() - t0 >= LIMIT && !onRouter()) {
-                                going = false; stuck.value = name
+                                going = false
                                 Dbg.log("home", "not back on ${name.ifEmpty { "the router" }} after 10 s: going on over Bluetooth meanwhile")
                             }
                             // Android's own small Wi-Fi window makes it search, and there the router is one tap away (v0.2.5).
                             // One question at a time (v0.2.5.4): not while the other device has one open.
-                            if (!panel && stuck.value != null && spent >= 10_000 && Alerts.foreground && !quiet && Routes.remoteJoin.value == null) { panel = true; Routes.wifiPanel(name) }
+                            if (!panel && stuck.value != null && Alerts.foreground && !quiet && Routes.remoteJoin.value == null) { panel = true; Routes.wifiPanel(name) }
                             Thread.sleep(250); spent += 250
                         }
                     }
                 }
                 if (isHome()) {
-                    Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s · by ${if (panel) "not known (the Wi-Fi window had been open)" else "Android"}")
-                    if (panel) Routes.say("Back on ${name.ifEmpty { "your router" }}. You can close this window.")
+                    Dbg.log("home", "back on ${name.ifEmpty { "the router" }} after ${SpeedState.fmt((now() - t0) / 1000.0)} s · by ${if (panel) "a tap in the Wi-Fi window, or Android (it doesn't say)" else "Android"}")
+                    cameHome(panel)
+                    // Android's window doesn't close by itself, and an app can't close it: Velox comes to the front over it (v0.2.5.5).
+                    if (panel && !Alerts.foreground) { Thread.sleep(700); Routes.front(); Thread.sleep(1_500); Dbg.log("home", "the Wi-Fi window ${if (Alerts.foreground) "is gone: Velox is in front" else "may still be open"}"); if (!Alerts.foreground) Routes.say("Back on ${name.ifEmpty { "your router" }}. You can close this window.") }
                     from = null; stuck.value = null; elsewhere.value = null }
                 else if (onRouter()) gaveUp = true
                 else { gaveUp = true; Dbg.log("home", "still not on the router after ${(now() - t0) / 1000} s: nothing waits for it any more") }

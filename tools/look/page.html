@@ -1,0 +1,173 @@
+<!doctype html><meta charset=utf8><style>
+*{box-sizing:border-box;margin:0}body{background:#000;color:#eef1fa;font-family:Inter;overflow:hidden;width:100vw;height:100vh}
+#bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 10%}#gl{position:fixed;inset:0;width:100%;height:100%;mix-blend-mode:screen;pointer-events:none;z-index:5}
+.scr{position:fixed;inset:0;z-index:2}.g{border-radius:var(--r,14px);background:linear-gradient(180deg,rgba(24,25,40,.66),rgba(8,8,18,.72))}
+.pan{background:rgba(6,8,22,.5)}.sub{color:#d9e0f8}.row{display:flex;align-items:center}.sp{flex:1}
+.chip{display:inline-flex;align-items:center;gap:5px;border-radius:9px;border:1px solid;font-weight:500;white-space:nowrap}
+.tile{position:relative;border-radius:11px;background:linear-gradient(165deg,rgba(70,100,200,.30),rgba(14,14,34,.55) 70%);display:grid;place-items:center;flex:none}
+.dot{position:absolute;right:-4px;bottom:-4px;width:11px;height:11px;border-radius:9px}
+.gr{background:#3ff07d;box-shadow:0 0 9px #3ff07d}.or{background:#ff9632;box-shadow:0 0 9px #ff9632}
+.bar{position:relative;border-radius:9px;background:rgba(120,125,170,.2);height:var(--h,9px)}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:9px;overflow:hidden}.fill i{position:absolute;inset:0;background:linear-gradient(180deg,rgba(255,255,255,.5),rgba(255,255,255,.16) 47%,rgba(0,0,0,.2) 50%,rgba(0,0,0,.02))}
+.fill b{position:absolute;top:0;bottom:0;width:90px;background:radial-gradient(closest-side,rgba(255,255,255,.95),transparent)}
+.tip{position:absolute;top:50%;width:30px;height:30px;margin:-15px;border-radius:50%}
+.btn{border-radius:11px;display:inline-grid;place-items:center;font-weight:500}
+svg{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.yel{color:#ffd21a;font-weight:700;text-shadow:0 0 10px rgba(255,200,20,.85),0 0 24px rgba(255,170,0,.5)}
+.log{font-size:14.2px;line-height:25.5px;white-space:nowrap}.log>div{display:grid;grid-template-columns:66px 14px 1fr 84px 104px;align-items:center;border-radius:8px;padding:0 8px}
+.log em{width:7px;height:7px;border-radius:9px}.log u{text-decoration:none;text-align:right}.log .t{color:#c9d2f2;font-weight:400}
+</style><img id=bg><div id=root></div><canvas id=gl></canvas><script>
+const M=new URLSearchParams(location.search).get('m'),PC=M=='pc';document.getElementById('bg').src=PC?'space-landscape.png':'space-portrait.png'
+const C={r:[255,210,26],d:[172,96,255],h:[255,92,40],n:[95,130,235]},N={r:'Router',d:'Wi-Fi Direct',h:'Hotspot'},rgb=(c,a=1)=>`rgba(${c.map(Math.round)},${a})`
+const I={r:'<path d="M4 14h16v5H4zM12 14V9M9 6.5a4.2 4.2 0 0 1 6 0M6.5 4a7.8 7.8 0 0 1 11 0M7.5 16.5h.01"/>',d:'<path d="M8 4 4 8l4 4M4 8h15M16 12l4 4-4 4M20 16H5"/>',h:'<path d="M12 13v7M8.8 15.2a4.5 4.5 0 1 1 6.4 0M6 18a8.5 8.5 0 1 1 12 0"/><circle cx=12 cy=12 r=1.2 />',phone:'<rect x=7 y=3 width=10 height=18 rx=2.2 /><path d="M11 5.3h2"/>',tab:'<rect x=5 y=3 width=14 height=18 rx=2 />',lap:'<rect x=4 y=5 width=16 height=11 rx=1.5 /><path d="M2 19h20"/>',bt:'<path d="m7 7 10 10-5 4V3l5 4L7 17"/>',scan:'<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M7 9h10M7 12h10M7 15h10"/>',qr:'<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',set:'<circle cx=12 cy=12 r=3.1 /><path d="M10.2 3h3.6l.5 2.6 1.8 1 2.5-.9 1.8 3.1-2 1.7v2l2 1.7-1.8 3.1-2.5-.9-1.8 1-.5 2.6h-3.6l-.5-2.6-1.8-1-2.5.9-1.8-3.1 2-1.7v-2l-2-1.7 1.8-3.1 2.5.9 1.8-1z"/>',back:'<path d="m15 5-7 7 7 7"/>',wifi:'<path d="M3 9a13 13 0 0 1 18 0M6 12.5a8.5 8.5 0 0 1 12 0M9 16a4.2 4.2 0 0 1 6 0M12 19.3h.01"/>',down:'<path d="m7 10 5 5 5-5"/>'}
+const ic=(k,s=20,st='')=>`<svg width=${s} height=${s} viewBox="0 0 24 24" style="flex:none;${st}">${I[k]}</svg>`
+const lock=()=>''
+const chip=(k,fs,id='')=>`<span class=chip ${id} style="font-size:${fs}px;padding:${fs*.28}px ${fs*.6}px;color:${rgb(C[k].map(v=>v+(255-v)*.35))};border-color:${rgb(C[k],.7)};background:${rgb(C[k],.16)}">${ic(k,fs*1.35)}${N[k]}</span>`
+const bar=(id,h)=>`<div class=bar id=${id} style="--h:${h}px"><div class=fill><i></i><b></b></div><div class=tip></div></div>`
+function setBar(id,p,k,t,live){const e=document.getElementById(id),f=e.children[0],w=e.clientWidth,x=w*p,c=C[k],end=k=='r'?[255,248,215]:k=='h'?[255,190,150]:[90,150,255]
+ f.style.width=x+'px';f.style.background=`linear-gradient(90deg,${rgb(c)} 45%,${rgb(live?end:c)})`;f.style.boxShadow=x>1?`0 0 ${live?12:7}px ${rgb(c,live?.85:.4)}`:'none'
+ const ph=(t/4.6)%1,s=-90+(x+130)*ph;f.children[1].style.cssText=`left:${s}px;opacity:${live?.9:0}`
+ const hit=Math.exp(-(((ph-.86)/.08)**2)),T=e.children[1];T.style.left=x-5+'px';T.style.opacity=live&&x>4?.55+.45*hit:0;T.style.background=`radial-gradient(closest-side,#fff,${rgb(end,.75)} 35%,transparent)`;T.style.transform=`scale(${.8+.5*hit})`}
+const R=document.getElementById('root'),q=i=>document.getElementById(i),ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)}
+if(PC){
+ const dev=(id,n,sub,icn,k,dot,ex='')=>`<div class="g row" id=${id} style="padding:12px 12px;gap:14px;height:78px;margin-top:12px">
+  <div class=tile style="width:50px;height:54px">${ic(icn,32)}<span class="dot ${dot}"></span></div><div style="flex:1;min-width:0"><div class=row><span style="font-size:17px;font-weight:500">${n}</span><span class=sp></span><span class=rc>${k?chip(k,12.5):''}</span></div>
+  <div class=row style="margin-top:5px;font-size:14px"><span class="sub sb">${sub}</span><span class=sp></span>${ex||ic('bt',16,'color:#3f9bff')+'&nbsp;'+lock(0,16)}</div></div></div>`
+ const res=(k,sub)=>`<div id=sec_${k} style="border-top:1px solid rgba(160,170,230,.28);padding:11px 0 10px"><div class=row style="gap:9px;color:${rgb(C[k])}">${ic(k,22)}<b style="font-size:17.5px;color:#fff">${N[k]}</b><span class=sub style="font-size:13.5px">${sub}</span><span class=sp></span><span class=bd style="display:flex;gap:6px"></span></div>
+  ${[0,1].map(i=>`<div class=row style="font-size:14.5px;margin:9px 0 5px"><span class=sub>${i?'Galaxy A15 → Dell AIO':'Dell AIO → Galaxy A15'}</span><span class=sp></span><span id=v_${k}${i}></span></div>${bar('b_'+k+i,9)}`).join('')}<div class="sub gb" style="font-size:13.5px;margin-top:8px;height:17px"></div></div>`
+ R.innerHTML=`<div class=scr>
+ <div class="g pan" id=left style="--r:16px;position:absolute;left:12px;top:12px;bottom:12px;width:372px;padding:14px"><div class=row style="height:92px;gap:4px"><img class=lg src=logo.png style="height:96px;margin-left:2px"><span class=sub style="font-size:14px;margin-top:26px">0.2.6 beta</span></div>
+ <div class=g id=me style="padding:13px 16px;margin-top:12px;font-size:14px"><div class=row style="font-size:16.5px;font-weight:500;gap:10px"><span class="dot gr" style="position:static"></span>Ready to receive as Dell AIO</div><div class=sub style="margin-top:6px">Cable to the router · Bluetooth on</div></div>
+ <div style="margin-top:22px;font-size:14.5px">Online · Trusted</div>${dev('a15','Galaxy A15','','phone','r','or')}${dev('rm','Eyad RM11','Online','phone','r','gr')}
+ <div style="margin-top:22px;font-size:14.5px">Online · Not trusted yet</div>${dev('aaa','New phone','Online','phone','','gr',`<span></span>`)}
+ <div class="g btn" id=con style="position:absolute;right:28px;top:476px;width:96px;height:42px;font-size:15px">Connect</div>
+ <div class=row style="position:absolute;left:14px;right:14px;bottom:14px;gap:10px;font-size:15px"><div class="g btn bb" style="height:44px;flex:1">Settings</div><div class="g btn bb" style="height:44px;flex:1">Received</div><div class="g btn bb" style="height:44px;flex:1.3;color:#ffd76a">Pair with QR</div></div></div>
+ <div style="position:absolute;left:410px;right:574px;top:26px"><div class=row><div><div style="font-size:24px;font-weight:600">Galaxy A15</div><div class=sub id=hs style="font-size:14.5px;margin-top:5px"></div></div><span class=sp></span><div class="g btn bb" style="width:92px;height:42px;font-size:16px">Auto ▾</div><div class="g btn bb" style="width:46px;height:42px;margin-left:10px;font-size:18px">⋯</div></div></div>
+ <div class=g id=hello style="position:absolute;left:410px;top:116px;padding:11px 18px;font-size:16px">hello<div class=sub style="font-size:13px;margin-top:4px">08:42</div></div>
+ <div class=g id=card style="--r:20px;position:absolute;left:632px;top:176px;width:492px;padding:18px 24px 8px;background:linear-gradient(180deg,rgba(40,38,66,.72),rgba(10,11,28,.82))"><div class=row><span id=ti style="font-size:25px"></span><span class=sp></span><span class=sub>⋯</span></div><div class=sub id=st style="font-size:14.5px;margin:6px 0 14px;height:18px"></div>${res('r','')}${res('d','Dell AIO hosts')}${res('h','Dell AIO hosts')}</div>
+ <div class=g id=comp style="--r:16px;position:absolute;left:410px;right:574px;bottom:16px;height:70px;display:flex;align-items:center;gap:10px;padding:0 13px;font-size:16px"><div class="g btn bb" style="width:74px;height:46px">Files</div><div class="g btn bb" style="width:84px;height:46px">Folder</div><span class=sp></span><div class=btn style="width:80px;height:46px;background:linear-gradient(#ff7a3c,#ee3f1c);box-shadow:0 0 20px rgba(255,80,30,.6)">Send</div></div>
+ <div class="g pan" id=sp style="--r:16px;position:absolute;right:12px;top:12px;bottom:12px;width:548px;padding:18px 12px"><div class=row style="padding:0 8px;font-size:20px;font-weight:600">Speed<span class=sp></span><span class=sub style="font-size:13.5px;font-weight:400" id=jn></span></div>
+ <div class=row style="gap:10px;margin:14px 8px 0;font-size:16px"><div class="g bb row" style="flex:1;height:42px;padding:0 14px">All routes<span class=sp></span>${ic('down',20)}</div><div class="g btn bb" style="width:92px;height:42px">Logs ▾</div></div>
+ <div class=btn id=tb style="display:grid;margin:12px 8px 14px;height:46px;font-size:17px;font-weight:600"></div><div class=log id=log></div></div></div>`
+ const L=[[.1,'08:43:15','n','Test 12 · all routes · by you'],[.35,'08:43:16','n','Clean: on the router, nothing open'],[.6,'08:43:17','r','Router · step 1 of 3'],[1.6,'08:43:25','r','Dell AIO → Galaxy A15','14.3','14.7'],[2.6,'08:43:33','r','Dell AIO → Galaxy A15','14.5','15.1'],[4,'08:43:34','r','Router','14.4','14.9',1],[4.3,'08:43:35','d','Wi-Fi Direct · step 2 of 3 · Dell AIO hosts'],[4.8,'08:43:41','d','Open after 6 s · channel 36 · no tap'],[5.6,'08:43:50','d','Dell AIO → Galaxy A15','82.1','79.4'],[6.8,'08:43:58','d','Dell AIO → Galaxy A15','82.9','80.6'],[8,'08:43:59','d','Wi-Fi Direct · Dell AIO hosts','82.5','80.0',1],[8.2,'08:44:00','n','Wi-Fi Direct closed · by Velox'],[8.4,'08:44:01','h','Hotspot · step 3 of 3 · Dell AIO hosts'],[9,'08:44:13','h','Open after 12 s · Galaxy A15 joined · no tap'],[9.6,'08:44:22','h','Dell AIO → Galaxy A15','50.1','52.1'],[10.2,'08:44:30','h','Dell AIO → Galaxy A15','50.7','52.9'],[10.6,'08:44:31','h','Hotspot · Dell AIO hosts','50.4','52.5',1],[10.9,'08:44:38','h','Hotspot · now Galaxy A15 hosts'],[11.4,'08:44:47','h','Dell AIO → Galaxy A15','47.8','46.9'],[11.8,'08:44:50','h','Hotspot · Galaxy A15 hosts','47.6','46.8',1],[12,'08:44:51','n','Hotspot closed · back on the router'],[12.3,'08:44:52','n','Done in 1 min 37 s']]
+ q('log').innerHTML=L.map(l=>{const c=l[2]=='n'?[235,240,255]:C[l[2]],b=l[6];return `<div style="${b?`font-weight:700;color:${rgb(c.map(v=>v+(255-v)*.3))};background:${rgb(c,.15)};box-shadow:inset 0 0 0 1px ${rgb(c,.6)},0 0 12px ${rgb(c,.3)}`:''}"><span class=t>${l[1]}</span><em style="background:${rgb(c)};box-shadow:0 0 6px ${rgb(c)}"></em><span>${l[3]}</span><u>${l[4]?l[4]+' MB/s':''}</u><u>${l[5]?'back '+l[5]:''}</u></div>`}).join('')+`<div style="display:block;margin-top:8px;font-size:15.5px;color:#cfa6ff;font-weight:600">Fastest: Wi-Fi Direct, Dell AIO hosts. Auto takes it.</div>`
+ const S={r:[.6,4,14.4,14.9,'about 1 min 9 s'],d:[4.6,8,82.5,80,'about 12 s'],h:[8.8,12,50.4,52.5,'about 20 s']}
+ let last=''
+ window.state=t=>{const k=t<4.3?'r':t<8.4?'d':'h',done=t>12.4;const set=(e,v)=>{if(e._v!==v){e._v=v;e.innerHTML=v}}
+  set(q('ti'),done?'<b style="font-size:21px">Speed test</b>':'<span class=yel>Speed test running</span>');set(q('st'),done?'29 Dec 08:43 · took 1 min 37 s · fastest: Wi-Fi Direct':`All routes · ${N[k]} now · about ${Math.max(5,Math.round((97-t*7.8)/5)*5)} s left`)
+  set(q('hs'),done?'Online · Router (Auto)':`Speed test · ${N[k]}`);set(q('jn'),done?'just now':'running');q('tb').textContent=done?'Test':'Stop';q('tb').style.cssText+=done?';background:linear-gradient(#ffe04a,#ffc400);color:#1a1400;box-shadow:0 0 24px rgba(255,200,20,.5)':';background:rgba(255,210,26,.1);color:#ffd21a;box-shadow:inset 0 0 0 1.5px rgba(255,210,26,.7)'
+  const a=q('a15');set(a.querySelector('.rc'),chip(done?'r':k,12.5));set(a.querySelector('.sb'),done?'Online':'<span class=yel style="font-size:14.5px">Speed test running</span>');a.querySelector('.dot').className='dot '+(done?'gr':'or')
+  for(const z in S){const[s,e,u,d,g]=S[z],m=(s+e)/2;[[s,m,u],[m,e,d]].forEach(([x,y,v],i)=>{const p=(t-x)/(y-x),live=p>0&&p<1&&!done,w=ease(p*1.6),val=p<=0?0:live?v*w*(1+.03*Math.sin(t*9+i)):v;setBar('b_'+z+i,val/92,z,t,live);set(q('v_'+z+i),p<=0?'<span style="color:#c3cdee">waits its turn</span>':`<b style="font-size:16px">${val.toFixed(1)}</b> MB/s`)})
+   const sc=q('sec_'+z);set(sc.querySelector('.gb'),t>e?`A 1 GB file: ${g}`:'');set(sc.querySelector('.bd'),z=='d'&&done?['FASTEST',"AUTO'S PICK"].map(x=>`<span style="font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:7px;background:${rgb(C.d,.4)};box-shadow:inset 0 0 0 1px ${rgb(C.d)}">${x}</span>`).join(''):'')}
+  const ch=q('log').children;L.forEach((l,i)=>ch[i].style.opacity=ease((t-l[0])/.25));ch[L.length].style.opacity=ease((t-12.6)/.4)
+  const mx=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);let col=mx(mx(C.r,C.d,ease((t-4)/.6)),C.h,ease((t-8.1)/.6));const run=1-ease((t-12.2)/1.2);const fin=ease((t-12.2)/1);const cc=mx(col,C.d,fin)
+  const ph=t/11;return[['left',C.h,.42,0],['sp',C.d,.42,0],['me',C.n,.35,0],['rm',C.r,.6,0],['aaa',C.n,.4,0],['con',C.n,.8,0],['comp',C.n,.45,0],['hello',C.d,.6,0],...[...document.querySelectorAll('.bb')].map(e=>[e,C.n,.45,0]),['a15',mx(col,C.r,fin),.65,run*.62,ph],['card',cc,.65,run,ph]]}
+ window.DUR=16
+}else{
+ const dev=(id,n,sub,icn,k,dot,o='')=>`<div class="g row" id=${id} style="--r:15px;height:70px;padding:0 13px 0 11px;gap:14px;margin-top:9px"><div class=tile style="width:44px;height:46px">${ic(icn,28)}<span class="dot ${dot}"></span></div><div style="flex:1;min-width:0"><div style="font-size:17.5px;font-weight:500">${n}</div>${sub?`<div class="sb" style="font-size:13px;margin-top:3px">${sub}</div>`:''}</div><div style="text-align:right">${k?chip(k,13):o}<div style="margin-top:5px;height:17px">${k?ic('bt',17,'color:#3f9bff')+' '+lock(0,17):''}</div></div></div>`
+ const sb=`<div class=row style="height:44px;padding:0 22px;font-size:14.5px;font-weight:500">2:14<span class=sp></span>${ic('wifi',17)}<span style="margin-left:8px;font-size:12.5px">84%</span></div><div style="position:absolute;left:50%;top:14px;width:15px;height:15px;margin-left:-7px;border-radius:9px;background:#000;box-shadow:0 0 0 1px #223"></div>`
+ const head=(a,b,n)=>`<div class=row style="font-size:15px;margin-top:20px">${a} · ${b}<span class=sp></span><span style="border:1px solid rgba(160,180,255,.4);border-radius:9px;padding:2px 13px;font-size:13px">${n}</span></div>`
+ R.innerHTML=`<div class=scr id=home>${sb}<div style="padding:0 18px"><img class=lg src=logo.png style="height:104px;margin:0 0 0 -4px"><div class=row style="gap:9px;font-size:15px;margin-top:6px;padding-left:4px"><span class="dot gr" style="position:static"></span>Ready as RM11 ${ic('wifi',18,'margin-left:6px')}${ic('bt',17)}</div>
+ ${head('Online','Trusted',4)}${dev('p30','P30 Pro',' ','phone','d','or')}${dev('s9','S9 Ultra','','tab','r','gr')}${dev('sx','SuperX','','lap','r','gr')}${dev('a15','A15','','phone','r','gr')}
+ ${head('Online','Not trusted yet',1)}${dev('maya','New phone','<span class=sub>On the same router</span>','phone','','gr','<span style="display:inline-block;width:92px;height:38px;margin-top:18px"></span>')}<div class="g btn" id=con style="position:absolute;right:32px;width:92px;height:38px;margin-top:-54px;font-size:14.5px">Connect</div>
+ <div style="color:#cbd4f0">${head('Offline','Seen before',2)}<div class="g row" id=off style="--r:15px;height:58px;padding:0 18px;margin-top:9px;font-size:16px">2 devices<span class=sp></span>${ic('down',22)}</div></div></div>
+ <div class=g id=nav style="--r:30px;position:absolute;left:26px;right:26px;bottom:26px;height:66px;display:flex;align-items:center;font-size:12.5px;text-align:center">${[['scan','Scan code'],['qr','My code'],['set','Settings']].map(x=>`<div style="flex:1">${ic(x[0],25)}<div style="margin-top:2px">${x[1]}</div></div>`).join('')}</div></div>
+ <div class=scr id=chat>${sb}<div class=row style="padding:8px 14px;gap:10px">${ic('back',28)}<div><div style="font-size:21px;font-weight:600">P30 Pro</div><div style="font-size:13.5px;color:#c9a4ff;margin-top:2px">Online · Wi-Fi Direct (Auto)</div></div><span class=sp></span><div class="g btn bb" style="width:76px;height:38px;font-size:14.5px">Auto ▾</div><div class="g btn bb" style="width:40px;height:38px">⋮</div></div>
+ <div style="padding:26px 18px 0"><div class=g id=m1 style="padding:11px 16px;font-size:16px;width:max-content">Send me the trip video please<div class=sub style="font-size:12px;margin-top:4px">2:09</div></div>
+ <div class=g id=m2 style="padding:13px 16px;margin:20px 0 0 74px"><div class=row><b style="font-weight:500;font-size:16px">Tickets.pdf</b><span class=sp></span><span style="color:#3ff07d;font-size:14px">✓ arrived</span></div><div style="font-size:13px;margin-top:5px;color:#ffdf66">4 MB · Router</div></div>
+ <div class=g id=file style="--r:20px;padding:18px 18px 16px;margin:62px 14px 0 34px;background:linear-gradient(180deg,rgba(40,38,66,.72),rgba(10,11,28,.82))"><div style="font-size:19px;font-weight:600">Trip video.mp4</div><div class=row style="margin-top:9px">${chip('d',13)}<span class=sub style="font-size:14px;margin-left:10px">2.0 GB</span></div><div style="margin:20px 0 14px">${bar('fb',12)}</div><div class=row style="font-size:18px;font-weight:600"><span id=pc></span><span class=sp></span>63 MB/s</div><div class=sub id=lf style="font-size:13.5px;margin-top:6px"></div>
+ <div class=row style="gap:10px;margin-top:14px;font-size:14.5px"><div class="g btn bb" style="flex:1;height:40px">Pause</div><div class="g btn bb" style="flex:1;height:40px">Cancel</div></div></div></div>
+ <div class=g id=comp style="--r:26px;position:absolute;left:14px;right:14px;bottom:24px;height:58px;display:flex;align-items:center;gap:8px;padding:0 8px;font-size:14.5px"><div class="g btn bb" style="width:62px;height:42px;--r:20px;border-radius:20px">Files</div><div class="g btn bb" style="width:68px;height:42px;--r:20px;border-radius:20px">Folder</div><span class=sub style="margin-left:6px">Message</span><span class=sp></span><div class=btn style="width:68px;height:42px;border-radius:20px;background:linear-gradient(#ff7a3c,#ee3f1c);box-shadow:0 0 18px rgba(255,80,30,.6)">Send</div></div></div>`
+ document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;z-index:9;left:50%;bottom:8px;width:120px;height:4px;margin-left:-60px;border-radius:4px;background:#dfe4f5"></div>')
+ window.state=t=>{const x=ease((t-6)/.6),p=.30+t*.0315;q('home').style.opacity=1-x;q('chat').style.opacity=x;q('home').style.transform=`scale(${1+.03*x})`
+  q('p30').querySelector('.sb').innerHTML=`<span style="color:#d2aeff;font-weight:500">Sending · ${Math.floor(p*100)}% · 63 MB/s</span>`;q('pc').textContent=Math.floor(p*100)+'%';q('lf').textContent=`about ${Math.ceil((1-p)*31.7)} s left`;setBar('fb',p,'d',t,true)
+  const ph=t/11,H=1-x;return[['p30',C.d,.7*H,H,ph],['s9',C.r,.62*H,0],['sx',C.r,.62*H,0],['a15',C.r,.62*H,0],['maya',C.n,.4*H,0],['con',C.n,.8*H,0],['off',C.n,.2*H,0],['nav',C.n,.5*H,0],['m1',C.n,.45*x,0],['m2',C.r,.4*x,0],['comp',C.n,.5*x,0],...[...document.querySelectorAll('.bb')].map(e=>[e,C.n,.45*x,0]),['file',C.d,.7*x,x,ph]].filter(b=>b[2]>.01)}
+ window.DUR=15
+}
+const DUST={left:1.25,sp:1.5,me:.55,rm:.6,aaa:.5,hello:1,comp:.85,p30:.9,file:1.1,card:1.1,s9:.38,sx:.38,a15:PC?0:.38,maya:.38,off:.2,nav:.9,m1:.95,m2:.8};
+const cv=q('gl'),dpr=devicePixelRatio;cv.width=innerWidth*dpr;cv.height=innerHeight*dpr
+const g=cv.getContext('webgl2',{preserveDrawingBuffer:true,alpha:false}),MAX=26
+const FS=`#version 300 es
+precision highp float;out vec4 O;uniform vec4 B[${MAX}];uniform vec4 K[${MAX}];uniform vec4 E[${MAX}];uniform int n;uniform float T,D,H,A,V,G[${MAX}];uniform sampler2D X;uniform vec4 LR;uniform float LO;
+float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float v(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*v(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}
+float rg(vec2 p){float a=.55,s=0.;for(int i=0;i<5;i++){float r=1.-abs(2.*v(p)-1.);s+=a*r*r*r;p=mat2(1.5,1.1,-1.1,1.5)*p+3.1;a*=.52;}return s;}
+float strk(float S,float d,float P,float w,float len,float t){float k=smoothstep(P-90.,P,S);vec2 a=vec2(S/w,d/len-t),b=vec2((S-P)/w,d/len-t);
+ float wa=(fb(vec2(S/70.,d/60.-t*.8))-.5),wb=(fb(vec2((S-P)/70.,d/60.-t*.8))-.5);a.x+=wa*d*.05+wa*1.4;b.x+=wb*d*.05+wb*1.4;return mix(fb(a),fb(b),k);}
+float around(vec2 q,vec2 hs,float R,out float P){vec2 a=hs-R;float A1=2.*a.x,C=R*1.5708,A2=2.*a.y;P=2.*(A1+A2)+4.*C;vec2 c=clamp(q,-a,a),v=q-c;
+ if(abs(q.x)<=a.x&&q.y<0.)return q.x+a.x;if(abs(q.x)<=a.x)return A1+2.*C+A2+(a.x-q.x);if(abs(q.y)<=a.y&&q.x>0.)return A1+C+q.y+a.y;if(abs(q.y)<=a.y)return 2.*A1+3.*C+A2+(a.y-q.y);
+ if(q.x>0.&&q.y<0.)return A1+R*atan(v.x,-v.y);if(q.x>0.)return A1+C+A2+R*atan(v.y,v.x);if(q.y>0.)return 2.*A1+2.*C+A2+R*atan(-v.x,v.y);return 2.*A1+3.*C+2.*A2+R*atan(-v.y,-v.x);}
+float hair(vec2 y,float iso,float w){float n=v(y)*.70+v(y*2.1+4.7)*.25+v(y*4.3+1.9)*.05;float g=max(fwidth(n),.0006);return exp(-abs(n-iso)/(g*w));}
+float grain(vec2 p,float c,float th,float t){vec2 i=floor(p/c),f=fract(p/c)-.5;float r=h(i+.37),k=step(th,r);vec2 o=vec2(h(i+3.1),h(i+7.7))-.5;float dd=length((f-o*.7)*c);return k*exp(-dd*dd/(.12+.26*h(i+9.)))*(.55+.45*sin(t*(1.+3.*h(i+5.))+r*60.));}
+void main(){vec2 p=vec2(gl_FragCoord.x,H-gl_FragCoord.y)/D;vec3 c=vec3(0),sm=vec3(0);float over=0.;
+for(int i=0;i<n;i++){vec4 b=B[i];float run=E[i].x,rad=E[i].z;vec2 q=p-(b.xy+b.zw*.5),hs=b.zw*.5;vec2 a=abs(q)-hs+rad;float d=length(max(a,0.))+min(max(a.x,a.y),0.)-rad;
+ if(run<=0.&&E[i].w>0.)over=max(over,smoothstep(3.,-3.,d));float du=G[i],pn=1.-E[i].w,reach=run>0.?120.:du>0.?88.:22.;if(d>reach||d<(du>0.&&pn>.5?-80.:-44.))continue;
+ vec2 f=clamp((p-b.xy)/b.zw,0.,1.);float wt=smoothstep(.02,.32,f.x),wb=smoothstep(.12,.8,f.x),w=mix(wt,wb,smoothstep(.1,.9,f.y));vec3 rc=K[i].rgb,bl=vec3(.22,.5,1.);
+ vec3 col=mix(rc,bl,w)+sin(3.1416*w)*vec3(.22,.06,.2)*(rc.b>.8?0.:1.);float ins=smoothstep(-28.,-7.,d);
+ float P=2.*(b.z+b.w);vec2 r=clamp(p-b.xy,vec2(0),b.zw);float dt=r.y,dr=b.z-r.x,db=b.w-r.y,dl=r.x,m=min(min(dt,dr),min(db,dl));
+ float s=m==dt?r.x:m==dr?b.z+r.y:m==db?b.z+b.w+dr:2.*b.z+b.w+db;s/=P;
+ float u=fract(E[i].y-s),L=max(exp(-u/.17),exp(-(1.-u)/.02));float e=abs(d+.6);
+ float lv=K[i].a*(.55+.45*(1.-w*.55));float li=lv+run*(L*1.15);
+ {float mv=run*L;c+=col*(exp(-e/.7)*(.10*lv+1.05*mv)+exp(-e/4.)*(.05*lv+.42*mv)+exp(-e/14.)*.34*run*(.12+L)*ins*(.25+L));}
+{ // the glass itself: a still layer, the light travels on top of it
+  float sml=1.-smoothstep(16.,30.,hs.y),lv2=(.5+.5*smoothstep(.15,.6,K[i].a))*(E[i].w>.5?1.:.8)*smoothstep(0.,.12,K[i].a);
+  vec2 cq=hs-abs(q);float cd=length(max(cq,0.)),cr=exp(-cd/24.);
+  float bl=exp(-length(vec2(q.x+hs.x,hs.y-q.y))/44.),tl=exp(-length(q+hs)/30.);
+  float n1=fb(p/vec2(38.,30.)+float(i)*3.7),n2=fb(p/17.+float(i)*9.1);                                          // uneven, like real glass
+  vec3 ec=mix(col,rc,smoothstep(.50,.68,n1)*.75*step(4.,hs.y));                                                   // patches of the route's colour along the edge
+  float br=.30+1.15*smoothstep(.34,.70,n2);
+  float mid=exp(-pow((q.y+hs.y*.06)/(6.+hs.y*.10),2.))*step(q.x,-hs.x+14.);                                       // the hot spot on the left edge
+  c+=mix(ec,vec3(1),.58)*exp(-pow(abs(d+.5)/.42,1.6))*(.42*br+1.05*cr*br+.65*bl+.55*tl+2.2*mid)*lv2;                       // hair-thin rim
+  float side=max(cr,exp(-max(q.x+hs.x,0.)/16.));
+  c+=mix(ec,vec3(1),.42)*exp(-pow(abs(d+3.2)/.34,1.6))*side*(.16+.52*br)*lv2*(1.-.6*sml);                                 // second line: the glass has thickness
+  c+=ec*exp(-abs(d+.5)/2.0)*(.05+.15*br+.24*cr+.85*mid)*lv2;                                                    // tight bloom
+  float dep=max(-d,0.),ins2=step(d,0.)*smoothstep(-44.,-26.,d);
+  float lx=max(q.x+hs.x,0.);vec3 lc=mix(vec3(.16,.40,1.),rc,smoothstep(.22,.62,f.y));                             // blue above, the route's colour below
+  float far=min(34.,b.z*.20);if(d<0.)c+=lc*exp(-pow(lx/far,1.3))*(.05+.30*pow(f.y,1.6)+.20*tl)*(.25+1.3*smoothstep(.25,.75,n1))*lv2*(1.-.5*sml)*(b.w>300.?ins2:1.);
+  c+=ec*ins2*exp(-dep/6.)*(.05+.20*cr+.18*bl)*lv2;                                                                  // soft bevel
+  c+=lc*step(0.,d)*exp(-d/7.)*exp(-lx/20.)*.42*(.4+.8*f.y)*lv2;                                                    // the left side lights the space around it
+  if(d<0.&&hs.y>24.&&b.w<300.){float g2=grain(p+7.,4.,.90,0.);c+=mix(rc,vec3(1),.6)*g2*exp(-length(vec2(lx,hs.y-q.y))/20.)*.9*lv2;}  // dust caught in the corner
+ }
+ c+=vec3(1)*exp(-e/1.)*max(L-.6,0.)*1.3*run;
+ float rr=run;if(run<=0.&&du>0.){vec2 aq=abs(q),cn=hs-aq;float cd=length(max(cn,0.)+max(aq-hs,0.)*.4);float fi=float(i)*1.7;vec2 sw=smoothstep(-.55,.55,q/hs);float k00=smoothstep(.12,.85,h(vec2(fi,2.))),k10=smoothstep(.12,.85,h(vec2(fi+3.1,7.3))),k01=smoothstep(.12,.85,h(vec2(fi+6.2,12.6))),k11=smoothstep(.12,.85,h(vec2(fi+9.3,17.9)));float kc=mix(mix(k00,k10,sw.x),mix(k01,k11,sw.x),sw.y)*mix(1.25,.9,sw.x);rr=du*(.10+1.25*kc)*exp(-cd/(34.+.10*min(b.z,b.w)));}
+ if(rr>.004&&(d>-4.||(du>0.&&pn>.5))){float P2,S=around(q,hs,min(hs.y-1.,44.),P2),t=T*.35,o=pn>.5&&du>0.?abs(d):max(d,0.),gate=(pn>.5&&du>0.?1.:smoothstep(-4.,1.,d))*smoothstep(118.,60.,o);
+  float lgt=.42+.95*max(exp(-u/.22),exp(-(1.-u)/.045));
+  float big=strk(S,0.,P2,95.,200.,t*.35);vec3 hot=mix(col,vec3(1),.35);
+  if(V>3.5){if(run<=0.)lgt=1.05;
+    vec2 y=p/46.,fl=vec2(t*.10,-t*.07);vec2 wq=vec2(fb(y*.9+fl),fb(y*.9+vec2(4.2,8.1)-fl))-.5;vec2 z=y+wq*1.9;
+    float cl=smoothstep(.30,.74,fb(p/105.+vec2(3.7,t*.06)));cl=.16+1.25*cl*(1.15-.55*w);          // gathers in places, most on the connection's side
+    vec2 e1=vec2(S/64.,d/13.)+wq*2.1+vec2(t*.05,0);float th=0.;
+    th+=hair(e1,.44,.62)*.8+hair(e1*1.25+9.,.52,.55)*.7+hair(e1*1.6+21.,.57,.5)*.55;
+    th+=hair(z*1.05,.5,.6)*.6+hair(z*1.5+13.,.46,.55)*.5+hair(z*2.1+31.,.54,.5)*.4+hair(z*2.9+47.,.5,.5)*.3;
+    float br=smoothstep(.25,.72,fb(z*2.2+vec2(17.,t*.1)));float len=12.+27.*cl;
+    float fd=exp(-pow(o/len,1.15)),hz=smoothstep(.22,.82,fb(z*1.5+5.));
+    vec3 deep=col*vec3(1.,.8,.95);
+    sm+=mix(hot,col,smoothstep(0.,14.,o))*th*(.18+.95*br)*fd*cl*1.05*gate*lgt*rr;                    // the threads
+    sm+=deep*(hz*.62+.10)*exp(-o/(8.+17.*cl))*cl*.95*gate*lgt*rr;                                      // the dust between them
+    float gr=grain(p,3.6,.80,T)+grain(p+19.,6.5,.72,T)*1.3;sm+=mix(col,vec3(1),.45)*gr*exp(-o/(16.+22.*cl))*(.35+cl)*.85*gate*lgt*rr;   // the grains
+    sm+=col*(exp(-o/4.)*.20+exp(-o/16.)*.13)*gate*lgt*rr*(run>0.?1.:.6);
+  }else if(V<1.5){float k0=smoothstep(P2-90.,P2,S),big1=mix(v(vec2(S/120.,t*.4)),v(vec2((S-P2)/120.,t*.4)),k0);float hh=15.+20.*big1;sm+=col*(exp(-o/hh)*.62+exp(-o/7.)*.5)*gate*lgt*run;sm+=hot*exp(-o/3.)*.5*gate*lgt*run;
+  }else if(V<2.5){float len=7.+36.*pow(smoothstep(.22,.8,big),1.4);float n=strk(S,o,P2,13.,75.,t),m2=strk(S+400.,o,P2+400.,30.,95.,t*.7);
+    float fl=pow(smoothstep(.3,.78,n),1.6)*1.25+pow(smoothstep(.32,.75,m2),1.5)*.8;float fade=exp(-pow(o/len,1.25));
+    sm+=mix(hot,col,smoothstep(0.,9.,o))*fl*fade*.95*gate*lgt*run;sm+=col*(exp(-o/14.)*.42+exp(-o/34.)*.13)*gate*lgt*run;
+  }else{float n=strk(S,o*.35,P2,5.,160.,t*.6);float len=5.+20.*pow(smoothstep(.25,.8,big),1.2);
+    sm+=mix(hot,col,.6)*pow(smoothstep(.34,.72,n),2.)*exp(-o/len)*.8*gate*lgt*run;sm+=vec3(1)*exp(-o/1.5)*.55*gate*lgt*run;sm+=col*(exp(-o/9.)*.7+exp(-o/40.)*.26)*gate*lgt*run;
+  }}
+}
+ if(LO>.01){vec2 uvv=(p-LR.xy)/LR.zw;if(all(greaterThan(uvv,vec2(0)))&&all(lessThan(uvv,vec2(1)))){float ks=LR.w/482.;float o=texture(X,uvv).r*120.*ks;
+  vec2 y=p/30.,fl=vec2(T*.09,-T*.08);vec2 wq=vec2(fb(y*.9+fl),fb(y*.9+vec2(4.2,8.1)-fl))-.5;vec2 z=y+wq*1.9;
+  float cl=.30+1.15*smoothstep(.30,.72,fb(p/58.+vec2(8.7,T*.06)));float edge=smoothstep(0.,.14,min(min(uvv.x,1.-uvv.x),min(uvv.y,1.-uvv.y)));
+  float th=hair(z*1.05,.5,.6)*.8+hair(z*1.5+13.,.46,.55)*.7+hair(z*2.1+31.,.54,.5)*.55+hair(z*2.9+47.,.5,.5)*.4;
+  float br=smoothstep(.25,.72,fb(z*2.2+vec2(17.,T*.1))),hz=smoothstep(.22,.82,fb(z*1.5+5.));float fd=exp(-pow(o/(7.+13.*cl),1.15))*smoothstep(.2,2.5,o);
+  float gr=grain(p,3.2,.80,T)+grain(p+19.,5.5,.74,T)*1.2;
+  vec3 rd=vec3(1.,.13,.05),ho=vec3(1.,.42,.16);
+  sm+=(mix(ho,rd,smoothstep(0.,9.,o))*th*(.2+.95*br)*fd*cl*.85*smoothstep(1.,5.,o)+rd*(hz*.6+.10)*exp(-o/(5.+10.*cl))*smoothstep(1.,8.,o)*cl*.55+mix(rd,vec3(1.,.8,.65),.5)*gr*exp(-o/(9.+12.*cl))*(.35+cl)*smoothstep(1.,4.,o)*.8)*LO*edge;}}
+ c+=sm*(1.-.82*over);c=1.-exp(-c*1.25);O=vec4(c,1);}`
+const sh=(t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))document.title='ERR '+g.getShaderInfoLog(o);return o},pr=g.createProgram()
+g.attachShader(pr,sh(g.VERTEX_SHADER,'#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'));g.attachShader(pr,sh(g.FRAGMENT_SHADER,FS));g.linkProgram(pr);g.useProgram(pr);g.viewport(0,0,cv.width,cv.height)
+const tx=g.createTexture(),ti=new Image();ti.onload=()=>{g.bindTexture(g.TEXTURE_2D,tx);g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,ti);for(const[a,b]of[[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR],[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE]])g.texParameteri(g.TEXTURE_2D,a,b);window.ready=1};ti.src='logo-sdf.png';
+const U=k=>g.getUniformLocation(pr,k)
+window.frame=(t,frozen)=>{const b=state(t).slice(0,MAX).map(z=>frozen&&z[3]>0?[z[0],z[1],z[2],0]:z),A=[],K=[],E=[];for(const z of [...b]){const e=typeof z[0]=='string'?q(z[0]):z[0],k=e.querySelector&&!e.classList.contains('pan')&&e.querySelector(':scope>.tile');if(k&&b.length<MAX)b.push([k,z[1],z[2]*.8,0])}for(const[e0,c,l,run,ph]of b){const e=typeof e0=='string'?q(e0):e0,r=e.getBoundingClientRect();A.push(r.x,r.y,r.width,r.height);{const y=c[1]>150&&c[2]<60;K.push(...(c===C.d||c[2]>235&&c[0]<180&&c[0]>150?[.55,.16,1]:y?[1,.70,.10]:c.map(v=>v/255)),l)};E.push(run,ph||0,Math.min(parseFloat(getComputedStyle(e).borderTopLeftRadius),r.height/2),e.classList.contains('pan')?0:1)}
+ g.uniform4fv(U('B'),new Float32Array(A));g.uniform4fv(U('K'),new Float32Array(K));g.uniform4fv(U('E'),new Float32Array(E));g.uniform1i(U('n'),b.length);g.uniform1f(U('T'),t*.42+20);g.uniform1f(U('D'),dpr);g.uniform1f(U('A'),1);g.uniform1fv(U('G'),new Float32Array(b.map(z=>{const k=typeof z[0]=='string'?z[0]:z[0].id;return (DUST[k]||0)*Math.min(1,z[2]/.35)})));g.uniform1f(U('V'),+new URLSearchParams(location.search).get('v')||2);g.uniform1f(U('H'),cv.height);{const e=document.querySelector('.lg'),q0=e.getBoundingClientRect(),k=q0.height/242;g.uniform4f(U('LR'),q0.x-120*k,q0.y-120*k,q0.width+240*k,q0.height+240*k);g.uniform1f(U('LO'),PC?1:+q('home').style.opacity)}g.drawArrays(g.TRIANGLES,0,3);g.finish();return b.length}
+</script>
