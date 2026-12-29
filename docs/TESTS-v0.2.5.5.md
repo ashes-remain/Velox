@@ -16,3 +16,4 @@ What only real devices can show: the taps, the locks, the speeds. The rest ran o
 ## Results
 - **5 and 6, A15 and Red Magic (30 December, 02:02): passed.** Files both ways with the old version, the update through Velox, then the full test in 2 min 39 s with every route and host.
 - **While the S9 is away:** 7 (friend's phone) and 4 with the A15 in place of the P30 Pro.
+- **OPPO Find X9 Pro and Red Magic (30 December, 02:21): the full test passed** (2 min 47 s, up to 113 MB/s). **Open: Wi-Fi Direct broke in the middle of a big file,** the file arrived all the same. See `PLAN-v0.2.6.md`, "After 0.2.5.5", 10.

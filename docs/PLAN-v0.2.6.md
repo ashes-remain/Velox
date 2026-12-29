@@ -1011,6 +1011,15 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 
 9. **From Milo's review of the same log (30 December), small:** a small file's time is too short in the log (11.9 MB "in 0.1 s", really 0.45 s: the receiver's clock starts too late); "straight on to RM11's hotspot, without the router in between" isn't true when the next host goes home first (3.8 s here): check whether it has to wait for that, else say what happens.
 
+10. **SEVERE (Eyad, 30 December, 02:21): Wi-Fi Direct broke in the middle of a file, Red Magic → OPPO Find X9 Pro, the Oppo hosting.** He was sending a message at that moment. The file went on over the router by itself, was back on Wi-Fi Direct after 8 s and arrived.
+    - **In the code a message doesn't touch the link:** `sendText` only writes one line on the control connection. The log doesn't show messages at all, so when he sent it isn't in there. To add: "message sent / received" with its time, never the text.
+    - **The group died 120 s after it was made** (asked for 02:16:53.6, ended 02:18:53.8 on the Oppo), "by: not known" on both. Nothing of Velox's closes a group then. In all older logs groups lived longer than that without trouble (Red Magic 324 s, A15 338 s, also on Android 17), so it's not every phone.
+    - **Two suspects: a limit of 2 minutes on the Oppo's side, or the message.** One case only, not proven. Test: message early in a big file, then stay in the chat untouched past two minutes.
+    - If it's the limit: no rule for a brand. Velox notices that a phone's group ended by itself at the same age twice, and lets the other phone host for big files, or sets up the next link before that age.
+    - Eyad's wish: a message waits until the file is done. To decide after the test.
+11. **The Red Magic as guest needs a search first:** its first try into a new Wi-Fi Direct group failed after 5.2 s in both tests (A15, Oppo) and worked 0.3 s after the group was seen. Once it had seen the group, the next file was on Wi-Fi Direct after 0.8 s without a search.
+12. **The Red Magic couldn't host on the router's channel** in the Oppo's test ("internal error" three times, then channel 149: 43 / 34 MB/s instead of 105 / 108). A minute later its hotspot opened on channel 36.
+
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 
