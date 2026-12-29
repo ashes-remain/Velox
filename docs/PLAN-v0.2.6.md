@@ -896,3 +896,4 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - File bubble: no "Cancel" button. Pause or Resume; Retry; when it's finished Open, Folder, Share; stopping and deleting as today.
 - Phone home: the version, the pen to rename, the lines about Wi-Fi and Bluetooth, all cards and hints.
 - PC: the pen to rename, the text box, and everything else its window has today.
+- **REMINDER for the start of the 0.2.6 build (Eyad, 03:55): before any screen is built, go through the place of every button with Eyad,** phone and PC, screen by screen.

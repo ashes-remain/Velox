@@ -6,7 +6,7 @@ For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIE
 - **Next step:** Eyad tests it (`docs/TESTS-v0.2.5.4.md`) and sends logs in Pachat; Milo reads first, then Claude. **A file that gets lost or hangs gets its own quick fix.**
 - **First 0.2.5.4 is tested** (`docs/TESTS-v0.2.5.4.md`); Eyad doesn't start the next build before that (29 December).
 - **Then 0.2.5.5,** when Eyad says "build": a link is named for how it was joined, first real Wi-Fi Direct with a PC to test, the fixes from the 0.2.5.4 logs, the small pieces of the look he picks. Free space and the save folder are postponed, no version yet (Eyad, 29 December). **0.2.6 is only the look,** no change to any route.
-- **Then 0.2.6:** the new look, closed and drawn. **Then 0.2.7:** send apps, send to several devices.
+- **Then 0.2.6:** the new look (`docs/PLAN-v0.2.6.md`, "The new look for 0.2.6" to the end). **First remind Eyad to check the place of each button.** **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.
 - **Owed in 0.2.6:** the chat line "Eyad RM11 left the chat: Wi-Fi Direct closed".
