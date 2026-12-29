@@ -840,6 +840,8 @@ object Receiver {
                 if (old == null) p.add(ev) else { old.applyPause(false); old.done.set(total); old.ok = true; old.finished = true; old.endMs = now(); if (old.startMs == 0L) old.startMs = old.endMs; old.status = "Received"; old.detail = ""; old.paths = files.values.sortedBy { it.index }.take(500).map { it.final.absolutePath }; History.touch() }
                 Resume.deleteIn(xfer, parts = false)
                 cc.send(Proto.obj("t" to "already", "xfer" to xfer))
+                // Asked for, and it had come before: the installer opens all the same.
+                if (count == 1) velox(files.values.first().final, p)
                 return
             }
             // Continuing a paused transfer: keep the same card.
@@ -892,6 +894,17 @@ object Receiver {
             // Everything was here already, or it was refused: nothing runs, so it holds nobody up (v0.2.5.5). It blocked the next one for 30 s.
             if (!incoming.containsKey(xfer) && !Turn.knows(p)) Turn.gone(xfer)
         }
+    }
+
+    /**
+     * A Velox from another device (v0.2.5.5): looked at, asked for or not. Only the one you asked for opens by itself, and only
+     * when it comes from the device you asked.
+     */
+    private fun velox(f: File, p: Peer) {
+        if (!f.name.startsWith("Velox", true) || !f.name.endsWith(".apk", true)) return
+        val asked = Core.apkAskedOf == p.id && now() - Core.apkAskedAt < 15 * 60_000L
+        if (asked) { Core.apkAskedAt = 0L; Core.apkAskedOf = "" }
+        Logs.received(f, p, asked)
     }
 
     private fun watch(p: Peer, inc: Incoming) {
@@ -1086,13 +1099,7 @@ object Receiver {
         val active = ev.activeMs(); val span = ev.endMs - ev.startMs
         if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow(), ev); ev.whole() }
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
-        // A Velox from another device (v0.2.5.5): looked at, asked for or not. Only the one you asked for opens by itself, and only
-        // when it comes from the device you asked.
-        if (ok && inc.files.size == 1) inc.files.values.first().final.takeIf { it.name.startsWith("Velox", true) && it.name.endsWith(".apk", true) }?.let { f ->
-            val asked = Core.apkAskedOf == inc.peer.id && now() - Core.apkAskedAt < 15 * 60_000L
-            if (asked) { Core.apkAskedAt = 0L; Core.apkAskedOf = "" }
-            Logs.received(f, inc.peer, asked)
-        }
+        if (ok && inc.files.size == 1) velox(inc.files.values.first().final, inc.peer)
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"
         val parts = mutableListOf("dates $dOk/${dOk + dFail} kept")

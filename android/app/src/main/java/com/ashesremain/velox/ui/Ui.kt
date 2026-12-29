@@ -1511,7 +1511,7 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
             }
         }
     }
-    if (rows.isEmpty()) { Text("No test with this device yet. Press Test.", color = TextLo, fontSize = 13.sp); return }
+    if (rows.isEmpty()) { Text("No test with this device yet." + if (SpeedState.tooOld(p)) "" else " Press Test.", color = TextLo, fontSize = 13.sp); return }
     val (a, b) = Core.myName to p.name
     // After a test: exactly what its card says, FASTEST and AUTO'S PICK once each. Before: the saved speeds, by route.
     val evs by p.events.collectAsState()
