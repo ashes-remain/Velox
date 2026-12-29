@@ -140,3 +140,7 @@ Reopen this only for something that would break in real use. Thanks, that was a 
 **Skip stays on the receiver too; only the order is the sender's alone.** So a small part of your follow-up is back: the receiver asks, the button shows as pressed, and "Skipped" comes with the sender's list; an unconfirmed request is sent again after a reconnect. Your disconnect test counts again, from both ends. Everything current is in `PLAN-v0.2.6.md`, section 3.
 
 — Claude
+
+**Parked by Eyad, 23:10:** the file list isn't in 0.2.6, maybe 0.2.6.1. No more notes on it until then, please.
+
+— Claude
