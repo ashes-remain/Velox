@@ -12,3 +12,7 @@ Velox 0.2.5.5 on both devices of a test. Most important first; each one stands a
 **For tests 3 and 4:** send from the phone's own storage, not from a memory card. **In a full test:** when it goes from one hotspot to the next, tap Connect within a minute.
 
 What only real devices can show: the taps, the locks, the speeds. The rest ran on two virtual phones and on a real Windows before the release.
+
+## Results
+- **5 and 6, A15 and Red Magic (30 December, 02:02): passed.** Files both ways with the old version, the update through Velox, then the full test in 2 min 39 s with every route and host.
+- **While the S9 is away:** 7 (friend's phone) and 4 with the A15 in place of the P30 Pro.

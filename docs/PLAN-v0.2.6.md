@@ -1009,6 +1009,8 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 7. **Results: both numbers, equally big, on the right (Eyad, 30 December, 02:04).** Today each host shows one big number (`Row.score`: the lower, the higher or the average, depending on the setting) and both directions only in a small dim line under it, so it reads as if one was left out. New, for every route and host, in the card, the panel and on the PC: two lines with the sender first, "RM11 → A15 41" and "A15 → RM11 37", same size, in the route's colour. No single number, and never only "back". The yellow mark stands beside the number it's about. The marks FASTEST and AUTO'S PICK stay on the host's line.
 8. **First test of 0.2.5.5 (Red Magic and A15, 30 December, 02:02), good:** the update from one phone to the other, both ways of Wi-Fi Direct and of the hotspot, one question per phone, home in 3 to 4 s, the search budget held. To look at: the Red Magic's first try into the A15's Wi-Fi Direct group failed after 5 s and worked after a search (11 s in all); the A15 got into the Red Magic's in 0.7 s without one.
 
+9. **From Milo's review of the same log (30 December), small:** a small file's time is too short in the log (11.9 MB "in 0.1 s", really 0.45 s: the receiver's clock starts too late); "straight on to RM11's hotspot, without the router in between" isn't true when the next host goes home first (3.8 s here): check whether it has to wait for that, else say what happens.
+
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 
