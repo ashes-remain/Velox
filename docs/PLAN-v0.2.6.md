@@ -890,3 +890,9 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 - The Velox name has the same stardust, in red only. Thin close to the letters, so the name stays easy to read.
 - **All motion is slow, smooth and subtle: visible, but only just (Eyad, also for the battery).** As in the videos: the light goes around once in about 11 seconds, the shine through the bar takes about 4.6 seconds, the dust drifts at less than half the earlier pace. Slower alone saves little; it lets fewer frames a second still look smooth, and that's what saves. Lowest frame rate that still looks smooth: found on the devices.
 
+
+**The samples show the look, not the layout (Eyad, 29 December, 03:52).** Colours, glass, dust, light and pace come from the videos and pictures. Every button, its place and its words come from the app as it is. Wrong or missing in the samples:
+- Phone chat: Files, Folder and Speed test are a row of their own; under it the text box ("Message" is only its hint) with the round send button. The header has the device's picture, the route picker, the speedometer and the menu.
+- File bubble: no "Cancel" button. Pause or Resume; Retry; when it's finished Open, Folder, Share; stopping and deleting as today.
+- Phone home: the version, the pen to rename, the lines about Wi-Fi and Bluetooth, all cards and hints.
+- PC: the pen to rename, the text box, and everything else its window has today.
