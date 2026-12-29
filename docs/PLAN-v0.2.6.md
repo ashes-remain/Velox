@@ -42,13 +42,15 @@ Every phone brings another file manager, and some can't be sent to a folder at a
   - "Share" (a button today) moves into the card's ⋮, so it isn't lost (my addition).
 - **Dragging files into another order (user, 05:46: "that would be awesome, check the ability"):** checked with the real code in the scrolling chat, with a simulated finger: works by the handle (two lines, in place of the empty circle of a waiting file) and by a long press anywhere on the line, slow and fast.
   - Only files that wait can be moved, among themselves. The running one stays where it is; done, paused and skipped ones too.
-  - Sending: the new order only changes the queue of pieces not yet taken (`chunks`, phone and PC): a queue that can be put in another order while it's being emptied. Nothing already running stops. Both devices show the same order; only the sender can change it (29 December, below).
+  - Sending: the new order only changes the queue of pieces not yet taken (`chunks`, phone and PC): a queue that can be put in another order while it's being emptied. Nothing already running stops. Both devices show the same order; only the sender can change the order (29 December, below).
   - PC: the same with the mouse. At the edge of the screen the chat scrolls along while a file is held.
-  - **DECIDED (Eyad, 29 December, 22:59): only the sender gets the controls for single files.** Pause, Skip, Retry and the order of single files stand on the sending device only. It replaces "both devices can do it" and "the last one counts" above, and the requests from the receiver that ChatGPT and I had planned (`docs/CHATGPT.md`): nothing can cross any more.
-    - The receiver sees the same list: names, thin bars, "Paused" and "Skipped" as words, and "Open" once a file is at 100 %. No Pause, Skip, Retry or handle.
-    - The main Pause for the whole transfer, and stopping it, stay on both devices as today.
-    - The sender sends the whole list with a rising number after every change and every reconnect; the receiver shows the newest. An older Velox gets today's card.
-    - What it costs: a receiver who doesn't want one of the files can't skip it there; he asks the sender, or stops the whole transfer.
+  - **DECIDED (Eyad, 29 December, 22:59 and 23:08): only the sender changes the order; Skip stands on both devices.** It replaces "both devices can do it" and "the last one counts" above. Why Skip may stay: it only takes one file out, so it does no harm to an order that changes at the same moment.
+    - **Sender:** Pause, Skip and Retry on every file, and the handle for the order.
+    - **Receiver:** the same list, with Skip on every file that isn't done, and "Open" once a file is at 100 %. No handle.
+    - **Pause of a single file: sender only for now** (his word at 22:59; at 23:08 he named only the order as closed to the receiver: ask him with the buttons). It's on and off, so it's the one that could cross. The main Pause and stopping the transfer stay on both, as today.
+    - **Who skipped a file brings it back (my addition, to be confirmed):** "Retry" stands on the device that skipped it; the other one says "Skipped by P30 Pro". So nobody gets a file he said no to, and a wrong tap can be undone.
+    - **How:** the receiver asks (`file_skip {xfer, i, on}`), the sender takes the file out and sends the whole list with a rising number. The button shows as pressed at once, "Skipped" comes with the list. Not confirmed yet: asked again after a reconnect. A file that finished meanwhile stays finished.
+    - The sender sends the list after every change and every reconnect; the receiver shows the newest. An older Velox gets today's card.
   - **Open, Eyad decides at the start of the 0.2.6 build, together with the buttons' places:** the list changes the messages between devices, so it isn't only looks. My advice: the look first, the list in a build of its own right after.
   - **Trap found in the preview:** the yellow frame of the lifted line must always be there and only be drawn when it's held. Added at the moment of lifting, Compose rebuilds the line and the finger is lost (the file lifts and doesn't move). The drag test in `Shots.kt.txt` (`dragMore`) goes into the run-through before the release.
 
