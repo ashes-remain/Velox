@@ -172,13 +172,46 @@ try:
                 elif "Cancel" in t and any("Connect to this" in y for y in t): d.tap("Cancel", True, 1)
             time.sleep(1)
         time.sleep(6); a.shot("m1a"); b.shot("m1a"); grep(a, n, r"Hotspot|Done|Auto takes|Best|hosting was|p2p. ", 40); a.su("input keyevent 4"); time.sleep(3); a.shot("m1b"); say([t for t in texts(a) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t]); chat(b, "Alpha"); time.sleep(2); b.shot("m1b"); say([t for t in texts(b) if "GB" in t or "PICK" in t or "FASTEST" in t or "Auto takes" in t])
-    step("O1: Beta gets the 0.2.5.3 from GitHub: files both ways, a test, and Gamma in between")
-    b.sh("uninstall", P); b.name = "Gold"; b.setup("apk/old.apk"); time.sleep(12); b.tap("Start", True, 4); time.sleep(18); b.tap("Keep them", True, 1); a.shot("o0"); b.shot("o0"); NM = "Gold" if a.find("Gold") else "sdk_gphone64_x86_64"; say("called", NM); say("Gold runs:", b.su(f"dumpsys package {P} | grep versionName").strip()); home(a); a.waitlog(r"Router", 40); make(a, "old1.bin", 15); n = hook(a, NM, "/sdcard/T/old1.bin"); nb = 0
-    b.tap("Accept", True, 12); say("new → old:", a.waitlog(r"Sent 1 file .*old1.*|Sent 1 file .15.7.*", 90, n)); a.shot("o1"); b.shot("o1"); say("same:", a.su("md5sum /sdcard/T/old1.bin")[:32] == b.su(f"md5sum {D}/old1.bin")[:32])
-    for d in (a, b): d.tap("Keep them", True, 1); d.tap("Keep running", True, 1)
-    m = len(a.log()); b.share(8, "old2.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); say("old → new:", a.waitlog(r"Received 1 file .*from .*", 90, m)); a.tap("Accept", True, 1); say("old → new, later:", a.waitlog(r"Received 1 file .*from .*", 40, m))
-    b.sh("forward", "--remove-all"); a.sh("forward", "tcp:48001", "tcp:47701"); g2 = Fake("Zeta", "android", "0.2.5.4"); time.sleep(2); g2.knock(); time.sleep(3); a.tap("Accept", True, 6); z = str(uuid.uuid4()); say("Zeta has Alpha:", g2.turn(z)); m = len(a.log()); b.share(6, "old3.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); time.sleep(8); b.shot("o1_wait"); say("the old one is told:", [t for t in texts(b) if "aiting" in t]); g2.end(z); say("and then:", a.waitlog(r"Received 1 file .*from .*", 60, m))
-    n = hook(a, NM, "test|router"); say("test with the old one:", a.waitlog(r"Done in .*", 120, n)); grep(a, n, r"\[(turn|clean|test)\]", 20); state(a, NM)
+    if os.environ.get("ALL"):
+        step("O1: Beta gets the 0.2.5.3 from GitHub: files both ways, a test, and Gamma in between")
+        b.sh("uninstall", P); b.name = "Gold"; b.setup("apk/old.apk"); time.sleep(12); b.tap("Start", True, 4); time.sleep(18); b.tap("Keep them", True, 1); a.shot("o0"); b.shot("o0"); NM = "Gold" if a.find("Gold") else "sdk_gphone64_x86_64"; say("called", NM); say("Gold runs:", b.su(f"dumpsys package {P} | grep versionName").strip()); home(a); a.waitlog(r"Router", 40); make(a, "old1.bin", 15); n = hook(a, NM, "/sdcard/T/old1.bin"); nb = 0
+        b.tap("Accept", True, 12); say("new → old:", a.waitlog(r"Sent 1 file .*old1.*|Sent 1 file .15.7.*", 90, n)); a.shot("o1"); b.shot("o1"); say("same:", a.su("md5sum /sdcard/T/old1.bin")[:32] == b.su(f"md5sum {D}/old1.bin")[:32])
+        for d in (a, b): d.tap("Keep them", True, 1); d.tap("Keep running", True, 1)
+        m = len(a.log()); b.share(8, "old2.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); say("old → new:", a.waitlog(r"Received 1 file .*from .*", 90, m)); a.tap("Accept", True, 1); say("old → new, later:", a.waitlog(r"Received 1 file .*from .*", 40, m))
+        b.sh("forward", "--remove-all"); a.sh("forward", "tcp:48001", "tcp:47701"); g2 = Fake("Zeta", "android", "0.2.5.4"); time.sleep(2); g2.knock(); time.sleep(3); a.tap("Accept", True, 6); z = str(uuid.uuid4()); say("Zeta has Alpha:", g2.turn(z)); m = len(a.log()); b.share(6, "old3.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); time.sleep(8); b.shot("o1_wait"); say("the old one is told:", [t for t in texts(b) if "aiting" in t]); g2.end(z); say("and then:", a.waitlog(r"Received 1 file .*from .*", 60, m))
+        n = hook(a, NM, "test|router"); say("test with the old one:", a.waitlog(r"Done in .*", 120, n)); grep(a, n, r"\[(turn|clean|test)\]", 20); state(a, NM)
+    PJ = r"\[(join|home|search|hotspot|p2p|route|wifi|lohs|bt)\]"
+    def mind(sec, done, tapit=True):
+        """Answers what comes up on both phones (Android's Connect question; Velox's own message is only noted) until done() says so."""
+        end = time.time() + sec; got = {"a": 0, "b": 0}; own = {"a": 0, "b": 0}
+        while time.time() < end:
+            r = done()
+            if r: return r, got, own
+            for d in (a, b):
+                x = d.ui(); t = re.findall(r'text="([^"]+)"', x)
+                m = re.search(r'text="(?:Connect|CONNECT)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x)
+                if m and "com.android.settings" in x:
+                    if got[d.n] == 0: d.shot("jq"); say(d.n, "Android asks:", t[:8])
+                    got[d.n] += 1
+                    if tapit: d.su(f"input tap {(int(m[1]) + int(m[3])) // 2} {(int(m[2]) + int(m[4])) // 2}"); time.sleep(3)
+                elif "Skip hotspot" in t or any("Connect to this" in y for y in t):
+                    if own[d.n] == 0: d.shot("jown"); say(d.n, "Velox's own message:", [y for y in t if len(y) < 70][:10])
+                    own[d.n] += 1
+            time.sleep(1)
+        return None, got, own
+    def pickit(d, other, route, tag, sec=150):
+        o = b if d is a else a; chat(d, other); chat(o, "Alpha" if d is b else "Beta"); n = len(d.log()); m = len(o.log()); hook(d, other, "pick|" + route); t = time.time()
+        r = mind(sec, lambda: (re.search(r"Route: (Hotspot|Wi-Fi Direct|Router).*|Couldn.t set up.*", d.log()[n:]) or [None])[0])
+        say(tag, "|", r, f"| {time.time() - t:.0f} s"); grep(d, n, PJ, 40); grep(o, m, PJ, 40); return r
+    step("J1: hotspot by hand, first time: one question of Android's"); pickit(a, "Beta", "hotspot", "J1"); a.shot("j1"); b.shot("j1"); pickit(a, "Beta", "router", "J1 router"); time.sleep(12)
+    step("J2: the same again: no question any more"); pickit(a, "Beta", "hotspot", "J2"); pickit(a, "Beta", "router", "J2 router"); time.sleep(12)
+    step("J3: Wi-Fi Direct by hand"); pickit(a, "Beta", "direct", "J3"); pickit(a, "Beta", "auto", "J3 auto"); hook(a, "Beta", "pick|router"); time.sleep(12)
+    for d, o, tag in ((a, "Beta", "J4"), (b, "Alpha", "J5")):
+        step(tag + ": the hotspot part of a test, started on " + d.n); q = b if d is a else a; chat(d, o); chat(q, "Alpha" if d is b else "Beta"); n = len(d.log()); m = len(q.log()); hook(d, o, "test|hotspot")
+        r = mind(400, lambda: (re.search(r"Done in .*|Done: .*", d.log()[n:]) or [None])[0]); say(tag, "|", r); grep(d, n, PJ + r"|\[test\]", 70); grep(q, m, PJ, 60); time.sleep(25)
+    step("J6: the host closes while the other one is asked"); chat(a, "Beta"); chat(b, "Alpha"); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(20); [d.su("run-as x true") for d in ()]
+    for d in (a, b): d.su(f"sed -i 's/hs_at_/hs_xx_/g' /data/data/{P}/shared_prefs/velox.xml")
+    chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "pick|hotspot"); time.sleep(22); hook(a, "Beta", "pick|router"); time.sleep(12); a.shot("j6"); b.shot("j6"); grep(a, n, PJ, 40); grep(b, m, PJ, 40); say("open questions:", [t for t in texts(a) + texts(b) if "Connect" in t or "Skip" in t])
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):
