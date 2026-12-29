@@ -1130,6 +1130,7 @@ public partial class MainWindow : Window
         Dbg.Log("update", $"deleted {n} of {_old.Count} old Velox downloads"); OnOldKeep(sender, e);
     }
     void OnOldKeep(object sender, RoutedEventArgs e) { Settings.Set("old_asked", Proto.Version); OldBar.Visibility = Visibility.Collapsed; }
+    void OnUpdatePage(object sender, RoutedEventArgs e) => Velox.Core.Logs.OpenReleases();
     void OnUpdateLater(object sender, RoutedEventArgs e) { _laterFor = Velox.Core.Logs.Newer ?? ""; ShowUpdate(); }
 
     // ---------------- speed test ----------------
@@ -1207,7 +1208,7 @@ public partial class MainWindow : Window
     {
         var p = _peer;
         if (p == null) { VersionBar.Visibility = LinkBar.Visibility = Visibility.Collapsed; return; }
-        if (p.VersionDiffers)
+        if (p.VersionDiffers && Trust.Accepted(p))
         {
             bool phoneOld = Velox.Core.Logs.NewerThan(Proto.Version, p.Version);
             // The bar names the older device. Here on the newer one it tells the other to update; on the older
@@ -1270,7 +1271,8 @@ public partial class MainWindow : Window
         UpdateState.Text = st; UpdateState.Visibility = st.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         int pct = Velox.Core.Logs.UpdatePercent; bool loading = pct >= 0;
         UpdateProgress.Visibility = loading ? Visibility.Visible : Visibility.Collapsed; UpdateBarFill.Value = Math.Max(0, pct);
-        UpdateBtn.IsEnabled = !loading; UpdateBtn.Content = Velox.Core.Logs.UpdateReady != null ? "Restart now" : "Update now";
+        UpdateBtn.IsEnabled = !loading; UpdateBtn.Content = Velox.Core.Logs.UpdateReady != null ? "Restart now" : Velox.Core.Logs.UpdateFailed ? "Try again" : "Update now";
+        UpdatePage.Visibility = Velox.Core.Logs.UpdateFailed && !loading ? Visibility.Visible : Visibility.Collapsed;
         // Once per version, a silent notification too.
         if (Settings.Get("upd_told") != v) { Settings.Set("upd_told", v); ToastText($"Velox {v} is ready to install", "Open Velox to see what's new and update."); }
     }

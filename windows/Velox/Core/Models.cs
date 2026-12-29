@@ -603,6 +603,8 @@ public sealed class Peer : Notify
     /// <summary>Heard over Bluetooth in the last minute: good enough to try (v0.2.5; signals get lost while the radio works).</summary>
     public bool BtHeard => Bt is { } b && Proto.NowMs() - b.At < 60_000;
     /// <summary>That Velox can carry one file over two links at once, and says which pieces it has when one of them dies (0.2.5).</summary>
+    /// <summary>The number of the other device's newest request for a clean start.</summary>
+    public volatile int CleanNo;
     public bool Lanes => Version.Length > 0 && !Logs.NewerThan("0.2.5", Version);
     public volatile ControlConn? Control;
     /// <summary>v0.2.2: this PC is closing the link itself right now: its end is no failure.</summary>
@@ -820,7 +822,8 @@ public sealed class OutgoingJob
     /// <summary>Offers accepted so far: from the second on, "it's all there" means delivered.</summary>
     public int Tries;
     /// <summary>When it was sent off: who came first goes first, on both devices (v0.2.5.4).</summary>
-    public readonly long At = Proto.NowMs();
+    long _at = Proto.NowMs();
+    public long At { get => Volatile.Read(ref _at); set => Volatile.Write(ref _at, value); }
     /// <summary>A fresh test says the router and the other route are about the same: one slow look isn't enough to move.</summary>
     public volatile bool Same;
     /// <summary>Velox took it back to the router itself: that's no lost link. Again: how often Auto has looked again.</summary>

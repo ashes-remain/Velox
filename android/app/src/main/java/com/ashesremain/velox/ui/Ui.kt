@@ -443,7 +443,7 @@ fun UpdateCard(peers: List<Peer>) {
     val notes by Logs.newerNotes.collectAsState()
     val state by Logs.updating.collectAsState()
     val later by Logs.later.collectAsState()
-    val from = peers.filter { it.control != null && it.version.isNotEmpty() && Logs.newerThan(it.version, Proto.VERSION) }.maxWithOrNull { a, b -> if (Logs.newerThan(a.version, b.version)) 1 else -1 }
+    val from = peers.filter { it.control != null && it.version.isNotEmpty() && com.ashesremain.velox.net.Trust.accepted(it) && Logs.newerThan(it.version, Proto.VERSION) }.maxWithOrNull { a, b -> if (Logs.newerThan(a.version, b.version)) 1 else -1 }
     val v = gh?.takeIf { from == null || !Logs.newerThan(from.version, it) } ?: from?.version ?: return
     if (later == v) return
     val ctx = LocalContext.current
@@ -916,7 +916,7 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
         // Both devices should run the same Velox (the way they talk changes between versions).
         // The bar names the older device. On the newer one it tells the other to update (a phone gets this
         // phone's own installer); on the older one it opens Releases.
-        if (p.version.isNotEmpty() && p.version != Proto.VERSION) {
+        if (p.version.isNotEmpty() && p.version != Proto.VERSION && com.ashesremain.velox.net.Trust.accepted(p)) {
             val theyOld = Logs.newerThan(Proto.VERSION, p.version)
             val c = ctxOf()
             Text(

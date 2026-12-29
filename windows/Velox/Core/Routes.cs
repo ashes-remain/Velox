@@ -1343,7 +1343,7 @@ public static class Race
         Eta((want.Contains("router") ? 28 : 0) + (want.Contains("direct") ? 35 : 0) + (want.Contains("hotspot") ? 40 : 0));
         AskedHands.Clear(); Interlocked.Exchange(ref TapMs, 0);
         // An older Velox has no queue: what runs over this test there makes its numbers worthless, so they aren't kept (v0.2.5.4).
-        var dirty = ""; bool watching = true;
+        var dirty = ""; bool watching = true; Clean.Silent = "";
         Node.Bg(() => { while (Volatile.Read(ref watching)) { Thread.Sleep(500); if (Volatile.Read(ref dirty).Length == 0 && Volatile.Read(ref Node.ActiveBulk) > 0) { Volatile.Write(ref dirty, "a file ran meanwhile"); Dbg.Log("test", "a file runs during this test: its result won't be kept"); } } }, "clean-test");
         var routes = new JsonArray();
         var started = Proto.NowMs();
@@ -1461,7 +1461,7 @@ public static class Race
             string winner = "";
             double best = 0;
             var streams = new JsonObject();
-            Volatile.Write(ref watching, false); bool clean = dirty.Length == 0;
+            Volatile.Write(ref watching, false); if (dirty.Length == 0 && Clean.Silent is { Length: > 0 } sil) dirty = $"{sil} didn't answer when both had to start clean"; bool clean = dirty.Length == 0;
             if (!clean) Progress(p, $"Not measured cleanly: {dirty}. These numbers aren't kept");
             foreach (var r in routes)
             {

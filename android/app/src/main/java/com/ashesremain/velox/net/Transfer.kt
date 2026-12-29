@@ -37,7 +37,7 @@ class OutgoingJob(val title: String, val items: List<Src>, val ev: TransferEvent
     @Volatile var cuts = 0
     var breakAt = 0L
     /** When it was sent off: who came first goes first, on both devices (v0.2.5.4). */
-    val at = now()
+    @Volatile var at = now()
     /** A fresh test says the router and Wi-Fi Direct are about the same: one slow look isn't enough to move. */
     @Volatile var same = false
     /** Velox (or a rule) took it back to the router: that's no lost link. [again]: how often Auto has looked again. */
@@ -206,6 +206,7 @@ object Sender {
         val (pp, job) = parked.remove(ev.xfer) ?: return
         ev.status = "Continuing…"
         pp.toBottom(ev)     // a continued transfer is the newest thing in the chat again (v0.2.2)
+        job.at = now()      // it stood aside: a new place in the row, not its old one (v0.2.5.5)
         jobs[ev.xfer] = pp to job
         pp.queue.add(job)
         startWorker(pp)
@@ -1079,9 +1080,12 @@ object Receiver {
         val active = ev.activeMs(); val span = ev.endMs - ev.startMs
         if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow(), ev); ev.whole() }
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
-        // The Velox you asked another device for: its installer opens by itself.
-        if (ok && inc.files.size == 1 && now() - Core.apkAskedAt < 15 * 60_000L) inc.files.values.first().final.takeIf { it.name.startsWith("Velox") && it.name.endsWith(".apk") }?.let {
-            Core.apkAskedAt = 0L; Logs.received(it)
+        // A Velox from another device (v0.2.5.5): looked at, asked for or not. Only the one you asked for opens by itself, and only
+        // when it comes from the device you asked.
+        if (ok && inc.files.size == 1) inc.files.values.first().final.takeIf { it.name.startsWith("Velox", true) && it.name.endsWith(".apk", true) }?.let { f ->
+            val asked = Core.apkAskedOf == inc.peer.id && now() - Core.apkAskedAt < 15 * 60_000L
+            if (asked) { Core.apkAskedAt = 0L; Core.apkAskedOf = "" }
+            Logs.received(f, inc.peer, asked)
         }
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
         ev.status = if (ok) "Received" else "Failed: incomplete"

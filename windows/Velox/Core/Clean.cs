@@ -75,7 +75,7 @@ public static class Clean
     /// </summary>
     public static string Both(Peer p, string why, bool byHand = false, bool test = false)
     {
-        int n = Interlocked.Increment(ref _no);
+        int n = Interlocked.Increment(ref _no); p.CleanNo = 0;
         // An older Velox closes every link it has when it's asked, also one a file runs over: only for a test, as before.
         bool ask = p.Plat == "android" && p.Control != null && (Turn.Knows(p) || test) || p.Plat == "windows" && p.Control != null && Turn.Knows(p);
         TaskCompletionSource<JsonObject>? f = null, ack = null;
@@ -83,18 +83,25 @@ public static class Clean
         JsonObject? theirs = null;
         try
         {
-            bool sent = ask && Node.Send(p, Proto.Obj(("t", "clean_slate"), ("n", n), ("why", why), ("hand", byHand), ("test", test)));
+            bool Ask() => Node.Send(p, Proto.Obj(("t", "clean_slate"), ("n", n), ("why", why), ("hand", byHand), ("test", test), ("at", Proto.NowMs())));
+            var on = p.Control; bool sent = ask && Ask();
             var mine = Here(p, why, n, byHand);
             if (sent)
             {
                 long t0 = Proto.NowMs();
                 while (theirs == null && !Budget.Stopped)
                 {
+                    // The connection it was asked on is gone: asked once more on the new one.
+                    if (!ack!.Task.IsCompleted && p.Control is { } c && !ReferenceEquals(c, on)) { on = c; if (Ask()) t0 = Proto.NowMs(); }
                     if (f!.Task.Wait(200)) { theirs = f.Task.Result; if (theirs.ContainsKey("n") && Proto.I(theirs, "n") != n) { theirs = null; f = Node.Expect("clean:" + p.Id); } }
                     Budget.Progress();
                     if (Proto.NowMs() - t0 > (!Turn.Knows(p) ? 6_000 : ack!.Task.IsCompleted ? 14_000 : 3_000)) break;
                 }
-                if (theirs == null && !Budget.Stopped) Dbg.Log("clean", $"no word from {p.Name} for no. {n}: going on alone");
+                if (theirs == null && !Budget.Stopped)
+                {
+                    Dbg.Log("clean", $"{p.Name} didn't answer for no. {n}: going on alone");
+                    if (test && Turn.Knows(p)) Silent = p.Name;
+                }
             }
             var left = mine.Select(x => $"{Node.MyName}: {x}").ToList();
             if (theirs?["left"] is JsonArray a) left.AddRange(a.Where(x => x != null).Select(x => $"{p.Name}: {x!.GetValue<string>()}"));
@@ -103,10 +110,17 @@ public static class Clean
         finally { if (ask) { Node.Pending.TryRemove("clean:" + p.Id, out _); Node.Pending.TryRemove("cleana:" + p.Id, out _); } }
     }
 
+    /// <summary>The other device didn't answer a clean start during the test that runs now: whose, "" when all did (v0.2.5.5).</summary>
+    public static volatile string Silent = "";
+
     /// <summary>The other device leads a change of route: this PC cleans up too, and says so.</summary>
     public static void OnAsk(Peer p, ControlConn cc, JsonObject j)
     {
         int n = Proto.I(j, "n");
+        // It gave up on this request long ago and went on alone (v0.2.5.5): cleaning now would close what it has opened since.
+        long late = cc.Late(j);
+        if (late > 10_000 || p.CleanNo > n && p.CleanNo - n < 1000) { Dbg.Log("clean", $"{p.Name}'s request no. {n} came {late / 1000} s late: refused"); cc.Send(Proto.Obj(("t", "clean_done"), ("n", n), ("late", true))); return; }
+        p.CleanNo = n;
         cc.Send(Proto.Obj(("t", "clean_ack"), ("n", n)));
         var a = Proto.Obj(("t", "clean_done"), ("n", n), ("left", new JsonArray(Here(p, Proto.S(j, "why") is { Length: > 0 } w ? w.Replace("with " + Node.MyName, "with " + p.Name) : $"a route with {p.Name}", n, Proto.B(j, "hand"), but: p.Plat == "windows" ? null : p).Select(x => (JsonNode?)JsonValue.Create(x)).ToArray())));
         if (!cc.Send(a)) Node.Send(p, a);

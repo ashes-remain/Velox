@@ -1174,7 +1174,7 @@ object PhoneSwitch {
         }
         asWifi.clear(); theirRf = 0; Speed.newTest(); Routes.remoteDone(p, "a new test starts"); SpeedState.waitMs = 0
         // What's known now, in case this test turns out to be worth nothing (stopped, or something else ran meanwhile).
-        val before = Unclean.keep(p); val clean = Unclean.watch(p)
+        val before = Unclean.keep(p); val clean = Unclean.watch(p); Clean.silent = ""
         // Every test starts from zero on both phones, with the connection back on the router.
         val left0 = cleanBoth(p)
         if (left0.isNotEmpty()) SpeedState.line("Still open: $left0. What it blocks isn't measured")
@@ -1258,7 +1258,7 @@ object PhoneSwitch {
             // Stopped by hand: no result. Out of time (v0.2.5.3): what was measured is shown all the same.
             if (Budget.stopped) throw OutOfTime("stopped")
             // Something else ran meanwhile, here or there: shown, and never learned from (v0.2.5.4).
-            val dirty = clean.end(); if (dirty.isNotEmpty()) { Unclean.back(p, before); SpeedState.line("Not measured cleanly: $dirty. These numbers aren't kept") }
+            val dirty = clean.end().ifEmpty { Clean.silent.let { if (it.isEmpty()) "" else "$it didn't answer when both had to start clean" } }; if (dirty.isNotEmpty()) { Unclean.back(p, before); SpeedState.line("Not measured cleanly: $dirty. These numbers aren't kept") }
             if (Budget.over() && !Budget.stalled()) SpeedState.line("The test reached its 10-minute safety limit: here is what it measured")
             var best = 0.0
             val streams = JSONObject()

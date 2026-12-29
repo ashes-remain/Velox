@@ -233,6 +233,8 @@ class Peer(val id: String) {
     @Volatile var byeAt = 0L
     /** The change of route both devices are cleaning up for. */
     @Volatile var cleanNo = 0
+    /** That number came from the other device. */
+    @Volatile var cleanFrom = false
     @Volatile var foundAt = 0L
     /** Frequency (MHz) of the current fast link, when known. */
     @Volatile var linkFreq: Int = 0
@@ -344,6 +346,11 @@ class ControlConn(val c: Proto.Conn, val outgoing: Boolean) {
     @Volatile var lastRx = now()
     @Volatile var lastTx = now()
     val isClosed get() = closed.get()
+    /** The other device's clock against this one: the quickest message counts, the rest was late (v0.2.5.5). */
+    @Volatile private var off = Long.MAX_VALUE
+    @Synchronized fun clock(j: JSONObject) { val at = j.optLong("at"); if (at > 0) off = minOf(off, now() - at) }
+    /** How long [j] was on its way, in ms; 0 when that can't be said. */
+    fun late(j: JSONObject): Long { val at = j.optLong("at"); if (at <= 0) return 0; clock(j); return now() - at - off }
     val remoteIp: String? = c.socket.inetAddress?.hostAddress
     private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
     // ---- who's on the other end (v0.2.4) ----
@@ -549,7 +556,7 @@ object Core {
             for (p in peerMap.values) {
                 val c = p.control ?: continue
                 if (now() - c.lastRx > 15_000) { c.close(); continue }
-                if (now() - c.lastTx > 4000) c.send(Proto.obj("t" to "ka"))
+                if (now() - c.lastTx > 4000) c.send(Proto.obj("t" to "ka", "at" to now()))
             }
         }
     }
@@ -1074,13 +1081,14 @@ object Core {
         j.optString("rid").takeIf { it.isNotEmpty() }?.let { r -> cc.send(Proto.obj("t" to "got", "rid" to r)); if (gotMids.size > 300) gotMids.clear(); if (!gotMids.add(r)) return }
         j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
-            "ka" -> {}
+            "ka" -> cc.clock(j)
             "got" -> pending["got:" + j.optString("rid")]?.complete(j)
             // One thing at a time, and a clean start on both devices (v0.2.5.4).
             "turn_ask" -> Turn.onAsk(p, cc, j)
             "turn_a" -> pending["turn:" + j.optString("id")]?.complete(j)
             "test_wait" -> SpeedState.onWait(p, j.optString("why"))
-            "turn_end" -> Turn.onEnd(j.optString("id"))
+            "turn_end" -> Turn.onEnd(p, j.optString("id"))
+            "turn_end_a" -> pending["turnend:" + j.optString("id")]?.complete(j)
             "clean_ack" -> pending["cleana:" + p.id]?.complete(j)
             "lohs_next" -> PhoneSwitch.onNext(p, j)
             "lohs_next_a" -> pending["next:" + p.id]?.complete(j)
@@ -1201,7 +1209,7 @@ object Core {
             "apk_req" -> thread(isDaemon = true) { askToUpdate(p) }
             "update_please" -> {
                 val v = j.optString("ver")
-                if (Logs.newerThan(v, Proto.VERSION)) {
+                if (Trust.accepted(p) && Logs.newerThan(v, Proto.VERSION)) {
                     p.add(InfoEvent("${p.name} runs Velox $v and asks this phone to update", remote = true))
                     Alerts.updatePlease(p, v)
                 }
@@ -1287,10 +1295,13 @@ object Core {
 
     /** This phone runs the older Velox: ask [p] (newer) to send its app now; with no answer, GitHub's file. */
     @Volatile var apkAskedAt = 0L
+    /** Which device was asked (v0.2.5.5): only its file opens the installer by itself. */
+    @Volatile var apkAskedOf = ""
     fun requestApk(p: Peer, c: Context) {
-        apkAskedAt = now()
+        if (!Trust.accepted(p)) { p.add(InfoEvent("Accept ${p.name} first: updates only come from accepted devices")); return }
+        apkAskedAt = now(); apkAskedOf = p.id
         if (send(p, Proto.obj("t" to "apk_req"))) p.add(InfoEvent("Asked ${p.name} for Velox ${p.version}: its installer opens when it's here"))
-        else Logs.updateNow(c)
+        else { apkAskedOf = ""; Logs.updateNow(c) }
     }
 
     /** This device runs the newer Velox: tell [p] to update (another phone also gets this phone's installer). */

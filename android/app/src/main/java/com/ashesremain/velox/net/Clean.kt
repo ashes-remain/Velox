@@ -160,24 +160,30 @@ object Clean {
      * one in 3 s, or an older Velox there: this side goes on alone. Returns what's still open, with whose it is ("" when clean).
      */
     fun both(p: Peer, why: String, byHand: Boolean = false, test: Boolean = false): String {
-        val n = next(); p.cleanNo = n
+        val n = next(); p.cleanNo = n; p.cleanFrom = false
         val f = CompletableFuture<JSONObject>(); val ack = CompletableFuture<JSONObject>()
         // An older Velox closes every link it has when it's asked, also one a file runs over: only for a test, as before.
         val asked = p.control != null && (Turn.knows(p) || test)
         if (asked) { Core.pending["clean:" + p.id] = f; Core.pending["cleana:" + p.id] = ack }
         var theirs: JSONObject? = null
         try {
-            val sent = asked && Core.send(p, Proto.obj("t" to "clean_slate", "n" to n, "why" to why, "hand" to byHand, "test" to test))
+            fun ask() = Core.send(p, Proto.obj("t" to "clean_slate", "n" to n, "why" to why, "hand" to byHand, "test" to test, "at" to now()))
+            var on = p.control; val sent = asked && ask()
             val mine = here(p, why, n, byHand)
             if (sent) {
-                val t0 = now()
+                var t0 = now()
                 while (theirs == null && !Budget.stopped) {
+                    // The connection it was asked on is gone: asked once more on the new one.
+                    if (!ack.isDone && p.control != null && p.control !== on) { on = p.control; if (ask()) t0 = now() }
                     theirs = try { f.get(200, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
                     if (theirs?.has("n") == true && theirs!!.optInt("n") != n) theirs = null
                     val limit = if (!Turn.knows(p)) 6_000 else if (ack.isDone) 14_000 else 3_000
                     if (now() - t0 > limit) break
                 }
-                if (theirs == null && !Budget.stopped) Dbg.log("clean", "no word from ${p.name} for no. $n: going on alone")
+                if (theirs == null && !Budget.stopped) {
+                    Dbg.log("clean", "${p.name} didn't answer for no. $n: going on alone")
+                    if (test && Turn.knows(p)) silent = p.name
+                }
             }
             val left = ArrayList<String>()
             for (o in mine) left += "${Core.myName}: ${o.what}"
@@ -186,11 +192,17 @@ object Clean {
         } finally { if (asked) { Core.pending.remove("clean:" + p.id, f); Core.pending.remove("cleana:" + p.id, ack) } }
     }
 
+    /** The other device didn't answer a clean start during the test that runs now: whose, "" when all did (v0.2.5.5). */
+    @Volatile var silent = ""
+
     /** The other device leads a change of route: this phone cleans up too, and says so. */
     fun onAsk(p: Peer, cc: ControlConn, j: JSONObject) {
         val n = j.optInt("n")
+        // It gave up on this request long ago and went on alone (v0.2.5.5): cleaning now would close what it has opened since.
+        val late = cc.late(j)
+        if (n != 0 && (late > 10_000 || p.cleanNo > n && p.cleanNo - n < 1000 && p.cleanFrom)) { Dbg.log("clean", "${p.name}'s request no. $n came ${late / 1000} s late: refused"); cc.send(Proto.obj("t" to "clean_done", "n" to n, "late" to true)); return }
         if (n == 0) { cc.send(Proto.obj("t" to "clean_done", "closed" to JSONArray(here(p, "a speed test with ${p.name}", 0, but = p.takeIf { it.plat == "windows" }).map { it.what }))); return }
-        cc.send(Proto.obj("t" to "clean_ack", "n" to n)); p.cleanNo = n
+        cc.send(Proto.obj("t" to "clean_ack", "n" to n)); p.cleanNo = n; p.cleanFrom = true
         val left = here(p, j.optString("why").replace("with ${Core.myName}", "with ${p.name}").ifEmpty { "a route with ${p.name}" }, n, j.optBoolean("hand"), but = p.takeIf { it.plat == "windows" })
         val a = Proto.obj("t" to "clean_done", "n" to n, "left" to JSONArray(left.map { it.what }))
         if (!cc.send(a)) Core.send(p, a)
