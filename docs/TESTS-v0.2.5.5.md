@@ -1,0 +1,12 @@
+# Tests for v0.2.5.5 (29 December 2026)
+Velox 0.2.5.5 on both devices of a test. Most important first; each one stands alone. After each: the log button in the chat (beside "Speed test"), and the file goes to Pachat.
+
+1. **Red Magic and S9: hotspot, twice.** Pick Hotspot in the chat, wait until it's connected, pick Router, wait until both are back. Then the same once more. Expected: the first time one "Connect", the second time none.
+2. **Red Magic and P30 Pro: the same as 1.** Count the taps (test 7 of 0.2.5.4 had five). Expected: the P30 Pro comes back to the router with one tap at most, and Velox is in front again.
+3. **Red Magic and S9: test, file, test.** Speed test with all routes, a 2 GB file on Auto, the test once more. Expected: a bar from 0 to 100 % for each route and host on both phones; the file close to its route's number; Auto takes what the sentence says. A yellow mark beside a number: tap it, it says why.
+4. **P30 Pro to the Dell, right after the Red Magic was with the Dell.** A big file on Auto. Expected: it moves off the router by itself, without a tap on "Try again".
+5. **One phone still on 0.2.5.4** (do this one first, before that phone is updated). A small file each way, then press Speed test. Expected: both files arrive; the test says "Update Velox on the other device first" with a button.
+6. **An update from another device.** With that same phone: tap the button. Expected: the file arrives, and says it's a newer Velox; opening it there installs it.
+7. **The friend's OnePlus and the Red Magic, hotspot part of a test,** when it's there. Expected: when the OnePlus hosts and its lock can't be opened, the Red Magic is asked once, not again and again, and the other way round is measured.
+
+What only real devices can show: the taps, the locks, the speeds. The rest ran on two virtual phones and on a real Windows before the release.

@@ -662,6 +662,8 @@ public static class Beacon
             {
                 j = link.Answer() ?? new JsonObject();
                 if (Proto.S(j, "t").Length > 0) break;
+                // Back on the router meanwhile (v0.2.5.5): nobody waits for Bluetooth any longer.
+                if (p.Control is { } back && Proto.RouteOf(back.C.RemoteIp) == "router") throw new IOException($"{p.Name} is back on the router, so it isn't needed any more");
                 Thread.Sleep(500);
             }
             if (Proto.S(j, "t") == "p2p_failed") throw new IOException(Proto.S(j, "reason"));

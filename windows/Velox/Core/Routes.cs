@@ -2400,7 +2400,7 @@ public static class RouteSwitch
                     if (Proto.NowMs() - w.since > 190_000) return null;
                     continue;
                 }
-                if (Budget.Left() <= 0 || Proto.NowMs() > hardEnd) return null;
+                if ((Budget.Left() <= 0 || Proto.NowMs() > hardEnd) && Proto.NowMs() - Interlocked.Read(ref JoinWait.LookedAt) > 10_000) return null;
             }
         }
         finally { Node.Pending.TryRemove(key, out _); UserWait.TryRemove(p.Id, out _); }
@@ -2893,6 +2893,8 @@ public static class Owned
 public static class JoinWait
 {
     public static volatile string? PeerId, Ssid;
+    /// <summary>The joining phone's last sign that it's still looking for the hotspot.</summary>
+    public static long LookedAt;
     public static event Action? Changed;
 
     static long _from;

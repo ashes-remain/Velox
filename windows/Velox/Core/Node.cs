@@ -943,6 +943,9 @@ public static class Node
                 if (nn.Length > 0 && nn != p.Name) { p.Name = nn; Publish(); History.Changed(p); }
                 break;
             }
+            // The joining phone looks for this PC's hotspot, or asks whether it's still up (v0.2.5.5).
+            case "join_look": Interlocked.Exchange(ref JoinWait.LookedAt, Proto.NowMs()); Budget.Hold(); break;
+            case "hs_q": Bg(() => Send(p, Proto.Obj(("t", "hs_a"), ("up", Hotspot.AnyOn()))), "hs-q"); break;
             case "join_wait": JoinWait.On(p, Proto.S(j, "ssid"), Proto.B(j, "on"), Proto.B(j, "hb"), Proto.S(j, "wid")); break;
             case "join_skip": JoinWait.Done(p, "skipped there"); break;
             case "test_wait": Race.OnWait(p, Proto.S(j, "why")); break;
