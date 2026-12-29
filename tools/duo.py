@@ -60,7 +60,7 @@ a, b = Dev("a", 5554, "Alpha"), Dev("b", 5556, "Beta")
 try:
     a.boot(); b.boot()
     ipb = re.search(r"inet (10\.\S+|192\.\S+)/\d+.*wlan0", b.su("ip -4 addr show wlan0")); say("b's wlan0:", ipb and ipb[1]); say("ping a → b:", a.su(f"ping -c 2 -W 2 {ipb[1]}" if ipb else "echo no ip").strip()[-160:])
-    a.setup(); b.setup(); say("a sees b:", a.waitlog(r"heard Beta.*|.*Beta.*", 60)); time.sleep(15); a.shot("1"); b.shot("1"); say("listed:", a.find("Beta"), b.find("Alpha"))
+    a.setup("apk/six.apk"); b.setup("apk/five.apk"); [d.su(f"appops set {P} REQUEST_INSTALL_PACKAGES allow") for d in (a, b)]; say("a sees b:", a.waitlog(r"heard Beta.*|.*Beta.*", 60)); time.sleep(15); a.shot("1"); b.shot("1"); say("listed:", a.find("Beta"), b.find("Alpha"))
     step("small file, first contact"); n = len(a.log()); a.share(4, "small.bin"); a.shot("2"); a.tap("Beta"); a.shot("2b"); a.tap("Send", True); time.sleep(6); b.shot("3"); a.shot("3"); b.tap("Accept", True, 12); r = a.waitlog(r"Sent 1 file.*small.bin", 90, n); say("small:", r); a.shot("4"); b.shot("4")
     D = "/sdcard/Download/Velox"
     def make(d, name, mb): d.su(f"mkdir -p /sdcard/T; dd if=/dev/urandom of=/sdcard/T/{name} bs=1m count={mb}; touch -t 202612010101 /sdcard/T/{name}", t=300)
@@ -230,18 +230,11 @@ try:
         step("K2: a file right after it"); n = len(a.log()); m = len(b.log()); a.share(60, "after.bin"); a.tap("Beta"); a.tap("Send", True); time.sleep(12); shots("k2"); say(a.waitlog(r"Sent 1 file.*after.bin", 240, n)); time.sleep(5); grep(a, n, KJ + r"|\[mover\]|\[xfer\]", 60); grep(b, m, KJ + r"|\[xfer\]", 40); shots("k2end")
         step("K3: the log button in the chat"); n = len(a.log()); x = a.ui(); m9 = re.search(r'content-desc="Collect both logs: last hour"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', x); say("there:", bool(m9)); (a.su(f"input tap {(int(m9[1]) + int(m9[3])) // 2} {(int(m9[2]) + int(m9[4])) // 2}") if m9 else None); time.sleep(12); shots("k3"); say(a.su("ls -la /sdcard/Download/Velox | tail -4")); grep(a, n, r"\[log|\[copy|log", 10); a.su("input keyevent 4"); time.sleep(2)
         step("K4: back is what the other one leads"); chat(b, "Alpha"); n = len(b.log()); m = len(a.log()); hook(b, "Alpha", "test|router"); time.sleep(25); shots("k4"); say(b.waitlog(r"Done in .*", 120, n)); grep(b, n, KJ, 60); grep(a, m, KJ, 40)
-    step("U1: Beta on 0.2.5.4: files both ways, no test, and the update from Alpha")
-    b.sh("uninstall", P); b.setup("apk/old.apk"); time.sleep(12); b.tap("Start", True, 3); time.sleep(20); say("Beta runs:", b.su(f"dumpsys package {P} | grep versionName").strip()); home(a); home(b); shots("u0"); NM = "Beta" if not a.find("sdk_gphone64") else "sdk_gphone64_x86_64"; say("called", NM); a.tap("Keep them", True, 1); b.tap("Keep them", True, 1)
-    make(a, "old1.bin", 15); n = len(a.log()); a.share(15, "old1.bin"); a.tap(NM); a.tap("Send", True); time.sleep(5); b.tap("Accept", True, 12); a.tap("Accept", True, 1); say("new to old:", a.waitlog(r"Sent 1 file .*old1.*", 120, n)); shots("u1")
-    for d in (a, b): d.tap("Keep running", True, 1)
-    m = len(a.log()); b.share(9, "old2.bin"); b.tap("Alpha", False, 3); b.tap("Send", True, 3); a.tap("Accept", True, 4); say("old to new:", a.waitlog(r"Received 1 file .*from .*", 120, m))
-    n = hook(a, NM, "test|router"); time.sleep(6); say("test:", a.waitlog(r"no test with.*", 15, n)); chat(a, NM); a.tap("Speed test", True); time.sleep(3); shots("u2"); say([t for t in texts(a) if "pdate" in t])
-    n = len(a.log()); m = len(b.log()); a.tap("the update", False, 2); time.sleep(5); shots("u3"); say("Beta says:", texts(b)[:14])
-    for w in ("tap to get it", "Update", "Get it", "Install"):
-        if b.find(w): b.tap(w); time.sleep(6); shots("u4"); say("then:", texts(b)[:10])
-    say("sent:", a.waitlog(r"Sent 1 file.*", 90, n)); time.sleep(8); shots("u5"); say("Beta:", texts(b)[:14]); grep(a, n, r"\[(update|xfer|trust|turn)\]", 30); grep(b, m, r"\[(update|xfer|trust|turn)\]", 30)
-    for w in ("Install", "Update"): b.tap(w, True, 2)
-    time.sleep(25); shots("u6"); say("Beta runs:", b.su(f"dumpsys package {P} | grep versionName").strip())
+    step("V1: Alpha runs 0.2.5.6. It sends the update unasked: it comes, and nothing opens"); UJ = r"\[(update|xfer|open|trust|turn)\]|Velox 0.2.5.6"
+    chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); say("Alpha:", texts(a)[:6]); say("Beta:", texts(b)[:6]); a.tap("needs the update", False, 3); say(b.waitlog(r"Received 1 file.*", 90, m)); time.sleep(10); shots("v1"); say("Beta shows:", texts(b)[:16]); grep(b, m, UJ, 20)
+    step("V2: Beta asks for it: it's there already, and the installer opens"); m = len(b.log()); b.tap("tap to get it", False, 3); time.sleep(14); shots("v2"); say("Beta shows:", texts(b)[:12]); grep(b, m, UJ, 20)
+    b.tap("Update", True, 3) or b.tap("Install", True, 2); time.sleep(30); shots("v3"); say("Beta shows:", texts(b)[:10]); say("Beta runs:", b.su(f"dumpsys package {P} | grep versionName").strip())
+    b.su(f"am start -n {P}/.MainActivity"); time.sleep(20); say("a test between them now:"); n = hook(a, "Beta", "test|router"); say(a.waitlog(r"Done in .*|no test with.*", 90, n)); shots("v4")
 except Exception:
     import traceback; traceback.print_exc()
 for d in (a, b):

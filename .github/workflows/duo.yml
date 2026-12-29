@@ -19,9 +19,9 @@ jobs:
       - run: |
           export VELOX_VERSION_CODE=200 VELOX_VERSION_NAME=0.2.5.5-beta; mkdir -p apk
           (cd android && gradle :app:assembleRelease --no-daemon -q) && cp android/app/build/outputs/apk/release/app-release.apk apk/
-          git clone -q --depth 1 -b v0.2.5.4-beta https://github.com/ashes-remain/Velox old
-          export VELOX_VERSION_CODE=100 VELOX_VERSION_NAME=0.2.5.4-beta
-          (cd old/android && gradle :app:assembleRelease --no-daemon -q) && cp old/android/app/build/outputs/apk/release/app-release.apk apk/old.apk; ls -l apk
+          sed -i 's/VERSION = "0.2.5.5"/VERSION = "0.2.5.6"/' android/app/src/main/java/com/ashesremain/velox/net/Proto.kt; cp apk/app-release.apk apk/five.apk
+          export VELOX_VERSION_CODE=300 VELOX_VERSION_NAME=0.2.5.6-beta
+          (cd android && gradle :app:assembleRelease --no-daemon -q) && cp android/app/build/outputs/apk/release/app-release.apk apk/six.apk; ls -l apk
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; nproc; free -g
