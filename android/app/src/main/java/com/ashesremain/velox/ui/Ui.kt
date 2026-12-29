@@ -1522,7 +1522,8 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
         if (fresh) card!!.optJSONArray("routes")?.let { l -> for (i in 0 until l.length()) a.put(l.getJSONObject(i)) }
         else for (r in rows) if (r.state == "done" && (r.up > 0 || r.down > 0)) a.put(org.json.JSONObject().put("route", r.route).put("ok", true).put("out", r.up * 8).put("in", (if (r.down < 0) r.up else r.down) * 8))
         val l = Rows.of(p, a); val v = Auto.verdict(p, a); val host = (0 until a.length()).map { a.getJSONObject(it) }.firstOrNull { it.optString("route") == v.winner }?.optString("host") ?: ""
-        Triple(l, Rows.fastest(l), Rows.pick(l, v.winner, host).takeIf { l.count { x -> x.ok } > 1 }) to v.line
+        val bad = card?.optString("unclean").orEmpty().isNotEmpty()       // not kept: Auto doesn't know them
+        Triple(l, Rows.fastest(l), Rows.pick(l, v.winner, host).takeIf { !bad && l.count { x -> x.ok } > 1 }) to (if (bad) "Not measured cleanly, so Auto keeps what it knew before." else v.line)
     }
     val (links, top, pick) = res.first
     if (!live && res.second.isNotEmpty()) Text(res.second, color = Cream, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)

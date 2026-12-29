@@ -278,7 +278,8 @@ public sealed class ResultItem : EventItem
         foreach (var x in rows)
             lines.Add(x.Name + (ReferenceEquals(x, fast) ? " ⭐" : "") + ": " + (x.Ok
                 ? $"{me} → {other} {Fmt.MB(x.Out)} · {other} → {me} {Fmt.MB(x.In)}{(x.Cost.Length > 0 ? " · " + x.Cost : "")}{(x.Note.Length > 0 ? " · " + x.Note : "")}" : x.Why));
-        var (take, same, line, fastest) = p != null && !one ? Auto.Verdict(p, routes) : (w, false, "", w);
+        // Numbers that aren't kept decide nothing: Auto doesn't know them, so nothing says that it does (v0.2.5.5).
+        var (take, same, line, fastest) = Proto.S(r, "unclean").Length > 0 ? ("", false, "", "") : p != null && !one ? Auto.Verdict(p, routes) : (w, false, "", w);
         if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.

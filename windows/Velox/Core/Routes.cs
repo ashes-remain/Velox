@@ -1240,6 +1240,7 @@ public static class Race
     {
         ThrownOut = ""; _odd = ("", "");
         if (IsOwnAddress(ip)) { Progress(p, $"{Label(route)}: skipped ({ip} is this PC itself, not {p.Name})"); return (0, 0, 8); }
+        Clean.Measured();
         Dbg.Log("test", $"{Label(route)}: measured on {ip}");
         // The link's speed goes up and down while it's used: the best one during the measurement counts (v0.2.5.1).
         static int LinkNow() => Wlan.Current() is { } w ? Math.Max(w.RxMbps, w.TxMbps) : 0;
@@ -1375,7 +1376,7 @@ public static class Race
         Eta((want.Contains("router") ? 30 : 0) + (want.Contains("direct") ? 50 : 0) + (want.Contains("hotspot") ? 50 : 0));
         AskedHands.Clear(); Interlocked.Exchange(ref TapMs, 0);
         // An older Velox has no queue: what runs over this test there makes its numbers worthless, so they aren't kept (v0.2.5.4).
-        var dirty = ""; bool watching = true; Clean.Silent = "";
+        var dirty = ""; bool watching = true; Clean.Fresh();
         Node.Bg(() => { while (Volatile.Read(ref watching)) { Thread.Sleep(500); if (Volatile.Read(ref dirty).Length == 0 && Volatile.Read(ref Node.ActiveBulk) > 0) { Volatile.Write(ref dirty, "a file ran meanwhile"); Dbg.Log("test", "a file runs during this test: its result won't be kept"); } } }, "clean-test");
         var routes = new JsonArray();
         var started = Proto.NowMs();
@@ -1494,7 +1495,7 @@ public static class Race
             string winner = "";
             double best = 0;
             var streams = new JsonObject();
-            Volatile.Write(ref watching, false); if (dirty.Length == 0 && Clean.Silent is { Length: > 0 } sil) dirty = $"{sil} didn't answer when both had to start clean"; bool clean = dirty.Length == 0;
+            Volatile.Write(ref watching, false); if (dirty.Length == 0 && Clean.Dirty is { Length: > 0 } sil) dirty = $"{sil} didn't answer when both had to start clean"; bool clean = dirty.Length == 0;
             if (!clean) Progress(p, $"Not measured cleanly: {dirty}. These numbers aren't kept");
             foreach (var r in routes)
             {
@@ -1552,7 +1553,7 @@ public static class Race
                 if (AskedHands.ContainsKey(p.Id) && Hotspot.AnyOn() && !Hotspot.OursOn)
                     p.Add(new InfoItem($"{p.Name} is still on {Node.MyName}'s hotspot, joined by hand. Put it back on your own Wi-Fi in its Wi-Fi settings."));
                 p.Add(new InfoItem(winner == "" ? "Speed test finished: no working route" :
-                    routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.Short(best / 8)} MB/s" : win.line.Length > 0 ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
+                    !clean ? "Speed test: not measured cleanly, so its numbers aren't kept" : routes.Count == 1 ? $"Speed test: {Label(winner)} {Fmt.Short(best / 8)} MB/s" : win.line.Length > 0 ? "Speed test: " + win.line : $"Speed test: {Label(winner)} was fastest"));
                 // v0.2.1: only the winner stays open. A hotspot Velox opened that didn't win is closed, so the phone
                 // goes back to its router (and can't hop onto it later).
                 if ((win.fastest.Length > 0 ? win.fastest : winner) != "hotspot" && Hotspot.OursOn && p.ManualRoute != "hotspot")
@@ -2911,14 +2912,14 @@ public static class JoinWait
         if (PeerId == p.Id && Ssid == ssid) return;
         PeerId = p.Id; Ssid = ssid; _from = Proto.NowMs(); Changed?.Invoke();
         Node.Say($"Waiting for {p.Name} to join {ssid}…");
-        // Without a sign of life the line goes by itself: 10 s while connected, 45 s while the phone changes networks.
+        // Without a sign of life the line goes by itself: 30 s while connected (v0.2.5.5: after a tap it's between networks for 5 to 20 s, and the connection here doesn't know yet), 45 s while the phone changes networks.
         Task.Run(() =>
         {
             while (PeerId == p.Id)
             {
                 Budget.Hold(); Thread.Sleep(700);
                 long quiet = Proto.NowMs() - Interlocked.Read(ref _at);
-                if (_hb && quiet > (p.Control != null ? 10_000 : 45_000)) Done(p, $"no sign of life for {quiet / 1000} s");
+                if (_hb && quiet > (p.Control != null ? 30_000 : 45_000)) Done(p, $"no sign of life for {quiet / 1000} s");
             }
         });
     }

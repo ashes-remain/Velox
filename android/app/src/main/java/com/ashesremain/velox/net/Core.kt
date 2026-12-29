@@ -64,10 +64,11 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             // Every link by itself, with its host (v0.2.5.3).
             val rows = if (p == null) emptyList() else Rows.of(p, routes); val fast = Rows.fastest(rows)
             for (r in rows) out += r.name + (if (r === fast) " ⭐" else "") + if (r.ok) ": $me → $other ${SpeedState.mb(r.out)} · $other → $me ${SpeedState.mb(r.back)}" + (if (r.cost.isEmpty()) "" else " · ${r.cost}") + (if (r.note.isEmpty()) "" else " · ${r.note}") else ": ${r.why}"
-            val win = if (p != null && !one) Auto.verdict(p, routes) else null
+            // Numbers that aren't kept decide nothing: Auto doesn't know them, so nothing says that it does (v0.2.5.5).
+            val dirty = j.optString("unclean").isNotEmpty(); val win = if (p != null && !one && !dirty) Auto.verdict(p, routes) else null
             (win?.line?.takeIf { it.isNotEmpty() } ?: j.optString("verdict")).takeIf { it.isNotEmpty() }?.let { out += it }
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
-            val data = JSONObject().put("routes", routes).put("winner", if (one) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", win?.winner ?: w).put("secs", j.optLong("secs")).put("tap", j.optLong("tap")).put("unclean", j.optString("unclean")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
+            val data = JSONObject().put("routes", routes).put("winner", if (one || dirty) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", if (dirty) "" else win?.winner ?: w).put("secs", j.optLong("secs")).put("tap", j.optLong("tap")).put("unclean", j.optString("unclean")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
             return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${p?.nameOf(w) ?: Proto.routeLabel(w)}" else if (fast == null) "Speed test" else "Speed test · ${fast.said} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
         }

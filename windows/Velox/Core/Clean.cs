@@ -97,6 +97,7 @@ public static class Clean
                     Budget.Progress();
                     if (Proto.NowMs() - t0 > (!Turn.Knows(p) ? 6_000 : ack!.Task.IsCompleted ? 14_000 : 3_000)) break;
                 }
+                if (theirs != null && test) Silent = "";
                 if (theirs == null && !Budget.Stopped)
                 {
                     Dbg.Log("clean", $"{p.Name} didn't answer for no. {n}: going on alone");
@@ -110,8 +111,12 @@ public static class Clean
         finally { if (ask) { Node.Pending.TryRemove("clean:" + p.Id, out _); Node.Pending.TryRemove("cleana:" + p.Id, out _); } }
     }
 
-    /// <summary>The other device didn't answer a clean start during the test that runs now: whose, "" when all did (v0.2.5.5).</summary>
-    public static volatile string Silent = "";
+    /// <summary>The other device didn't answer the last clean start of the test that runs now: whose, "" when it did (v0.2.5.5).</summary>
+    static volatile string Silent = "";
+    /// <summary>... and something was measured after it. One that was asked again and answered, before anything was measured, spoils nothing.</summary>
+    public static volatile string Dirty = "";
+    public static void Fresh() { Silent = ""; Dirty = ""; }
+    public static void Measured() { if (Silent.Length > 0) Dirty = Silent; }
 
     /// <summary>The other device leads a change of route: this PC cleans up too, and says so.</summary>
     public static void OnAsk(Peer p, ControlConn cc, JsonObject j)
