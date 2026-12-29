@@ -873,5 +873,5 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
 **Text colours and the lock (Eyad, 29 December, 02:59 to 03:05)**
 - Text that belongs to a route takes the route's colour everywhere, as in the pictures: the running line, the route's name, results, log, and the small line under a finished file ("4 MB · Router").
 - No grey text on the glass: it's hard to read. Secondary text is a light blue-white, told apart by size and weight. Offline is calmer, but readable. Measured for contrast on the brightest spot of the background.
-- A closed lock stands for encryption, an open one for none (Eyad). Claude's proposals, still open: it shows whether files between these two devices are really encrypted, and it stays out until encryption is built.
-- Lock or shield is still open (Eyad asked; Claude prefers the lock, with the shield for trust, in the question that accepts a new device).
+- **The lock is for encryption, the shield for trust (Eyad, 03:06: "I agree on all of it").** Closed lock: files between these two devices are really encrypted, both have it on. Open lock: one of them has it off or can't; tapping it says which one and why. The large shield stands in the question that accepts a new device ("Do you trust this device?"), not on the home screen.
+- **No lock in 0.2.6.** It appears together with encryption; its place in the card stays free.

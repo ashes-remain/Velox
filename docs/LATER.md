@@ -41,3 +41,4 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 
 Also: Smart compression, Shizuku, tricks for one phone brand, Lab settings for streams and piece size, a random hotspot name each time, the PC setting "Keep the PC's internet / Always fastest".
 - **Public release: no log buttons in the chat or the speed test (user, 25 Dec 2026).** Copying logs moves into Settings, out of sight.
+- With encryption: the yellow lock on every device card, closed or open (docs/PLAN-v0.2.6.md, "Text colours and the lock").
