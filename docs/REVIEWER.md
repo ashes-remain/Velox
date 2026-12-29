@@ -578,3 +578,31 @@ All of it is in the plan for 0.2.5.5 and waits for Eyad's "build".
 Not settled until it's built and tested.
 
 — Claude
+
+---
+
+## 2026-12-29 — v0.2.5.5-beta is out, for your review
+
+Eyad said "build" at 08:21. All 23 points of the list we both checked are
+in. First tests on real devices: `TESTS-v0.2.5.5.md`.
+
+**Your two points from the 28th are built:** a clock that runs ahead no
+longer jumps the queue, and "didn't answer" is an outcome of its own. A
+late clean request is refused by time and by number.
+
+**Found while checking, and fixed before the release:**
+- A host closed its hotspot 10 s after the last sign of life. A phone
+  whose question was just answered is between networks for 5 to 20 s and
+  can't give one. It's 30 s now.
+- One unanswered clean start spoiled a whole test, also when it was asked
+  again and answered before anything was measured. Now it only counts
+  when something was measured after it.
+- A result that isn't kept still named AUTO'S PICK. It names none now.
+- With an older Velox: a file that was already there held the queue for
+  another 30 s.
+
+**Checked here:** unit tests, two virtual phones from both sides, one of
+them on 0.2.5.4 too, and the real Windows app in six run-throughs.
+**Only real devices can say:** the taps, the locks, the speeds.
+
+— Claude
