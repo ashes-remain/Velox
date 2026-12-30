@@ -112,8 +112,8 @@ public sealed class ResultRow
     /// <summary>With a phone both ways are a hotspot (v0.2.5.5); in one box, its hosts as sections.</summary>
     public string Shown { get; init; } = "";
     string R => Shown.Length > 0 ? Shown : Route;
-    public string Name => R == "router" ? Race.Label(R) : "Hotspot";
-    public string Icon => R switch { "router" => "\uE839", _ => "\uE701" };
+    public string Name => R == "router" ? Race.Label(R) : R == Wfd.Key ? "Wi-Fi Direct" : "Hotspot";
+    public string Icon => R switch { "router" => "\uE839", Wfd.Key => "\uE8AB", _ => "\uE701" };
     public System.Windows.Media.Brush Color => RouteColors.Of(R);
     public string Host { get; init; } = "";
     public bool HasHost => Host.Length > 0;
@@ -623,7 +623,7 @@ public sealed class Peer : Notify
     /// What [r] is called with this device (v0.2.5.5). With a phone, this PC joins the phone's network as ordinary Wi-Fi, so both ways are a
     /// hotspot, named by its host; real Wi-Fi Direct with a PC comes later.
     /// </summary>
-    public string NameOf(string r) => Plat == "windows" ? Proto.RouteLabel(r) : r switch { "direct" => "Hotspot · phone hosts", "hotspot" => "Hotspot · PC hosts", _ => "Router" };
+    public string NameOf(string r) => Plat == "windows" ? Proto.RouteLabel(r) : r switch { "direct" => "Hotspot · phone hosts", "hotspot" => "Hotspot · PC hosts", Wfd.Key => "Wi-Fi Direct", _ => "Router" };
     /// <summary>The colour and the sign of [r] with this device.</summary>
     public string Shown(string r) => Plat != "windows" && r == "direct" ? "hotspot" : r;
     /// <summary>The number of the other device's newest request for a clean start.</summary>
@@ -733,6 +733,8 @@ public sealed class Peer : Notify
     public volatile bool StayPicked;
     /// <summary>Calls to it that failed in a row, when that was said last, and when the router was found to be stuck.</summary>
     public int DialFails; public long DialSaid, StuckAt, RenewedAt;
+    /// <summary>It has real Wi-Fi Direct with a PC, switched on (see Wfd).</summary>
+    public volatile bool HasWfd;
     /// <summary>The router passes nothing between the two, and nothing has got through since.</summary>
     public bool Stuck => StuckAt > 0 && Proto.NowMs() - StuckAt < 300_000;
     /// <summary>The last test lines sent, for after a reconnect: one written into a dying connection counts as sent.</summary>

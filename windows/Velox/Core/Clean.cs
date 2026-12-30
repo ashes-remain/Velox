@@ -43,6 +43,7 @@ public static class Clean
                 }
             }
             catch (Exception e) { Dbg.Log("clean", e.ToString()); }
+            if (Wfd.Busy && !Node.AllPeers().Any(q => q.ActiveRoute == Wfd.Key && (ReferenceEquals(q, but) || Running(q)))) { closed.Add("Wi-Fi Direct"); Wfd.Clear(); }
             var left = Look(but);
             for (int k = 1; k <= 2 && left.Count > 0 && !Budget.Stopped; k++)
             {

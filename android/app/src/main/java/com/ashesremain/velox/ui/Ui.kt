@@ -1415,7 +1415,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (r in listOf("all", "current") + Rows.ORDER) {
+                for (r in listOf("all", "current") + Rows.ORDER.filter { it != Wfd.KEY || Wfd.with(p) }) {
                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                     val sel = route == r
                     Text(if (r in Rows.ORDER) p.nameOf(r) else routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -1426,6 +1426,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
             }
             val hint = when (route) {
                 "current" -> "Whatever connects you now, about 20 s, nothing set up"
+                Wfd.KEY -> "New, being tested: each of the two hosts, each way twice. Up to 6 minutes"
                 "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
                 else -> if (!here && !there) "Tests every route. Takes about 4 minutes." else ""
@@ -1624,7 +1625,7 @@ fun TimelineLog(p: Peer, modifier: Modifier) {
     }
 }
 
-fun routeName(r: String) = when (r) { "all" -> "All routes"; "current" -> "Current link"; "router" -> "Router"; "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> r }
+fun routeName(r: String) = when (r) { "all" -> "All routes"; "current" -> "Current link"; "router" -> "Router"; "hotspot" -> "Hotspot"; "direct", Wfd.KEY -> "Wi-Fi Direct"; else -> r }
 
 @Composable
 fun VCard(content: @Composable ColumnScope.() -> Unit) {
@@ -1732,6 +1733,12 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                     Pill("On", autoRoute) { autoRoute = true; prefs.edit().putBoolean("auto_route", true).apply() }
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
                 }
+            }
+            if (Wfd.can) VCard {
+                var wfd by remember { mutableStateOf(Wfd.on) }
+                Text("Wi-Fi Direct with a PC (being tested)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("On: it's the second route in a whole speed test with a PC, and you can pick it by hand. Auto doesn't use it yet. Off on one of two devices is enough to switch it off between them.", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Pill("On", wfd) { wfd = true; Wfd.on = true }; Pill("Off", !wfd) { wfd = false; Wfd.on = false } }
             }
             VCard {
                 val fmTick by FastMetric.changed.collectAsState()
@@ -1845,7 +1852,7 @@ fun RoutePicker(p: Peer) {
         }
         VMenu(open, { open = false }) {
             val pc = p.plat == "windows"
-            for (r in listOf("auto") + Rows.ORDER) {
+            for (r in listOf("auto") + Rows.ORDER.filter { it != Wfd.KEY || Wfd.with(p) || mode == it }) {
                 val why = when {
                     r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10+"
                     else -> ""
@@ -1860,6 +1867,7 @@ fun RoutePicker(p: Peer) {
                                     when (r) {
                                         "auto" -> "Finds the fastest way for each file"
                                         "router" -> "Always the shared Wi-Fi"
+                                        Wfd.KEY -> "Being tested. Both should keep their router and their internet"
                                         "hotspot" -> if (pc) "The PC hotspot; the PC keeps its internet" else "A private Velox hotspot on one phone; the other may drop its Wi-Fi while on it"
                                         else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
                                     }
@@ -2172,9 +2180,9 @@ fun ChatMenu(p: Peer) {
 val RouterCol = Color(0xFFFFD21A)
 val DirectCol = Color(0xFFA07AFF)
 val HotspotCol = Color(0xFFFF8A1F)
-fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct" -> DirectCol; else -> HotspotCol }
+fun routeCol(r: String) = when (r) { "router" -> RouterCol; "direct", Wfd.KEY -> DirectCol; else -> HotspotCol }
 fun routeTextCol(r: String) = if (r in Rows.ORDER) routeCol(r) else TextLo
-fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct" -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
+fun routeIcon(r: String): ImageVector = when (r) { "router" -> Icons.Filled.Router; "direct", Wfd.KEY -> Icons.Filled.SwapHoriz; else -> Icons.Filled.Wifi }
 
 /** "Router (this phone's hotspot)" when the PC is connected to this phone's own hotspot. */
 fun routeTitle(p: Peer, r: String): String {

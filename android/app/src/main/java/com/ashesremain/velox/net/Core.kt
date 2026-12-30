@@ -317,7 +317,7 @@ class Peer(val id: String) {
 
     /** Joined as ordinary Wi-Fi: a hotspot by name, whatever Android calls the network (v0.2.5.5). [route] is how Velox handles it. */
     val asWifi: Boolean get() = activeRoute == "direct" && linkHow.endsWith("_group")
-    val shownRoute: String get() = if (route == "direct" && (asWifi || plat == "windows")) "hotspot" else route
+    val shownRoute: String get() = if (route == Wfd.KEY) "direct" else if (route == "direct" && (asWifi || plat == "windows")) "hotspot" else route
     /** The open link's name. */
     val linkLabel: String get() = if (asWifi) "Hotspot" else nameOf(activeRoute ?: route)
     /** What [r] is called with this device. With a PC, Velox joins networks as ordinary Wi-Fi, so both ways are a hotspot, named by its host. */
@@ -326,8 +326,10 @@ class Peer(val id: String) {
     fun runs(pick: String?) = pick != null && (if (plat == "windows") pick == route else pick == shownRoute)
     /** Velox was just sent to it, or it was just heard again after a while: calls may fail for a moment. */
     @Volatile var renewedAt = 0L
+    /** This PC has real Wi-Fi Direct, switched on (see Wfd). */
+    @Volatile var wfd = false
     /** The colour group of [r] with this device. */
-    fun shown(r: String) = if (plat == "windows" && r == "direct") "hotspot" else r
+    fun shown(r: String) = if (r == Wfd.KEY) "direct" else if (plat == "windows" && r == "direct") "hotspot" else r
 
     /** Paths seen in the last 8 seconds, plus the one in use. */
     val paths: List<String>
@@ -502,7 +504,7 @@ object Core {
             val wm = ctx.getSystemService(Context.WIFI_SERVICE) as WifiManager
             mcLock = wm.createMulticastLock("velox").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
-        Dbg.load()
+        Dbg.load(); Wfd.start()
         Bad.wipeOld()
         Auto.clearOld()
         History.load()
@@ -663,7 +665,7 @@ object Core {
         "t" to "hello", "id" to myId, "name" to myName, "plat" to "android", "ver" to Proto.VERSION, "once" to once,
         "pub" to Crypto.b64(Keys.pub), "cm" to Crypto.b64(cc.me.side.commit)
     ) }
-    fun about() = Proto.obj("hw" to myHw, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at, "card" to Prep.card(), "auto" to Auto.card())
+    fun about() = Proto.obj("hw" to myHw, "ap" to (Routes.ownApIp() ?: ""), "fm" to FastMetric.mode, "fmAt" to FastMetric.at, "card" to Prep.card(), "auto" to Auto.card(), "wfd" to Wfd.on)
     /** The answer to a hello: this phone's part of the meeting, signed with its key. */
     private fun auth(cc: ControlConn) = Proto.obj("t" to "auth", "e" to Crypto.b64(cc.me.side.eph), "n" to Crypto.b64(cc.me.side.nonce), "s" to Crypto.b64(Keys.sign(Crypto.signed(cc.me.side, cc.theirCommit))))
     /** The other side's part: true when it's its own key, and the numbers it promised. */
@@ -1039,7 +1041,7 @@ object Core {
 
     /** What an accepted device tells about itself. */
     private fun onAbout(p: Peer, j: JSONObject) {
-        Prep.onCard(p, j.optJSONObject("card"))
+        Prep.onCard(p, j.optJSONObject("card")); p.wfd = j.optBoolean("wfd")
         j.optJSONObject("auto")?.let { p.auto = it }
         // What "fastest" means: the pair agrees on the one set last (the golden rule).
         if (j.optLong("fmAt") > FastMetric.at && j.optString("fm").isNotEmpty()) FastMetric.adopt(j.optString("fm"), j.optLong("fmAt"))
@@ -1145,6 +1147,7 @@ object Core {
             "forgot" -> Trust.onForgot(cc, p)
             "forgot_a" -> Trust.onForgotAnswer(cc, p)
             // v0.2.0
+            "wfd_on", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
             "ask_show" -> SharedAsk.onShow(p, j)

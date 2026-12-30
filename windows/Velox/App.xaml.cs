@@ -116,6 +116,7 @@ public partial class App : Application
             var t = Task.Run(() =>
             {
                 foreach (var p in Core.Node.AllPeers()) if (p.ActiveRoute != null) try { Core.RouteSwitch.Deactivate(p); } catch { }
+                try { Core.Wfd.Clear(); } catch { }
                 if (Core.Hotspot.OursOn) try { Core.Hotspot.StopAsync().Wait(9000); } catch { }
             });
             t.Wait(12000);

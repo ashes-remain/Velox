@@ -159,6 +159,7 @@ object PhoneSwitch {
 
     /** Every finished transfer is also a measurement of the route it used. */
     fun record(p: Peer, on: String, bytes: Long, ms: Long, out: Boolean, slowDisk: Boolean, ev: TransferEvent) {
+        if (on == Wfd.KEY) { Dbg.log("wfd", "a file ${if (out) "to" else "from"} ${p.name}: ${Platform.size(bytes)} in ${SpeedState.fmt(ms / 1000.0)} s, ${SpeedState.mb(if (ms > 0) bytes * 8.0 / ms / 1000.0 else 0.0)}${if (slowDisk) ", held back by a storage" else ""} (Auto learns nothing from it)"); return }
         val route = if (on == ev.route) ev.learnRoute else on       // joined as ordinary Wi-Fi: a hotspot's number (v0.2.5.5)
         // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
         // On more than one route (v0.2.5.3): only the part since the last change belongs to this one.

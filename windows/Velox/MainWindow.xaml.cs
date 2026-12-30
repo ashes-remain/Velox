@@ -218,6 +218,7 @@ public partial class MainWindow : Window
     static readonly Dictionary<string, System.Windows.Media.Geometry> Icons = new()
     {
         ["router"] = System.Windows.Media.Geometry.Parse("M5,13 H19 A2,2 0 0 1 21,15 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 V15 A2,2 0 0 1 5,13 Z M8,13 L6,6 M16,13 L18,6"),
+        [Wfd.Key] = System.Windows.Media.Geometry.Parse("M4,9 H17 L14,6 M20,15 H7 L10,18"),
         ["direct"] = System.Windows.Media.Geometry.Parse("M4,9 H17 L14,6 M20,15 H7 L10,18"),
         ["hotspot"] = System.Windows.Media.Geometry.Parse("M5,12.5 A10,10 0 0 1 19,12.5 M8.5,16 A5,5 0 0 1 15.5,16 M12,19.4 L12,19.6"),
     };
@@ -284,7 +285,7 @@ public partial class MainWindow : Window
         // Numbers per route in MB/s: (PC → phone, phone → PC), from this test while it runs, else the saved averages.
         var nums = new Dictionary<string, (double up, double down, bool ok, string state, string why, List<string> lines)>();
         lock (LiveTest.L)
-            foreach (var route in Race.All)
+            foreach (var route in Race.AllWith(p))
             {
                 LiveTest.Legs.TryGetValue(route, out var leg);
                 if (live && leg != null)
@@ -331,9 +332,9 @@ public partial class MainWindow : Window
         }
         string pcName = Node.MyName, phone = p.Name;
         var bars = new List<RouteBar>();
-        foreach (var route in Race.All)
+        foreach (var route in Race.AllWith(p))
         {
-            if (!nums.TryGetValue(route, out var n) || route == "direct" && p.Plat == "windows") continue;      // two PCs have no Wi-Fi Direct
+            if (!nums.TryGetValue(route, out var n) || route == "direct" && p.Plat == "windows") continue;      // no phone here
             var col = RouteColors.Of(p.Shown(route));
             bool win = route == winner;
             var dirs = new List<DirRow>();
@@ -348,7 +349,7 @@ public partial class MainWindow : Window
             bool running = live && n.state == "running";
             bars.Add(new RouteBar
             {
-                Route = route, Name = HostOf(p, route, last) is { Length: > 0 } hn ? $"Hotspot · {hn} hosts" : Race.LabelFor(p, route), Icon = Icons[p.Shown(route)], Color = col,
+                Route = route, Name = HostOf(p, route, last) is { Length: > 0 } hn ? $"{(route == Wfd.Key ? "Wi-Fi Direct" : "Hotspot")} · {hn} hosts" : Race.LabelFor(p, route), Icon = Icons[p.Shown(route)], Color = col,
                 PillBg = RouteColors.TintOf(p.Shown(route)), PillFg = col,
                 IsWinner = win || route == pick, WinText = string.Join(" · ", new[] { win ? "FASTEST" : "", route == pick ? "AUTO'S PICK" : "" }.Where(x => x.Length > 0)), WinColor = col, Cost = links.FirstOrDefault(x => x.Route == route)?.Cost ?? "", ShowCheck = live && n.state == "done",
                 StateText = running ? "measuring…" : live && n.state == "next" ? "next" : "",
@@ -376,7 +377,7 @@ public partial class MainWindow : Window
 
     /// <summary>Who hosts [route]: this PC its hotspot, the phone its Wi-Fi Direct group; between two PCs the test says.</summary>
     static string HostOf(Peer p, string route, System.Text.Json.Nodes.JsonObject? last) =>
-        route == "router" ? "" : p.Plat != "windows" ? (route == "direct" ? p.Name : Node.MyName)
+        route == "router" ? "" : p.Plat != "windows" && route != Wfd.Key ? (route == "direct" ? p.Name : Node.MyName)
         : (last?["routes"] as System.Text.Json.Nodes.JsonArray)?.OfType<System.Text.Json.Nodes.JsonObject>().FirstOrDefault(o => Proto.S(o, "route") == route) is { } o ? Proto.S(o, "host") : "";
 
     static string Ago(long ms)
@@ -397,6 +398,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The four routes, and below them (only after a pick by hand) the switch that keeps it for this device (v0.2.4).</summary>
+    void OnPickOpened(object? sender, EventArgs e) { WfdPick.Visibility = Wfd.With(_peer) ? Visibility.Visible : Visibility.Collapsed; PhonePick.Visibility = _peer?.Plat == "windows" ? Visibility.Collapsed : Visibility.Visible; }
     void OnRouteMenu(object sender, RoutedEventArgs e)
     {
         if (_peer is not { } p) return;
@@ -413,6 +415,7 @@ public partial class MainWindow : Window
         }
         Add("auto", "Auto", "Finds the fastest way for each file", null);
         Add("router", "Router", "Always the shared Wi-Fi", null);
+        if (Wfd.With(p) || cur == Wfd.Key) Add(Wfd.Key, "Wi-Fi Direct", "Being tested. Both should keep their router and their internet", card != null && cur != Wfd.Key ? card : null);
         if (!pc) Add("direct", "Hotspot · phone hosts", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
         Add("hotspot", pc ? "Hotspot" : "Hotspot · PC hosts", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (cur != "auto")
@@ -1358,6 +1361,7 @@ public partial class MainWindow : Window
         {
             "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
             "router" => "Tests the router only (about 15 s).",
+            Wfd.Key => "Tests real Wi-Fi Direct only: each of the two hosts, each way twice. New and being tested; it can take up to 6 minutes.",
             "hotspot" => "Tests this PC's hotspot only (it keeps its internet).",
             "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests the phone's hotspot only (this PC keeps its internet over the cable)." : "Tests the phone's hotspot only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
             _ => "Tests every route. Takes about 2 minutes."
@@ -1375,6 +1379,7 @@ public partial class MainWindow : Window
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
         if (p.Plat != "android" && p.Plat != "windows" && route != "current") return;
+        if (route == Wfd.Key && !Wfd.With(p)) { AddSpeedLine($"Wi-Fi Direct is off here or on {p.Name}, or {p.Name} needs the update."); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so it can't join a phone's hotspot."); return; }
         // A PC without a cable is offline on Wi-Fi Direct: said before the test, not in the middle of it.
         if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable()
@@ -1462,6 +1467,12 @@ public class SettingsWindow : Window
         foreach (Button b in sm.Children) b.Click += (_, _) => Task.Run(() => { if (SendMenu.Enabled) SendMenu.Write(); else SendMenu.Remove(any: true); });
         sp.Children.Add(sm);
         sp.Children.Add(new TextBlock { Text = "There while Velox runs. On Windows 11 it's under \"Show more options\".", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"] });
+
+        sp.Children.Add(Label("Wi-Fi Direct with a PC (being tested)"));
+        var wd = Toggle(new[] { ("On", true), ("Off", false) }, "wfd_on", true);
+        foreach (Button b in wd.Children) b.Click += (_, _) => Task.Run(Wfd.Switched);
+        sp.Children.Add(wd);
+        sp.Children.Add(new TextBlock { Text = "On: it's the second route in a whole speed test, and you can pick it by hand. Auto doesn't use it yet. Off on one of two devices is enough to switch it off between them.", TextWrapping = TextWrapping.Wrap, FontSize = 12, Foreground = (System.Windows.Media.Brush)Application.Current.Resources["TextLo"], Margin = new Thickness(0, 0, 0, 8) });
 
         sp.Children.Add(Label("Automatic route switch"));
         sp.Children.Add(Toggle(new[] { ("On", true), ("Off", false) }, "auto_route", true));

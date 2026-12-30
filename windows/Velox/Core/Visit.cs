@@ -14,7 +14,7 @@ public static class Visit
     public static volatile string OpenId = "";
 
     static string Key(Peer p) => "keep_" + p.Id;
-    public static string? Kept(Peer p) => Settings.Get(Key(p)) is "router" or "hotspot" or "direct" ? Settings.Get(Key(p)) : null;
+    public static string? Kept(Peer p) => Settings.Get(Key(p)) is "router" or "hotspot" or "direct" or Wfd.Key ? Settings.Get(Key(p)) : null;
     /// <summary>The route in use is the kept one: Velox gives no advice then.</summary>
     public static bool IsKept(Peer p) => p.ManualRoute != null && Kept(p) == p.ManualRoute;
 

@@ -59,11 +59,15 @@ object Logs {
         val i = l.indexOfLast { it.text.contains("$DIVIDER Test ") }
         // With a PC, what Velox keeps under "direct" is a phone's hotspot (v0.2.5.6).
         val pcs = Core.allPeers().filter { it.plat == "windows" }.map { it.id.replace("-", "").take(8) }.toSet()
-        val rs = LiveTest.routesOf(l.map { it.text }).mapIndexed { n, r -> if (r == "direct" && (Dbg.whose(l[n].text) in pcs || p?.plat == "windows")) "hotspot" else r }
+        val rs = LiveTest.routesOf(l.map { it.text }).let { rs -> var real = false      // only the real Wi-Fi Direct (Wfd) is called that with a PC
+            rs.mapIndexed { n, r -> val x = l[n].text
+                if (x.contains("Route ") && step.containsMatchIn(x)) real = x.contains(": Wi-Fi Direct") else if (x.contains("Done in ") || x.contains("the test ended")) real = false
+                if (x.contains("[wfd]")) "direct" else if (r == "direct" && (Dbg.whose(x) in pcs || p?.plat == "windows")) (if (real || x.contains("Wi-Fi Direct (") || x.contains("on Wi-Fi Direct")) "direct" else "hotspot") else r } }
         for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text), rs[n])).append(if (n == i) " (newest)\n" else "\n")
         if (l.isEmpty()) out.append("(nothing in that time)\n")
         return out.toString()
     }
+    private val step = Regex("Route \\d+/\\d+: ")
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
     private fun tag(l: String, r: String): String {
         val t = when (r) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }

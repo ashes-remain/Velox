@@ -19,7 +19,7 @@ object Visit {
 
     // ---------------- the kept route ----------------
     private fun key(p: Peer) = "keep_${p.id}"
-    fun kept(p: Peer): String? = Core.ctx.prefs().getString(key(p), null)?.takeIf { it in listOf("router", "hotspot", "direct") }
+    fun kept(p: Peer): String? = Core.ctx.prefs().getString(key(p), null)?.takeIf { it in listOf("router", "hotspot", "direct", Wfd.KEY) }
     /** The route in use is the kept one: Velox gives no advice then. */
     fun isKept(p: Peer) = p.manualRoute != null && kept(p) == p.manualRoute
 

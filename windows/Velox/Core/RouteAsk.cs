@@ -50,7 +50,7 @@ public static class RouteAsk
     public static bool Setting(Peer p) => Running.ContainsKey(p.Id) || p.Switching.Length > 0;
 
     /// <summary>The longest a setup may take before it's skipped (the countdown), per route.</summary>
-    public static int LimitMs(string route) => route == "hotspot" ? 30_000 : 20_000;
+    public static int LimitMs(string route) => route == Wfd.Key ? 170_000 : route == "hotspot" ? 30_000 : 20_000;
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (object? run, Task<bool> t)> Running = new();
 

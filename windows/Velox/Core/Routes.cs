@@ -1093,6 +1093,12 @@ public static class Hotspot
         finally { Gate.Release(); }
     }
 
+    /// <summary>Switches your own Mobile Hotspot on again, as it was: nothing about it is changed.</summary>
+    public static bool OpenYours()
+    {
+        try { var m = Mgr(); if (m == null) return false; if (Says()) return true; var t = m.StartTetheringAsync().AsTask(); return t.Wait(15_000) && t.Result.Status == TetheringOperationStatus.Success; }
+        catch (Exception e) { Dbg.Log("hotspot", "on again: " + e.Message); return false; }
+    }
     /// <summary>How many devices are on the hotspot right now (0 if Windows doesn't say).</summary>
     public static int Clients() { try { return (int)(Mgr()?.ClientCount ?? 0); } catch { return 0; } }
 }
@@ -1214,6 +1220,8 @@ public static class Race
         }
     }
     public static readonly string[] All = { "router", "direct", "hotspot" };
+    /// <summary>What a whole test with [p] covers: with real Wi-Fi Direct second, when both have it switched on.</summary>
+    public static string[] AllWith(Peer? p) => Wfd.With(p) ? p!.Plat == "windows" ? new[] { "router", Wfd.Key, "hotspot" } : new[] { "router", Wfd.Key, "direct", "hotspot" } : All;
 
     /// <summary>About when the running test will be done ("about N min left", and the filling row).</summary>
     public static long EtaAt, StartedAt;
@@ -1416,8 +1424,11 @@ public static class Race
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
         if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
-        var want = (only == null || only.Count == 0 ? All : only.Where(All.Contains).ToArray()).ToHashSet();
-        Eta((want.Contains("router") ? 30 : 0) + (want.Contains("direct") ? 50 : 0) + (want.Contains("hotspot") ? 50 : 0));
+        var want = (only == null || only.Count == 0 ? All : only.Where(r => All.Contains(r) || r == Wfd.Key).ToArray()).ToHashSet();
+        // Real Wi-Fi Direct with a PC (v0.2.5.6): second in every whole test that somebody started, or alone. Never in Auto's own.
+        bool whole = All.All(want.Contains); if (_sprint || !Wfd.With(p)) { if (want.Remove(Wfd.Key) && want.Count == 0) { Progress(p, $"{Wfd.Wire}: skipped ({(!Wfd.On ? "switched off in the settings" : $"{p.Name} doesn't have it, or it's off there")})"); Interlocked.Exchange(ref _running, 0); Queue(p, Proto.Obj(("t", "test_end"), ("mid", Guid.NewGuid().ToString("N")[..8]))); return; } }
+        else if (whole) want.Add(Wfd.Key);
+        Eta((want.Contains("router") ? 30 : 0) + (want.Contains(Wfd.Key) ? 100 : 0) + (want.Contains("direct") ? 50 : 0) + (want.Contains("hotspot") ? 50 : 0));
         AskedHands.Clear(); Interlocked.Exchange(ref TapMs, 0);
         // An older Velox has no queue: what runs over this test there makes its numbers worthless, so they aren't kept (v0.2.5.4).
         var dirty = ""; bool watching = true; Clean.Fresh();
@@ -1503,6 +1514,12 @@ public static class Race
                 return 0;
             });
             Budget.Check();
+            if (want.Contains(Wfd.Key))
+            {
+                Progress(p, $"Route {++k}/{total}: {Wfd.Wire}…"); Eta(100 + (want.Contains("direct") ? 50 : 0) + (want.Contains("hotspot") ? 50 : 0));
+                routes.Add(viaRouter ? Wfd.Test(p, twice: total == 1, s => Progress(p, s)) : Entry(Wfd.Key, false, note: "both have to be on the router for it", state: "skipped"));
+                Budget.Check(); Node.AwaitControl(p, 15_000);
+            }
             // Wi-Fi Direct before the hotspot: it's usually the winner, and the hotspot's leftovers (Windows' sharing,
             // its virtual adapter) can't jam it. The hotspot goes last and may use the rest of the time.
             if (want.Contains("direct"))
@@ -1545,6 +1562,7 @@ public static class Race
             {
                 if (!clean) break;
                 var o = r!.AsObject();
+                if (Proto.S(o, "route") == Wfd.Key) continue;      // its numbers stay in the result; Auto doesn't learn them
                 RouteSwitch.SaveRace(p, o);
                 if (!Proto.B(o, "ok")) continue;
                 if (Proto.S(o, "route") == "router") RouterLimit.Note(p, FastMetric.Score(Proto.D(o, "up"), Proto.D(o, "down")));
@@ -1566,7 +1584,7 @@ public static class Race
                 // Reconnect on the best link (your rule: hotspot if within 15%), then report.
                 _btMode = false;
                 var bt = Node.AllPeers().FirstOrDefault(x => x.Bt != null && p.Bt != null && x.Bt.Prefix == p.Bt.Prefix && !x.Id.StartsWith("bt-")) ?? p;
-                if (clean) foreach (var r in routes) RouteSwitch.SaveRace(bt, r!.AsObject());
+                if (clean) foreach (var r in routes) if (Proto.S(r!.AsObject(), "route") != Wfd.Key) RouteSwitch.SaveRace(bt, r!.AsObject());
                 Node.Say("Reconnecting on the best link…");
                 Beacon.ConnectSmart(bt);
                 p = Node.AllPeers().FirstOrDefault(x => x.Control != null && x.Bt?.Prefix == bt.Bt?.Prefix) ?? bt;
@@ -1776,7 +1794,7 @@ public static class Race
     public static string Label(string r) => r switch
     {
         "router" => LabelPeer is { ViaItsHotspot: true } lp ? $"Router ({lp.Name}'s hotspot)" : "Router",
-        "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", _ => r
+        "direct" => "Wi-Fi Direct", "hotspot" => "Hotspot", Wfd.Key => Wfd.Wire, _ => r
     };
     /// <summary>What a route is called on the screen and in the log (v0.2.5.5). [Label] is what travels between the devices: both read it.</summary>
     public static string LabelFor(Peer p, string r) => r != "router" ? p.NameOf(r) : p.ViaItsHotspot ? $"Router ({p.Name}'s hotspot)" : "Router";
@@ -2194,6 +2212,7 @@ public static class RouteSwitch
     /// <summary>Every finished transfer is also a measurement of the route it used.</summary>
     public static void Record(Peer p, string route, long bytes, long ms, bool outward, bool slowDisk, TransferItem ev)
     {
+        if (route == Wfd.Key) { Dbg.Log("wfd", $"a file {(outward ? "to" : "from")} {p.Name}: {Fmt.Size(bytes)} in {ms / 1000.0:0.0} s, {Fmt.MB(ms > 0 ? bytes * 8.0 / ms / 1000.0 : 0)}{(slowDisk ? ", held back by a storage" : "")} (Auto learns nothing from it)"); return; }
         // Full speed and the slow start are two things (v0.2.5.2): the start goes down as seconds.
         // On more than one route (v0.2.5.3): only the part since the last change belongs to this one.
         var (full, secs) = Pace.Steady(ev); double all = ms > 0 && Volatile.Read(ref ev.Turns) == 0 ? bytes * 8.0 / ms / 1000.0 : 0; var r0 = route.Length == 0 ? "router" : route;
@@ -2245,12 +2264,12 @@ public static class RouteSwitch
         LastFail = "";
         if (p.Plat != "windows") RouteAsk.StopSetup(p);           // this wins over a setup still running (a reconnect, say)
         if (p.ActiveRoute == route && Sender.Reachable(p)) { Busy(p); return true; }
-        Budget.Start(p.Plat == "windows" ? 200_000 : 60_000); run(Budget.Handle);
+        Budget.Start(p.Plat == "windows" ? 200_000 : route == Wfd.Key ? 180_000 : 60_000); run(Budget.Handle);
         var mineRun = Budget.Handle; _curRun = mineRun; _curPeer = p.Id;
         try
         {
             if (Turn.Live() is { } h && h.Peer != p.Id) { LastFail = "another device has this PC right now"; return false; }
-            if (p.Plat == "windows") { if (p.ActiveRoute != route) Clean.Both(p, $"the hotspot with {p.Name}"); return route == "hotspot" && PcPc.UpBest(p); }
+            if (p.Plat == "windows") { if (p.ActiveRoute != route) Clean.Both(p, $"{p.NameOf(route)} with {p.Name}"); return route == Wfd.Key ? Wfd.Up(p) : route == "hotspot" && PcPc.UpBest(p); }
             if (route == "direct" && !Wlan.HasWifi()) { LastFail = "this PC has no Wi-Fi card"; return false; }
             // Every route starts clean (v0.2.5.4): the old link closes, whatever else is still open too, here and on the other device.
             if (p.ActiveRoute != null && p.ActiveRoute != route) { Step = "going back to the router first"; Deactivate(p, rejoinHome: true, quiet: true); Home(p, $"before {p.NameOf(route)}"); }
@@ -2329,9 +2348,9 @@ public static class RouteSwitch
     {
         void None(string why) => Node.SendAny(p, Proto.Obj(("t", "route_none"), ("reason", why)));
         if (Race.Running) { None("a speed test is running"); return; }
-        var want = force is "direct" or "hotspot" ? force : p.ManualRoute is "direct" or "hotspot" ? p.ManualRoute : null;
+        var want = force is "direct" or "hotspot" or Wfd.Key ? force : p.ManualRoute is "direct" or "hotspot" or Wfd.Key ? p.ManualRoute : null;
         if (!bg && want == null) { if (p.ActiveRoute != null) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", p.ActiveRoute))); } else None(""); return; }
-        if (p.ActiveRoute == want && Sender.Reachable(p)) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", want), ("ip", want == "direct" ? Wlan.LocalIpIn(Proto.Net(p.RouteIp ?? "0.0.0.0")) ?? "" : ""))); return; }
+        if (p.ActiveRoute == want && Sender.Reachable(p)) { Busy(p); Node.Send(p, Proto.Obj(("t", "route_active"), ("route", want), ("ip", want is "direct" or Wfd.Key ? Wlan.LocalIpIn(Proto.Net(p.RouteIp ?? "0.0.0.0")) ?? "" : ""))); return; }
         // Set up, the phone hears "route_active" from the setup itself.
         bool ok = SetUp(p, want!, sending: false, quiet, h => PhoneRun[p.Id] = h);
         PhoneRun.TryRemove(p.Id, out _);
@@ -2387,6 +2406,8 @@ public static class RouteSwitch
         Deactivate(p, rejoinHome: true, quiet: true);
         return true;
     }
+    /// <summary>A link made elsewhere (Wfd) is watched like every other one.</summary>
+    public static void Adopt(Peer p) { _btHold = false; Ready(p); Watch(p); }
     public static void Idle(Peer p) => Interlocked.Exchange(ref _lastBusy, Proto.NowMs());
 
     /// <summary>The phone moves its Wi-Fi onto this PC's hotspot on purpose (it leaves its router for a transfer): wait for it.</summary>
@@ -2412,10 +2433,10 @@ public static class RouteSwitch
     {
         Busy(p);
         bool up;
-        try { up = route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p); }
+        try { up = route == Wfd.Key ? Wfd.Up(p) : route == "hotspot" ? ActivateHotspot(p) : ActivateDirect(p); }
         catch (Exception e) { LastFail = e.Message; Dbg.Log("route", $"{p.NameOf(route)}: {e}"); up = false; }
         // Only a real failure counts against a route; a "no" to the join message, or a link that needs a tap, doesn't.
-        if (!up && !_softFail && !_quiet && !Outcome.ByUser(LastFail)) SaveRace(p, Proto.Obj(("route", route), ("ok", false)));
+        if (!up && route != Wfd.Key && !_softFail && !_quiet && !Outcome.ByUser(LastFail)) SaveRace(p, Proto.Obj(("route", route), ("ok", false)));
         _softFail = false;
         return up;
     }
@@ -2683,10 +2704,10 @@ public static class RouteSwitch
         }
         // One thing at a time (v0.2.5.4): a file or a test that isn't this pair's file runs to its end first. The pick is kept.
         var turn = ""; bool own = Turn.Live() is { Kind: "file" } h && h.Peer == p.Id;
-        if (!own && route != "auto" && (route is "direct" or "hotspot" || Turn.Live() != null))
+        if (!own && route != "auto" && (route is "direct" or "hotspot" or Wfd.Key || Turn.Live() != null))
         {
             turn = Guid.NewGuid().ToString();
-            if (route is "direct" or "hotspot" or "router" && !(p.Plat == "windows" && route == "direct")) { p.ManualRoute = route; Node.Publish(); }
+            if (route is "direct" or "hotspot" or "router" or Wfd.Key && !(p.Plat == "windows" && route == "direct")) { p.ManualRoute = route; Node.Publish(); }
             var said = "";
             var got = Turn.Take(p, "pick", turn, Proto.NowMs(), $"{(route == "auto" ? "Auto" : p.NameOf(route))} with {p.Name}", () => Volatile.Read(ref _pickNo) == no,
                 w => { p.Switching = w; Node.Publish(); if (there && w.Length > 0 && w != said) { said = w; Node.Send(p, Proto.Obj(("t", "note"), ("text", w))); } });
@@ -2729,7 +2750,7 @@ public static class RouteSwitch
             return;
         }
         // Wi-Fi Direct and the hotspot need this PC's Wi-Fi card: not usable means not choosable (said once).
-        if ((route == "direct" || route == "hotspot") && Hotspot.CardProblem() is { } bad)
+        if (route is "direct" or "hotspot" or Wfd.Key && Hotspot.CardProblem() is { } bad)
         {
             if (Proto.NowMs() - _lastRefusal > 10_000) Say(p, $"{p.NameOf(route)} can't be chosen: {bad}");
             _lastRefusal = Proto.NowMs();
@@ -2853,6 +2874,7 @@ public static class RouteSwitch
     /// </summary>
     public static void Deactivate(Peer p, bool rejoinHome, bool quiet = false)
     {
+        if (p.ActiveRoute == Wfd.Key) { p.Closing = true; try { Wfd.Down(p, say: !quiet); } finally { p.Closing = false; } return; }
         if (p.Plat == "windows") { if (p.ActiveRoute != null) PcPc.Down(p); return; }
         lock (Lock)
         {

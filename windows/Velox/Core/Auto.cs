@@ -102,7 +102,7 @@ public static class Auto
     /// <summary>A result: [outward] this PC → the other, [freq] the link's channel (0: not known).</summary>
     public static void Note(Peer p, string route, bool outward, double mbps, Say say = Say.All, int freq = 0)
     {
-        if (mbps <= 0 || Place() == "none") return;
+        if (mbps <= 0 || route == Wfd.Key || Place() == "none") return;
         if (route != "router") Bad.Works(p, route);
         if (say == Say.Gap && Know(p, route, outward) > 0) return;
         lock (L)
@@ -225,7 +225,7 @@ public static class Auto
     /// May Auto take [r] for a file without asking anybody (v0.2.5.5)? The one answer for the file, for the sentence and for AUTO'S PICK: a
     /// link that needs a hand, or takes somebody off the internet, never. "Always" is the user's yes for it.
     /// </summary>
-    public static bool ByItself(Peer p, string r) => r == "router" || (p.Plat == "windows" ? r == "hotspot" && (p.Cable || Lan.HasCable() || Always(p)) : r == "direct" ? Lan.HasCable() || Always(p) : !Race.NeedsHand(p));
+    public static bool ByItself(Peer p, string r) => r != Wfd.Key && (r == "router" || (p.Plat == "windows" ? r == "hotspot" && (p.Cable || Lan.HasCable() || Always(p)) : r == "direct" ? Lan.HasCable() || Always(p) : !Race.NeedsHand(p)));
     /// <summary>What costs least first: the router, then its hotspot (nobody goes offline); with a cable the phone's one first.</summary>
     static string[] Order(Peer p) => p.Plat == "windows" || !Lan.HasCable() ? new[] { "router", "hotspot", "direct" } : new[] { "router", "direct", "hotspot" };
     /// <summary>The choice itself: of [m] (route to speed) what Auto takes. Within 15 % it's the same, then what costs least. "": nothing.</summary>

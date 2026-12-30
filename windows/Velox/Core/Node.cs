@@ -197,6 +197,7 @@ public static class Node
         _started = true;
         Dbg.Load();
         Settings.Load();
+        Wfd.Start();
         MyId = Settings.Get("id");
         MyHw = HwId();
         // Settings copied from another PC (a cloned disk, a restored backup): its ID belongs to that PC, so this one
@@ -354,7 +355,7 @@ public static class Node
         return Proto.Obj(("t", "hello"), ("id", MyId), ("name", MyName), ("plat", "windows"), ("ver", Proto.Version), ("once", once),
             ("pub", Crypto.B64(Keys.Pub)), ("cm", Crypto.B64(cc.Me.Side.Commit)));
     }
-    public static JsonObject About() => Proto.Obj(("hw", MyHw), ("auto", Auto.Card()), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At));
+    public static JsonObject About() => Proto.Obj(("hw", MyHw), ("auto", Auto.Card()), ("fm", FastMetric.Mode), ("fmAt", FastMetric.At), ("wfd", Wfd.On && Wlan.HasWifi()));
     /// <summary>The answer to a hello: this PC's part of the meeting, signed with its key.</summary>
     static JsonObject AuthOf(ControlConn cc) => Proto.Obj(("t", "auth"), ("e", Crypto.B64(cc.Me.Side.EphPub)), ("n", Crypto.B64(cc.Me.Side.Nonce)), ("s", Crypto.B64(Keys.Sign(Crypto.Signed(cc.Me.Side, cc.TheirCommit)))));
     /// <summary>The other side's part: true when it's its own key, and the numbers it promised.</summary>
@@ -843,7 +844,7 @@ public static class Node
     static void OnAbout(Peer p0, JsonObject j)
     {
         if (j["auto"] is JsonObject au) p0.AutoCard = (JsonObject)au.DeepClone();
-        p0.ApIp = Proto.S(j, "ap");
+        p0.ApIp = Proto.S(j, "ap"); p0.HasWfd = Proto.B(j, "wfd");
         // What "fastest" means: the pair agrees on the one set last (the golden rule).
         if (Proto.L(j, "fmAt") > FastMetric.At && Proto.S(j, "fm").Length > 0) FastMetric.Adopt(Proto.S(j, "fm"), Proto.L(j, "fmAt"));
         // The same device under an older ID (Velox reinstalled there): one entry, not two.
@@ -968,6 +969,7 @@ public static class Node
             case "test_end": if (FirstTime(j)) Race.RemoteEnded(p); break;
             case "card": break;   // a phone's hosting report card: phones use it between themselves
             // PC ↔ PC through one PC's hotspot (v0.2.0)
+            case var w when w.StartsWith("wfd_"): Wfd.OnMessage(p, j); break;
             case "pchs_join": Bg(() => PcPc.OnJoin(p, j), "pchs-join"); break;
             case "pchs_result": Complete("pchs:" + p.Id); break;
             case "pchs_leave": Bg(() => PcPc.OnLeave(p), "pchs-leave"); break;
