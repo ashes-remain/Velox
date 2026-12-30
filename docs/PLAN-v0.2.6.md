@@ -1250,6 +1250,7 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 - Point 4: one attempt per pick, the new way or the old one, never both after each other. The log says who became the host, the channel and width, what the other side was seen as, and who left the router.
 - Point 5, the number: 30 s in all for a phone and a PC to find each other, both hosts included, and no second round while a file is moving. (30 December: over 75 s.)
 - Point 6 only goes in once Eyad's test with two PCs is done, and Auto never does it in the middle of a file on its own at first. Without the test, 0.2.5.7 is built without it.
+- Two lines Milo wants explicit (11:25): point 6 needs a rule for when Auto may move the joining PC off its router and pause a file in the middle, also after Eyad's test has passed; and a narrow group from point 4 is only measured, never learned for Auto, until it beats hotspot and router for that pair.
 - Not dropped, only later: the yellow mark on a number that was measured twice ("After 0.2.5.6", point 1).
 
 **From the old Claude, 11:10, a test that needs no build:** the work router on 149 for a moment, with the hotspot between the two PCs, because PC networks opened on 149, 153 and 157 while the router was on 36. Compare with 22 to 28 MB/s. It only counts if the hotspot comes up on exactly the router's channel; the joining PC's log has it. Phones without a direct link (TDLS) are about as slow through the router as PCs are.
