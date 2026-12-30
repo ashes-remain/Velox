@@ -1272,6 +1272,12 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 
 - (Milo) After Stop the host still counts the link as open: its Wi-Fi lock stays on with "a fast link is open" although the group is gone, "Stopped" is written twice, and `lohs_end` can't be delivered. To look at; both phones came home all the same.
 
+**Stop while the other phone hosts (30 December, 11:58; Milo had asked for it):** both came home, but slowly, and the host needed a tap. This one goes into 0.2.5.7.
+- **The host isn't told.** On Stop the Red Magic lets go of the hotspot first, and only then sends `lohs_end`, over the link that's already gone (2 ms later). At a normal end it goes through. The P30 Pro kept its hotspot open for 24.5 s until it noticed that nobody was there (`watchIdle`), showed "Running" meanwhile, and was home 41.7 s after Stop. The Red Magic: 3.4 s.
+- **Fix:** say it first, wait for the answer (1 s at most), then let go. No answer: say it over Bluetooth too. Then the host should be on its way home about 20 s earlier. The same order wherever a phone leaves a hotspot.
+- **The Wi-Fi window after 3 s instead of 10 never came:** the count starts again at 0 whenever the phone comes home by itself, and as a guest the P30 Pro does. It only needs the window after it has hosted. Count the two apart.
+- The wrong old sentence and badge again ("both hotspots are close", with one of them never measured): see above.
+
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
