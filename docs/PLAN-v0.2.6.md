@@ -1022,6 +1022,7 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
     - Not simply the other host: with the Red Magic hosting Wi-Fi Direct it was 43 / 34 MB/s (channel 149), with the Oppo 105 / 108. A renewal every two minutes costs less.
     - To check: does the limit also hold for the Oppo's hotspot "made as a group" (likely the same), and for Android's own hotspot? Does it count from the start, or from the last guest who joined?
     - The log says a group's age when it ends.
+    - Milo (agreed): count from the moment the group is asked for, not from "ready". Plan the renewal's search within the four per two minutes, never from the way home's share. Only a running or waiting file earns a renewal, never an idle link.
     - Eyad's wish: a message waits until the file is done. To decide after the test.
     - **Second try (Eyad, 30 December, 03:41, with a screen video): no break.** Same phones, the Oppo hosting again, 2.41 GB. Three messages during the file: one while it was still on the router, two on Wi-Fi Direct. No dip, no change of route. So a message alone doesn't end the link. Eyad: "it only happens on the first time".
     - **Not tested: the two minutes.** The file was done when the group was 28 s old, the log ends at 66 s. The first break came at 120 s.
@@ -1047,6 +1048,21 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 18. **"Couldn't open its hotspot (no answer)", but it was open.** The tablet's group was up after 0.5 s, the answer never arrived, 15 s were lost. An answer needs a receipt too, not only the question.
 19. **Wrong warning "the router isn't passing anything … restart it"** right after the tablet had updated through Velox. 9 s later they were connected over that router. Suspect: the direct link (TDLS) of the old Velox was still there. No such warning in the first 30 s after an update or a start on either device.
 20. **The channel in the chat can be old:** the Red Magic said channel 36, the tablet was on 149 (Android had moved the group). Take it from the guest when it's joined.
+21. **The PC still shows Wi-Fi Direct in many places (Eyad, 30 December, 04:10): point 13 of 0.2.5.5 was only half done.** With a phone there are two hotspots, named by their host, in orange with the hotspot sign. `Peer.NameOf` / `Peer.Shown` exist, but only some places ask them. All places found (`windows/Velox/`):
+    - Colour: a file's bar and speed (`Models.cs`, `TransferItem.WayColor`), the live line and its dot (`InfoItem.LiveCol`), the glow of the busy device (`Peer.BusyRoute` / `LookBusy`), the steps of a line (`MainWindow.xaml.cs`, the "direct" violet), the test's full log (`LiveTest.cs`, `SpeedLine`).
+    - Sign and name in the device list: `MainWindow.xaml`, `HasDirect`, "Wi-Fi Direct".
+    - Words: the route list of the speed test (`MainWindow.xaml`, "Wi-Fi Direct"), its explanations and the question before it (`MainWindow.xaml.cs`), "Closing … with", "This closes …", "… dropped", "The … link stopped answering", "Route: … (chosen)" (every `Race.Label` with a phone, in `Visit.cs`, `RouteAsk.cs`, `Routes.cs`), "going on to Wi-Fi Direct", "the same link as Wi-Fi Direct", "Wi-Fi Direct is set up at once" (`Mover.cs`).
+    - The log's tag: "[Direct]" for a phone's hotspot (`Logs.cs`).
+    - The phone too, with a PC: "Now on Wi-Fi Direct" and "PC on Wi-Fi Direct at …" (`Routes.kt`), "Wi-Fi Direct carries …" (`Lanes.kt`), "Wi-Fi Direct is set up at once" (`Mover.kt`).
+    - So it can't happen again: one place decides name, colour and sign for a device; nothing else may ask `Proto.RouteLabel`, `Race.Label` or `RouteColors.Of` with a bare route. A unit test looks for it, and a picture of every screen during a file and a test with a phone is checked before the release.
+22. **Red Magic → Dell: 55 s on the router before it moved.** The phone's group came after 6 s ("internal error" three times on channel 36, then channel 149). Then the Dell had no address for 40 s: 25 s without a word in the log, left, joined again, gave up. The next try, on channel 36, took 1.8 s.
+    - `JoinPhone` waits 25 s whether Windows is connected or not, and doesn't say which. Look every 0.3 s: not connected after 6 s means search and join again; connected without an address after 6 s means ask for one again. Both in the log.
+    - Suspect, not proven: Windows still had the group in its list on channel 36, from the test a minute before, and looked there. So search before joining when the group's channel differs from last time.
+23. **A15 → Dell: 27 s on the router, because the first link was given up too early.** It was ready after 4.6 s, nothing got through for 5 s, Velox closed it. The first data showed up on the Dell 1.8 s after that. The second link needed 3.0 s for its first data (Red Magic: 0.4 s). Why it starts so slowly isn't known.
+    - While the file still runs over the router, a new link costs nothing: give it 15 s for its first data, not 5 (`Lanes.watch`, a link that isn't `proven`, with another one running). Same on the PC.
+    - Passed: it moved by itself, no "Try again", and no mix-up of the two phones (what this test was for).
+24. **Speed test, Dell's own hotspot: "0.0 MB/s" one way, and the sentence says "do about the same".** The Dell never answered what had arrived, so nothing was measured. That's "not measured", never 0.0, once more if there's time, and no comparison with a missing number.
+25. **"Most likely a tap on Connect" (04:05:09), but Eyad didn't tap as far as he knows.** Android can let a known network in by itself. Say "a tap, or Android by itself", and don't count it as waiting for a tap.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
