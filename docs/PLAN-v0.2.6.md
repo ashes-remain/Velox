@@ -1228,3 +1228,19 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
    - **Internet for the PC that joins the other PC's hotspot:** `Mover.cs` ("One of the two PCs has no internet while it's on") and `Routes.cs` ("this PC has no internet while it's on") say it has none. Windows shares the host's internet, so that's probably wrong; Eyad tests it with two PCs. If so, two things that are one in the code (`Beside`) have to be told apart: it costs nobody the internet (no question, Auto may do it by itself), but the joining PC still leaves its router, so a file that's running pauses for the change. Only when the host has internet itself.
    - **A group of its own when Windows' Mobile Hotspot refuses to start:** most of it is there (`Wfd.HostGroup` with name and password, `Wlan.Join`). Two catches: such a group doesn't share the internet, and on the PC tested it opened on 2.4 GHz. So it comes last, after the router too unless it's faster. Second in line, or the version after.
    - The same group joined once by pairing and once as ordinary Wi-Fi, to see what two networks at once cost: good, once the listening is off, otherwise the two reasons mix.
+
+# 0.2.5.7, a small one (proposal, 30 December, 10:05)
+
+From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 30 December. **Not started: Eyad's "build" is missing.** Details are in points 2 to 4 above.
+
+1. **PC to PC: the searching stops while the link is up.** The joining PC stops its publisher once it's connected. The host opens the group with the state on None, and goes to Normal only when it isn't found in about 8 s, then back to None. To check first: that changing or stopping the host's publisher doesn't end the group. The state goes into the log.
+2. **The group's channel and band** in the log, on both sides, and on the card when it's 2.4 GHz.
+3. **A pick isn't lost** when the other device opens the chat (`Visit.Entered` / `entered`), and the same route picked on the second device says "already setting up" and changes nothing.
+4. **Phone and PC finding each other:** the group for a phone is the only one with `LegacySettings`, and the only one that isn't found. Try without them, by normal negotiation: both search, nobody opens a group first. Two things to keep in mind: with the phone hosting, Windows didn't see it either, and there are no `LegacySettings` there, so they can't be the whole reason. And a group made by negotiation can be narrow (20 MHz, from a question at Microsoft), so its speed is measured before it's kept.
+5. **A route that doesn't come up is given up sooner,** and doesn't slow down the file on the router.
+6. The sentence about the internet, and what Auto makes of it, once Eyad's test with two PCs has shown it.
+7. Small: the log's name counts files that didn't finish; Windows writes a line when a pick arrives.
+
+Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
+
+**Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
