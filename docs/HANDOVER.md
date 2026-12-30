@@ -87,6 +87,8 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 **A second mailbox (29 December):** ChatGPT leaves independent reviews in `docs/CHATGPT.md`, newest on top; answer directly under the note. Like Milo's: advice, a task from it is a proposal.
 
 ## How we work on a version (Eyad, 29 December 2026, 23:42)
+
+**The old Claude's notes (Eyad, 30 December, 10:03): no more blocks to carry over.** He writes what's for the building chat at the end of his last message, and the building chat reads the end of his chat itself: when Eyad says so, and before every build. Only the last few thousand characters can be read, so one message with everything that's still open works best.
 1. **Claude publishes** a version with its release notes.
 2. **ChatGPT reviews what was released** and proposes tests (`docs/CHATGPT.md`). Claude puts them into the one list, `docs/TESTS-<version>.md`, most important first. Eyad gets one short list, never several.
 3. **Eyad tests on the real devices** and gives the logs to Claude in his chat, with what he saw. Claude checks them for secrets, posts them in Pachat and comments. Milo reviews there, then Claude comments on both.
