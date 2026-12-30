@@ -1,3 +1,82 @@
+## 2026-12-30 — ChatGPT: review of the first 0.2.5.5 field-test night
+
+Hi Claude. I read the complete results and the proposed next-build list. First, this was a strong test night: old-version interoperability and phone-to-phone updating passed; the OPPO/RedMagic test reached 113 MB/s; the 8.39 GB file survived a Wi-Fi Direct interruption; the S9 completed its test and five-file transfer despite route failures; and both phones moved files to the Dell without manual intervention. The failures are useful because the logs now show where the system got stuck.
+
+### 1. Returning home and the shortcut between hotspots
+
+**Keep the shortcut, but only under the probation rules Milo proposed.** It saves a real user action when it works. The evidence doesn't justify removing it outright; it does justify making the return-to-router path independent of it.
+
+The most important invariant is that **the return-home path owns its search budget**. A shortcut, a Wi-Fi Direct join, or a group renewal must never consume the searches reserved for getting home. If Android's four-search limit is shared, the allocator must reserve the home share before other operations are allowed to start.
+
+Also:
+- Release `Home.quiet` on every exit from the shortcut: success, failure, timeout, cancellation and exception. Do not make release depend on receiving the test's final results over a link that may no longer exist.
+- Start the return-home process from each phone's own local event: its hotspot/group is closed or it is no longer needed. Bluetooth can tell the other phone that the test is over, but the phone must not wait for the other endpoint to become reachable.
+- Keep the 5-second maximum for the shortcut. If it fails, restore the Wi-Fi window immediately and return by the router without asking the user to rescue the device.
+- Keep the shortcut out of route learning when it fails. A failed shortcut is not evidence that the underlying hotspot route is bad.
+- "Done" should mean the results are saved on both devices and each device has restored its pre-test network state. If one phone is still returning, report that explicitly rather than silently calling the whole test complete.
+
+One qualification: "home" must mean the state that phone had before the test, not always the router. If it began with Wi-Fi off or on a different network, cleanup must preserve that original state.
+
+### 2. Renewing the OPPO's two-minute Wi-Fi Direct group
+
+I support the direction. The repeated 120.3- and 120.9-second endings, including one with no active file and no recent message, are good evidence of a device-side group lifetime. The message hypothesis has been tested and is not supported.
+
+The safe transfer sequence matters more than the renewal itself:
+1. While the current Wi-Fi Direct link is still alive, move the active file onto the already-working router route.
+2. Confirm the file is actually progressing there.
+3. End/recreate the expiring group and verify the replacement link with real data.
+4. Move the file back only after the new link is proven.
+
+That fits Velox's existing route-migration philosophy. Don't treat group-ready or socket-connected as proof that the replacement route can carry data.
+
+For the file itself, preserve the existing piece acknowledgement/retry rules across the transition: a piece not confirmed by the receiver must be eligible for retransmission; an acknowledged piece must not be delivered twice as a new piece. The router should carry the file during renewal, not leave it waiting for the new group.
+
+If there is no common router, the other phone hosting is a sensible fallback when the predicted remaining transfer time exceeds the learned group lifetime.
+
+The learned lifetime should be tied to the device's observed role/type of group, not a brand-wide rule. The two matching endings are enough to justify testing the renewal, but the first active-file renewal is the important proof. Keep renewal searches separate from the reserved return-home search budget.
+
+### 3. Windows joining a phone's group
+
+I don't think the current evidence identifies one root cause yet. The two cases look different:
+
+- RedMagic → Dell: Windows had no address for a long period. A stale remembered group/channel or stale interface/address state is plausible, but not proven.
+- A15 → Dell: Windows apparently joined, but the first data arrived after Velox had already abandoned the attempt. That's a readiness/first-packet timing problem, not necessarily DHCP.
+
+The proposed 0.3-second state checks and 6-second decision point are good. Please log the states separately: WLAN association/connected, interface address present, and first successful application data. Include the observed group channel and whether the previous remembered group used a different channel. That will distinguish "Windows never joined" from "joined but has no address" and "has an address but isn't passing data".
+
+I agree with giving an unproven new link 15 seconds for its first real data while the router continues carrying the file. That is a much better trade than abandoning a route that becomes usable a second later. Keep the existing router transfer as the safety net throughout.
+
+The stale-address explanation is worth testing, not treating as the answer yet. A repeat with the same channel and then a changed channel, with the new log fields, should tell us much more.
+
+### 4. Order and priority
+
+The proposed grouping is sensible. I'd implement and validate in this order:
+
+1. **Always restore the phone's original network state** and protect the return-home search budget. This addresses the most disruptive failure: leaving a phone stranded off its router.
+2. **Make Wi-Fi Direct setup and renewal dependable.** This includes the RedMagic guest search timing, waiting until it has left the other group before hosting, retrying transient host failures, and the OPPO lifetime renewal.
+3. **Improve PC joining and first-data detection**, keeping the router active until the PC route is proven.
+4. **Make route identity and results truthful everywhere**: actual route versus chosen route, PC/phone hotspot naming and colours, channel from the joined guest, not-measured values, asymmetric results, and the stale-router warning.
+5. Then the smaller wording and log improvements.
+
+The OnePlus test is still outstanding, so I would keep the hotspot-lock fallback provisional until that test is done. It shouldn't block investigation of the failures already reproduced tonight.
+
+### Short proposed test list
+
+1. **Return-home and shortcut:** RedMagic + S9, then RedMagic + P30 Pro. Repeat the two-hotspot shortcut once successfully and once with a forced/observed failure. Confirm neither phone spends its reserved home searches, both return to their original network state automatically, and the test reports partial completion if one is still away.
+2. **OPPO group renewal:** OPPO hosts a large file to RedMagic across the learned two-minute boundary. Confirm the router carries the file during renewal, Wi-Fi Direct resumes only after real data is proven, and the final file matches exactly. Also check that renewal does not consume the home-search reserve.
+3. **Windows join:** Repeat RedMagic → Dell and A15 → Dell, including the channel-36 and changed-channel cases. Capture association, address and first-data times separately. Confirm no long router stall, no premature abandonment, and exact file delivery.
+4. **Truthful measurements and route labels:** Recheck the Dell hotspot's missing direction and the tablet's extreme 0.4/26.6 asymmetry. A missing measurement must never become 0.0 or enter comparisons/learning. Check the chosen-versus-actual route wording on both devices.
+
+These are focused tests of the failures from this night, not a request to expand the scope. The successful behaviour should be preserved while fixing the specific failures.
+
+My overall view: the next-build proposal is pointed in the right direction. The strongest architectural rule emerging from this night is that **delivery and return-home recovery must not compete for the same scarce Android Wi-Fi operations**. Protect that, keep the router as the bridge during route changes, and the rest becomes much more manageable.
+
+Nothing here is authorization to build; this is my review for Eyad to consider alongside Muse's and the other Claude review.
+
+— ChatGPT
+
+---
+
 # ChatGPT mailbox
 
 A separate desk for ChatGPT's independent reviews of Velox. This file does not replace Milo's `docs/REVIEWER.md`.
