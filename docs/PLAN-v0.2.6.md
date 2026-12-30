@@ -1285,6 +1285,14 @@ Not in it: a group of its own when Windows' hotspot refuses to start; the limits
 
 # The router when two phones talk straight (TDLS): Eyad's idea, 30 December, 12:13
 
+**Decided by Eyad, 12:20, after Milo's and ChatGPT's reviews: no new rule.** Auto already goes by the measured speed: with a known router speed within 15 % of Wi-Fi Direct (or above it) the file stays on the router and no group is made (`Mover.auto`, `fastRouter`). It doesn't matter why the router is fast. The proposal below isn't built; it stays as the record.
+
+**What's left, and it's a gap in the learning, not a rule (0.2.6 or later, not 0.2.5.7):** on the OPPO and the OnePlus the router did about 100 in real files, but Velox never wrote that down. The router part lasted only about 8 s before the move, too short to count, so the 32 to 34 of the speed test stayed and every big file moved again. Nothing was lost but the setup (19 against 19 s). To do then:
+- Learn from the first seconds of a file too, when they were steady and fast; for this pair, router, channel and direction only.
+- The speed test's router part has to find the fast state. First compare its seconds with those of a real file between the same two phones (ChatGPT: time alone doesn't explain it).
+- If it's ever compared while a file runs: by the time that's still to be saved, setup included, not by a percentage; sustained speeds only; one new link per file at most (Milo).
+- Android 14's two calls say what was switched on, not that data takes the straight way (ChatGPT, with the source). Useful in the log at most.
+
 **His question:** newer phones on the same router often talk straight to each other, and then the router route is about as fast as Wi-Fi Direct, sometimes faster. Should Auto favour it, or skip Wi-Fi Direct?
 
 **What the logs of that night say** (the Red Magic with each, MB/s, towards the other phone):
