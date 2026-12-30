@@ -1064,14 +1064,24 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 24. **Speed test, Dell's own hotspot: "0.0 MB/s" one way, and the sentence says "do about the same".** The Dell never answered what had arrived, so nothing was measured. That's "not measured", never 0.0, once more if there's time, and no comparison with a missing number.
 25. **"Most likely a tap on Connect" (04:05:09), but Eyad didn't tap as far as he knows.** Android can let a known network in by itself. Say "a tap, or Android by itself", and don't count it as waiting for a tap.
 26. **After the test the P30 Pro stayed off the router until Eyad put it back by hand (30 December, 04:22 to 04:23).** The same held-back window as in 15, on the other phone this time, and there nothing can end it: `onNext` sets `Home.quiet`, and only the test's results (`onRaceShare`) clear it, but they can't arrive before the phone is home. All four searches were used up as well, and after 64 s it gave up.
+    - **Milo's find: the way home already runs while the phone hosts the next part** (from 04:21:33, the group was up at 04:21:43), and its searches and its 60 s were used up before its part was over. So going straight on ends the way home, and it starts fresh, with its own searches and time, when this phone isn't needed any more. The same on the Red Magic at 03:03:56, where the running search may be why Wi-Fi was "busy" (not proven).
     - **Eyad's wish: when the test is over and the P30 Pro isn't on the router, the pop-up comes by itself.** So each phone decides for itself: the moment its own part is over (its hotspot closed, or let go of), the window is allowed again and `Home.again()` runs, whether the other phone can be reached or not. With an end of its own, at most 90 s.
     - "Over" also goes to it over Bluetooth, which worked all the time.
     - A phone that needed the window before gets it after 3 s here too.
     - After giving up, the row "… isn't back on its Wi-Fi" with "Open Wi-Fi" has to stay until it is.
 27. **The rest of that test, good:** by hand, joined without a question; the way home by itself after 13 s, with the window open, and Velox in front again. Two taps in all of it: "Connect" on the Red Magic for the P30 Pro's hotspot, and the way home after the speed test. It was five on 29 December. The second round by hand wasn't done.
+    - The sentence "do about the same" (81.1 / 58.7 and 84.1 / 76.3) hides that one way was 30 % faster. Say why Auto takes Wi-Fi Direct: it costs nobody the router (Milo).
     - Eyad saw the question come up and go away by itself. So 25 is right: Android answers it alone.
 28. **A wrong fact is saved about a phone's channel:** right after leaving the other phone's hotspot, its channel (149) is taken for the router's ("hosted a group on channel 149 with the router on channel 149: saved"). Seen on the P30 Pro and on the Red Magic. Only a real router counts (`Home.onRouter()`).
 29. **The Red Magic's "internal error" on the router's channel comes and goes:** first try in some cases, the third in others, and three failures twice tonight, then channel 149. Two more tries at 2 s each while a file runs over the router anyway, and only then another channel.
+
+**The next build in short (Claude, 30 December, 04:40; a proposal, Eyad decides. Still missing: the OnePlus test, ChatGPT's and the old Claude chat's review)**
+1. **Always home:** no phone stays off the router after a test or a failed jump (15, 26).
+2. **No break after two minutes:** learn a phone's limit and renew the link in time (10).
+3. **Quicker off the router with a PC** (22, 23) and between phones (11, 14, 16, 29).
+4. **True names and colours:** no Wi-Fi Direct with a PC (21), what's running and what's chosen (13).
+5. **True numbers and sentences:** both numbers equally big (7), "not measured" (24), 17, 19, 25, 28.
+6. **From before:** 1, 2, 3, 5, 6. **Log:** messages with their time, a group's age, whether the PC is connected.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
