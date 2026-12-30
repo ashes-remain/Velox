@@ -714,7 +714,7 @@
                             </StackPanel>
                         </Border>
                         <TextBlock x:Name="RouteNote" FontSize="11" Foreground="{StaticResource TextLo}" TextWrapping="Wrap" Margin="0,0,0,8"
-                                   Text="Tests every route. Takes about 2 minutes."/>
+                                   Text="Tests every route. Takes a few minutes."/>
                         <TextBlock x:Name="StatusText" FontSize="11.5" Foreground="{StaticResource TextHi}" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
                         <WrapPanel x:Name="LogButtons" Visibility="Collapsed" Margin="0,0,0,8">
                             <Button Style="{StaticResource Btn}" Padding="10,4" Margin="0,0,6,0" Content="Copy again" Click="OnCopyAgain"/>

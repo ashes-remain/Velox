@@ -1541,8 +1541,6 @@ public static class Race
                 Eta(50);
                 var he = Leg("hotspot", deep, () => HotspotRoute(p, deep));
                 he["host"] = Node.MyName;
-                // The other way round is the phone's Wi-Fi Direct group, which this PC joins as ordinary Wi-Fi: one link.
-                if (want.Contains("direct")) Progress(p, $"Hotspot · {p.Name} hosts: the same link as Wi-Fi Direct, measured once");
                 routes.Add(he);
                 Node.AwaitControl(p, 10_000);
             }
@@ -2111,7 +2109,8 @@ public static class RouteSwitch
         return hot > dir * 1.10 ? "hotspot" : "direct";
     }
 
-    static void Say(Peer p, string s) { p.Add(new InfoItem(s)); Node.Say(s); }
+    /// <summary>These sentences have their final names already: "Wi-Fi Direct" in one is the real one (see LiveTest.Named).</summary>
+    static void Say(Peer p, string s) { p.Add(new InfoItem(s)); Node.Say(s.Replace("Wi-Fi Direct", Wfd.Wire)); }
 
     static string RouterKey(Peer p) => "rt_" + p.Id + "_" + (Wlan.Current()?.Profile ?? "wired");
 
@@ -2753,6 +2752,7 @@ public static class RouteSwitch
         if (route is "direct" or "hotspot" or Wfd.Key && Hotspot.CardProblem() is { } bad)
         {
             if (Proto.NowMs() - _lastRefusal > 10_000) Say(p, $"{p.NameOf(route)} can't be chosen: {bad}");
+            if (p.ManualRoute == route) { p.ManualRoute = Visit.Kept(p) is { } k && k != route ? k : null; Node.Publish(); }      // it was shown as chosen all the same (v0.2.5.6)
             _lastRefusal = Proto.NowMs();
             return;
         }
