@@ -1244,6 +1244,16 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
    - **To check in the code: phones that can't hold two Wi-Fi networks at once.** Velox joins the PC's hotspot for itself only, without internet for the rest of the phone. Such a phone leaves its router and has only its mobile data meanwhile. The rule "nobody loses the internet" doesn't look at that today.
 7. Small: the log's name counts files that didn't finish; Windows writes a line when a pick arrives.
 
+**Milo's review (10:04), taken in:**
+- Point 1: the group starts as today, because that's how it's found in under 3 s, and the state goes to None once the other PC is in. That comes first, None from the start only if it doesn't work. Whatever Velox changes there is put back on a drop, a stop and a failure.
+- Point 3: a setup that's no longer wanted stops within 3 s.
+- Point 4: one attempt per pick, the new way or the old one, never both after each other. The log says who became the host, the channel and width, what the other side was seen as, and who left the router.
+- Point 5, the number: 30 s in all for a phone and a PC to find each other, both hosts included, and no second round while a file is moving. (30 December: over 75 s.)
+- Point 6 only goes in once Eyad's test with two PCs is done, and Auto never does it in the middle of a file on its own at first. Without the test, 0.2.5.7 is built without it.
+- Not dropped, only later: the yellow mark on a number that was measured twice ("After 0.2.5.6", point 1).
+
+**From the old Claude, 11:10, a test that needs no build:** the work router on 149 for a moment, with the hotspot between the two PCs, because PC networks opened on 149, 153 and 157 while the router was on 36. Compare with 22 to 28 MB/s. It only counts if the hotspot comes up on exactly the router's channel; the joining PC's log has it. Phones without a direct link (TDLS) are about as slow through the router as PCs are.
+
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
