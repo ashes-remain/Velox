@@ -1010,7 +1010,7 @@ object Receiver {
                 inc.ev.netNs.addAndGet(t1 - t0); inc.ev.diskNs.addAndGet(System.nanoTime() - t1)
                 if (inc.gotData.compareAndSet(false, true)) {
                     inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); Pace.start(inc.peer, inc.ev); Routes.remoteDone(inc.peer, "its file is arriving"); MidSwitch.watch(inc.peer, inc.ev)
-                    val t2 = now()
+                    val t2 = now() - (System.nanoTime() - t0) / 1_000_000      // when its first byte came, not when the whole piece was here (v0.2.5.6)
                     if (inc.ev.startMs > 0) inc.setupMs = t2 - inc.ev.startMs
                     inc.ev.firstByte(t2)
                 }

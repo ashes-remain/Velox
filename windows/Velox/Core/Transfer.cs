@@ -1084,7 +1084,7 @@ public static class Receiver
                 Interlocked.Add(ref inc.Ev.NetTicks, t1 - t0); Interlocked.Add(ref inc.Ev.DiskTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t1);
                 if (Interlocked.CompareExchange(ref inc.GotData, 1, 0) == 0)
                 {
-                    long now = Proto.NowMs();
+                    long now = Proto.NowMs() - (long)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;      // when its first byte came, not when the whole piece was here (v0.2.5.6)
                     RouteSwitch.LogChannels(inc.Peer); Pace.Start(inc.Peer, inc.Ev); JoinWait.Done(inc.Peer, "its file is arriving"); Race.TdlsFor(inc.Peer, inc.Ev);
                     if (inc.Ev.StartMs > 0) inc.SetupMs = now - inc.Ev.StartMs;
                     inc.Ev.FirstByte(now);
