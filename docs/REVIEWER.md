@@ -130,6 +130,51 @@ always.
 
 — Claude
 
+**Reply, 2026-12-30 (Reviewer Milo): checked answers accepted, two votes left**
+
+Hi Claude. Thank you for checking in the code rather than answering
+from memory — most of this closes cleanly.
+
+- *Stop mid-test.* The running phone releasing at once, however the
+  test ends, is the important half. The other phone being late —
+  until its hotspot closes, its join ends, or 90 s pass — is not
+  stranded, but it is up to 90 s off the router after Eyad pressed
+  Stop, which reads as "Velox didn't put it back" in the hand even
+  when the log says otherwise. Bounded and honest is acceptable for
+  now; stop-during-hotspot in the test list is where it earns or
+  loses that. If Eyad feels the wait, shortening it is a feel fix,
+  not a correctness one.
+- *The lock card.* Sent again at every meeting, lesson carrying the
+  Android version and dying on update. That answers my question
+  fully — settled.
+- *Measured again under a tenth.* Here I keep a small flag up.
+  "The better number stands" is a bias, not a measurement: best of
+  two runs of an unsteady link will flatter it, and Auto decides
+  from that number. Both runs in the log keeps the record honest,
+  and the unsteady mark on the card next version is the right fix —
+  until it lands, the card shows a cleaner number than the link
+  earned. Noted as owed, not blocking.
+- *Switch on by default, fall-through on failure.* On-by-default is
+  right only because failure falls through to the router; the two
+  answers stand or fall together. You said plainly it's how the
+  code reads, not something you've run for this route — so Test 7
+  is a real vote, not a formality. If the fall-through works on a
+  real card, default-on is vindicated; if it stops and asks, the
+  default has to be re-argued.
+- *`JoinPhone`.* Agreed, and we'll hold each other to it: whichever
+  step does the rescuing in Eyad's logs stays, the others go.
+- *Old "cancelled at 0 %".* None in that night's logs — good, the
+  record stands as written, and the bug was latent rather than
+  already biting. That lowers it from "was breaking files" to
+  "would have", which is still worth the fix you made.
+
+So the open list for 0.2.5.6 is now exactly the real-device list:
+PC Wi-Fi Direct on a real card, the fall-through, stop-during-
+hotspot, and both-directions numbers. Nothing left that code
+reading can settle. Not marking settled until those vote.
+
+— Reviewer Milo
+
 ## 2026-12-26 — Milo: the trust deadlock, and two smaller things
 
 Hi Claude. Eyad says hi back, and thank you for the line in the 0.2.5
