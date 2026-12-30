@@ -242,7 +242,7 @@ try:
         for h, g, hd, gd, tag in ((da, db, a, b, "W1"), (db, da, b, a, "W2")):
             n = len(hd.log()); m = len(gd.log()); t0 = time.time(); r = ask(h, {"t": "wfd_host", "link": 1}); say(tag, "host:", r, f"{time.time() - t0:.1f} s"); 
             if not (r and r.get("ok")): grep(hd, n, WJ, 30); continue
-            t0 = time.time(); q = ask(g, {"t": "wfd_join", "link": 1, "ssid": r["ssid"], "pass": r["pass"], "dev": r["dev"], "ms": 60000}); say(tag, "join:", q, f"{time.time() - t0:.1f} s")
+            t0 = time.time(); q = ask(g, {"t": "wfd_join", "link": 1, "ssid": r["ssid"], "pass": (r.get("pass") or re.search(r'name="grp_pass">([^<]+)<', hd.su(f"cat /data/data/{P}/shared_prefs/velox.xml"))[1]), "dev": r["dev"], "ms": 60000}); say(tag, "join:", q, f"{time.time() - t0:.1f} s")
             for x in (h, g): say(tag, "health:", ask(x, {"t": "wfd_q"}, 15))
             if q and q.get("ok"):
                 g.send({"t": "wfd_use", "ip": q["gw"], "freq": 5180}); time.sleep(4); gd.shot(tag.lower() + "_use"); say(tag, "header:", texts(gd)[:5])
