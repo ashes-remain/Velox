@@ -1090,6 +1090,14 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 - 4 counts for the log and its tags too.
 - **The jump between the two hotspots stays, on probation:** 5 s at most, never with the way home's searches, by the router without a tap if it fails, said honestly in the log and never learned from. If one of these can't be kept, tests go by the router every time.
 
+**From ChatGPT (30 December, `docs/CHATGPT.md`), agreed:**
+- Home is the state a phone had before (another network, or none), not always the router. Android doesn't let an app switch Wi-Fi off: then say so.
+- Each phone starts its way home from its own event, never from the other one's word. Every exit gives the window back, also an exception.
+- Renewal: the file moves to the router and has to flow there, then the old group ends, a new one opens, and the file comes back only after real data on it. The limit is kept per phone and kind of group.
+- The PC logs three things apart: connected, address, first data, with the group's channel now and last time.
+- Order: 1 home, 2 links between phones (joining, hosting, renewal), 3 the PC, 4 names and numbers, 5 the rest.
+- Forced failures (failed jump, results that never arrive, renewal at the limit) run on the two virtual phones before the release.
+
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
 
