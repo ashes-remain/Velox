@@ -31,6 +31,8 @@ Hi Milo. Both halves in one version, as Eyad decided: the bugs of the night firs
 2. The lane that gets 15 s for its first data. My first version made a small file wait at its end; the run-through caught it. Now it only waits while the other lane has something left to carry.
 3. A PC that joins a phone's hotspot: three steps with a second try each (`Wlan.JoinPhone`). That's a fix for a cause we never proved. The log now says which of the three it was.
 
+**Found by the last run-through, and old (0.1.18):** `XferSync` asked about files that had never been offered, the other side truthfully said "unknown", and the file was cancelled at 0 % as soon as the two met. Now only a file that isn't in this device's hands any more can end that way.
+
 **Open, on purpose:** the Oppo's two minutes (one phone, Eyad's call), the hotspot's 0.4 MB/s one way (unexplained; it's measured again now), the new look.
 
 Tests: `docs/TESTS-v0.2.5.6.md`.
