@@ -86,12 +86,13 @@ public sealed class SendToWindow : Window
         var sp = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
         var known = Mover.Known(p, true); double top = known.Values.DefaultIfEmpty(0).Max();
         var best = known.OrderByDescending(x => x.Value).FirstOrDefault().Key;
-        foreach (var r in new[] { "auto", "router", "direct", "hotspot" })
+        foreach (var r in new[] { "auto", "router", Wfd.Key, "direct", "hotspot" })
         {
+            if (r == Wfd.Key && !Wfd.With(p)) continue;
             if (r == "direct" && (p.Plat == "windows" || !Wlan.HasWifi())) continue;
             bool on = _route == r; double v = known.GetValueOrDefault(r);
             var g = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 4) };
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(92) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(p.Plat == "windows" ? 92 : 158) });
             g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var dot = new Grid { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left };
             dot.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = on ? Res("Yellow") : Res("TextLo"), StrokeThickness = 2 });
@@ -113,7 +114,7 @@ public sealed class SendToWindow : Window
                     bar.Children.Add(new Border { Height = 7, CornerRadius = new CornerRadius(3.5), Background = RouteColors.Of(p.Shown(r)) });
                     Grid.SetColumn(bar, 2); g.Children.Add(bar);
                 }
-                var s = new TextBlock { Text = v > 0 ? Fmt.MB(v) : "not tested yet", FontSize = 12.5, FontWeight = v > 0 ? FontWeights.SemiBold : FontWeights.Normal, Foreground = v > 0 ? Res("TextHi") : Res("TextLo"), VerticalAlignment = VerticalAlignment.Center };
+                var s = new TextBlock { Text = v > 0 ? Fmt.MB(v) : r == Wfd.Key ? "being tested" : "not tested yet", FontSize = 12.5, FontWeight = v > 0 ? FontWeights.SemiBold : FontWeights.Normal, Foreground = v > 0 ? Res("TextHi") : Res("TextLo"), VerticalAlignment = VerticalAlignment.Center };
                 Grid.SetColumn(s, 3); g.Children.Add(s);
             }
             var one = new StackPanel { Margin = new Thickness(0, 3, 0, 3), Background = Brushes.Transparent, Cursor = Cursors.Hand };

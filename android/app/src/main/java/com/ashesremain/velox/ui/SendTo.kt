@@ -83,7 +83,8 @@ private fun Routes4(d: Peer, route: String, pick: (String) -> Unit) {
     val top = known.values.maxOrNull() ?: 0.0
     val best = known.maxByOrNull { it.value }?.key
     Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (r in listOf("auto", "router", "direct", "hotspot")) {
+        for (r in listOf("auto", "router", Wfd.KEY, "direct", "hotspot")) {
+            if (r == Wfd.KEY && !Wfd.with(d)) continue
             if (r == "direct" && d.plat != "windows" && android.os.Build.VERSION.SDK_INT < 29) continue
             val on = r == route; val v = known[r] ?: 0.0
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { pick(r) }.padding(horizontal = 6.dp, vertical = 9.dp)) {
@@ -95,7 +96,7 @@ private fun Routes4(d: Peer, route: String, pick: (String) -> Unit) {
                     else {
                         Box(Modifier.weight(1f).height(8.dp)) { if (v > 0) Box(Modifier.fillMaxHeight().fillMaxWidth((v / top).toFloat().coerceIn(0.02f, 1f)).clip(RoundedCornerShape(4.dp)).background(routeCol(d.shown(r)))) }
                         Spacer(Modifier.width(10.dp))
-                        Text(if (v > 0) SpeedState.mb(v) else "not tested yet", color = if (v > 0) TextHi else TextLo, fontSize = 13.sp, fontWeight = if (v > 0) FontWeight.Bold else FontWeight.Normal)
+                        Text(if (v > 0) SpeedState.mb(v) else if (r == Wfd.KEY) "being tested" else "not tested yet", color = if (v > 0) TextHi else TextLo, fontSize = 13.sp, fontWeight = if (v > 0) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
                 if (on && r != "auto" && Mover.costsInternet(d, r)) Text("${d.name} is offline while it's on", color = Color(0xFFFF8F4D), fontSize = 12.sp, modifier = Modifier.padding(start = 28.dp, top = 3.dp))
