@@ -21,5 +21,6 @@ If something goes wrong with files or routes while testing: Settings, "Wi-Fi Dir
 
 ## Results
 - **1, everybody home, and Stop during the hotspot part:** passed on the Red Magic and the P30 Pro (30 December, 11:34 and 11:42). One tap on the P30 Pro after the whole test, none after Stop.
+  Still open, with little weight: the same Stop while the P30 Pro hosts (the last part of the hotspot), because that one needed the tap.
 - **6, PC to PC:** joins in 2.3 s, but slow (5 to 7.5 MB/s). See PLAN-v0.2.6, "After 0.2.5.6".
 - **4, phone and PC:** the two never found each other.

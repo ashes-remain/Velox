@@ -1265,6 +1265,8 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 **Stop during the hotspot part (30 December, 11:44, the same two phones):** works. Stop pressed in the middle of the second direction; the Red Magic never left its router, the P30 Pro was back 4.4 s after Stop, by itself, without a window or a tap. One real mistake on the screen, for 0.2.5.7:
 - **A stopped test shows the sentence and AUTO'S PICK of the test before it.** The card said both hotspots "are close" although the hotspot was "stopped before it was measured", and the badge was on "RM11 hosts" (61 / 58) while "P30 Pro hosts" had just done 83 / 61. A stopped test keeps its numbers, but gives no sentence and no badge.
 
+- (Milo) After Stop the host still counts the link as open: its Wi-Fi lock stays on with "a fast link is open" although the group is gone, "Stopped" is written twice, and `lohs_end` can't be delivered. To look at; both phones came home all the same.
+
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
