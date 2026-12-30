@@ -256,6 +256,10 @@ try:
         k[0] += 1
         for d in (a, b): d.shot(f"{tag}_{k[0]}")
     if os.environ.get("KTEST"):
+        step("S1: two files sent while the other Velox is closed: they wait, and go when it's back")
+        for k in range(3):
+            b.su(f"am force-stop {P}"); time.sleep(14); n = len(a.log()); f1, f2 = f"wait{k}a.bin", f"wait{k}b.bin"; make(a, f1, 9); make(a, f2, 7); go([f1]); time.sleep(1); go([f2]); time.sleep(6); b.su(f"am start -n {P}/.MainActivity")
+            say(k + 1, a.waitlog(r"Sent 1 file .9.4.*", 150, n)); say(k + 1, a.waitlog(r"Sent 1 file .7.3.*", 100, n)); grep(a, n, r"\[sync\]|waits for", 8); same([f1, f2])
         step("K1: the whole test, started on a"); chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "test|all"); t0 = time.time(); seen = 0
         while time.time() - t0 < 600:
             new = a.log()[n:]; c = len(re.findall(r"measuring", new))
