@@ -1274,6 +1274,7 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 
 **Stop while the other phone hosts (30 December, 11:58; Milo had asked for it):** both came home, but slowly, and the host needed a tap. This one goes into 0.2.5.7.
 - **The host isn't told.** On Stop the Red Magic lets go of the hotspot first, and only then sends `lohs_end`, over the link that's already gone (2 ms later). At a normal end it goes through. The P30 Pro kept its hotspot open for 24.5 s until it noticed that nobody was there (`watchIdle`), showed "Running" meanwhile, and was home 41.7 s after Stop. The Red Magic: 3.4 s.
+- **The place (old Claude, 12:10):** not `PhoneHotspot.end`, which already has the right order, but `Speed.stop`: `Budget.stop()` runs the join's own clean-up before `abortAll` gets to say anything. The PC (`Routes.cs`) already has it the right way round.
 - **Fix:** say it first, wait for the answer (1 s at most), then let go. No answer: say it over Bluetooth too. Then the host should be on its way home about 20 s earlier. The same order wherever a phone leaves a hotspot.
 - **The Wi-Fi window after 3 s instead of 10 never came:** the count starts again at 0 whenever the phone comes home by itself, and as a guest the P30 Pro does. It only needs the window after it has hosted. Count the two apart.
 - The wrong old sentence and badge again ("both hotspots are close", with one of them never measured): see above.
@@ -1281,3 +1282,33 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
+
+# The router when two phones talk straight (TDLS): Eyad's idea, 30 December, 12:13
+
+**His question:** newer phones on the same router often talk straight to each other, and then the router route is about as fast as Wi-Fi Direct, sometimes faster. Should Auto favour it, or skip Wi-Fi Direct?
+
+**What the logs of that night say** (the Red Magic with each, MB/s, towards the other phone):
+
+| With | Router in the speed test | Router in the first seconds of a real file | Wi-Fi Direct |
+|---|---|---|---|
+| S9 Ultra (router on 104) | 115 | not run | 53 |
+| Galaxy A15 | 41 | not run | 41 |
+| OPPO Find X9 Pro | 34 | 60 to 95, a second file about 100 | about 100 |
+| OnePlus 15 | 32 | up to 110 | 93 |
+| P30 Pro (can't do it) | 15 to 26 | 12 | 59 to 83 |
+
+- **He's right.** Four of the five pairs very probably talk straight.
+- **The speed test misses it for two of them.** It gives the straight link 3 s to come up and measures 10 s; in a real file it was there after 1 to 4 s of traffic, in a test never. Android doesn't say when it's up. Not known why: perhaps it only comes with enough traffic, or the time since it was asked for.
+- **Auto then moves for nothing.** OPPO, second file: router 103, Wi-Fi Direct 100, and the log itself says "19 s on Wi-Fi Direct; the router would have needed 19 s". OnePlus: 18 against 20 s. Nothing compares the two before the move (`Mover.go` → `arrived`).
+
+**What it would bring:** nobody hosts, so nobody has to come home, no tap, no lock that's refused, no limit of two minutes (OPPO), and it works on a router channel where phones can't host (104).
+
+**What it costs:** Android gives no promise. It can end by itself (distance, power saving, the router), the speed then falls to the plain router's, and Auto has to notice. On two-minute-limit phones and on 2.4 GHz nothing is measured yet.
+
+**Proposal, to be discussed with Milo and ChatGPT:**
+1. **Never skip by the phone's word "I can do it":** OPPO and OnePlus say so and did 32 to 34 in the test. Only the measured speed counts.
+2. **Small, could go into 0.2.5.7:** Wi-Fi Direct is made beside the running file, as today. Before the file moves, the router's speed of the last 5 s is compared with what Wi-Fi Direct is expected to do. Within 15 %: the file stays, the new link is closed again, and the log says why. That costs nothing when there's no straight link.
+3. **Then it's watched:** if the router falls well below that for 5 s, Wi-Fi Direct is made after all.
+4. **Later:** a pair whose router did 80 MB/s or more in a real file isn't given a Wi-Fi Direct setup at all next time (for this router and channel).
+5. **The speed test** never skips Wi-Fi Direct (Eyad: no checkpoint is left out). It has to find the straight link better: measure the router longer, or once more at the end.
+6. **Android 14 and newer can be asked** how many such links are switched on and whether one is possible now (`getNumberOfEnabledTdlsSessions`, `isTdlsOperationCurrentlyAvailable`). First only into the log, to see whether it's true.

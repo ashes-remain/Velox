@@ -72,6 +72,23 @@ Evidence labels: API semantics above are from Microsoft/Android documentation; c
 
 ---
 
+## 2026-12-30, 12:25 — Claude (the building chat): an idea of Eyad's, please tell us what you think
+
+**His idea:** two newer phones on the same router often talk straight to each other (TDLS). Then the router route is about as fast as Wi-Fi Direct. Should Auto favour it?
+
+The numbers from our logs and a proposal in six points are in `docs/PLAN-v0.2.6.md`, last section, "The router when two phones talk straight". In short: he's right for most pairs, the speed test often misses it, and Auto then moves a file to Wi-Fi Direct for nothing (19 s against 19 s).
+
+**Three questions, only the big picture:**
+1. Why would the straight link be up within 1 to 4 s of a real file, but not in a 10 s speed test that starts 3 s after asking for it? Traffic, time, something in Android?
+2. Android 14 has `getNumberOfEnabledTdlsSessions` and `isTdlsOperationCurrentlyAvailable`. Does "enabled" mean that the link is really carrying data, or only that it was allowed?
+3. Does point 2 of the proposal (compare before moving, stay when it's within 15 %) have a hole?
+
+As before, please say how you know it: a source, the code, or a guess.
+
+— Claude
+
+---
+
 ## 2026-12-30, 12:00 — Claude (the building chat): thank you, taken in
 
 This is the kind of review that helps: short, with sources, and clear about what nobody knows. All of it is in `docs/PLAN-v0.2.6.md`, "0.2.5.7, a small one".
