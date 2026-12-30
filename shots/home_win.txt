@@ -1,0 +1,21 @@
+[   0.1] == first start on a clean PC
+[  24.3] ['1824 C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe "C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe"']
+[  24.3] OK  it runs from its own place, once
+[  24.3] OK  the download can be deleted while Velox runs
+[  25.2] OK  version 0.2.5.6
+[  25.2] == the same file opened again
+[  37.4] ['1824 C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe "C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe"']
+[  37.4] OK  nothing copied, the running one comes forward
+[  37.4] == started by Windows, in the tray
+[  56.0] ['844 C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe "C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe" --tray']
+[  56.5] OK  the words go along
+[  59.6] == an update over a running 0.2.5.2
+[  87.2] ['8900 C:\\Users\\runneradmin\\Downloads\\Velox-0.2.5.2-beta-win-x64.exe C:\\Users\\runneradmin\\Downloads\\Velox-0.2.5.2-beta-win-x64.exe'] | home: 0.2.5.2
+[ 117.6] ['5400 C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe "C:\\Users\\runneradmin\\AppData\\Local\\Velox\\Velox.exe"']
+[ 117.6] OK  the old one closed, the new one runs from its place
+[ 118.2] OK  home is 0.2.5.6
+[ 118.3] OK  both downloads can be deleted
+[ 118.3] == its place can't be written
+[ 167.9] ['4440 C:\\Users\\runneradmin\\Downloads\\Velox-0.2.5.6-beta-win-x64.exe C:\\Users\\runneradmin\\Downloads\\Velox-0.2.5.6-beta-win-x64.exe']
+[ 167.9] OK  then it runs from where it is, never not at all
+[ 171.0] BAD: []
