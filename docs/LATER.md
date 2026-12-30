@@ -32,7 +32,7 @@ The one list for everything we put off, so nothing lives only in an old plan. Co
 - Automatic backup, folder sync.
 - Web share (a browser on the other device, no Velox needed).
 - Quick Settings tile.
-- USB cable as a route; two routes at the same time; an own UDP engine.
+- USB cable as a route (probably not worth it, see PLAN-v0.2.6, "After 0.2.5.6"; not decided); two routes at the same time; an own UDP engine.
 - Light theme.
 - Finding devices over mDNS (Bluetooth, broadcast and QR cover it today).
 

@@ -17,4 +17,6 @@ What counts there: did it join, was something asked, did both keep router and in
 
 If something goes wrong with files or routes while testing: Settings, "Wi-Fi Direct with a PC (being tested)", Off, on one of the two. Then once more.
 
+**Order changed (Eyad, 30 December, 07:16): real Wi-Fi Direct first, beginning with PC to PC (6), then the PCs with a phone (4, 5).** Test 1 to 3 after that.
+
 ## Results
