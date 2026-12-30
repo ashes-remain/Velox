@@ -1332,3 +1332,9 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 **Look first, without a build:** hotspot renamed to DIRECT-vx-TEST, Velox closed on both, the phone's Wi-Fi Direct page open: is the PC in the list? There: worth trying. Not there: unlikely, but not a proof.
 
 **Correction on the internet over the PC's hotspot:** "no internet via the PC" is only true when Velox asks for the network just for itself (`WifiNetworkSpecifier`). Joined by hand, or after "Save" (`saveFirst`), it's an ordinary Wi-Fi for the whole phone, and the PC's internet can come through.
+
+**Milo's review (20:16), taken in:**
+- After 0.2.5.7, not instead of its phone-and-PC point: an experiment for 0.2.6, by hand first, unknown to Auto, normal negotiation stays as the fallback. It has to work on the Red Magic and at least one more phone.
+- The look is only a hint. Do it on 2.4 GHz as well as 5: Wi-Fi Direct's search spends most of its time on 2.4 GHz channels, so "not there" on 5 GHz says little. Joining with name and password doesn't need the PC in that list. "There" only proves the mark, not the join.
+- Joined isn't kept: measure the router link and the internet before, during and after, and that everything is put back.
+- For the experiment: an ordinary 5 GHz channel without radar rules; Velox's sockets bound to the Wi-Fi Direct side; the speed of a real file, not only that it joined.
