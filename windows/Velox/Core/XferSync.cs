@@ -59,6 +59,9 @@ public static class XferSync
             History.Touch();
             return;
         }
+        // This PC's own file, still in its hands: it waits for the connection, or it's being offered this very second. That the other one
+        // doesn't know it yet is no reason to end it: it's offered, from the start if need be (v0.2.5.6; it was cancelled at 0 %).
+        if (state == "unknown" && ev is { Mine: true } && (Sender.IsBusy(x) || ev.Shown == 0)) { Dbg.Log("sync", $"{ev.Title}: not known on {p.Name} yet: it goes on"); return; }
         Dbg.Log("sync", $"{x}: {state} on {p.Name}");
         Receiver.Cancel(x, notify: false);
         Sender.CancelRemote(x, p.Name);
