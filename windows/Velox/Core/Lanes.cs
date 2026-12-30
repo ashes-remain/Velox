@@ -222,7 +222,8 @@ public sealed class Attempt
                 long quiet = Proto.NowMs() - Interlocked.Read(ref l.At);
                 // A new link while another one carries the file: nothing is lost by waiting, and some need seconds before anything flows
                 // (v0.2.5.6; 30 Dec: closed after 5 s, and the first data came 2 s later). 15 s from its first second.
-                if (!l.Proven && Proto.NowMs() - l.BornAt < 15_000 && List.Any(o => !ReferenceEquals(o, l) && !o.Dead && Volatile.Read(ref o.Running) > 0)) continue;
+                // Only as long as the other one really has something to carry: at the end of a file what this one holds is waited for.
+                if (!l.Proven && Proto.NowMs() - l.BornAt < 15_000 && !_chunks.IsEmpty && List.Any(o => !ReferenceEquals(o, l) && !o.Dead && Volatile.Read(ref o.Running) > 0 && Proto.NowMs() - Interlocked.Read(ref o.At) < 3_000)) continue;
                 if (Volatile.Read(ref l.Writing) > 0 && quiet > 5_000)
                 {
                     // A slow disk over there can hold everything up for a moment: if Velox still answers on that link, 20 s.

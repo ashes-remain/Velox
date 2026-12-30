@@ -2732,6 +2732,7 @@ public static class RouteSwitch
         if ((route == "direct" || route == "hotspot") && Hotspot.CardProblem() is { } bad)
         {
             if (Proto.NowMs() - _lastRefusal > 10_000) Say(p, $"{p.NameOf(route)} can't be chosen: {bad}");
+            if (p.ManualRoute == route) { p.ManualRoute = Visit.Kept(p) is { } k && k != route ? k : null; Node.Publish(); }      // it was shown as chosen all the same (v0.2.5.6)
             _lastRefusal = Proto.NowMs();
             return;
         }
