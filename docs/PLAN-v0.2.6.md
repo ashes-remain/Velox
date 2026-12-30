@@ -1081,7 +1081,14 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 3. **Quicker off the router with a PC** (22, 23) and between phones (11, 14, 16, 29).
 4. **True names and colours:** no Wi-Fi Direct with a PC (21), what's running and what's chosen (13).
 5. **True numbers and sentences:** both numbers equally big (7), "not measured" (24), 17, 19, 25, 28.
-6. **From before:** 1, 2, 3, 5, 6. **Log:** messages with their time, a group's age, whether the PC is connected.
+6. **From before:** 1, 2, 3, 5, 6. **Log:** messages with their time, a group's age, whether the PC is connected, and who did something, or "not known".
+
+**From Milo (30 December, 04:33), agreed:**
+- **One rule above 1 to 3: the four searches have one owner.** The way home has its share, and nothing else may use it: no jump, no renewal, no join.
+- **"Done" means: results saved on both devices and both back where they were.** If one isn't, the test says so ("Done · P30 Pro isn't back on its Wi-Fi yet") and doesn't hang on it.
+- **One rule for 5: a number that wasn't measured is never shown, saved or compared.**
+- 4 counts for the log and its tags too.
+- **The jump between the two hotspots stays, on probation:** 5 s at most, never with the way home's searches, by the router without a tap if it fails, said honestly in the log and never learned from. If one of these can't be kept, tests go by the router every time.
 
 # The new look for 0.2.6 (Eyad and Milo's design, 29 December)
 **It replaces the older 0.2.6 look.** What of the older list stays: "Settled" at the end. Pictures: `docs/art/v0.2.6-new/`. Home comes from Eyad and Milo; the chat screen is still to come (the bubble in the video is a placeholder).
