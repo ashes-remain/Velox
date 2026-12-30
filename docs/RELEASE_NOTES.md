@@ -9,6 +9,7 @@
 
 - **Phones come home after a test.** A phone no longer uses up its few Wi-Fi searches while it still hosts something. It waits, keeps them, and starts for home the moment it's free. If it isn't back when the test is over, Velox says so.
 - **An answer that gets lost is asked for again.** Before, one lost message could cost 15 seconds or a whole route.
+- **A file that waits for its connection is never dropped any more.** Sometimes it ended at 0 % with "Can't continue: … no longer has it", the moment the two devices found each other. An old bug, on phones and PCs.
 - **Real Wi-Fi Direct with a PC, new and being tested.** With a phone and with another PC, each one hosting. It's the second route in a whole speed test, and you can pick it by hand. Auto doesn't use it yet. A switch in the settings turns it off; off on one device is enough. We could only try it without real Wi-Fi cards so far: your tests decide what becomes of it.
 
 *Routes*

@@ -50,6 +50,9 @@ object XferSync {
             ev.paused = false; ev.finished = true; ev.ok = true; ev.status = "Delivered"; ev.detail = "${p.name} has all of it"
             History.changed(p); Core.publish(); return
         }
+        // This phone's own file, still in its hands: it waits for the connection, or it's being offered this very second. That the other one
+        // doesn't know it yet is no reason to end it: it's offered, from the start if need be (v0.2.5.6; it was cancelled at 0 %).
+        if (state == "unknown" && ev?.mine == true && (Sender.isBusy(x) || ev.shown() == 0L)) { Dbg.log("sync", "${ev.title}: not known on ${p.name} yet: it goes on"); return }
         Dbg.log("sync", "$x: $state on ${p.name}")
         Receiver.cancel(x, notify = false)
         Sender.cancelRemote(x, p.name)

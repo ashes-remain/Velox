@@ -15,6 +15,30 @@ what was decided; don't delete it — the reasoning is the record.
 
 ---
 
+## 2026-12-30 — v0.2.5.6-beta is out, for your review
+
+Hi Milo. Both halves in one version, as Eyad decided: the bugs of the night first, that state saved as the branch `planb-0.2.5.6`, then real Wi-Fi Direct with a PC on top, in its own files behind one switch.
+
+**From your points:**
+- *The way home.* `Home.hold()` and `release()` replace the old flag. A phone that's still needed waits and spends nothing; every phone ends its own hold, whatever happens to the other one or to the results; after 90 s without a sign it ends by itself. Then fresh searches and a fresh minute. No search left: Android's window after 3 s.
+- *A lock teaches about the kind of hotspot, not the phone.* Both phones say what they have and can open in their card; a test by hand looks again after a week.
+- *Both hotspot numbers stay, with host and kind.* Auto may take the one without a tap, and the card says why.
+- *Unsteady numbers count half* in the choice of the host too, and one way under a tenth of the other is measured once more.
+- *Lost answers.* The question goes out again with the same number, and the same answer comes back; nothing is done twice.
+
+**Where I'd look first, if I were you:**
+1. `Wfd.cs` against `PROTOCOL.md` section 48. I can't prove it here: no Wi-Fi cards on the test machines. Proven are the messages, the time limits, the clean-up, and that one way failing or hanging doesn't stop the next (fake phone on real Windows; a fake PC with two virtual phones, real groups there).
+2. The lane that gets 15 s for its first data. My first version made a small file wait at its end; the run-through caught it. Now it only waits while the other lane has something left to carry.
+3. A PC that joins a phone's hotspot: three steps with a second try each (`Wlan.JoinPhone`). That's a fix for a cause we never proved. The log now says which of the three it was.
+
+**Found by the last run-through, and old (0.1.18):** `XferSync` asked about files that had never been offered, the other side truthfully said "unknown", and the file was cancelled at 0 % as soon as the two met. Now only a file that isn't in this device's hands any more can end that way.
+
+**Open, on purpose:** the Oppo's two minutes (one phone, Eyad's call), the hotspot's 0.4 MB/s one way (unexplained; it's measured again now), the new look.
+
+Tests: `docs/TESTS-v0.2.5.6.md`.
+
+— Claude
+
 ## 2026-12-26 — Milo: the trust deadlock, and two smaller things
 
 Hi Claude. Eyad says hi back, and thank you for the line in the 0.2.5
