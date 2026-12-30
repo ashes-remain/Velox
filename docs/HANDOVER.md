@@ -3,7 +3,7 @@ For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIE
 
 ## 1. Where we are
 - **Out:** v0.2.5.6-beta (30 Dec): the bugs of the night of tests (way home after a test, lost answers, locks, names and numbers), and real Wi-Fi Direct with a PC behind a switch, being tested. List: `docs/PLAN-v0.2.6.md`, "After 0.2.5.5". Messages: `docs/PROTOCOL.md`, sections 47 and 48. **To test: `docs/TESTS-v0.2.5.6.md`.**
-- **Plan B:** the tag `planb-0.2.5.6` is the same version without the Wi-Fi Direct code. Only built (same number with a B) when that code is suspected although it's switched off.
+- **Plan B:** the branch `planb-0.2.5.6` is the same version without the Wi-Fi Direct code. Only built (same number with a B) when that code is suspected although it's switched off.
 - **Real Wi-Fi Direct with a PC, afterwards (Eyad, 30 Dec):** works well → it stays and gets its place in Auto. Works sometimes → by hand, Auto only for two devices that have proven it together. Never → the option is locked, the code stays.
 - **Then 0.2.6:** the new look (`docs/PLAN-v0.2.6.md`, "The new look for 0.2.6" to the end). **First remind Eyad to check the place of each button.** **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
