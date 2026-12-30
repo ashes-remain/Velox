@@ -1320,3 +1320,15 @@ Not in it: a group of its own when Windows' hotspot refuses to start; the limits
 4. **Later:** a pair whose router did 80 MB/s or more in a real file isn't given a Wi-Fi Direct setup at all next time (for this router and channel).
 5. **The speed test** never skips Wi-Fi Direct (Eyad: no checkpoint is left out). It has to find the straight link better: measure the router longer, or once more at the end.
 6. **Android 14 and newer can be asked** how many such links are switched on and whether one is possible now (`getNumberOfEnabledTdlsSessions`, `isTdlsOperationCurrentlyAvailable`). First only into the log, to see whether it's true.
+
+# The phone joins the PC's hotspot as a Wi-Fi Direct client (Eyad's idea, 30 December, 20:10)
+
+Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile Hotspot, and the phone comes in through its Wi-Fi Direct side (`WifiP2pConfig` with name and password, as between two phones) instead of its ordinary Wi-Fi.
+
+**What it would bring:** the phone's ordinary Wi-Fi stays on the router, so its internet stays; no tap; and the hotspot is the route that works on these PCs, while Velox's own group was never seen by the phone.
+
+**What it hangs on:** the hotspot has to announce itself as Wi-Fi Direct. `wpa_supplicant` (events.c) skips a network without the P2P mark when it joins as a group client. Windows makes its hotspot with its Wi-Fi Direct adapter, so the mark may be there; not proven. The name would have to start with "DIRECT-" for Android's `setNetworkName`; today Velox calls it "Velox-…". The Red Magic didn't see the PC's own group on 30 December (07:26), so the hotspot may fail the same way.
+
+**Look first, without a build:** hotspot renamed to DIRECT-vx-TEST, Velox closed on both, the phone's Wi-Fi Direct page open: is the PC in the list? There: worth trying. Not there: unlikely, but not a proof.
+
+**Correction on the internet over the PC's hotspot:** "no internet via the PC" is only true when Velox asks for the network just for itself (`WifiNetworkSpecifier`). Joined by hand, or after "Save" (`saveFirst`), it's an ordinary Wi-Fi for the whole phone, and the PC's internet can come through.
