@@ -209,7 +209,8 @@ class Attempt(
                 val quiet = now() - l.at
                 // A new link while another one carries the file: nothing is lost by waiting, and some need seconds before anything flows
                 // (v0.2.5.6; 30 Dec: closed after 5 s, and the first data came 2 s later). 15 s from its first second.
-                if (!l.proven && now() - l.bornAt < 15_000 && list.any { it !== l && !it.dead && it.running.get() > 0 }) continue
+                // Only as long as the other one really has something to carry: at the end of a file what this one holds is waited for.
+                if (!l.proven && now() - l.bornAt < 15_000 && !chunks.isEmpty() && list.any { it !== l && !it.dead && it.running.get() > 0 && now() - it.at < 3_000 }) continue
                 if (l.writing.get() > 0 && quiet > 5_000) {
                     // A slow storage over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
                     // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)

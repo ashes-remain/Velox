@@ -714,7 +714,7 @@ public sealed class Peer : Notify
             var s = Seen.Where(kv => t - kv.Value < 8000).Select(kv => kv.Key).ToHashSet();
             if (Control != null) s.Add(Route);
             if (BtNearby) s.Add("bluetooth");
-            return new[] { "router", "direct", "hotspot", "bluetooth" }.Where(s.Contains).ToArray();
+            return new[] { "router", Wfd.Key, "direct", "hotspot", "bluetooth" }.Where(s.Contains).ToArray();
         }
     }
     public volatile bool OfferOutstanding;
@@ -750,6 +750,7 @@ public sealed class Peer : Notify
     public string DisplayName => Name;
     public string Glyph => Plat == "windows" ? "" : "";
     public bool HasRouter => Paths.Contains("router");
+    public bool OnWfd => Paths.Contains(Wfd.Key);
     /// <summary>Whoever hosts it (v0.2.5.6: a phone's was drawn as Wi-Fi Direct).</summary>
     public bool HasHotspot => Paths.Contains("hotspot") || Paths.Contains("direct");
     public bool HasBluetooth => Paths.Contains("bluetooth");
