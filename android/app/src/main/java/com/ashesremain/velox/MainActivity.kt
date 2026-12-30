@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
             l[1] == "test" -> { com.ashesremain.velox.net.SpeedState.startTest(p, l.getOrElse(2) { "all" }); return@thread }
             l[1] == "stop" -> { com.ashesremain.velox.net.SpeedState.stop(p); return@thread }
             l[1] == "fault" -> { Core.fault = l[2]; return@thread }
+            // The group ends by itself, as Android would do it: not through Velox.
+            l[1] == "kill" -> { val m = getSystemService(android.content.Context.WIFI_P2P_SERVICE) as android.net.wifi.p2p.WifiP2pManager; val c = m.initialize(this, mainLooper, null); m.removeGroup(c, null); com.ashesremain.velox.net.Dbg.log("hook", "GROUP KILLED"); return@thread }
             l[1] == "any" -> { com.ashesremain.velox.net.Prep.tryAnyway(); return@thread }
             l[1] == "pick" -> { com.ashesremain.velox.net.PhoneSwitch.setManual(p, l[2]); return@thread }
             l[1] == "left" -> { com.ashesremain.velox.net.PhoneHotspot.host(l[2]) { com.ashesremain.velox.net.Dbg.log("hook", "leftover ${l[2]}: " + it.optString("t")) }; return@thread }

@@ -255,6 +255,26 @@ try:
     def shots(tag, k=[0]):
         k[0] += 1
         for d in (a, b): d.shot(f"{tag}_{k[0]}")
+    if os.environ.get("RTEST"):
+        RJ = r"\[(p2p|xfer|mover|auto|route|home|bt|hook)\]"
+        def killer(a, b, n, kills, pat, sec=400):
+            t0 = time.time(); k = 0; m = n
+            while time.time() - t0 < sec:
+                l = a.log()
+                if re.search(pat, l[n:]): return re.search(pat, l[n:])[0], k, round(time.time() - t0)
+                up = [d for d in (a, b) if "192.168.49.1/" in d.su("ip -4 addr | grep p2p")]
+                if up and k < kills:
+                    time.sleep(9)
+                    if re.search(pat, a.log()[n:]): continue
+                    hook(up[0], "Beta" if up[0] is a else "Alpha", "kill"); k += 1; say("  killed", k, "on", up[0].n); time.sleep(6)
+                time.sleep(1)
+            return None, k, sec
+        step("R1: picked Wi-Fi Direct, router there, both chats open: the group ends twice in a file"); chat(a, "Beta"); chat(b, "Alpha"); pickit(a, "Beta", "direct", "R1"); make(a, "r1.bin", 70); n = go(["r1.bin"]); chat(a, "Beta"); say("R1", killer(a, b, n, 2, r"Sent 1 file .73.4.*")); same(["r1.bin"]); grep(a, n, RJ, 60)
+        step("R2: the same with both chats closed"); hook(a, "Beta", "pick|router"); time.sleep(12); pickit(a, "Beta", "direct", "R2"); home(a); home(b); make(a, "r2.bin", 71); n = go(["r2.bin"]); time.sleep(1); home(a); say("R2", killer(a, b, n, 2, r"Sent 1 file .74.4.*")); same(["r2.bin"]); grep(a, n, RJ, 60)
+        step("R3: no common router, Auto, the group ends twice in a file"); hook(a, "Beta", "pick|router"); time.sleep(10); hook(a, "Beta", "pick|auto"); time.sleep(3)
+        for d in (a, b): drop(d, True, "wlan0")
+        time.sleep(20); chat(a, "Beta"); chat(b, "Alpha"); make(a, "r3.bin", 72); n = go(["r3.bin"]); m = len(b.log()); say("R3", killer(a, b, n, 2, r"Sent 1 file .75.4.*", 500)); same(["r3.bin"]); grep(a, n, RJ, 80); grep(b, m, RJ, 50); a.shot("r3"); b.shot("r3")
+        for d in (a, b): drop(d, False, "wlan0")
     if os.environ.get("KTEST"):
         step("S1: two files sent while the other Velox is closed: they wait, and go when it's back")
         for k in range(3):
