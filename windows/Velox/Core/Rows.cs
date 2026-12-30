@@ -23,11 +23,12 @@ public sealed record LinkRow(string Route, string Host, bool Ok, double Out, dou
 public static class Links
 {
     /// <summary>Router, Wi-Fi Direct, Hotspot: everywhere in this order (v0.2.5.3).</summary>
-    public static readonly string[] Order = { "router", "direct", "hotspot" };
+    public static readonly string[] Order = { "router", Wfd.Key, "direct", "hotspot" };
 
     static string Cost(Peer? p, string r, string host, bool tap)
     {
         if (r == "router" || p == null) return "";
+        if (r == Wfd.Key) return Wfd.New;
         if (p.Plat == "windows") return p.Cable || Lan.HasCable() ? "" : $"{(host == Node.MyName ? p.Name : Node.MyName)} is offline on it";
         if (r == "direct") return Lan.HasCable() ? "" : $"{Node.MyName} is offline on it";
         return tap || Race.NeedsHand(p) ? "needs a tap" : "";
@@ -55,7 +56,7 @@ public static class Links
             }
         }
         // With a phone both ways are a hotspot, told apart by who hosts (v0.2.5.5).
-        return p is { Plat: not "windows" } ? res.Select(x => x.Route == "router" ? x : x with { Label = "Hotspot" }).ToList() : res;
+        return p is { Plat: not "windows" } ? res.Select(x => x.Route is "router" or Wfd.Key ? x : x with { Label = "Hotspot" }).ToList() : res;
     }
 
     /// <summary>The clearly fastest one: within 15 % nobody is (v0.2.5.5), and of one alone nobody says it.</summary>
@@ -85,7 +86,7 @@ public static class Links
         if (take == null) return a;
         var o = back != null ? $" Files from {p.Name}: {Low(back)}." : Other(p, rows, take);
         if (take.Key == f?.Key) return a + " Auto takes it." + o;
-        var why = f == null ? (take.Route == "router" ? "nothing has to be set up" : "it costs nobody anything") : f.Free ? "the fastest one needs somebody's hand" : f.Cost.Contains("offline") ? "nobody is offline on it" : "nobody has to tap";
+        var why = f == null ? (take.Route == "router" ? "nothing has to be set up" : "it costs nobody anything") : f.Route == Wfd.Key ? "it doesn't use Wi-Fi Direct with a PC yet" : f.Free ? "the fastest one needs somebody's hand" : f.Cost.Contains("offline") ? "nobody is offline on it" : "nobody has to tap";
         return $"{a} Auto takes {Low(take)}: {why}.{o}";
     }
 }

@@ -197,7 +197,7 @@ public static class Mover
         }
         if (p.ActiveRoute != null && RouteSwitch.HasRouterNow(p)) { RouteSwitch.Deactivate(p); Node.AwaitControl(p, 10_000); }
         bool shared = Shared(p);
-        if (pick == "router" || (pick == "direct" && p.Plat == "windows"))
+        if (pick == "router" || (pick == "direct" && p.Plat == "windows") || (pick == Wfd.Key && !Wfd.With(p)))
         {
             // Your pick: Velox only asks, quietly, and not at all when the route is kept for this device.
             job.Settled = true;

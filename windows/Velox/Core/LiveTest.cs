@@ -28,17 +28,19 @@ public static class LiveTest
     public static readonly object L = new();
 
     static readonly Regex Div = new(@"━ Test \d+", RegexOptions.Compiled);
-    static readonly Regex RouteStart = new(@"Route \d+/\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
-    static readonly Regex Result = new(@"(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: up ([\d.]+) MB/s / down ([\d.]+) MB/s", RegexOptions.Compiled);
-    static readonly Regex Fail = new(@"(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: (?:didn't work|skipped|impossible result thrown out) \((.*)\)(?: · [^()]*)?\s*$", RegexOptions.Compiled);
+    static readonly Regex RouteStart = new(@"Route \d+/\d+: (Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
+    static readonly Regex Result = new(@"(?:^|: )(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: up ([\d.]+) MB/s / down ([\d.]+) MB/s", RegexOptions.Compiled);
+    static readonly Regex Fail = new(@"(?:^|: )(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(?: \([^)]*\))?: (?:didn't work|skipped|impossible result thrown out) \((.*)\)(?: · [^()]*)?\s*$", RegexOptions.Compiled);
     static readonly Regex Streams = new(@" · \d+ streams|\s*\(best with \d+ streams\)", RegexOptions.Compiled);
 
-    public static string Key(string label) => label switch { "Router" => "router", "Wi-Fi Direct" => "direct", _ => "hotspot" };
+    public static string Key(string label) => label switch { "Router" => "router", Wfd.Wire => Wfd.Key, "Wi-Fi Direct" => "direct", _ => "hotspot" };
 
     /// <summary>The route a line is about, from its words ("" when none).</summary>
     public static string RouteOf(string s)
     {
         if (s.Contains("hosts Wi-Fi Direct") || s.Contains("hotspot band")) return "";       // what a phone can do: about no route
+        // On a PC's screen "Wi-Fi Direct" is only the real one (v0.2.5.6); a phone's network is called a hotspot (see Named).
+        if (s.Contains("[wfd]") || s.Contains("Wi-Fi Direct") && !s.Contains("Wi-Fi Direct group")) return Wfd.Key;
         if (s.Contains("otspot") && !s.StartsWith("Wi-Fi Direct")) return "hotspot";       // also one that's made as a group (v0.2.5.4): what was picked counts
         if (s.Contains("Wi-Fi Direct") || s.Contains("DIRECT-") || s.Contains("group")) return "direct";
         if (s.Contains("otspot") || s.Contains("_HS") || s.Contains("192.168.137.")) return "hotspot";
@@ -46,7 +48,7 @@ public static class LiveTest
         return "";
     }
 
-    static readonly Regex Step = new(@"(?:^|: |\] )Route \d+/\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
+    static readonly Regex Step = new(@"(?:^|: |\] )Route \d+/\d+: (Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)", RegexOptions.Compiled);
     /// <summary>
     /// The route each line of a log belongs to: inside a test its step decides, whatever words stand in the line (v0.2.5.4: a
     /// hotspot that's made as a group had [Direct] all over its lines).
@@ -55,7 +57,7 @@ public static class LiveTest
     public static string InTest(string s, ref string cur)
     {
         var m = Step.Match(s);
-        if (m.Success) cur = Key(m.Groups[1].Value);
+        if (m.Success) cur = m.Groups[1].Value is "Wi-Fi Direct" ? Wfd.Key : Key(m.Groups[1].Value);      // (these lines have their names already)
         else if (s.Contains('━') && s.Contains("Test ") || s.Contains("Done in ") || s.Contains("done in ") || s.Contains("Race finished") || s.Contains("RACE RESULTS") || s.Contains("Stopped.") || s.Contains("the test ended")) cur = "";
         var r = RouteOf(s);
         return r.Length == 0 || cur.Length == 0 || r == "router" || cur == "router" ? r : cur;
@@ -77,9 +79,12 @@ public static class LiveTest
     /// </summary>
     /// <summary>With a phone there's no Wi-Fi Direct (v0.2.5.5): its network is joined as ordinary Wi-Fi, so it's a hotspot, named by its host.</summary>
     public static string PcNames(string s) => Regex.Replace(s, "Wi-Fi Direct · (.+?) hosts", "Hotspot · $1 hosts").Replace("PC hotspot", "Hotspot · PC hosts").Replace("Wi-Fi Direct", "Hotspot · phone hosts");
+    /// <summary>The real Wi-Fi Direct with a PC travels under its own name, so the two are never mixed up.</summary>
+    static readonly Regex Real = new(@"\bP2P\b", RegexOptions.Compiled);
     public static string Named(string s)
     {
         if ((Race.With ?? Race.TestPeer ?? Race.LastPeer) is { Plat: "android" }) s = PcNames(s);
+        s = Real.Replace(s, "Wi-Fi Direct");
         if (!s.Contains("up ") && !s.Contains("upload")) return s;
         var o = (Race.With ?? Race.TestPeer ?? Race.LastPeer)?.Name ?? "the other device"; var me = Node.MyName;
         // Measured by the other PC: "up" is its way to this one.
@@ -87,7 +92,7 @@ public static class LiveTest
         var (a, b) = Race.RemoteWith != null && !Race.Running || s.StartsWith(o + ": ") ? (o, me) : (me, o);
         return UpDown.Replace(s, m => $"{a} → {b} {m.Groups[1].Value} MB/s · back {m.Groups[2].Value} MB/s").Replace("measuring upload, then download", $"measuring {a} → {b}, then back");
     }
-    static readonly Regex Head = new(@"^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )", RegexOptions.Compiled);
+    static readonly Regex Head = new(@"^(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )", RegexOptions.Compiled);
     /// <summary>Under a route's own heading its name isn't said again.</summary>
     public static string Under(string l) { l = Head.Replace(l, ""); return l.Length > 0 ? char.ToUpper(l[0]) + l[1..] : l; }
 
@@ -96,7 +101,7 @@ public static class LiveTest
         lock (L)
         {
             Legs.Clear();
-            foreach (var r in Race.All) Legs[r] = new LegState { Route = r };
+            foreach (var r in Race.AllWith(Race.With ?? Race.TestPeer ?? Race.LastPeer)) Legs[r] = new LegState { Route = r };
             Current = null; Active = true;
         }
     }
@@ -185,9 +190,9 @@ public static class RouteColors
     public static readonly System.Windows.Media.SolidColorBrush Router = B(255, 0xFF, 0xD2, 0x1A), Direct = B(255, 0xA0, 0x7A, 0xFF), Hotspot = B(255, 0xFF, 0x8A, 0x1F);
     public static readonly System.Windows.Media.SolidColorBrush RouterTint = B(36, 0xFF, 0xD2, 0x1A), DirectTint = B(48, 0xA0, 0x7A, 0xFF), HotspotTint = B(41, 0xFF, 0x8A, 0x1F);
     public static readonly System.Windows.Media.SolidColorBrush Yellow = B(255, 0xFF, 0xD2, 0x1A), Plain = B(255, 0xF4, 0xF2, 0xEC), Low = B(255, 0xB8, 0xAD, 0xA8), Problem = B(255, 0xFF, 0x8F, 0x80), NoRoute = B(128, 0xFF, 0xC2, 0xA8), Pale = B(255, 0xC9, 0xC4, 0xBC), Dark = B(255, 0x1A, 0x0E, 0x06);
-    public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, _ => Hotspot };
-    public static System.Windows.Media.SolidColorBrush TextOf(string route) => route is "router" or "direct" or "hotspot" ? Of(route) : Pale;
-    public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, _ => HotspotTint };
+    public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, Wfd.Key => Direct, _ => Hotspot };
+    public static System.Windows.Media.SolidColorBrush TextOf(string route) => route is "router" or "direct" or "hotspot" or Wfd.Key ? Of(route) : Pale;
+    public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, Wfd.Key => DirectTint, _ => HotspotTint };
 }
 
 /// <summary>One line of the full log: when, about which route, what.</summary>

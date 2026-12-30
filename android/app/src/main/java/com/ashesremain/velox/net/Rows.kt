@@ -26,10 +26,11 @@ class Row(val route: String, val host: String, val ok: Boolean, val out: Double,
 object Rows {
     private fun warn(o: JSONObject, k: String) = o.optString("odd_$k")
     /** Router, Wi-Fi Direct, Hotspot: everywhere in this order (v0.2.5.3). */
-    val ORDER = listOf("router", "direct", "hotspot")
+    val ORDER = listOf("router", Wfd.KEY, "direct", "hotspot")
 
     private fun cost(p: Peer, r: String, host: String, tap: Boolean): String = when {
         r == "router" -> ""
+        r == Wfd.KEY -> Wfd.NEW
         p.plat == "windows" && r == "direct" -> if (p.cable || Core.ready && Auto.always(p)) "" else "${p.name} is offline on it"
         p.plat == "windows" -> if (!tap && (!Core.ready || Mover.quietHotspot(p))) "" else "needs a tap"
         r == "direct" -> if (tap) "needs a tap" else ""
@@ -54,7 +55,7 @@ object Rows {
                     if (ok) "" else x.optString("why").ifEmpty { "didn't work" }, warn(x, outKey), warn(x, inKey), x.optString("state"))
             }
         }
-        if (p.plat == "windows") for (x in out) if (x.route != "router") x.label = "Hotspot"
+        if (p.plat == "windows") for (x in out) if (x.route != "router" && x.route != Wfd.KEY) x.label = "Hotspot"
         return out
     }
 
@@ -90,6 +91,7 @@ object Rows {
         if (take.key == f?.key) return "$a Auto takes it.$o"
         val why = when {
             f == null -> if (take.route == "router") "nothing has to be set up" else "it costs nobody anything"
+            f.route == Wfd.KEY -> "it doesn't use Wi-Fi Direct with a PC yet"
             !f.free && take.route == "router" -> "nobody has to tap or leave it"
             !f.free -> if (p.plat == "windows") "nobody is offline on it" else "nobody has to tap"
             else -> "the fastest one needs somebody's hand"

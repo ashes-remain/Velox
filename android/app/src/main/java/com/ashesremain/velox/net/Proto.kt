@@ -74,7 +74,7 @@ object Proto {
         else -> "router"
     }
 
-    fun routeLabel(r: String) = when (r) { "hotspot" -> "Hotspot"; "direct" -> "Wi-Fi Direct"; else -> "Router" }
+    fun routeLabel(r: String) = when (r) { "hotspot" -> "Hotspot"; "direct", Wfd.KEY -> "Wi-Fi Direct"; else -> "Router" }
 
     /** Opens a connection and writes the preface (and optional parameter frame). */
     fun connect(

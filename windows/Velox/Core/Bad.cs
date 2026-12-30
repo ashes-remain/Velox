@@ -25,12 +25,13 @@ public static class Bad
     /// <summary>It was tried and didn't work: 10 minutes, and an hour when it happens again right after.</summary>
     public static void Failed(Peer p, string route, string why)
     {
+        if (route == Wfd.Key) return;      // Auto knows nothing about it
         var k = Key(p, route, "fail"); int n = Marks.TryGetValue(k, out var old) && Proto.NowMs() - old.At < 2 * Again ? old.N + 1 : 1; long ms = n == 1 ? First : Again;
         Marks[k] = new Mark(Proto.NowMs(), Proto.NowMs() + ms, n, why);
         Dbg.Log("auto", $"{p.NameOf(route)} with {p.Name} is left out for {ms / 60_000} min ({why})");
     }
     /// <summary>It carried a file and was slower than the router: an hour.</summary>
-    public static void Slow(Peer p, string route) => Marks[Key(p, route, "slow")] = new Mark(Proto.NowMs(), Proto.NowMs() + Again, 1, "it was slower than the router");
+    public static void Slow(Peer p, string route) { if (route != Wfd.Key) Marks[Key(p, route, "slow")] = new Mark(Proto.NowMs(), Proto.NowMs() + Again, 1, "it was slower than the router"); }
 
     /// <summary>Why Auto leaves [route] out right now, or null.</summary>
     public static string? News(Peer p, string route)

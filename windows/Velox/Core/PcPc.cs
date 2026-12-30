@@ -22,8 +22,8 @@ public static class PcPc
     // ---------------- the test ----------------
     public static void RunTest(Peer p, HashSet<string> want, JsonArray routes, Action<string> say)
     {
-        // Wi-Fi Direct doesn't exist between two PCs yet, so it's no route here: no row, no failure (v0.2.3).
-        if (want.Remove("direct") && want.Count == 0) { say("Wi-Fi Direct doesn't exist between two PCs yet. Test Hotspot instead."); return; }
+        // "direct" is a phone's hotspot: no route here. The real Wi-Fi Direct has its own key (v0.2.5.6).
+        if (want.Remove("direct") && want.Count == 0) { say("There's no phone here. Test Hotspot instead."); return; }
         int total = want.Count, k = 0;
         LinkLines(p, say);
         if (want.Contains("router"))
@@ -41,6 +41,11 @@ public static class PcPc
                 routes.Add(Race.Tag(Entry("router", ok, up, down, rtt, ok ? Wlan.Current()?.Profile ?? "" : Race.ThrownOut.Length > 0 ? Race.ThrownOut : "no data got through", n)));
             }
             else { say("Router: skipped (not connected through a router)"); routes.Add(Entry("router", false, note: "not connected through a router")); }
+        }
+        if (want.Contains(Wfd.Key))
+        {
+            say($"Route {++k}/{total}: {Wfd.Wire}…"); Race.Eta((want.Contains("hotspot") ? 100 : 0) + 100);
+            routes.Add(Wfd.Test(p, twice: total == 1, say)); Node.AwaitControl(p, 15_000);
         }
         if (want.Contains("hotspot"))
         {
@@ -267,20 +272,20 @@ public static class PcPc
     {
         route = route.ToLowerInvariant();
         Dbg.Log("route", $"picked {route} for {p.Name}");
-        if (route == "direct") { p.Add(new InfoItem("Wi-Fi Direct between two PCs isn't there yet: pick Hotspot for the fast route")); return; }
+        if (route == "direct") return;
         p.ManualRoute = route == "auto" ? null : route;
         Node.Publish();      // the other PC's menu shows the pick at once
         if (route == "router")
         {
-            if (p.ActiveRoute != null || p.Route == "hotspot") RouteSwitch.ToRouter(p, () => Down(p));
+            if (p.ActiveRoute != null || p.Route == "hotspot") RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p));
             p.Add(new InfoItem("Route: Router (chosen)"));
         }
-        else if (route == "hotspot" && p.ActiveRoute != "hotspot")
+        else if (route is "hotspot" or Wfd.Key && p.ActiveRoute != route)
         {
-            bool ok = false;
-            Mover.Around(p, "Hotspot", () => ok = RouteSwitch.SetUp(p, "hotspot", true, false, _ => { }));
+            bool ok = false; if (p.ActiveRoute != null) RouteSwitch.Deactivate(p, true, quiet: true);
+            Mover.Around(p, p.NameOf(route), () => ok = RouteSwitch.SetUp(p, route, true, false, _ => { }));
             if (ok) p.LinkMine = true;
-            p.Add(new InfoItem(ok ? "Route: Hotspot (chosen)" : $"Couldn't set up the hotspot right now ({RouteSwitch.LastFail}). It stays chosen: the next file tries it again and goes over the router if it can't."));
+            p.Add(new InfoItem(ok ? $"Route: {p.NameOf(route)} (chosen)" : $"Couldn't set up {p.NameOf(route)} right now ({RouteSwitch.LastFail}). It stays chosen: the next file tries it again and goes over the router if it can't."));
         }
         else p.Add(new InfoItem("Route: " + (route == "auto" ? "Auto" : Proto.RouteLabel(route) + " (chosen)")));
         Node.Publish();

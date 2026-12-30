@@ -515,6 +515,8 @@ object Routes {
      * stays on its normal Wi-Fi. One try, within the time budget. Returns the group owner's address.
      */
     fun joinP2p(ssid: String, pass: String, freq: Int = 0): String = WifiLocks.letGo("joining $ssid") { joinP2pNow(ssid, pass, freq) }
+    /** Joining a PC's group (see Wfd): how that goes says nothing about this phone with other phones, so nothing is remembered from it. */
+    val withPc = object : ThreadLocal<Boolean>() { override fun initialValue() = false }
     /** The last [joinP2p] had seen its group (then the other way of joining needn't try Wi-Fi Direct again). */
     @Volatile var sawGroup = false; private set
 
@@ -525,6 +527,7 @@ object Routes {
      */
     private fun looksFirst() = connectBroken() || Core.ctx.prefs().getString("p2p_need", "").let { it == "2|" + Prep.stamp().substringAfter('|') }
     private fun neededSearch(yes: Boolean) {
+        if (withPc.get() == true) return
         val st = Prep.stamp().substringAfter('|'); val pr = Core.ctx.prefs(); val had = pr.getString("p2p_need", "") ?: ""
         if (!yes) { if (had.isNotEmpty()) pr.edit().remove("p2p_need").apply(); return }
         pr.edit().putString("p2p_need", (if (had == "1|$st" || had == "2|$st") "2|" else "1|") + st).apply()
@@ -596,7 +599,7 @@ object Routes {
                         // Any address on our side of the group counts (newer phones don't use 192.168.49.x).
                         if (i != null && i.groupFormed && !i.isGroupOwner && gip != null && mineNow != null) {
                             Proto.learn(gip, "direct")
-                            Core.ctx.prefs().edit().remove("p2pc_err3").apply()
+                            if (withPc.get() != true) Core.ctx.prefs().edit().remove("p2pc_err3").apply()
                             Dbg.log("p2p", "joined $ssid: owner $gip, us $mineNow · in the group after ${SpeedState.fmt((groupAt - t0) / 1000.0)} s, address ${SpeedState.fmt((now() - groupAt) / 1000.0)} s later")
                             return gip
                         }
@@ -639,11 +642,58 @@ object Routes {
         } finally { p2pBusy = false }
     }
 
+    /** What this phone is called over Wi-Fi Direct, and its address there ("" when Android keeps it to itself). */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun p2pName(): Pair<String, String> {
+        val f = CompletableFuture<Pair<String, String>>(); val (m, c) = ensure()
+        return try { m.requestDeviceInfo(c) { d -> f.complete((d?.deviceName ?: "") to (d?.deviceAddress ?: "").takeIf { it != "02:00:00:00:00:00" }.orEmpty()) }; f.get(3, TimeUnit.SECONDS) } catch (_: Exception) { Core.myName to "" }
+    }
+    /** The channel of the group this phone is in, whoever hosts it (0: none, or Android doesn't say). */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun groupFreqNow(): Int {
+        if (Build.VERSION.SDK_INT < 29) return 0
+        val f = CompletableFuture<Int>(); val (m, c) = ensure()
+        return try { m.requestGroupInfo(c) { g -> f.complete(g?.frequency ?: 0) }; f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { 0 }
+    }
+    /**
+     * Joins the group of the device called [dev] the classic way: search, find it by its name, connect (see Wfd; only with a PC). Returns the
+     * owner's address.
+     */
+    @android.annotation.SuppressLint("MissingPermission")
+    fun joinP2pByName(dev: String, ssid: String, ms: Long): String = WifiLocks.letGo("joining $dev") {
+        val (m, c) = ensure(); val t0 = now(); p2pBusy = true
+        try {
+            fun done(f: CompletableFuture<Int>) = object : WifiP2pManager.ActionListener { override fun onSuccess() { f.complete(-1) }; override fun onFailure(r: Int) { f.complete(r) } }
+            val s = CompletableFuture<Int>(); m.discoverPeers(c, done(s)); Budget.await(s, 5_000).let { if (it != -1) throw IllegalStateException("Android doesn't search (code $it)") }
+            var hit: android.net.wifi.p2p.WifiP2pDevice? = null; val seen = LinkedHashSet<String>()
+            while (hit == null && now() - t0 < ms / 2 && !Budget.stopped) {
+                val f = CompletableFuture<List<android.net.wifi.p2p.WifiP2pDevice>>(); m.requestPeers(c) { f.complete(it.deviceList.toList()) }
+                val l = try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { emptyList() }
+                for (d in l) if (seen.add(d.deviceName)) Dbg.log("wfd", "in sight after ${SpeedState.fmt((now() - t0) / 1000.0)} s: \"${d.deviceName}\"${if (d.isGroupOwner) ", hosting" else ""}")
+                hit = l.firstOrNull { it.deviceName.equals(dev, ignoreCase = true) || it.deviceName == ssid }; Budget.hold(); Thread.sleep(500)
+            }
+            val d = hit ?: throw IllegalStateException("not in sight (${if (seen.isEmpty()) "nothing found" else "found: " + seen.joinToString(", ")})")
+            val g = CompletableFuture<Int>()
+            m.connect(c, WifiP2pConfig().apply { deviceAddress = d.deviceAddress; wps.setup = android.net.wifi.WpsInfo.PBC; groupOwnerIntent = 0 }, done(g))
+            Budget.await(g, 10_000).let { if (it != -1) throw IllegalStateException("Android didn't connect (code $it)") }
+            joinedP2p = true
+            while (now() - t0 < ms && !Budget.stopped) {
+                val i = CompletableFuture<android.net.wifi.p2p.WifiP2pInfo?>(); m.requestConnectionInfo(c) { i.complete(it) }
+                val gip = try { i.get(2, TimeUnit.SECONDS)?.takeIf { it.groupFormed && !it.isGroupOwner }?.groupOwnerAddress?.hostAddress } catch (_: Exception) { null }
+                if (gip != null && ipNear(gip) != null) return@letGo gip
+                Budget.hold(); Thread.sleep(300)
+            }
+            throw IllegalStateException(if (Budget.stopped) "stopped" else "it didn't let this phone in within ${ms / 1000} s")
+        } catch (e: Exception) { joinedP2p = false; try { m.cancelConnect(c, null) } catch (_: Exception) {}; removeGroupAndWait(m, c); throw e }
+        finally { p2pBusy = false }
+    }
+
     /**
      * Phones whose Wi-Fi Direct connect answers "internal error" twice in a row join groups as ordinary Wi-Fi from then
      * on (seen: the Red Magic, 23 Dec). Counted per Velox + Android version, so it's tried again after an update.
      */
     private fun noteConnectError() {
+        if (withPc.get() == true) return
         val pr = Core.ctx.prefs()
         val old = pr.getString("p2pc_err3", "") ?: ""
         val n = if (sameAndroid(old)) (old.substringAfterLast('#').toIntOrNull() ?: 0) + 1 else 1
@@ -1602,7 +1652,7 @@ object RouteSwitch {
         if (!Core.sendAny(p, Proto.obj("t" to "route_want", "bytes" to 0L, "force" to route, "bg" to true, "quiet" to quiet))) { Core.pending.remove("route:" + p.id); PhoneSwitch.lastFail = "${p.name} isn't connected"; return false }
         // Waiting for the user to join has no limit; otherwise 100 s is plenty.
         val t0 = now(); var held = 0L; var r: JSONObject? = null
-        while (r == null && now() - t0 - held < 100_000) {
+        while (r == null && now() - t0 - held < (if (route == Wfd.KEY) 185_000 else 100_000)) {
             r = try { f.get(500, TimeUnit.MILLISECONDS) } catch (_: Exception) { null }
             if (Routes.waitingForUser()) held += 500
         }
@@ -1679,6 +1729,7 @@ object RouteSwitch {
 
     fun onActive(p: Peer, j: JSONObject) {
         val r = j.optString("route")
+        if (r == Wfd.KEY && p.activeRoute == r) { Core.pending["route:" + p.id]?.complete(j); return }      // it's up already (see Wfd)
         p.activeRoute = r
         if (r == "direct") {
             // Send to the PC's address on the group, never its router address: a PC on a cable stays reachable

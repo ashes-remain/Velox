@@ -580,11 +580,12 @@
                             <TextBlock Text="&#xEC4A;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{StaticResource Yellow}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <TextBlock Text="Speed" FontSize="15" FontWeight="Bold" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <ComboBox x:Name="RoutePick" SelectedIndex="0" FontSize="13" Margin="0,0,0,8" SelectionChanged="OnRoutePicked">
+                        <ComboBox x:Name="RoutePick" DropDownOpened="OnPickOpened" SelectedIndex="0" FontSize="13" Margin="0,0,0,8" SelectionChanged="OnRoutePicked">
                             <ComboBoxItem Content="All routes" Tag="all"/>
                             <ComboBoxItem Content="Current link" Tag="current"/>
                             <ComboBoxItem Content="Router" Tag="router"/>
-                            <ComboBoxItem Content="Hotspot · phone hosts" Tag="direct"/>
+                            <ComboBoxItem x:Name="WfdPick" Content="Wi-Fi Direct (being tested)" Tag="wfd" Visibility="Collapsed"/>
+                            <ComboBoxItem x:Name="PhonePick" Content="Hotspot · phone hosts" Tag="direct"/>
                             <ComboBoxItem Content="Hotspot · PC hosts" Tag="hotspot"/>
                         </ComboBox>
                         <DockPanel Margin="0,0,0,10">

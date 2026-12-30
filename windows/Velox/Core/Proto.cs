@@ -62,12 +62,17 @@ public static class Proto
     public static string Net(string ip) => ip[..(ip.LastIndexOf('.') + 1)];
     public static void Learn(string? ip, string route) { if (!string.IsNullOrEmpty(ip) && ip.Count(c => c == '.') == 3) Learned[Net(ip)] = route; }
 
+    /// <summary>The networks of [route] are nobody's any more.</summary>
+    public static void Unlearn(string route) { foreach (var kv in Learned.Where(k => k.Value == route).ToList()) Learned.TryRemove(kv.Key, out _); }
+
     public static string RouteOf(string? ip) =>
+        // Real Wi-Fi Direct (v0.2.5.6): Windows may give it the hotspot's own numbers, so its record comes first.
+        ip != null && Learned.TryGetValue(Net(ip), out var w) && w == Wfd.Key ? Wfd.Key :
         // What we know about the link wins over the usual addresses (192.168.137.x is always this PC's hotspot).
         ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : Learned.TryGetValue(Net(ip), out var r) ? r
         : ip.StartsWith("192.168.49.") ? "direct" : "router";
 
-    public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Hotspot · phone hosts", _ => "Router" };
+    public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Hotspot · phone hosts", Wfd.Key => "Wi-Fi Direct", _ => "Router" };
 
     public static Conn Connect(string ip, byte kind, JsonObject? p = null, int timeoutMs = 5000)
     {

@@ -32,14 +32,14 @@ object LiveTest {
     val tick = MutableStateFlow(0L)
 
     private val div = Regex("━ Test \\d+")
-    private val routeStart = Regex("Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
-    private val result = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\(([^)]*)\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
-    private val fail = Regex("(?:^|: )(Router|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped|impossible result thrown out) \\((.*)\\)(?: · [^()]*)?\\s*$")
-    private val hostDone = Regex("^(?:.+?: )?(Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: .+ → .+? ([\\d.]+) MB/s · .+ → .+? ([\\d.]+) MB/s")
-    private val hostFail = Regex("^(?:.+?: )?(Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: (?:didn't work \\((.*?)\\)(?: · now with.*)?|(couldn't join without a tap))$")
+    private val routeStart = Regex("Route \\d+/\\d+: (Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)")
+    private val result = Regex("(?:^|: )(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\(([^)]*)\\))?: up ([\\d.]+) MB/s / down ([\\d.]+) MB/s")
+    private val fail = Regex("(?:^|: )(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(?: \\([^)]*\\))?: (?:didn't work|skipped|impossible result thrown out) \\((.*)\\)(?: · [^()]*)?\\s*$")
+    private val hostDone = Regex("^(?:.+?: )?(P2P|Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: .+ → .+? ([\\d.]+) MB/s · .+ → .+? ([\\d.]+) MB/s")
+    private val hostFail = Regex("^(?:.+?: )?(P2P|Wi-Fi Direct|PC hotspot|Hotspot) · (.+) hosts: (?:didn't work \\((.*?)\\)(?: · now with.*)?|(couldn't join without a tap))$")
     private val streams = Regex(" · \\d+ streams|\\s*\\(best with \\d+ streams\\)")
 
-    fun key(label: String) = when (label) { "Router" -> "router"; "Wi-Fi Direct" -> "direct"; else -> "hotspot" }
+    fun key(label: String) = when (label) { "Router" -> "router"; Wfd.WIRE -> Wfd.KEY; "Wi-Fi Direct" -> "direct"; else -> "hotspot" }
 
     /** The route a line is about, from its words ("" when none). */
     fun routeOf(s: String) = when {
@@ -51,7 +51,7 @@ object LiveTest {
         else -> ""
     }
 
-    private val step = Regex("(?:^|: |\\] )Route \\d+/\\d+: (Router|Wi-Fi Direct|PC hotspot|Hotspot)")
+    private val step = Regex("(?:^|: |\\] )Route \\d+/\\d+: (Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)")
     /**
      * The route each line of a log belongs to: inside a test its step decides, whatever words stand in the line (v0.2.5.4: a hotspot
      * that's made as a group had [Direct] all over its lines).
@@ -81,14 +81,15 @@ object LiveTest {
     fun named(s: String, a: String, b: String, pc: Boolean = false) = (if (pc) pcNames(s) else s).let { x -> updown.replace(x) { "$a → $b ${it.groupValues[1]} MB/s · back ${it.groupValues[2]} MB/s" }
         .replace("measuring upload, then download", "measuring $a → $b, then back") }
     /** With a PC there's no Wi-Fi Direct (v0.2.5.5): the phone's network is joined as ordinary Wi-Fi, so it's a hotspot, named by its host. */
-    fun pcNames(s: String): String = s.replace(Regex("Wi-Fi Direct · (.+?) hosts"), "Hotspot · $1 hosts").replace("PC hotspot", "Hotspot · PC hosts").replace("Wi-Fi Direct", "Hotspot · phone hosts")
+    private val real = Regex("\\bP2P\\b")      // the real Wi-Fi Direct with a PC travels under its own name (see Wfd)
+    fun pcNames(s: String): String = s.replace(Regex("Wi-Fi Direct · (.+?) hosts"), "Hotspot · $1 hosts").replace("PC hotspot", "Hotspot · PC hosts").replace("Wi-Fi Direct", "Hotspot · phone hosts").replace(real, "Wi-Fi Direct")
     /** Under a route's own heading its name isn't said again. */
-    fun under(l: String) = l.replace(Regex("^(Router|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )"), "").replaceFirstChar { it.uppercase() }
+    fun under(l: String) = l.replace(Regex("^(Router|P2P|Wi-Fi Direct|PC hotspot|Hotspot)(: | · )"), "").replaceFirstChar { it.uppercase() }
 
     /** Only the routes this test runs (its first line names them). */
     fun begin(what: String = "") = synchronized(legs) {
         val some = if (!what.contains(" only")) emptyList() else listOf("router" to "Router", "direct" to "Wi-Fi Direct", "hotspot" to "otspot").filter { what.contains(it.second) }.map { it.first }
-        legs.clear(); for (r in listOf("router", "direct", "hotspot")) if (some.isEmpty() || r in some) legs[r] = Leg(r)
+        legs.clear(); for (r in if (Core.allPeers().any { it.id == peerId && Wfd.with(it) }) listOf("router", Wfd.KEY, "direct", "hotspot") else listOf("router", "direct", "hotspot")) if (some.isEmpty() || r in some) legs[r] = Leg(r)
         current = null; active = true; peerId = SpeedState.linesFor; tick.value = now()
     }
 

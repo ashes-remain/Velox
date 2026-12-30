@@ -226,4 +226,15 @@ class RulesTest {
         val t = 1_000_000L
         assertEquals(4, Scans.left(emptyList(), t)); assertEquals(1, Scans.left(listOf(t - 1, t - 2, t - 3), t)); assertEquals(3, Scans.left(listOf(t - 1, t - 121_000), t)); assertEquals(0, Scans.left(List(6) { t }, t))
     }
+    /** Real Wi-Fi Direct with a PC (v0.2.5.6): its own name and key, and Auto never takes it, however fast it is. */
+    @Test fun theRealWifiDirectWithAPcIsKeptApart() {
+        val pc = with("windows"); assertEquals("Wi-Fi Direct", pc.nameOf(Wfd.KEY)); assertEquals("Hotspot · phone hosts", pc.nameOf("direct")); assertEquals("direct", pc.shown(Wfd.KEY)); assertEquals("hotspot", pc.shown("direct"))
+        assertEquals(Wfd.KEY, LiveTest.key("P2P")); assertEquals("direct", LiveTest.key("Wi-Fi Direct"))
+        assertEquals("Route 2/4: Wi-Fi Direct…", LiveTest.pcNames("Route 2/4: P2P…")); assertEquals("Route 3/4: Hotspot · phone hosts…", LiveTest.pcNames("Route 3/4: Wi-Fi Direct…"))
+        val a = routes("router" to 20.0, Wfd.KEY to 100.0, "hotspot" to 60.0); val v = Auto.verdict(pc, a)
+        assertEquals("hotspot", v.winner); assertEquals(true, v.line.contains("Fastest: Wi-Fi Direct")); assertEquals(true, v.line.contains("it doesn't use Wi-Fi Direct with a PC yet")); assertEquals(false, Auto.byItself(pc, Wfd.KEY))
+        assertEquals(listOf("router", Wfd.KEY, "hotspot"), Rows.of(pc, a).map { it.route }); assertEquals(Wfd.NEW, Rows.of(pc, a)[1].cost)
+        // Windows may give it the hotspot's own addresses: what it is counts, not its number.
+        Proto.learn("192.168.137.20", Wfd.KEY); assertEquals(Wfd.KEY, Proto.routeOf("192.168.137.1")); Proto.forget(Wfd.KEY); assertEquals("hotspot", Proto.routeOf("192.168.137.1"))
+    }
 }

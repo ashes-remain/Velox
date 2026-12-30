@@ -21,13 +21,14 @@ object Bad {
 
     /** It was tried and didn't work: 10 minutes, and an hour when it happens again right after. */
     fun failed(p: Peer, route: String, why: String) {
+        if (route == Wfd.KEY) return
         val k = key(p, route, "fail"); val old = marks[k]?.takeIf { now() - it.at < 2 * AGAIN }
         val n = (old?.n ?: 0) + 1; val ms = if (n == 1) FIRST else AGAIN
         marks[k] = Mark(now(), now() + ms, n, why)
         Dbg.log("auto", "${Proto.routeLabel(route)} with ${p.name} is left out for ${ms / 60_000} min ($why)")
     }
     /** It carried a file and was slower than the router: an hour. */
-    fun slow(p: Peer, route: String) { marks[key(p, route, "slow")] = Mark(now(), now() + AGAIN, 1, "it was slower than the router") }
+    fun slow(p: Peer, route: String) { if (route != Wfd.KEY) marks[key(p, route, "slow")] = Mark(now(), now() + AGAIN, 1, "it was slower than the router") }
 
     /** Why Auto leaves [route] out right now, or null. */
     fun news(p: Peer, route: String): String? = listOf("fail", "slow").firstNotNullOfOrNull { marks[key(p, route, it)]?.takeIf { m -> now() < m.until } }

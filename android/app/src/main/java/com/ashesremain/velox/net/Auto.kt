@@ -79,7 +79,7 @@ object Auto {
     }
     /** A result: [out] this phone → the other, [freq] the link's channel (0: not known). */
     fun note(p: Peer, route: String, out: Boolean, mbps: Double, say: Say = Say.ALL, freq: Int = 0) {
-        if (mbps <= 0 || place() == "none") return
+        if (mbps <= 0 || route == Wfd.KEY || place() == "none") return      // Auto knows nothing about the real one with a PC
         if (route != "router") Bad.works(p, route)
         if (say == Say.GAP && know(p, route, out) > 0) return
         val h = load(key(p)); val s = slot(route + side(route, freq), out)
@@ -159,6 +159,7 @@ object Auto {
      */
     fun byItself(p: Peer, r: String): Boolean = when {
         r == "router" -> true
+        r == Wfd.KEY -> false
         !Core.ready -> if (p.plat == "windows") r == "hotspot" || p.cable else r == "direct"      // (only in the unit tests)
         p.plat == "windows" -> if (r == "direct") p.cable || always(p) else Mover.quietHotspot(p)
         r == "direct" -> android.os.Build.VERSION.SDK_INT >= 29 && !(Hosts.tapped(p, "us") && Hosts.tapped(p, "them"))
