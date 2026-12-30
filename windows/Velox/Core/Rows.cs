@@ -11,7 +11,9 @@ public sealed record LinkRow(string Route, string Host, bool Ok, double Out, dou
     /// <summary>What the route is called with this device.</summary>
     public string Label { get; init; } = Proto.RouteLabel(Route);
     public string Key => $"{Route}|{Host}";
-    public double Score => Ok ? FastMetric.Score(Out, In) : 0;
+    /// <summary>One way wasn't measured (v0.2.5.6): shown as that, never as 0.0, and never compared.</summary>
+    public bool Half => Ok && (Out <= 0 || In <= 0);
+    public double Score => Ok && !Half ? FastMetric.Score(Out, In) : 0;
     /// <summary>The same in a sentence.</summary>
     public string Said => Label + (Host.Length == 0 ? "" : $", {Host} hosts");
     public string Name => Label + (Host.Length == 0 ? "" : $" · {Host} hosts");
@@ -71,6 +73,7 @@ public static class Links
         return a == b ? "" : $" Files from {(a ? Node.MyName : p.Name)}: {o.Host} hosts.";
     }
 
+    static bool Near(LinkRow a, LinkRow b) => Math.Max(a.Out, b.Out) < Math.Min(a.Out, b.Out) * Auto.Equal && Math.Max(a.In, b.In) < Math.Min(a.In, b.In) * Auto.Equal;
     static string Low(LinkRow r) => r.Route == "router" ? "the router" : r.Said;
     /// <summary>Both in one line: who is fastest, whose, which way, and what Auto takes, and why. [back]: another route for files coming the other way.</summary>
     public static string Line(Peer p, List<LinkRow> rows, LinkRow? take, LinkRow? back = null)
@@ -78,7 +81,7 @@ public static class Links
         if (rows.Count(r => r.Ok && r.Score > 0) < 2) return "";
         var f = Fastest(rows); var same = Alike(rows);
         var a = f != null ? $"Fastest: {f.Said}, {Fmt.Short(Math.Max(f.Out, f.In) / 8)} MB/s to {(f.Out >= f.In ? p.Name : Node.MyName)}."
-            : same.Count == 2 ? $"{same[0].Said} and {same[1].Said} do about the same." : $"{same.Count} of them do about the same.";
+            : same.Count == 2 ? $"{same[0].Said} and {same[1].Said} {(Near(same[0], same[1]) ? "do about the same" : "are close")}." : $"{same.Count} of them {(same.All(x => Near(x, same[0])) ? "do about the same" : "are close")}.";
         if (take == null) return a;
         var o = back != null ? $" Files from {p.Name}: {Low(back)}." : Other(p, rows, take);
         if (take.Key == f?.Key) return a + " Auto takes it." + o;

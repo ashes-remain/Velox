@@ -112,8 +112,8 @@ public sealed class ResultRow
     /// <summary>With a phone both ways are a hotspot (v0.2.5.5); in one box, its hosts as sections.</summary>
     public string Shown { get; init; } = "";
     string R => Shown.Length > 0 ? Shown : Route;
-    public string Name => R == Route ? Race.Label(R) : "Hotspot";
-    public string Icon => R switch { "router" => "\uE839", "direct" => "\uE8AB", _ => "\uE701" };
+    public string Name => R == "router" ? Race.Label(R) : "Hotspot";
+    public string Icon => R switch { "router" => "\uE839", _ => "\uE701" };
     public System.Windows.Media.Brush Color => RouteColors.Of(R);
     public string Host { get; init; } = "";
     public bool HasHost => Host.Length > 0;
@@ -122,7 +122,6 @@ public sealed class ResultRow
     public bool Pick { get; init; }
     /// <summary>The first host of its route: only there stands the route's name (v0.2.5.4: one bubble per route, its hosts as sections).</summary>
     public bool First { get; init; } = true;
-    public string Mbs => Ok ? Fmt.Short(FastMetric.Score(Out, In) / 8) : "";
     /// <summary>Not steady (v0.2.5.5, the owner's idea): the number always stands there, and the yellow mark beside it says what happened.</summary>
     public string Odd { get; init; } = "";
     public bool HasOdd => Ok && Odd.Length > 0;
@@ -141,8 +140,9 @@ public sealed class ResultRow
     public double InWidth => Math.Max(3, W * In / Top);
     public string OutName { get; init; } = "";
     public string InName { get; init; } = "";
-    public string OutText => Fmt.Short(Out / 8);
-    public string InText => Fmt.Short(In / 8);
+    public string OutText => Out > 0 ? Fmt.Short(Out / 8) : "not measured";
+    public string InText => In > 0 ? Fmt.Short(In / 8) : "not measured";
+    public string OutUnit => Out > 0 ? " MB/s" : ""; public string InUnit => In > 0 ? " MB/s" : "";
     /// <summary>Under the route: why it failed, or what's worth knowing ("2.4 GHz, slow", "same link as Wi-Fi Direct").</summary>
     public string Note { get; init; } = "";
     public bool HasNote => Note.Length > 0;
@@ -277,13 +277,13 @@ public sealed class ResultItem : EventItem
         var rows = Links.Of(p, routes.OfType<JsonObject>()); var fast = Links.Fastest(rows);
         foreach (var x in rows)
             lines.Add(x.Name + (ReferenceEquals(x, fast) ? " ⭐" : "") + ": " + (x.Ok
-                ? $"{me} → {other} {Fmt.MB(x.Out)} · {other} → {me} {Fmt.MB(x.In)}{(x.Cost.Length > 0 ? " · " + x.Cost : "")}{(x.Note.Length > 0 ? " · " + x.Note : "")}" : x.Why));
+                ? $"{me} → {other} {(x.Out > 0 ? Fmt.MB(x.Out) : "not measured")} · {other} → {me} {(x.In > 0 ? Fmt.MB(x.In) : "not measured")}{(x.Cost.Length > 0 ? " · " + x.Cost : "")}{(x.Note.Length > 0 ? " · " + x.Note : "")}" : x.Why));
         // Numbers that aren't kept decide nothing: Auto doesn't know them, so nothing says that it does (v0.2.5.5).
         var (take, same, line, fastest) = Proto.S(r, "unclean").Length > 0 ? ("", false, "", "") : p != null && !one ? Auto.Verdict(p, routes) : (w, false, "", w);
         if (line.Length > 0) lines.Add(line); else if (Proto.S(r, "verdict").Length > 0) lines.Add(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); lines.Add(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
         // A test of one route alone has nothing to beat: no "fastest", no star.
-        var title = w.Length > 0 ? (one ? $"Speed test · {p?.NameOf(w) ?? Race.Label(w)}" : fast == null ? "Speed test" : $"Speed test · {fast.Said} fastest") : "Speed test · no working route";
+        var title = w.Length > 0 ? (one ? $"Speed test · {p?.NameOf(w) ?? Proto.RouteLabel(w)}" : fast == null ? "Speed test" : $"Speed test · {fast.Said} fastest") : "Speed test · no working route";
         var data = Proto.Obj(("routes", routes), ("winner", one ? "" : fastest), ("line", line), ("take", take), ("secs", Proto.L(r, "secs")), ("wifi", Wlan.Current()?.Profile ?? ""), ("hint", Proto.S(r, "hint")), ("tap", Proto.L(r, "tap")), ("unclean", Proto.S(r, "unclean")));
         // What a file gets, with making the link and its slow start (v0.2.5.2): full speed alone promises too much.
         if (p != null) foreach (var o in routes.OfType<JsonObject>().Where(o => Proto.B(o, "ok"))) o["gb"] = Auto.Gigabyte(p, Proto.S(o, "route"), Proto.D(o, "out"), Proto.D(o, "in"));
@@ -732,7 +732,7 @@ public sealed class Peer : Notify
     /// <summary>"Stay on the router" was answered: not asked again until the next visit.</summary>
     public volatile bool StayPicked;
     /// <summary>Calls to it that failed in a row, when that was said last, and when the router was found to be stuck.</summary>
-    public int DialFails; public long DialSaid, StuckAt;
+    public int DialFails; public long DialSaid, StuckAt, RenewedAt;
     /// <summary>The router passes nothing between the two, and nothing has got through since.</summary>
     public bool Stuck => StuckAt > 0 && Proto.NowMs() - StuckAt < 300_000;
     /// <summary>The last test lines sent, for after a reconnect: one written into a dying connection counts as sent.</summary>
@@ -748,8 +748,8 @@ public sealed class Peer : Notify
     public string DisplayName => Name;
     public string Glyph => Plat == "windows" ? "" : "";
     public bool HasRouter => Paths.Contains("router");
-    public bool HasDirect => Paths.Contains("direct");
-    public bool HasHotspot => Paths.Contains("hotspot");
+    /// <summary>Whoever hosts it (v0.2.5.6: a phone's was drawn as Wi-Fi Direct).</summary>
+    public bool HasHotspot => Paths.Contains("hotspot") || Paths.Contains("direct");
     public bool HasBluetooth => Paths.Contains("bluetooth");
     public bool CanBtConnect => Control == null && !Online && BtNearby && Plat == "android";
     // Plain words: the route in use, and whether it's your pick or Auto's (the address is in the tooltip).

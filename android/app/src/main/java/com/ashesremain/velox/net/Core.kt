@@ -322,6 +322,10 @@ class Peer(val id: String) {
     val linkLabel: String get() = if (asWifi) "Hotspot" else nameOf(activeRoute ?: route)
     /** What [r] is called with this device. With a PC, Velox joins networks as ordinary Wi-Fi, so both ways are a hotspot, named by its host. */
     fun nameOf(r: String): String = if (plat == "windows") when (r) { "direct" -> "Hotspot · phone hosts"; "hotspot" -> "Hotspot · PC hosts"; else -> Proto.routeLabel(r) } else Proto.routeLabel(r)
+    /** What was picked is what runs (v0.2.5.6: a hotspot link under "Wi-Fi Direct" isn't). */
+    fun runs(pick: String?) = pick != null && (if (plat == "windows") pick == route else pick == shownRoute)
+    /** Velox was just sent to it, or it was just heard again after a while: calls may fail for a moment. */
+    @Volatile var renewedAt = 0L
     /** The colour group of [r] with this device. */
     fun shown(r: String) = if (plat == "windows" && r == "direct") "hotspot" else r
 
@@ -623,7 +627,7 @@ object Core {
         if (j.optBoolean("mset") || j.optLong("mat") > p.manualAt + 2_000) {
             p.manualAt = maxOf(j.optLong("mat"), p.manualAt)
             val manual = j.optString("manual").ifEmpty { null }
-            if (manual != p.manualRoute) { p.pickMine = false; Dbg.log("route", "${manual ?: "auto"} picked · by ${p.name}"); p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else Proto.routeLabel(manual)}", remote = true)) }
+            if (manual != p.manualRoute) { p.pickMine = false; Dbg.log("route", "${manual ?: "auto"} picked · by ${p.name}"); p.manualRoute = manual; p.add(InfoEvent("Route set on ${p.name}: ${if (manual == null) "Auto" else p.nameOf(manual)}", remote = true)) }
             p.sentManual = manual; notePick(p)
         }
         if (j.optInt("freq") > 0 && p.activeRoute == null) p.linkFreq = j.optInt("freq")
@@ -824,7 +828,7 @@ object Core {
         p.addrs[r] = ip
         p.seen[r] = now()
         p.lastSeen = now()
-        if (!wasOnline) Dbg.log("net", "heard ${p.name} at $ip")
+        if (!wasOnline) { p.renewedAt = maxOf(p.renewedAt, now()); Dbg.log("net", "heard ${p.name} at $ip") }
         if (!wasOnline || peers.value.none { it.id == id }) publish()
         if (shouldDial(p)) p.ip?.let { dial(p, it) }
     }
@@ -870,14 +874,17 @@ object Core {
      * (seen 24 Dec: only its restart helped). Said once, in plain words, and the other side is asked over Bluetooth to call
      * instead: one direction is enough.
      */
+    private val startedAt = now()
     private fun callFailed(p: Peer, ip: String, e: Exception) {
         val t = now()
         // Not on the network yet, or only just (v0.2.5.4): that says nothing about the router (27 Dec, "isn't passing anything" was false).
         if (Proto.routeOf(ip) == "router" && (!Home.onRouter() || t - Platform.wifiUpAt < 10_000 || Home.going)) { if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed while this phone was still arriving on its network: doesn't count") }; return }
-        p.dialFails++
+        p.dialFails++; if (p.dialFails == 1 && Proto.routeOf(ip) == "router") Tdls.off(p, ip)
         if (t - p.dialSaid > 30_000) { p.dialSaid = t; Dbg.log("net", "calling ${p.name} at $ip failed (${p.dialFails}×): ${e.message}") }
         if (Proto.routeOf(ip) != "router" || p.dialFails < 3 || p.control != null || t - (p.seen["router"] ?: 0L) > 8_000 || !Home.onRouter()) return
         if (t - p.stuckAt < 300_000 || Home.going || t - Platform.wifiUpAt < 10_000) return
+        // Just started, just updated, or just back (v0.2.5.6; 30 Dec: "restart the router", 9 s before they were connected over it).
+        if (t - startedAt < 30_000 || t - p.renewedAt < 30_000) return
         p.stuckAt = t
         // This phone's own Android refuses the call: that's no router (v0.2.5; seen 26 Dec on a Huawei, just off the screen).
         if (kept(e.message)) { background(p, myName); return }
@@ -955,7 +962,14 @@ object Core {
         c.close(); ok
     } catch (e: Exception) { false }
 
+    /** The last answer of each kind, per device: a question that comes twice gets it again. */
+    private val answered = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
+    private val askedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private fun p0(cc: ControlConn) = cc.peer?.id ?: ""
+    private fun kindOf(t: String) = when (t) { "p2p_create", "p2p_ready", "p2p_failed" -> "p2p"; "lohs_create", "lohs_ready", "lohs_failed" -> "lohs"; "p2p_join", "p2p_joined" -> "p2pjoin"; "lohs_join", "lohs_joined" -> "lohsjoin"; "lohs_next", "lohs_next_a" -> "next"; else -> "-" }
+    private val ANSWERS = setOf("p2p_ready", "p2p_failed", "lohs_ready", "lohs_failed", "p2p_joined", "lohs_joined", "lohs_next_a")
     fun send(p: Peer, j: JSONObject): Boolean {
+        if (j.optString("t") in ANSWERS) answered[p.id + "|" + kindOf(j.optString("t"))] = now() to JSONObject(j.toString())
         val cc = p.control ?: return false
         // Not accepted here (or not who it was): it's told nothing.
         if (!cc.trusted && j.optString("t") !in Trust.FREE) return false
@@ -1099,7 +1113,10 @@ object Core {
         if (t != "ka" && t != "copy_live" && t != "ping" && t != "pong" && t != "route_state") Quiet.touch()
         val xfer = j.optString("xfer")
         // "This PC" in a reason means the device that says it.
-        j.optString("rid").takeIf { it.isNotEmpty() }?.let { r -> cc.send(Proto.obj("t" to "got", "rid" to r)); if (gotMids.size > 300) gotMids.clear(); if (!gotMids.add(r)) return }
+        j.optString("rid").takeIf { it.isNotEmpty() }?.let { r -> cc.send(Proto.obj("t" to "got", "rid" to r)); if (gotMids.size > 300) gotMids.clear()
+            // Asked again: the answer that was given may be what got lost (v0.2.5.6).
+            if (!gotMids.add(r)) { answered[p0(cc) + "|" + kindOf(j.optString("t"))]?.let { (at, a) -> if (at > (askedAt[r] ?: Long.MAX_VALUE)) { Dbg.log("net", "the answer ${a.optString("t")} goes out again"); cc.send(a) } }; return }
+            if (askedAt.size > 300) askedAt.clear(); askedAt[r] = now() }
         j.optString("reason").takeIf { it.contains("this PC") || it.contains("this phone") }?.let { j.put("reason", it.replace("this PC", p.name).replace("this phone", p.name)) }
         when (t) {
             "ka" -> cc.clock(j)
@@ -1163,7 +1180,7 @@ object Core {
             "pref_sync" -> if (j.optString("key") == "fast_metric") FastMetric.set(j.optString("value"), from = p)
             "inet_q" -> cc.send(Proto.obj("t" to "inet_a", "ok" to KeepAlive.online()))
             "msg" -> {
-                KeepAlive.touch(p)
+                KeepAlive.touch(p); Dbg.log("chat", "a message from ${p.name} arrived")      // never what's in it
                 // A message sent again after a reconnect isn't shown twice.
                 val mid = j.optString("id")
                 if (mid.isEmpty() || p.events.value.none { it is TextEvent && it.id == mid })
@@ -1265,7 +1282,7 @@ object Core {
         Trust.start(p)
         val open = p.control?.let { it.trusted && it.gate == "open" } ?: false
         val sent = open && send(p, Proto.obj("t" to "msg", "id" to e.id, "text" to text))
-        e.pending = !sent
+        e.pending = !sent; Dbg.log("chat", if (sent) "a message to ${p.name} sent over the open connection" else "a message to ${p.name} waits: no open connection")
         p.add(e)          // in the chat first: what waits below looks for it there
         if (!sent) {
             // It hasn't accepted this phone yet: it's asked, and the message goes when it has.
@@ -1344,6 +1361,7 @@ object Core {
                     p.add(InfoEvent("Velox ${Proto.VERSION} is already on its way to ${p.name}")); return
                 }
                 Sender.enqueue(p, "Velox ${Proto.VERSION}.apk", listOf(Src("Velox-${Proto.VERSION}.apk", f.length(), f.lastModified(), false, null, f)))
+                p.renewedAt = now() + 90_000       // it installs, and starts again
                 p.add(InfoEvent("Sending ${p.name} Velox ${Proto.VERSION}: open the file there to update"))
             } catch (e: Exception) { p.add(InfoEvent("Couldn't send the installer (${e.message}); asked ${p.name} to update from Releases")) }
         } else p.add(InfoEvent("Asked ${p.name} to update to Velox ${Proto.VERSION}"))

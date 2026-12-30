@@ -57,7 +57,9 @@ object Logs {
         if (kind == "half") out.append(Battery.table(l.map { it.text }))
         out.append("\n")
         val i = l.indexOfLast { it.text.contains("$DIVIDER Test ") }
-        val rs = LiveTest.routesOf(l.map { it.text })
+        // With a PC, what Velox keeps under "direct" is a phone's hotspot (v0.2.5.6).
+        val pcs = Core.allPeers().filter { it.plat == "windows" }.map { it.id.replace("-", "").take(8) }.toSet()
+        val rs = LiveTest.routesOf(l.map { it.text }).mapIndexed { n, r -> if (r == "direct" && (Dbg.whose(l[n].text) in pcs || p?.plat == "windows")) "hotspot" else r }
         for ((n, x) in l.withIndex()) out.append(tag(Dbg.plain(x.text), rs[n])).append(if (n == i) " (newest)\n" else "\n")
         if (l.isEmpty()) out.append("(nothing in that time)\n")
         return out.toString()

@@ -14,7 +14,9 @@ class Row(val route: String, val host: String, val ok: Boolean, val out: Double,
     /** What the route is called with this device. */
     var label = Proto.routeLabel(route)
     val key get() = "$route|$host"
-    val score get() = if (ok) FastMetric.score(out, back) else 0.0
+    /** One way wasn't measured (v0.2.5.6): shown as that, never as 0.0, and never compared. */
+    val half get() = ok && (out <= 0 || back <= 0)
+    val score get() = if (ok && !half) FastMetric.score(out, back) else 0.0
     val name get() = label + if (host.isEmpty()) "" else " · $host hosts"
     /** The same in a sentence. */
     val said get() = label + if (host.isEmpty()) "" else ", $host hosts"
@@ -63,6 +65,7 @@ object Rows {
     }
     /** Those that do about the same as the best one. */
     fun alike(rows: List<Row>): List<Row> { val l = rows.filter { it.ok && it.score > 0 }; val top = l.maxOfOrNull { it.score } ?: return emptyList(); return l.filter { it.score * Auto.EQUAL > top } }
+    private fun near(a: Double, b: Double) = maxOf(a, b) < minOf(a, b) * Auto.EQUAL
     /** When a file one way gets another host than the marked one: said in words (v0.2.5.4), "" when both ways are the same. */
     fun other(p: Peer, rows: List<Row>, take: Row?): String {
         if (take == null || take.host.isEmpty()) return ""
@@ -81,7 +84,7 @@ object Rows {
         if (rows.count { it.ok && it.score > 0 } < 2) return ""
         val f = fastest(rows); val same = alike(rows)
         val a = if (f != null) "Fastest: ${f.said}, ${SpeedState.whole(maxOf(f.out, f.back))} to ${if (f.out >= f.back) p.name else Core.myName}."
-            else if (same.size == 2) "${same[0].said} and ${same[1].said.replaceFirstChar { if (same[1].route == "router") it.lowercase() else it.toString() }} do about the same." else "${same.size} of them do about the same."
+            else if (same.size == 2) "${same[0].said} and ${same[1].said.replaceFirstChar { if (same[1].route == "router") it.lowercase() else it.toString() }} ${if (near(same[0].out, same[1].out) && near(same[0].back, same[1].back)) "do about the same" else "are close"}." else "${same.size} of them ${if (same.all { near(it.out, same[0].out) && near(it.back, same[0].back) }) "do about the same" else "are close"}."
         if (take == null) return a
         val o = if (back != null) " Files from ${p.name}: ${if (back.route == "router") "the router" else back.said}." else other(p, rows, take).let { if (it.isEmpty()) "" else " $it" }
         if (take.key == f?.key) return "$a Auto takes it.$o"

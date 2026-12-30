@@ -11,7 +11,7 @@ public static class Proto
 {
     public const int DiscoveryPort = 47700;
     public const int Port = 47701;
-    public const string Version = "0.2.5.5";
+    public const string Version = "0.2.5.6";
     public static readonly byte[] Magic = "VLX1"u8.ToArray();
     public const byte KindControl = 1, KindData = 2, KindSink = 3, KindSource = 4;
     public const uint EndIndex = 0xFFFFFFFF;
@@ -67,7 +67,7 @@ public static class Proto
         ip == null ? "router" : ip.StartsWith("192.168.137.") ? "hotspot" : Learned.TryGetValue(Net(ip), out var r) ? r
         : ip.StartsWith("192.168.49.") ? "direct" : "router";
 
-    public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Wi-Fi Direct", _ => "Router" };
+    public static string RouteLabel(string r) => r switch { "hotspot" => "Hotspot", "direct" => "Hotspot · phone hosts", _ => "Router" };
 
     public static Conn Connect(string ip, byte kind, JsonObject? p = null, int timeoutMs = 5000)
     {

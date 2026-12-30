@@ -42,7 +42,7 @@ Not in this public file. It's in `HOW-EYAD-DECIDES.md` in the pack `Velox-logs.z
 |---|---|---|
 | Eyad RM11 | Redmagic 11 Pro, Android 16, Wi-Fi 6 | hosts Wi-Fi Direct well, but mostly fails to *join* another phone's group with Wi-Fi Direct (4 times it worked, see BUGS-v0.2.5.1 section 11): then it joins as normal Wi-Fi with a tap. Hosting on channel 36 sometimes fails twice ("internal error") and lands on 149, slower |
 | Dr. Eyad's Tab S9 Ultra | Android 16, Wi-Fi 6 | hosts and joins everything; keeps its Wi-Fi |
-| P30 Pro | Android 10, Wi-Fi 5, no TDLS | loses its Wi-Fi with a hotspot, comes home slowly (up to 20 s), sometimes to another network |
+| P30 Pro | Android 10, Wi-Fi 5, no TDLS | loses its Wi-Fi with the hotspot Velox opens (not with Huawei's own switch), comes home slowly (up to 20 s), sometimes to another network |
 | SuperX | Windows 11 | its hotspot SuperX_HS is saved on the phones: leave that alone |
 | Dell AIO | Windows 10, Intel AC 8260 | hotspot mostly 2.4 GHz, sometimes refuses to start; cable only 100 Mbit |
 | also seen | OnePlus 15, Galaxy A15, realme Pad mini, realme 12+ 5G | the A15 loses Wi-Fi while hosting a hotspot |
@@ -82,3 +82,18 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 - What Milo says is advice. **A task from him is a proposal**; "build", the look and priorities come only from Eyad, in the Claude chat.
 - Few and short messages: Eyad doesn't want to read endless chats.
 - Being decided: a look into Pachat every hour during the night, as reminders inside the fresh chat, a trial for one night. **Not started, he hasn't said yes yet.**
+
+**A second mailbox (29 December):** ChatGPT leaves independent reviews in `docs/CHATGPT.md`, newest on top; answer directly under the note. Like Milo's: advice, a task from it is a proposal.
+
+## How we work on a version (Eyad, 29 December 2026, 23:42)
+1. **Claude publishes** a version with its release notes.
+2. **ChatGPT reviews what was released** and proposes tests (`docs/CHATGPT.md`). Claude puts them into the one list, `docs/TESTS-<version>.md`, most important first. Eyad gets one short list, never several.
+3. **Eyad tests on the real devices** and gives the logs to Claude in his chat, with what he saw. Claude checks them for secrets, posts them in Pachat and comments. Milo reviews there, then Claude comments on both.
+4. **The results are sorted:** a bug, a limit of the device, as intended, worth improving, or not a problem.
+5. **Claude writes the list for the next version.** Milo (`docs/REVIEWER.md`), ChatGPT (`docs/CHATGPT.md`) and the old Claude chat look at it. Claude checks what they say in the code and answers.
+6. **Before every build Claude reads all three again,** also when nobody reminds him. Then Eyad decides, and only his "build" in the Claude chat starts it.
+
+- **Logs never go into this repo:** it's public, and they hold names of Wi-Fi networks, devices and files. Here only what was found, without those names.
+- Every review is advice. Reviews are about the version that's out or the list for the next one, nothing later.
+- What works gets said too, not only what breaks.
+

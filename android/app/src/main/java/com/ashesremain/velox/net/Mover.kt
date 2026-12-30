@@ -330,7 +330,7 @@ object Mover {
             if (v > 0 && w.known && w.mbps < v * Auto.EQUAL) { job.same = true; Dbg.log("auto", "${ev.title}: the router does ${SpeedState.mb(v)} here, Wi-Fi Direct ${SpeedState.mb(w.mbps)}: about the same, so it stays there") }
             else if (fast > 0 && w.mbps < fast * Auto.EQUAL) Dbg.log("auto", "${ev.title}: the router does ${SpeedState.mb(fast)} here: no Wi-Fi Direct for it")
             else {
-                Dbg.log("auto", "${ev.title}: ${Platform.size(left)} · starts over the router${if (v > 0) " (${SpeedState.mb(v)})" else ""}, and Wi-Fi Direct is set up at once${if (w.mbps > 0) " (expected ${SpeedState.mb(w.mbps)}, ${if (w.known) "history" else "guess"})" else ""}")
+                Dbg.log("auto", "${ev.title}: ${Platform.size(left)} · starts over the router${if (v > 0) " (${SpeedState.mb(v)})" else ""}, and ${p.nameOf("direct")} is set up at once${if (w.mbps > 0) " (expected ${SpeedState.mb(w.mbps)}, ${if (w.known) "history" else "guess"})" else ""}")
                 work(p, ev) { go(p, job, w, v) }
                 return
             }
@@ -450,7 +450,7 @@ object Mover {
     /** The sum, and its one line in the log. */
     private fun weigh(p: Peer, ev: TransferEvent, v: Double, w: Auto.Way, left: Long, how: String, on: String = "router", mine: Boolean = false): String {
         // Routes are compared by what they carry; the time by what a file really gets there, storage included (v0.2.5.5).
-        val m = Auto.asFile(w.mbps, Auto.storage(p, true))
+        val m = Auto.asFile(w.mbps, if (ev.diskSlow()) Auto.storage(p, true) else 0.0)      // only while a storage holds this very file back (v0.2.5.6)
         val what = Auto.decide(v, left, m, w.cost, w.setupS)
         val s = Auto.saves(v, left, m, w.setupS)
         Dbg.log("auto", "${ev.title}: $on ${SpeedState.mb(v)} ($how) · ${Platform.size(left)} left · ${p.nameOf(w.route)} expected ${if (w.mbps > 0) SpeedState.mb(w.mbps) else "faster"} (${if (w.known) "history" else if (w.mbps > 0) "guess" else "never tried"})" +

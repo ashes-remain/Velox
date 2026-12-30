@@ -482,7 +482,7 @@ object Sender {
         Hop.log(p)
         // Velox went against the pick, because the file comes first: said once, quietly, on its card (v0.2.4).
         // (A picked link that's only being set up now is no refusal: Mover says it if it fails.)
-        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${Proto.routeLabel(p.manualRoute!!)} didn't answer, so it went over ${ev.via}")
+        if (p.manualRoute == "router" && ev.route != "router" && ev.moveNote.isEmpty()) Mover.note(p, ev, "${p.nameOf(p.manualRoute!!)} didn't answer, so it went over ${ev.via}")
         else if (byBt && ev.route != "router" && p.manualRoute == null && ev.moveNote.isEmpty()) Mover.note(p, ev, "The router didn't connect the two, so it went over ${ev.via}")
         Pace.start(p, ev)
         MidSwitch.watch(p, ev)
@@ -1010,7 +1010,7 @@ object Receiver {
                 inc.ev.netNs.addAndGet(t1 - t0); inc.ev.diskNs.addAndGet(System.nanoTime() - t1)
                 if (inc.gotData.compareAndSet(false, true)) {
                     inc.ev.how = howText(inc.peer, inc.ev.route); Hop.log(inc.peer); Pace.start(inc.peer, inc.ev); Routes.remoteDone(inc.peer, "its file is arriving"); MidSwitch.watch(inc.peer, inc.ev)
-                    val t2 = now()
+                    val t2 = now() - (System.nanoTime() - t0) / 1_000_000      // when its first byte came, not when the whole piece was here (v0.2.5.6)
                     if (inc.ev.startMs > 0) inc.setupMs = t2 - inc.ev.startMs
                     inc.ev.firstByte(t2)
                 }

@@ -79,7 +79,7 @@ public static class RouteAsk
     /// </summary>
     public static bool Live(Peer p, string route, Func<bool> work, bool auto, bool onPhone = false, string? first = null)
     {
-        var label = Race.Label(route);
+        var label = p.NameOf(route);
         int limit = LimitMs(route);
         var title = first ?? (auto ? $"Switching to {label}" : $"Setting up {label}");
         SetupItem? item = null;

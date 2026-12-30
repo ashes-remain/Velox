@@ -112,7 +112,8 @@ class Attempt(
         val old = synchronized(this) { list.filter { it !== l && !it.dead }.onEach { it.dead = true } }
         for (o in old) o.cut()
         ev.settleAt = now() + Pace.SETTLE_MS
-        Dbg.log("xfer", "${Proto.routeLabel(l.route)} carries ${ev.title} now, without a stop (${SpeedState.fmt((now() - l.bornAt) / 1000.0)} s after it joined)")
+        Dbg.log("xfer", "${p.nameOf(l.route)} carries ${ev.title} now, without a stop (${SpeedState.fmt((now() - l.bornAt) / 1000.0)} s after it joined)")
+        if (ev.moveAct == "skip") Mover.note(p, ev, "On ${if (p.asWifi && l.route == "direct") "Hotspot" else p.nameOf(l.route)}", "")      // it said "setting it up" for 13 s more (v0.2.5.6)
         Hop.log(p); Core.tick.value = now()
         for (o in old) missing(o, "")
         asking.decrementAndGet(); wake()
@@ -140,7 +141,7 @@ class Attempt(
         if (delivered() || ev.paused || pausedStop || ev.cancelled) { wake(); return }
         val others = list.filter { it !== l && !it.dead && it.running.get() > 0 }
         if (others.isEmpty() || !p.lanes) { broke(reason); return }
-        Dbg.log("xfer", "${Proto.routeLabel(l.route)} stopped carrying ${ev.title} ($reason): going on over ${Proto.routeLabel(others[0].route)}")
+        Dbg.log("xfer", "${p.nameOf(l.route)} stopped carrying ${ev.title} ($reason): going on over ${p.nameOf(others[0].route)}")
         ev.turns += 2
         if (l.proven && ev.route == l.route) { ev.settleAt = now() + Pace.SETTLE_MS; ev.route = others[0].route; ev.how = howText(p, ev.route) }
         missing(l, reason)
@@ -182,7 +183,7 @@ class Attempt(
             if (i in whole || got[i]?.contains(ck[1] / chunk) == true) continue
             remaining[i]?.incrementAndGet(); ev.done.addAndGet(-ck[2]); chunks.add(ck); n++
         }
-        if (n > 0) Dbg.log("xfer", "$n pieces didn't arrive over ${Proto.routeLabel(l.route)}: sent again")
+        if (n > 0) Dbg.log("xfer", "$n pieces didn't arrive over ${p.nameOf(l.route)}: sent again")
     }
 
     /** Nothing goes through for 5 s: the link is closed, never waited for (v0.2.5; before, a dead one held a file for minutes). */
@@ -206,6 +207,9 @@ class Attempt(
             for (l in list) {
                 if (l.dead || l.running.get() == 0) continue
                 val quiet = now() - l.at
+                // A new link while another one carries the file: nothing is lost by waiting, and some need seconds before anything flows
+                // (v0.2.5.6; 30 Dec: closed after 5 s, and the first data came 2 s later). 15 s from its first second.
+                if (!l.proven && now() - l.bornAt < 15_000 && list.any { it !== l && !it.dead && it.running.get() > 0 }) continue
                 if (l.writing.get() > 0 && quiet > 5_000) {
                     // A slow storage over there can hold everything up for a moment: if Velox still answers on that link, 20 s.
                     // (Not for a new link that hasn't brought anything yet: the other one is waiting for its pieces.)
