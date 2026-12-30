@@ -847,7 +847,14 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
   - Can't be tested without real Wi-Fi cards: only Eyad's PCs can prove it.
   - **Eyad's decision (30 December, 05:05, in the old Claude chat): the code stays in Velox whatever the result.** It gets a lot of testing with several Wi-Fi cards. Works well: it stays, and gets its place in Auto. Works sometimes: it stays for picking by hand and gets better; Auto takes it only for two devices that have proven it together. Never works: the option is locked, phone with PC and PC with PC, and Velox stays with router and hotspot there. The code is kept, not deleted.
     - From the old Claude: one switch for all of it (button, deep test, messages), off means hidden for users; the code is still compiled with its unit tests; Eyad can unlock it for testing; unlocking always means a fresh test. The log writes the Wi-Fi card, its driver, the Windows build, each way's result and the exact error; results are kept per pair; one page in the docs with what's known per card, without private names.
-    - It belongs to an earlier answer of 05:04 in that chat, which this chat couldn't open yet: ask Eyad before planning this part.
+  - **Eyad's scope (30 December, 05:04; it replaces the older scopes of that night):** real Wi-Fi Direct with a PC goes into Velox, second in the deep test: router, Wi-Fi Direct, hotspot. **Auto knows nothing about it.** With the big build or before it: still open.
+    - PC with PC: "direct" is skipped today (`MainWindow.xaml.cs:336`, `SendToWindow.cs:91`, `Mover.cs:200` and `:674`), so the place is free. Checked.
+    - PC with phone: "direct" is taken, it means "Hotspot · phone hosts" (`Models.cs:626`, on the phone `Peer.nameOf`), and Auto and `Proto.Learn` use it. The real one gets its own key ("wfd") on both, in messages, logs and results.
+    - That key stays out of `Auto.Note` / `Know` / `decide`, `Hosts`, `Bad` and "AUTO'S PICK". Quick test and Auto's own test leave it out.
+    - Also a pick by hand. On the card: "Being tested · Auto doesn't use it yet".
+    - **Found while checking (Claude):** an older Velox doesn't ignore an unknown route: it calls it "Router" and paints it orange (`RouteLabel`, `RouteColors.Of`, `routeCol`). So it's only offered, sent and put into shared results when the other device's version knows it.
+    - **And:** both sides tell a route by its address (`RouteOf`: 192.168.137.x is the hotspot, 192.168.49.x is "direct"). A real Wi-Fi Direct link can use the same addresses, and Auto would learn its speed for the hotspot. The link's own record has to count, never the address.
+    - All ways, limits, clean-up and log questions: the old Claude's block of 04:59, not seen here yet. Ask Eyad for it before this part is planned in detail.
     - With 21: today's PC links are called hotspot and lose the violet. The violet comes back on the PC only for real Wi-Fi Direct.
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
