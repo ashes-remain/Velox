@@ -105,6 +105,12 @@ object Auto {
     }
     /** A file won't go faster than this, whatever the route carries; 0: no storage has held one back in the last 7 days. */
     fun storage(p: Peer, out: Boolean): Double = load("aud_${p.id}").optJSONObject(if (out) "out" else "in")?.takeIf { now() - it.optLong("at") < 7 * DAY }?.optDouble("m", 0.0) ?: 0.0
+    /** A file went clearly faster than that: the storage isn't the limit any more (v0.2.5.6; it held Auto back for 7 days). */
+    fun clearStorage(p: Peer, out: Boolean, mbps: Double) {
+        val was = storage(p, out); if (was <= 0 || mbps < was * EQUAL) return
+        val h = load("aud_${p.id}"); h.remove(if (out) "out" else "in"); prefs().edit().putString("aud_${p.id}", h.toString()).apply()
+        Dbg.log("auto", "a file ${if (out) "to" else "from"} ${p.name} did ${SpeedState.mb(mbps)}: no storage holds it back any more")
+    }
     fun asFile(route: Double, storage: Double) = if (route > 0 && storage > 0) minOf(route, storage) else route
 
     /** What [route] did between these two, here, in this direction; 0: not known (yet). A router result is good for an hour, the others for 7 days. */

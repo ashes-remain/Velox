@@ -566,6 +566,7 @@ fun Mark(state: String, size: Dp = 18.dp) {
 fun PrepCard() {
     val steps by Prep.steps.collectAsState()
     val run by Prep.running.collectAsState()
+    val tryIt by Prep.canTry.collectAsState()
     Prep.tick.collectAsState().value
     Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().acrylic(RoundedCornerShape(16.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -580,6 +581,10 @@ fun PrepCard() {
             Column {
                 Text(st.title, color = TextHi, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 if (st.note.isNotEmpty()) Text(st.note, color = if (st.state == "failed") Color(0xFFFF8F80) else TextLo, fontSize = 12.sp)
+                if (st.key == "hotspot" && st.state == "later" && tryIt && !run) Column(Modifier.padding(top = 6.dp)) {
+                    SmallAction("Try anyway", Icons.Filled.Refresh) { Prep.tryAnyway() }
+                    Text("This phone may leave its Wi-Fi for about 10 seconds.", color = TextLo, fontSize = 11.5.sp, modifier = Modifier.padding(top = 3.dp))
+                }
             }
         }
     }
@@ -892,8 +897,8 @@ fun Chat(act: MainActivity, peerId: String, onBack: () -> Unit, startTest: Boole
                     else if (p.control != null) {
                         val m = p.manualRoute
                         if (m == null) "${p.linkLabel} · Auto"
-                        else if (Visit.isKept(p)) (if (m == p.route || m == p.shownRoute) "${p.nameOf(m)} · kept" else "${p.linkLabel} now · ${p.nameOf(m)} kept")
-                        else if (m == p.route || m == p.shownRoute) "${p.linkLabel} · chosen"
+                        else if (Visit.isKept(p)) (if (p.runs(m)) "${p.nameOf(m)} · kept" else "${p.linkLabel} now · ${p.nameOf(m)} kept")
+                        else if (p.runs(m)) "${p.linkLabel} · chosen"
                         else "${p.linkLabel} now · ${p.nameOf(m)} chosen"
                     } else if (p.online) "Connecting…"
                     else if (p.btNearby) "Nearby via Bluetooth · " + Beacon.describe(p) else "Offline",
@@ -1537,9 +1542,9 @@ fun RouteChecklist(p: Peer, mine: Boolean) {
             for (row in hs) {
                 val lk = if (live) null else link(row); val on = live && row.state == "running"
                 if (row.state == "done" && (row.up > 0 || row.down > 0)) HostLines(row.host, listOfNotNull(if (lk != null && lk === top) "FASTEST" else null, if (lk != null && lk === pick) "AUTO'S PICK" else null),
-                    if (row.down < 0) 0.0 else FastMetric.score(row.up, row.down), col,
-                    if (row.down < 0) "about ${SpeedState.short(row.up)} MB/s (an older test, one number only)" else "$a → $b ${SpeedState.short(row.up)} MB/s · back ${SpeedState.short(row.down)} MB/s" + (lk?.cost?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""), lk?.let { oddWords(it, a, b) } ?: emptyList())
-                if (row.state == "failed") HostLines(row.host, emptyList(), 0.0, col, "", why = row.why)
+                    if (row.down < 0) 0.0 else row.up, if (row.down < 0) 0.0 else row.down, a, b, col,
+                    if (row.down < 0) "about ${SpeedState.short(row.up)} MB/s (an older test, one number only)" else lk?.cost ?: "", lk?.let { oddWords(it, a, b) } ?: emptyList())
+                if (row.state == "failed") HostLines(row.host, emptyList(), 0.0, 0.0, a, b, col, "", why = row.why)
                 // The running route's steps, as a small checklist (the newest one spinning).
                 if (on && row.lines.isNotEmpty()) Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     row.lines.forEachIndexed { i, l ->

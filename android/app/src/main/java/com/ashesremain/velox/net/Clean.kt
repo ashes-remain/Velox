@@ -42,6 +42,8 @@ object Scans {
     const val KEPT = 2
     /** How many of the four are left at [t]; two of them are only for the way home. */
     fun left(times: Collection<Long>, t: Long) = (4 - times.count { t - it < 120_000 }).coerceAtLeast(0)
+    /** None left in these two minutes, not even for the way home. */
+    @Synchronized fun empty() = left(times, now()) == 0
     /** True: a search runs (or a fresh one counts). False: none will come, so nobody waits for it. */
     @Suppress("DEPRECATION")
     @Synchronized fun ask(why: String, home: Boolean = false): Boolean {
@@ -50,7 +52,7 @@ object Scans {
         if (times.isNotEmpty() && t - times.last() < 5_000) return true
         if (!home && !Alerts.foreground && !Alerts.visible) { Dbg.log("search", "none for $why: Velox isn't on screen, and the few Android allows then are for the way home"); return false }
         val n = left(times, t)
-        if (n <= (if (home) 0 else KEPT)) { Dbg.log("search", "none for $why: ${if (home) "the four of these two minutes are used" else "the last two are kept for the way home"}"); return false }
+        if (n <= (if (home) 0 else KEPT)) { Dbg.log("search", "none for $why: ${if (n == 0) "the four of these two minutes are used" else "${if (n == 1) "the last one is" else "the last $n are"} kept for the way home"}"); return false }
         if (!home && t - refusedAt < 20_000) { Dbg.log("search", "none for $why: Android refused one ${(t - refusedAt) / 1000} s ago"); return false }
         val ok = try { (Core.ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).startScan() } catch (_: Exception) { false }
         if (ok) times.addLast(t) else refusedAt = t

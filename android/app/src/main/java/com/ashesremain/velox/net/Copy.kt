@@ -219,10 +219,18 @@ object Copy {
     fun both(p: Peer, ip: String, f: SocketFactory, streams: Int, chunk: Int, label: String): Pair<Result, Result> {
         val none = Result(0.0, "", emptyList())
         try {
-            val a = way(p, ip, f, streams, chunk, false, label) ?: none
+            var a = way(p, ip, f, streams, chunk, false, label) ?: none
             if (a.mbps <= 0 && Speed.probe(ip, f) != null) return none to none
             Budget.sleep(300)
-            return a to (way(p, ip, f, streams, chunk, true, label) ?: none)
+            var b = way(p, ip, f, streams, chunk, true, label) ?: none
+            // One way missing, or under a tenth of the other one (v0.2.5.6; 30 Dec: 0.4 against 26.6): that's looked at once more.
+            val low = minOf(a.mbps, b.mbps); val high = maxOf(a.mbps, b.mbps)
+            if (high > 0 && low * 10 < high && Speed.probe(ip, f) == null) {
+                val back = b.mbps < a.mbps
+                Dbg.log("test", "$label: ${if (low <= 0) "one way wasn't measured" else "one way is under a tenth of the other"}: once more"); Budget.progress(); Budget.sleep(1_000)
+                way(p, ip, f, streams, chunk, back, label)?.let { x -> if (back && x.mbps > b.mbps) b = x else if (!back && x.mbps > a.mbps) a = x }
+            }
+            return a to b
         } finally { bar.value = null }
     }
 }

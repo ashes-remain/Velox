@@ -135,6 +135,26 @@ object Prep {
         return true
     }
 
+    /** "Try anyway" beside the skipped hotspot check (v0.2.5.6, the owner's idea): it's there while the band isn't known. */
+    val canTry = MutableStateFlow(false)
+    @Volatile private var anyway = false
+    fun tryAnyway() {
+        if (running.value) return
+        canTry.value = false; running.value = true
+        thread(isDaemon = true, name = "velox-try-anyway") {
+            val s = steps.value.firstOrNull { it.key == "hotspot" } ?: Step("hotspot", "Hotspot: band and Wi-Fi").also { steps.value = steps.value + it }
+            try {
+                val until = now() + 60_000
+                if (busyNow()) { upd(s, "running", "waits until Velox is free"); while (busyNow() && now() < until) Thread.sleep(500) }
+                if (busyNow()) { upd(s, "later", "Velox was busy: try again in a moment"); canTry.value = true; return@thread }
+                Dbg.log("prep", "the hotspot check, although this phone may lose its Wi-Fi · by you")
+                anyway = true; stepHotspot(s, atSetup = false)
+                if (Home.onRouter().not()) Home.again()
+            } catch (e: Throwable) { Dbg.log("prep", e.toString()); upd(s, "failed", e.message ?: "it didn't work") }
+            finally { anyway = false; running.value = false; tick.value = now(); announce() }
+        }
+    }
+
     /** Opens Android's local hotspot for a moment: its band, and whether this phone stays on its Wi-Fi meanwhile. */
     fun stepHotspot(s: Step, atSetup: Boolean): Boolean {
         if (!Radios.wifiOn()) { upd(s, "later", "Wi-Fi is off: checked once it's on"); return false }
@@ -142,9 +162,10 @@ object Prep {
         val keeps = Build.VERSION.SDK_INT >= 30 && try { wm.isStaApConcurrencySupported } catch (_: Throwable) { false }
         // Only on a phone that Android itself says keeps its Wi-Fi (v0.2.5.4): one that doesn't was off its router for 3 minutes on
         // 27 Dec, by a check nobody saw. Its hotspot's band is learned in a speed test.
-        if (!keeps) {
+        if (!keeps && !anyway) {
             prefs().edit().remove("prep_hs_due").putBoolean("hs_keeps", false).apply()
-            upd(s, "later", "learned in a speed test (this phone would lose its Wi-Fi for it)")
+            canTry.value = hsBand().isEmpty()
+            upd(s, "later", "learned in a speed test. Velox needs a private hotspot, and this phone may lose its Wi-Fi while that one is on. The hotspot you switch on yourself is another one.")
             return true
         }
         if (busyNow()) { upd(s, "later", "checked when Velox is free"); prefs().edit().putBoolean("prep_hs_due", true).apply(); return true }
@@ -211,6 +232,7 @@ object Prep {
             .put("hsBand", hsBand()).put("tdls", if (Tdls.supported()) 1 else 0).put("keeps", keeps).put("p2pKeeps", prefs().getInt("p2p_keeps", -1)).put("sdk", Build.VERSION.SDK_INT)
             // This phone never gets into another phone's group with Wi-Fi Direct: it has to be the host (v0.2.5).
             .put("noJoin", if (Routes.connectBroken()) 1 else 0)
+            .put("noNew", if (Hosts.newLock(false)) 1 else 0).put("newLock", if (Hosts.newLock(true)) 1 else 0)
     }
 
     fun announce() {
@@ -316,8 +338,21 @@ object Hosts {
         Dbg.log("route", "${label(route)} with ${name(p, host)} hosting didn't come up by itself: the other way round first for an hour")
     }
     /** The guest can't open the lock of [host]'s group (v0.2.5.5). Kept for a month, or until it gets in after all. */
-    fun lockRefused(p: Peer, host: String) { put(p, "hotspot", host) { it.put("lockAt", now()) }; Dbg.log("route", "${if (host == "us") p.name else Core.myName} can't open the lock of ${name(p, host)}'s group: ${name(p, other(host))} hosts from now on") }
-    fun locked(p: Peer, h: String) = rec(p, "hotspot", h)?.optLong("lockAt")?.let { it > 0 && now() - it < 30 * 86_400_000L } == true
+    fun lockRefused(p: Peer, host: String) {
+        put(p, "hotspot", host) { it.put("lockAt", now()) }
+        // It's about this kind of hotspot and its lock, not about the phone (v0.2.5.6): Android's own one there can work all the same.
+        Dbg.log("route", "${name(p, other(host))} can't open the lock of ${name(p, host)}'s hotspot when it's made as a group: that kind is left out from now on")
+        // Told to everybody in the card, so the same lock isn't tried again with others.
+        prefs().edit().putString(if (host == "us") "my_new_lock" else "no_new_lock", Prep.stamp().substringAfter('|')).apply(); Prep.announce()
+    }
+    /** This phone's group has the new kind of lock ([mine]), or this phone can't open one. Asked again after an Android update. */
+    fun newLock(mine: Boolean) = prefs().getString(if (mine) "my_new_lock" else "no_new_lock", "") == Prep.stamp().substringAfter('|')
+    fun locked(p: Peer, h: String): Boolean {
+        val at = rec(p, "hotspot", h)?.optLong("lockAt") ?: 0L
+        // A test started by hand looks again after a week (v0.2.5.6): it could never correct itself.
+        if (at > 0 && now() - at < (if (SpeedState.running.value) 7L else 30L) * 86_400_000L) return true
+        return if (h == "us") newLock(true) && p.card?.optInt("noNew") == 1 else newLock(false) && p.card?.optInt("newLock") == 1
+    }
     fun tapped(p: Peer, h: String) = how(p, h) == 2
     /** This setup is for a file going this way (true: from here). Null: for both ways. */
     val toward = object : InheritableThreadLocal<Boolean?>() { override fun initialValue(): Boolean? = null }
@@ -349,13 +384,16 @@ object Hosts {
     }
 
     /** Measured with [host] hosting: [up] this phone → the other, [down] back. The best each way is kept. */
-    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int, again: Boolean = false) {
+    fun measured(p: Peer, route: String, host: String, up: Double, down: Double, freq: Int, again: Boolean = false, odd: Pair<String, String> = "" to "") {
         if (up <= 0 && down <= 0) return
         put(p, route, host) { h ->
             h.put("fails", 0); if (freq > 0) h.put("band", freq); h.put("at", now())
+            // Not steady: it counts half, as in Auto's own memory (v0.2.5.6, Milo; 30 Dec: a 0.4 stood here at full weight).
+            fun fair(v: Double, k: String, why: String): Double { val was = h.optDouble(k, 0.0); return if (why.isNotEmpty() && v > 0 && was > 0) (v + was) / 2 else v }
+            val u = fair(up, "lastFwd", odd.first); val d = fair(down, "lastBack", odd.second)
             if (up > h.optDouble("fwd", 0.0)) h.put("fwd", up)
             if (down > h.optDouble("back", 0.0)) h.put("back", down)
-            h.put("lastFwd", up); h.put("lastBack", down); h.put("lastAt", now())
+            h.put("lastFwd", u); h.put("lastBack", d); h.put("lastAt", now())
         }
         // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
         if (up > 0 && down > 0 && !again) {
@@ -438,7 +476,7 @@ object Hosts {
                 why = "with ${name(p, first)} hosting ${if (first == "us") p.name else "this phone"} would need a tap or leave the router"; first = o
             }
         }
-        if (route == "hotspot" && locked(p, first) && !locked(p, other(first))) { why = "the lock of ${name(p, first)}'s hotspot can't be opened by ${if (first == "us") p.name else "this phone"}"; first = other(first) }
+        if (route == "hotspot" && locked(p, first) && !locked(p, other(first))) { why = "${name(p, first)}'s hotspot would need a tap every time: ${if (first == "us") p.name else "this phone"} can't open the lock of the kind that needs none"; first = other(first) }
         // One failure in a row from the recorded host, in the last 10 minutes: the other device hosts this time.
         if (rec(p, route, first)?.let { it.optInt("fails", 0) == 1 && now() - it.optLong("failAt") < 600_000L } == true && how(p, other(first)) != 2) {
             why = "${name(p, first)} failed to host last time, so ${name(p, other(first))} hosts this time"
@@ -655,6 +693,8 @@ object Tdls {
      */
     fun on(p: Peer, why: String, force: Boolean = false) {
         if (p.plat != "android" || !supported() || p.activeRoute != null || p.route != "router") return
+        // Not in the middle of a test or a setup (v0.2.5.6; 30 Dec: asked for in the second the tablet's hotspot came up, and one way was dead).
+        if (!force && (SpeedState.testingWith() != null || SpeedState.helping != null || PhoneSwitch.settingUp())) return
         val ip = p.control?.remoteIp ?: return
         if (Proto.routeOf(ip) != "router" || (!force && now() - (lastOn[p.id] ?: 0L) < 20_000)) return
         if (plain(p) && !force) { Dbg.log("tdls", "off with ${p.name} here: the plain router was faster"); return }
@@ -663,6 +703,8 @@ object Tdls {
         set(ip, true); Core.send(p, Proto.obj("t" to "tdls", "on" to true, "ip" to mine))
         Dbg.log("tdls", "direct link with ${p.name} asked for ($why)")
     }
+    /** The way to [ip] doesn't work: a direct link of an older run could be in the way (v0.2.5.6). */
+    fun off(p: Peer, ip: String) { if (p.plat == "android" && supported() && lastOn.remove(p.id) != null) { set(ip, false); Dbg.log("tdls", "off with ${p.name}: a call didn't get through") } }
     /** Before a test counts anything (v0.2.5.5): both ask Android for the direct link, and it gets time to come up (10 s at most). */
     fun before(p: Peer) {
         if (!supported()) { Dbg.log("tdls", "this phone can't talk straight to another one: through the router"); return }

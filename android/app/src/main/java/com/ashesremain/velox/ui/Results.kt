@@ -105,9 +105,9 @@ private fun Sections(e: ResultEvent, p: Peer, rs: List<JSONObject>, tests: List<
     for ((r, os) in rows.groupBy { p.shown(it.route) }) RouteBox(r, routeName(r)) {
         for (o in os) {
             val w = if (cmp && o.ok) was(o) else null
-            HostLines(o.host, listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null), if (o.ok) o.score / 8 else 0.0, routeCol(r),
-                if (o.ok) "$me → $other ${SpeedState.short(o.out / 8)}${delta(o.out, w?.first?.out)} MB/s · back ${SpeedState.short(o.back / 8)}${delta(o.back, w?.first?.back)} MB/s" + (if (o.cost.isNotEmpty()) " · ${o.cost}" else "") else "", oddWords(o, me, other),
-                if (o.ok) "" else (if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why)
+            HostLines(o.host, listOfNotNull(if (o === fast) "FASTEST" else null, if (o === pick) "AUTO'S PICK" else null), if (o.ok) o.out / 8 else 0.0, if (o.ok) o.back / 8 else 0.0, me, other, routeCol(r),
+                if (o.ok) o.cost else "", if (o.ok) oddWords(o, me, other) else emptyList(),
+                if (o.ok) "" else (if (o.state in setOf("skipped", "not_tried")) "–  " else "") + o.why, delta(o.out, w?.first?.out), delta(o.back, w?.first?.back))
             if (o.ok && (o === pick || rows.count { it.ok } == 1)) gigabyteText(p, o.route, o.out, o.back)?.let { Text(it, color = Cream, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp)) }
             if (w != null) {
                 val net = w.second.data?.optString("wifi") ?: ""; val mine = e.data?.optString("wifi") ?: ""
@@ -151,19 +151,28 @@ fun RouteBox(r: String, name: String, dim: Boolean = false, state: @Composable R
         body()
     }
 }
-/** One host of a route: who, its marks right beside its number, and one line with both directions. */
+/** One host of a route: who, its marks, and both ways, equally big, the sender first (v0.2.5.6, the owner's wish). */
 @Composable
-fun HostLines(host: String, marks: List<String>, mbs: Double, col: Color, dirs: String, odd: List<String> = emptyList(), why: String = "") {
+fun HostLines(host: String, marks: List<String>, out: Double, back: Double, me: String, other: String, col: Color, note: String, odd: List<String> = emptyList(), why: String = "", dOut: String = "", dBack: String = "") {
     var said by remember(odd) { mutableStateOf(false) }
-    if (host.isNotEmpty() || mbs > 0) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (host.isNotEmpty() || marks.isNotEmpty()) Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (host.isEmpty()) "" else "${short(host)} hosts", color = TextHi, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        for (m in marks) Text(m, color = col, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 6.dp).border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
-        if (mbs > 0) { Text(SpeedState.short(mbs), color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false); Text(" MB/s", color = col, fontSize = 11.sp, maxLines = 1, softWrap = false);
-            // Not steady (v0.2.5.5, the owner's idea): the number always stands there, and a tap on the mark says what happened.
-            if (odd.isNotEmpty()) Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { said = !said }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.ErrorOutline, "Why this number isn't 100 % reliable", tint = Yellow, modifier = Modifier.size(17.dp)) } }
+        for (m in marks) Text(m, color = col, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp).border(1.dp, col, RoundedCornerShape(6.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+    }
+    if (out > 0 || back > 0) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            @Composable fun way(a: String, b: String, v: Double, d: String) = Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${short(a)} → ${short(b)}$d", color = TextLo, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (v > 0) { Text(SpeedState.short(v), color = col, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false); Text(" MB/s", color = col, fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                else Text("not measured", color = TextLo, fontSize = 12.5.sp, maxLines = 1, softWrap = false)
+            }
+            way(me, other, out, dOut); way(other, me, back, dBack)
+        }
+        // Not steady (v0.2.5.5, the owner's idea): the number always stands there, and a tap on the mark says what happened.
+        if (odd.isNotEmpty()) Box(Modifier.padding(start = 4.dp).size(26.dp).clip(CircleShape).clickable { said = !said }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.ErrorOutline, "Why this number isn't 100 % reliable", tint = Yellow, modifier = Modifier.size(16.dp)) }
     }
     if (said) for (l in odd) Text(l, color = Yellow, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-    if (dirs.isNotEmpty()) Text(dirs, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 1.dp))
+    if (note.isNotEmpty()) Text(note, color = TextLo, fontSize = 12.sp, modifier = Modifier.padding(top = 1.dp))
     if (why.isNotEmpty()) Text(why, color = Color(0xFFFF8F80), fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
 }
 

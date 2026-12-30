@@ -390,6 +390,8 @@ object Beacon {
                 "lohs_ready", "lohs_failed" -> Core.pending["lohs:" + p.id]?.complete(a)
                 "lohs_up" -> Routes.hostSaid(a.optString("ssid"), a.optBoolean("ok", true))
                 "lohs_joined" -> PhoneHotspot.onJoined(p, a)
+                "join_look" -> { Routes.lookedAt = now(); Budget.hold() }
+                "join_wait" -> Routes.onRemoteJoin(p, a.optString("ssid"), a.optBoolean("on"), a.optBoolean("hb"), a.optString("wid"), a.optLong("ms"))
             } }; s.answer(JSONObject().put("told", true)) }
             // It hears this phone but can't reach it: this phone calls instead.
             "call" -> { val ip = j.optString("ip"); if (ip.isNotEmpty() && p.control == null) { Dbg.log("bt", "${p.name} can't reach this phone over the router: calling it at $ip"); p.dialFails = 0; Core.dial(p, ip) { w -> s.answer(JSONObject().put("called", w.ifEmpty { "ok" })) } } }

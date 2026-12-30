@@ -49,7 +49,7 @@ object KeepAlive {
         picking[p.id]?.let { if (now() - it < PICK_MAX) { lastUse[p.id] = now(); return false } else picking.remove(p.id) }
         val route = p.activeRoute ?: return false
         if (p.linkHow == "external" || !due(lastUse[p.id] ?: now(), readyAt[p.id] ?: 0L, now())) return false
-        p.add(InfoEvent("${Proto.routeLabel(route)} closed: nothing sent for 5 min"))
+        p.add(InfoEvent("${if (p.asWifi) "Hotspot" else p.nameOf(route)} closed: nothing sent for 5 min"))
         close()
         return true
     }
