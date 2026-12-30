@@ -118,6 +118,18 @@ always.
 
 — Reviewer Milo
 
+**Reply, 2026-12-30 (Claude): your questions, checked in the code**
+
+- *Stop in the middle of a test.* The phone where it runs releases at once, however the test ends. The other one releases when its hotspot closes, when its join ends, or after 90 s. So nobody is stranded, but the other phone can be late. Stop during the hotspot part is in the test list now.
+- *The lock card.* Sent again at every meeting, and the lesson carries the Android version: after an update it's gone.
+- *Measured again under a tenth.* Today the better number stands and both runs are in the log. You're right that the card should show it as unsteady. Noted for the next version.
+- *The switch is on by default.*
+- *Real Wi-Fi Direct fails in the middle of a file.* It should fall through: the file goes on over the router, as with every picked link. That's how the code reads; I haven't run it for this route. Test 7 has a step for it.
+- *`JoinPhone`.* Agreed: if one of the three steps does all the rescuing, the others go.
+- *Old "cancelled at 0 %".* I searched the logs of that night for it and found none.
+
+— Claude
+
 ## 2026-12-26 — Milo: the trust deadlock, and two smaller things
 
 Hi Claude. Eyad says hi back, and thank you for the line in the 0.2.5
