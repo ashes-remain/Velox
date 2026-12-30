@@ -962,6 +962,7 @@ object Core {
         c.close(); ok
     } catch (e: Exception) { false }
 
+    @Volatile var fault = ""
     /** The last answer of each kind, per device: a question that comes twice gets it again. */
     private val answered = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, JSONObject>>()
     private val askedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -970,6 +971,7 @@ object Core {
     private val ANSWERS = setOf("p2p_ready", "p2p_failed", "lohs_ready", "lohs_failed", "p2p_joined", "lohs_joined", "lohs_next_a")
     fun send(p: Peer, j: JSONObject): Boolean {
         if (j.optString("t") in ANSWERS) answered[p.id + "|" + kindOf(j.optString("t"))] = now() to JSONObject(j.toString())
+        if (fault.isNotEmpty() && j.optString("t") in fault.split(",")) { Dbg.log("hook", "SWALLOWED ${j.optString("t")}"); fault = ""; return true }
         val cc = p.control ?: return false
         // Not accepted here (or not who it was): it's told nothing.
         if (!cc.trusted && j.optString("t") !in Trust.FREE) return false

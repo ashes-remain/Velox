@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
         when {
             l[1] == "test" -> { com.ashesremain.velox.net.SpeedState.startTest(p, l.getOrElse(2) { "all" }); return@thread }
             l[1] == "stop" -> { com.ashesremain.velox.net.SpeedState.stop(p); return@thread }
+            l[1] == "fault" -> { Core.fault = l[2]; return@thread }
+            l[1] == "any" -> { com.ashesremain.velox.net.Prep.tryAnyway(); return@thread }
             l[1] == "pick" -> { com.ashesremain.velox.net.PhoneSwitch.setManual(p, l[2]); return@thread }
             l[1] == "left" -> { com.ashesremain.velox.net.PhoneHotspot.host(l[2]) { com.ashesremain.velox.net.Dbg.log("hook", "leftover ${l[2]}: " + it.optString("t")) }; return@thread }
             l[1] == "state" -> { com.ashesremain.velox.net.Dbg.log("hook", "state: open=" + com.ashesremain.velox.net.Clean.look().map { it.what + "/" + it.mine } + " queued=" + com.ashesremain.velox.net.SpeedState.queued.value + " live=" + com.ashesremain.velox.net.Turn.live()?.let { it.kind + " " + it.what } + " route=" + p.activeRoute); return@thread }
@@ -98,7 +100,7 @@ class MainActivity : ComponentActivity() {
             fun r(r: String, x: org.json.JSONObject, vararg ways: org.json.JSONObject) = org.json.JSONObject(x.toString()).put("route", r).put("note", x.optString("why")).also { if (ways.isNotEmpty()) it.put("ways", org.json.JSONArray(ways.toList())) else it.remove("host") }
             val me = Core.myName; val o = p.name
             for (k in 0..1) { val f = 1.0 - k * 0.1; p.add(com.ashesremain.velox.net.ResultEvent.from(org.json.JSONObject().put("winner", "hotspot").put("secs", 160).put("routes", org.json.JSONArray(listOf(
-                r("router", w("", 79.5 * f, 81.0, why = "direct between the phones")), r("direct", w(me, 66.3, 70.0, why = "5 GHz, channel 36"), w(o, 95.0, 90.0, true), w(me, 66.3, 70.0)), r("hotspot", w(o, 95.0 * f, 90.0, why = "Wi-Fi Direct group as a hotspot"), w(o, 95.0 * f, 90.0), w(me, 60.0, 58.0))))), listOf("log"), p)) }
+                r("router", w("", 79.5 * f, 81.0, why = "direct between the phones")), r("direct", w(me, 66.3, 70.0, why = "5 GHz, channel 36"), w(o, 95.0, 90.0, true), w(me, 66.3, 70.0)), r("hotspot", w(o, 95.0 * f, 90.0, why = "Wi-Fi Direct group as a hotspot"), w(o, 95.0 * f, 90.0), w(me, 60.0, 0.0))))), listOf("log"), p)) }
             return@thread
         }
         val items = l[1].split(";").map { val f = java.io.File(it); com.ashesremain.velox.net.Src(f.name, f.length(), f.lastModified(), false, null, f) }

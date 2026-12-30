@@ -218,6 +218,13 @@ try:
         step("J6: the host closes while the other one is asked"); chat(a, "Beta"); chat(b, "Alpha"); a.su(f"am force-stop {P}; sleep 1; am start -n {P}/.MainActivity"); time.sleep(20); [d.su("run-as x true") for d in ()]
         for d in (a, b): d.su(f"sed -i 's/hs_at_/hs_xx_/g' /data/data/{P}/shared_prefs/velox.xml")
         chat(a, "Beta"); chat(b, "Alpha"); n = len(a.log()); m = len(b.log()); hook(a, "Beta", "pick|hotspot"); time.sleep(22); hook(a, "Beta", "pick|router"); time.sleep(12); a.shot("j6"); b.shot("j6"); grep(a, n, PJ, 40); grep(b, m, PJ, 40); say("open questions:", [t for t in texts(a) + texts(b) if "Connect" in t or "Skip" in t])
+    if os.environ.get("JOIN"):
+        step("N1: an answer gets lost while a route is made"); chat(a, "Beta"); chat(b, "Alpha")
+        for d, o in ((a, "Beta"), (b, "Alpha")): hook(d, o, "fault|p2p_ready,p2p_joined")
+        pickit(a, "Beta", "direct", "N1"); grep(a, 0, r"SWALLOWED|goes out again|no receipt", 10); grep(b, 0, r"SWALLOWED|goes out again|no receipt", 10); hook(a, "Beta", "pick|router"); time.sleep(12)
+        step("N2: the same with a hotspot"); hook(b, "Alpha", "fault|lohs_ready,lohs_joined"); hook(a, "Beta", "fault|lohs_ready,lohs_joined"); pickit(a, "Beta", "hotspot", "N2"); grep(a, 0, r"SWALLOWED|goes out again", 10); grep(b, 0, r"SWALLOWED|goes out again", 10); hook(a, "Beta", "pick|router"); time.sleep(12)
+        step("N3: the new card"); hook(a, "Beta", "card"); time.sleep(4); a.shot("n3")
+        step("N4: Try anyway"); n = len(a.log()); hook(a, "Beta", "any"); time.sleep(25); grep(a, n, r"\[prep\]|\[home\]", 20); home(a); a.shot("n4")
     KJ = PJ + r"|\[test\]|\[tdls\]|\[pace\]|\[auto\]|\[turn\]|\[busy\]|\[clean\]"
     def shots(tag, k=[0]):
         k[0] += 1
