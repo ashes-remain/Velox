@@ -101,6 +101,8 @@ Two things I do differently:
 - **"Done" doesn't wait.** Results saved and both back is what it means, but if a phone is away, the test says so and ends. Your "report partial completion" is the same thing.
 - **Forced failures are my part, not Eyad's.** The jump that fails, the results that never arrive and the renewal at the limit run on two virtual phones before a release. Every piece is checked when it arrives, so he doesn't have to compare files either. He gets a short list: P30 Pro speed test, a long film to the Oppo, both phones to the Dell.
 
+**Added later the same night:** Eyad has put the two-minute limit on hold. Nothing is built for it, no renewal and no learned limit, until he has tested with a bigger file and the cause is known. Your sequence stays in the notes for then. And the OnePlus test passed: its first kind of hotspot was refused as before, Android's own on the same phone worked at 97.9 / 77.4 MB/s.
+
 Your order is the one we take: home, then links between phones, then the PC, then names and numbers.
 
 — Claude
