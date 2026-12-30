@@ -225,6 +225,32 @@ try:
         step("N2: the same with a hotspot"); hook(b, "Alpha", "fault|lohs_ready,lohs_joined"); hook(a, "Beta", "fault|lohs_ready,lohs_joined"); pickit(a, "Beta", "hotspot", "N2"); grep(a, 0, r"SWALLOWED|goes out again", 10); grep(b, 0, r"SWALLOWED|goes out again", 10); hook(a, "Beta", "pick|router"); time.sleep(12)
         step("N3: the new card"); hook(a, "Beta", "card"); time.sleep(4); a.shot("n3")
         step("N4: Try anyway"); n = len(a.log()); hook(a, "Beta", "any"); time.sleep(25); grep(a, n, r"\[prep\]|\[home\]", 20); home(a); a.shot("n4")
+    if os.environ.get("WFD"):
+        step("W: the phones' part of real Wi-Fi Direct with a PC: a fake PC asks Alpha to host and Beta to join, then the other way round"); import fakepeer
+        a.sh("forward", "tcp:48002", "tcp:47701"); WJ = r"\[(wfd|p2p|home|wifi)\]"
+        def pcs(d, port, name): fakepeer.PORT = port; x = Fake(name, "windows", "0.2.5.6"); time.sleep(3); x.knock(); time.sleep(3); d.tap("Accept", True, 6); say(name, "accepted:", x.gate("open", 15)); x.send({"t": "wfd_on", "on": True}); return x
+        da = pcs(a, 48002, "Dell"); db = pcs(b, 48001, "Dell"); time.sleep(2); say("about:", [e.get("about", {}).get("wfd") for e in da.log if e.get("t") == "gate"])
+        chat(a, "Dell"); a.tap("Auto", True, 1); time.sleep(1); a.shot("w0_menu"); say("menu:", [t for t in texts(a) if "Wi-Fi Direct" in t or "Hotspot" in t]); a.su("input keyevent 4"); time.sleep(1); a.tap("Speed test", True, 1); time.sleep(2); a.shot("w0_sheet"); say("sheet:", [t for t in texts(a) if "Wi-Fi Direct" in t or "Hotspot" in t]); a.su("input keyevent 4"); time.sleep(1)
+        no = [100]
+        def ask(x, j, sec=90):
+            no[0] += 1; j["no"] = no[0]; x.send(j); end = time.time() + sec
+            while time.time() < end:
+                r = [e for e in x.log if e.get("no") == no[0]]
+                if r: return r[0]
+                time.sleep(0.2)
+        chat(b, "Dell")
+        for h, g, hd, gd, tag in ((da, db, a, b, "W1"), (db, da, b, a, "W2")):
+            n = len(hd.log()); m = len(gd.log()); t0 = time.time(); r = ask(h, {"t": "wfd_host", "link": 1}); say(tag, "host:", r, f"{time.time() - t0:.1f} s"); 
+            if not (r and r.get("ok")): grep(hd, n, WJ, 30); continue
+            t0 = time.time(); q = ask(g, {"t": "wfd_join", "link": 1, "ssid": r["ssid"], "pass": r["pass"], "dev": r["dev"], "ms": 60000}); say(tag, "join:", q, f"{time.time() - t0:.1f} s")
+            for x in (h, g): say(tag, "health:", ask(x, {"t": "wfd_q"}, 15))
+            if q and q.get("ok"):
+                g.send({"t": "wfd_use", "ip": q["gw"], "freq": 5180}); time.sleep(4); gd.shot(tag.lower() + "_use"); say(tag, "header:", texts(gd)[:5])
+                hh = ask(h, {"t": "wfd_end"}, 25); say(tag, "host ended:", hh); time.sleep(9); say(tag, "the joined one noticed:", [t for t in texts(gd) if "Wi-Fi Direct" in t][:3])
+            say(tag, "ended:", ask(g, {"t": "wfd_end"}, 25), ask(h, {"t": "wfd_end"}, 25)); time.sleep(3); say(tag, "p2p left:", gd.su("ip -4 addr | grep p2p"), hd.su("ip -4 addr | grep p2p")); grep(hd, n, WJ, 40); grep(gd, m, WJ, 50)
+        step("W3: a group that isn't there"); m = len(b.log()); t0 = time.time(); say(ask(db, {"t": "wfd_join", "link": 2, "ssid": "DIRECT-vx-NOTHERE", "pass": "abcdefgh1234", "dev": "Nobody", "ms": 60000}), f"{time.time() - t0:.0f} s"); grep(b, m, WJ, 40); say("remembered nothing:", b.su(f"grep -c p2pc_err3 /data/data/{P}/shared_prefs/velox.xml"))
+        step("W4: switched off on the phone"); say(b.su(f"am force-stop {P}; sed -i 's/<map>/<map><boolean name=\"wfd_on\" value=\"false\" \\/>/' /data/data/{P}/shared_prefs/velox.xml; am start -n {P}/.MainActivity")); time.sleep(20); fakepeer.PORT = 48001; dc = Fake("Dell", "windows", "0.2.5.6", key=db.key); time.sleep(3); dc.knock(); time.sleep(5); say("about:", [e.get("about", {}).get("wfd") for e in dc.log if e.get("t") == "gate"]); say("asked all the same:", ask(dc, {"t": "wfd_host", "link": 3}, 20)); grep(b, 0, r"\[wfd\] real", 5)
+        step("W5: a file and Wi-Fi Direct between the two phones still work"); chat(a, "Beta"); chat(b, "Alpha"); pickit(a, "Beta", "direct", "W5"); hook(a, "Beta", "pick|router"); time.sleep(10); make(a, "after.bin", 20); n = go(["after.bin"]); say(a.waitlog(r"Sent 1 file .21.*", 90, n)); same(["after.bin"])
     KJ = PJ + r"|\[test\]|\[tdls\]|\[pace\]|\[auto\]|\[turn\]|\[busy\]|\[clean\]"
     def shots(tag, k=[0]):
         k[0] += 1
