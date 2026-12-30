@@ -90,7 +90,8 @@ object Home {
     fun hold() { holdUntil = now() + 90_000 }
     /** This phone's part is over, however it ended: the way home starts fresh, with its own time. */
     fun release(why: String) {
-        if (holdUntil == 0L) return
+        // Not held, but maybe not home either: helped once more, unless it's on its way already.
+        if (holdUntil == 0L) { if (!alive) again(); return }
         holdUntil = 0L
         if (from != null && !isHome()) Dbg.log("home", "this phone isn't needed any more ($why): now it goes home")
         again()

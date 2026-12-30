@@ -478,6 +478,7 @@
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Visible, Converter={StaticResource Vis}}">
                                         <Path Visibility="{Binding HasRouter, Converter={StaticResource Vis}}" Stroke="{StaticResource TextHi}" StrokeThickness="1.4"
                                               Data="M1,8 H15 V13 H1 Z M4,8 L3,2 M12,8 L13,2 M4,10.5 H5 M7,10.5 H8" Width="16" Height="14" Stretch="None" Margin="0,0,8,0" ToolTip="Router"/>
+                                        <Path Visibility="{Binding OnWfd, Converter={StaticResource Vis}}" Stroke="#A07AFF" StrokeThickness="1.6" Data="M1,4 H13 L10,1 M15,10 H3 L6,13" Width="16" Height="14" Stretch="None" Margin="0,0,8,0" ToolTip="Wi-Fi Direct"/>
                                         <Grid Width="14" Height="14" Visibility="{Binding HasHotspot, Converter={StaticResource Vis}}" ToolTip="Hotspot" Margin="0,0,8,0">
                                             <Ellipse Stroke="{StaticResource Orange}" StrokeThickness="2"/>
                                             <Ellipse Width="5" Height="5" Fill="{StaticResource Orange}"/>

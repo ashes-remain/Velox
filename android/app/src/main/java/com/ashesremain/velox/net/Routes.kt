@@ -664,7 +664,10 @@ object Routes {
         val (m, c) = ensure(); val t0 = now(); p2pBusy = true
         try {
             fun done(f: CompletableFuture<Int>) = object : WifiP2pManager.ActionListener { override fun onSuccess() { f.complete(-1) }; override fun onFailure(r: Int) { f.complete(r) } }
-            val s = CompletableFuture<Int>(); m.discoverPeers(c, done(s)); Budget.await(s, 5_000).let { if (it != -1) throw IllegalStateException("Android doesn't search (code $it)") }
+            // Busy (code 2) for a moment after the first try: asked again, up to 6 s.
+            var code: Int? = 0
+            for (k in 1..4) { val s = CompletableFuture<Int>(); m.discoverPeers(c, done(s)); code = Budget.await(s, 5_000); if (code == -1 || Budget.stopped) break; Budget.sleep(1_500) }
+            if (code != -1) throw IllegalStateException("Android doesn't search (code $code)")
             var hit: android.net.wifi.p2p.WifiP2pDevice? = null; val seen = LinkedHashSet<String>()
             while (hit == null && now() - t0 < ms / 2 && !Budget.stopped) {
                 val f = CompletableFuture<List<android.net.wifi.p2p.WifiP2pDevice>>(); m.requestPeers(c) { f.complete(it.deviceList.toList()) }
