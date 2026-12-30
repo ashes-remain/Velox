@@ -20,3 +20,6 @@ If something goes wrong with files or routes while testing: Settings, "Wi-Fi Dir
 **Order changed (Eyad, 30 December, 07:16): real Wi-Fi Direct first, beginning with PC to PC (6), then the PCs with a phone (4, 5).** Test 1 to 3 after that.
 
 ## Results
+- **1, everybody home, and Stop during the hotspot part:** passed on the Red Magic and the P30 Pro (30 December, 11:34 and 11:42). One tap on the P30 Pro after the whole test, none after Stop.
+- **6, PC to PC:** joins in 2.3 s, but slow (5 to 7.5 MB/s). See PLAN-v0.2.6, "After 0.2.5.6".
+- **4, phone and PC:** the two never found each other.

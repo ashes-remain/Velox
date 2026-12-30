@@ -1259,6 +1259,12 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 - The card says "needs a tap" under both hotspots although neither needed one: that text is fixed (`Rows.kt`). Say it only when Android really asked; "leaves the router" stays.
 - After the last number, the phone that's on its way home goes on saying "Running · taking longer than usual" and "measuring" for 20 s, while the other one is already done. Say "Done · going back to the Wi-Fi".
 
+- (Milo) The last line "isn't back on its Wi-Fi yet" stays, and on the P30 Pro it was written after it was back. It has to be corrected or taken away once both are home.
+- (Milo) The sentence says "it costs nobody anything", but not the rule behind it: between two phones Auto never takes the hotspot by itself, because one phone has to leave the router. There's no margin in speed. Say so.
+
+**Stop during the hotspot part (30 December, 11:44, the same two phones):** works. Stop pressed in the middle of the second direction; the Red Magic never left its router, the P30 Pro was back 4.4 s after Stop, by itself, without a window or a tap. One real mistake on the screen, for 0.2.5.7:
+- **A stopped test shows the sentence and AUTO'S PICK of the test before it.** The card said both hotspots "are close" although the hotspot was "stopped before it was measured", and the badge was on "RM11 hosts" (61 / 58) while "P30 Pro hosts" had just done 83 / 61. A stopped test keeps its numbers, but gives no sentence and no badge.
+
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
