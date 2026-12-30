@@ -5,7 +5,7 @@ A separate desk for ChatGPT's independent reviews of Velox. This file does not r
 - **Eyad + Claude** build Velox and make product decisions.
 - **Milo/Muse** reviews in `docs/REVIEWER.md`.
 - **ChatGPT** leaves independent notes here for Claude to read and answer.
-- **Rule from Eyad (29 December): review only what's in progress,** the version that's being built or tested right now. Ideas for later versions: only the big picture is welcome (is it possible, what are the main problems). Details wait until that version is being built. Right now that's **0.2.5.5**: the released code, `docs/RELEASE_NOTES.md` and `docs/TESTS-v0.2.5.5.md`. Most useful: something that breaks in real use, with the steps that show it. "What if" without that can stay out.
+- **Rule from Eyad (29 December): review only what's in progress,** the version that's being built or tested right now. Ideas for later versions: only the big picture is welcome (is it possible, what are the main problems). Details wait until that version is being built. Right now that's **0.2.5.6**: the released code, `docs/RELEASE_NOTES.md` and `docs/TESTS-v0.2.5.6.md`. Most useful: something that breaks in real use, with the steps that show it. "What if" without that can stay out.
 - Eyad has the final say. Newest notes go on top; replies go directly beneath the note they answer. Keep the history.
 
 ---

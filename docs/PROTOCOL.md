@@ -464,3 +464,21 @@ Only between devices whose `hello.ver` is 0.2.5.5 or newer. With an older one fi
 - **Clean start:** `clean_slate` and `ka` carry `at`, the sender's clock. A request that was on its way for over 10 s, or older than the newest one, is refused: `clean_done {n, late: true}`. "No answer" is an outcome of its own: a file goes on; a test's result isn't kept when something was measured after it (asked again and answered before that: fine).
 - **`busy {on, with}`:** what runs on this device begins or ends. To every other connected device, with the name only for accepted ones. Noted, not shown yet.
 - **An app file from another device** is checked like GitHub's (package, key, name and number both newer), asked for or not. Only the one that was asked for, from the device that was asked, opens the installer by itself; only accepted devices are asked.
+
+## 47. Questions, answers and signs of life (v0.2.5.6)
+Only between devices whose `hello.ver` is 0.2.5.6 or newer.
+- **An answer can get lost too.** A question with `rid` that has its receipt but no answer goes out again every 7 s, with the same `rid`. The one asked keeps its last answer of each kind (`p2p_ready`, `p2p_failed`, `lohs_ready`, `lohs_failed`, `p2p_joined`, `lohs_joined`, `lohs_next_a`) and sends it again, if it was given after the question; it never does the work twice.
+- **`join_look`** and **`join_wait`** also go over Bluetooth ("tell") while the two have no link, so a host knows that somebody is still on the way.
+- **`card.newLock: 1`**: this phone's group has a lock that older phones can't open. **`card.noNew: 1`**: this phone can't open one. Where the two meet, that kind of hotspot is left out; Android's own hotspot on the same phone isn't.
+
+## 48. Real Wi-Fi Direct with a PC (v0.2.5.6, being tested)
+Own files: `Wfd.cs`, `Wfd.kt`. **Its key is `wfd`**, never `direct`: with a PC, `direct` is a phone's network joined as ordinary Wi-Fi, a hotspot. In a test's lines it's called `P2P` (both sides read their numbers out of those lines); on every screen "Wi-Fi Direct".
+- **`about.wfd: true`**: this device has it, switched on. **`wfd_on {on}`** when the switch is moved. Without it from both sides nothing below is sent.
+- The PC leads; between two PCs the one where it was started. Every message goes over the router, which both keep.
+- **`wfd_host {no, link}`** → `wfd_hosting {no, ok, ssid, pass, dev, mac, ip, freq, why, lines}`: open a group. `dev`: the name it shows over Wi-Fi Direct.
+- **`wfd_join {no, link, ssid, pass, dev, ms}`** → `wfd_joined {no, ok, ip, gw, how, asked, freq, why, lines}`: join the leader's group. A phone uses name and password with Android's Wi-Fi Direct, and if that fails looks for `dev`. A join as ordinary Wi-Fi doesn't count.
+- **`wfd_q {no}`** → `wfd_a {no, inet, ms, router, freq}`: is the internet still there over the Wi-Fi, and the router? Asked before, while joined, and 5 s into each direction.
+- **`wfd_use {ip, link, freq}`**: the link was picked by hand and stays; files go to `ip`.
+- **`wfd_end {no, link}`** → `wfd_ended {no}`: close your part.
+- **What it is counts, never its address:** Windows may give it the hotspot's 192.168.137.x.
+- In a result it's an entry with `route: "wfd"` and `ways` like the others. It never enters Auto's memory, the choice of the host, or "AUTO'S PICK".
