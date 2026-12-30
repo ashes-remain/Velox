@@ -65,16 +65,23 @@ public static class Wfd
     /// <summary>Windows wants these calls from the window's thread: only from there it can ask something.</summary>
     static Task<T> OnUi<T>(Func<Task<T>> f) => System.Windows.Application.Current is { } a ? a.Dispatcher.InvokeAsync(f).Task.Unwrap() : f();
 
-    /// <summary>Opens a group on this PC, with a name and a password of its own. Returns both.</summary>
-    static (string ssid, string pass) HostGroup()
+    /// <summary>
+    /// Opens a group on this PC. For a phone it has a name and a password of its own (both returned), and nobody has to pair; another PC finds it by
+    /// this PC's name and pairs, which Windows wants without them.
+    /// </summary>
+    static (string ssid, string pass) HostGroup(bool phone)
     {
         var pub = new WiFiDirectAdvertisementPublisher(); _pub = pub;
         pub.Advertisement.IsAutonomousGroupOwnerEnabled = true;
         pub.Advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Intensive;
-        // The name and password are for the phone's Wi-Fi Direct join; that's what Windows calls "legacy settings".
-        pub.Advertisement.LegacySettings.IsEnabled = true;
-        pub.Advertisement.LegacySettings.Ssid = "DIRECT-vx-" + Rand(6, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
-        pub.Advertisement.LegacySettings.Passphrase = new PasswordCredential { Password = Rand(12, "abcdefghijkmnpqrstuvwxyz23456789") };
+        _named = phone;
+        if (phone)
+        {
+            // Windows calls these "legacy settings", because ordinary Wi-Fi could use them too. The phone joins with Android's Wi-Fi Direct.
+            pub.Advertisement.LegacySettings.IsEnabled = true;
+            pub.Advertisement.LegacySettings.Ssid = "DIRECT-vx-" + Rand(6, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789");
+            pub.Advertisement.LegacySettings.Passphrase = new PasswordCredential { Password = Rand(12, "abcdefghijkmnpqrstuvwxyz23456789") };
+        }
         var up = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously); long t0 = Proto.NowMs();
         pub.StatusChanged += (s, e) =>
         {
@@ -91,10 +98,9 @@ public static class Wfd
         var why = Wait(up.Task, 12_000, "opening the group");
         if (why.Length > 0) throw new IOException(why);
         var l = pub.Advertisement.LegacySettings;
-        return (l.Ssid, l.Passphrase.Password);
+        return phone ? (l.Ssid, l.Passphrase.Password) : ("", "");
     }
-
-    static readonly ConcurrentQueue<TaskCompletionSource<WiFiDirectDevice>> Arrivals = new();
+    static volatile bool _named;
     static volatile TaskCompletionSource<WiFiDirectDevice>? _arrived;
 
     /// <summary>Somebody joins this PC's group: Windows wants to be told yes, else it throws them out.</summary>
@@ -107,8 +113,10 @@ public static class Wfd
             Say($"\"{di.Name}\" wants to join · paired: {di.Pairing?.IsPaired} · can pair: {di.Pairing?.CanPair}");
             var d = await OnUi(async () =>
             {
-                if (di.Pairing is { IsPaired: false, CanPair: true }) await Pair(di, 14);
-                return await WiFiDirectDevice.FromIdAsync(di.Id);
+                bool pair = di.Pairing is { IsPaired: false, CanPair: true };
+                if (pair && !_named) { await Pair(di, 14); pair = false; }
+                try { return await WiFiDirectDevice.FromIdAsync(di.Id); }
+                catch (Exception e) when (pair) { Say($"without pairing: {e.Message.Trim()} (0x{e.HResult:X8}); now with it"); await Pair(di, 14); return await WiFiDirectDevice.FromIdAsync(di.Id); }
             });
             if (d == null) { Say("Windows gave no device for it"); return; }
             Say($"\"{di.Name}\" is in after {Sec(Proto.NowMs() - t0)} · {Pairs(d)}");
@@ -156,6 +164,8 @@ public static class Wfd
         void Look(DeviceInformation d) { if (seen.TryAdd(d.Id, d.Name)) Say($"in sight after {Sec(Proto.NowMs() - t0)}: \"{d.Name}\" · paired: {d.Pairing?.IsPaired}{(Is(d) ? " · that's it" : "")}"); if (Is(d)) found.TrySetResult(d); }
         w.Added += (_, d) => Look(d); w.Updated += (_, _) => { }; w.Removed += (_, _) => { }; w.EnumerationCompleted += (_, _) => { };
         DeviceInformation di;
+        // Looking works only for one that shows itself too (Windows' own sample does the same).
+        if (_pub == null) try { var me = new WiFiDirectAdvertisementPublisher(); me.Advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Normal; me.StatusChanged += (_, e) => Say($"showing itself: {e.Status}{(e.Error == WiFiDirectError.Success ? "" : $" ({e.Error})")}"); _pub = me; me.Start(); } catch (Exception e) { Say("showing itself: " + e.Message); }
         try { w.Start(); di = Wait(found.Task, Math.Min(ms, 30_000), $"looking for \"{name}\""); }
         catch (IOException) when (!found.Task.IsCompleted) { throw new IOException($"Windows doesn't see \"{name}\" over Wi-Fi Direct ({(seen.IsEmpty ? "nothing in sight" : "in sight: " + string.Join(", ", seen.Values.Where(x => x.Length > 0).Distinct()))})"); }
         finally { try { w.Stop(); } catch { } }
@@ -240,8 +250,8 @@ public static class Wfd
         if (weHost)
         {
             var arrive = _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            var (ssid, pass) = HostGroup(); l.AskedAt = Proto.NowMs();
-            Say($"{Node.MyName} hosts {ssid}; {p.Name} joins");
+            var (ssid, pass) = HostGroup(p.Plat != "windows"); l.AskedAt = Proto.NowMs();
+            Say($"{Node.MyName} hosts {(ssid.Length > 0 ? ssid : $"as \"{Environment.MachineName}\"")}; {p.Name} joins");
             var r = AskIt(p, Proto.Obj(("t", "wfd_join"), ("link", l.No), ("ssid", ssid), ("pass", pass), ("dev", Environment.MachineName), ("ms", 60_000)), 70_000);
             if (r == null) throw new IOException($"{p.Name} didn't say whether it joined");
             foreach (var s in Lines(r)) Say($"{p.Name}: {s}");
@@ -472,7 +482,7 @@ public static class Wfd
                 {
                     if (Busy) Shut(); Budget.Start(80_000); Aside(); var l = _link = new Link { Peer = p, WeHost = t == "wfd_host", No = Proto.L(j, "link"), AskedAt = Proto.NowMs() }; _pairing = "";
                     Say($"{p.Name} asks this PC to {(l.WeHost ? "host" : "join")} · {Card()} · {Win()}");
-                    if (l.WeHost) { var (ssid, pass) = HostGroup(); a = Proto.Obj(("ok", true), ("ssid", ssid), ("pass", pass), ("dev", Environment.MachineName), ("ip", "")); }
+                    if (l.WeHost) { var (ssid, pass) = HostGroup(p.Plat != "windows"); a = Proto.Obj(("ok", true), ("ssid", ssid), ("pass", pass), ("dev", Environment.MachineName), ("ip", "")); }
                     else
                     {
                         var d = JoinGroup(Proto.S(j, "dev"), "", Proto.S(j, "ssid"), (int)Math.Max(20_000, Proto.L(j, "ms")));

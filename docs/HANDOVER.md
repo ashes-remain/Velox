@@ -1,9 +1,10 @@
 # Handover, 26 December 2026
-For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.5.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
+For a fresh Claude chat that takes over Velox. Read this first, then `docs/REVIEWER.md` from the bottom up, `docs/BUGS-v0.2.5.1.md`, `docs/TESTS-v0.2.5.6.md` and `docs/PLAN-v0.2.6.md`. Older plans only when something needs its history. **Newer beats older:** where two files disagree, the later date counts, and Eyad's word beats every file.
 
 ## 1. Where we are
-- **Out:** v0.2.5.5-beta (29 Dec): the hotspot host says "it's up" before anybody joins, the speed test copies like a file (10 s + 10 s, bar, yellow mark), a link that carries nothing is tried again, what Auto says is what the file does, updates between devices are checked. What's in it: `docs/PLAN-v0.2.6.md`, "FINAL LIST FOR 0.2.5.5". Messages: `docs/PROTOCOL.md`, section 46. **To test: `docs/TESTS-v0.2.5.5.md`.** Before it: 0.2.5.4 (section 45).
-- **After its tests: a build of its own for real Wi-Fi Direct with a PC,** when Eyad says "build". Free space and the save folder are postponed, no version yet. **0.2.6 is only the look,** no change to any route.
+- **Out:** v0.2.5.6-beta (30 Dec): the bugs of the night of tests (way home after a test, lost answers, locks, names and numbers), and real Wi-Fi Direct with a PC behind a switch, being tested. List: `docs/PLAN-v0.2.6.md`, "After 0.2.5.5". Messages: `docs/PROTOCOL.md`, sections 47 and 48. **To test: `docs/TESTS-v0.2.5.6.md`.**
+- **Plan B:** the tag `planb-0.2.5.6` is the same version without the Wi-Fi Direct code. Only built (same number with a B) when that code is suspected although it's switched off.
+- **Real Wi-Fi Direct with a PC, afterwards (Eyad, 30 Dec):** works well → it stays and gets its place in Auto. Works sometimes → by hand, Auto only for two devices that have proven it together. Never → the option is locked, the code stays.
 - **Then 0.2.6:** the new look (`docs/PLAN-v0.2.6.md`, "The new look for 0.2.6" to the end). **First remind Eyad to check the place of each button.** **Then 0.2.7:** send apps, send to several devices.
 - **Solved (27 Dec):** P30 Pro to Red Magic does 62-63 MB/s over Wi-Fi Direct again (31-32 on 26 Dec, with the Red Magic at 15 % battery).
 - **Not proven yet:** forgetting over Bluetooth only, the router limit with TDLS, a phone without router sending over Bluetooth on Auto, the P30 Pro coming home after a hotspot, the Dell's hotspot on 5 GHz.

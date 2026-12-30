@@ -1364,7 +1364,7 @@ public partial class MainWindow : Window
             Wfd.Key => "Tests real Wi-Fi Direct only: each of the two hosts, each way twice. New and being tested; it can take up to 6 minutes.",
             "hotspot" => "Tests this PC's hotspot only (it keeps its internet).",
             "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests the phone's hotspot only (this PC keeps its internet over the cable)." : "Tests the phone's hotspot only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
-            _ => "Tests every route. Takes about 2 minutes."
+            _ => "Tests every route. Takes a few minutes."
         };
     }
 
