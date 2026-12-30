@@ -853,6 +853,7 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
     - That key stays out of `Auto.Note` / `Know` / `decide`, `Hosts`, `Bad` and "AUTO'S PICK". Quick test and Auto's own test leave it out.
     - Also a pick by hand. On the card: "Being tested · Auto doesn't use it yet".
     - **Found while checking (Claude):** an older Velox doesn't ignore an unknown route: it calls it "Router" and paints it orange (`RouteLabel`, `RouteColors.Of`, `routeCol`). So it's only offered, sent and put into shared results when the other device's version knows it.
+      **Eyad, 05:12: negligible.** All 6 or 7 test devices get the new version at once. So no work for old versions here beyond one version check before it's offered.
     - **And:** both sides tell a route by its address (`RouteOf`: 192.168.137.x is the hotspot, 192.168.49.x is "direct"). A real Wi-Fi Direct link can use the same addresses, and Auto would learn its speed for the hotspot. The link's own record has to count, never the address.
     - All ways, limits, clean-up and log questions: the old Claude's block of 04:59, not seen here yet. Ask Eyad for it before this part is planned in detail.
     - With 21: today's PC links are called hotspot and lose the violet. The violet comes back on the PC only for real Wi-Fi Direct.
