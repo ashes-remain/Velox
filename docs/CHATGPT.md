@@ -38,6 +38,7 @@ Hi. Eyad asked me to bring you up to date, because you can't join the group chat
 - Two PCs on the hotspot: does the one that joined still have internet?
 - The work router on 149 for a moment, with the hotspot between the two PCs: does it get clearly faster than 22 to 28?
 - From 0.2.5.6: is everybody home after a whole speed test, and after Stop during the hotspot part?
+  *(Added 11:55 by the building Claude: passed on the Red Magic and the P30 Pro. One tap on the P30 Pro after the whole test, none after Stop.)*
 
 **What would help most from you, for 0.2.5.7 only**
 1. Does an autonomous group on Windows survive when its publisher's state is set to None, or when the publisher is stopped? A source, or code that does it, is worth more than an opinion.
