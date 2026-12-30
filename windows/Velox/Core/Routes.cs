@@ -152,6 +152,7 @@ public static class Wlan
     [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanDeleteProfile(IntPtr h, ref Guid g, string name, IntPtr res);
     [DllImport("wlanapi.dll", CharSet = CharSet.Unicode)] static extern int WlanGetProfile(IntPtr h, ref Guid g, string name, IntPtr res, out IntPtr xml, ref int flags, out int access);
     [DllImport("wlanapi.dll")] static extern int WlanGetProfileList(IntPtr h, ref Guid g, IntPtr res, out IntPtr list);
+    [DllImport("wlanapi.dll")] static extern int WlanScan(IntPtr h, ref Guid g, IntPtr ssid, IntPtr ie, IntPtr res);
     [DllImport("wlanapi.dll")] static extern int WlanConnect(IntPtr h, ref Guid g, ref ConnParams p, IntPtr res);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct ConnParams { public int Mode; [MarshalAs(UnmanagedType.LPWStr)] public string Profile; public IntPtr Ssid; public IntPtr Bssids; public int BssType; public int Flags; }
@@ -506,6 +507,24 @@ public static class Wlan
         catch { return ""; }
     }
 
+    /// <summary>The name of the Wi-Fi card that's connected to [ssid], or null.</summary>
+    static string? Card(string ssid)
+    {
+        try
+        {
+            if (Current() is not { } c || c.Profile != ProfileName(ssid) && c.Profile != ssid) return null;
+            return NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 && n.OperationalStatus == OperationalStatus.Up && !n.Description.Contains("Virtual"))?.Name;
+        }
+        catch { return null; }
+    }
+    /// <summary>Windows looks around for networks: at most [ms].</summary>
+    static void Look(int ms, string why)
+    {
+        int r = WithWlan((h, ifs) => { int e = -1; foreach (var g0 in ifs) { var g = g0; e = WlanScan(h, ref g, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero); } return e; }, -1);
+        Dbg.Log("direct", $"looking around first ({why}){(r == 0 ? "" : $": Windows said {r}")}");
+        if (r == 0) Budget.Sleep(ms);
+    }
+
     /// <summary>This PC's address on [net] on a Wi-Fi card that's connected right now to [ssid], or null.</summary>
     static (string ip, string card)? AddressOn(string ssid, string net)
     {
@@ -527,19 +546,44 @@ public static class Wlan
     /// same (29 Dec, twice). So: on the card that's connected to this network; the phone has to answer; if it doesn't, the address is given
     /// back and a new one asked for; then left and joined once more. Null: [LastError] says why.
     /// </summary>
-    public static string? JoinPhone(string ssid, string pass, string gip, int ms)
+    /// <remarks>
+    /// v0.2.5.6 (30 Dec: 40 s without an address, once on a channel the network had left): connecting, getting an address and the first answer
+    /// are three steps now, each with its own time in the log and its own second try, and Windows looks around first when the channel is another
+    /// one than last time.
+    /// </remarks>
+    public static string? JoinPhone(string ssid, string pass, string gip, int ms, int freq = 0)
     {
         long start = Proto.NowMs(), end = start + ms; var net = Proto.Net(gip); var before = LocalIpIn(net);
         if (before != null) Dbg.Log("direct", $"this PC still has {before} from another network with the same numbers");
-        for (int round = 0; round < 2; round++)
+        var last = Settings.Get("join_last").Split('|'); int lastFreq = last.Length == 2 && last[0] == ssid && int.TryParse(last[1], out var lf) ? lf : 0;
+        if (freq > 0) Settings.Set("join_last", $"{ssid}|{freq}");
+        Dbg.Log("direct", $"joining on {(freq > 0 ? Race.Band(freq) : "a channel the phone doesn't say")}{(lastFreq > 0 ? lastFreq == freq ? ", the same as last time" : $" (last time {Race.Band(lastFreq)})" : "")}");
+        if (lastFreq > 0 && freq > 0 && lastFreq != freq) Look(2_500, "its channel changed");
+        for (int round = 0; round < 3; round++)
         {
             if (Proto.NowMs() > end || Budget.Stopped) break;
-            if (round > 0) { Dbg.Log("direct", "leaving and joining once more"); try { Netsh("wlan disconnect"); } catch { } Thread.Sleep(1200); }
+            if (round > 0) { Dbg.Log("direct", "leaving and joining once more"); try { Netsh("wlan disconnect"); } catch { } Thread.Sleep(700); Look(2_500, "before joining again"); }
             if (!Join(ssid, pass)) { if (round == 0 && !Budget.Stopped) continue; return null; }
-            long joined = Proto.NowMs(), askedAt = 0; string? told = null; int no = 0;
+            long joined = Proto.NowMs(), askedAt = 0, on = 0; string? told = null; int no = 0; bool never = false;
             while (Proto.NowMs() < end && Proto.NowMs() - joined < 25_000 && !Budget.Stopped)
             {
-                if (AddressOn(ssid, net) is not { } a) { Thread.Sleep(300); continue; }
+                if (on == 0)
+                {
+                    if (Current() is { } cu && (cu.Profile == ProfileName(ssid) || cu.Profile == ssid)) { on = Proto.NowMs(); Dbg.Log("direct", $"connected {(on - joined) / 1000.0:0.0} s after asking{(cu.Channel > 0 ? $", channel {cu.Channel}" : "")}"); }
+                    // Not even connected after 7 s: Windows looks on an old channel, or lost the question. Looked for and asked again.
+                    else if (Proto.NowMs() - joined > 7_000 && round < 2) { never = true; Dbg.Log("direct", "not connected after 7 s"); break; }
+                }
+                if (AddressOn(ssid, net) is not { } a)
+                {
+                    // Connected, and nobody hands out an address: asked for again after 6 s, once.
+                    if (on > 0 && askedAt == 0 && Proto.NowMs() - on > 6_000 && Card(ssid) is { } card)
+                    {
+                        askedAt = Proto.NowMs(); Dbg.Log("direct", "connected, but no address after 6 s: asking for one again");
+                        try { Run("ipconfig", $"/renew \"{card}\"", 10_000); } catch (Exception e) { Dbg.Log("direct", "ipconfig: " + e.Message); }
+                        Lan.Clear();
+                    }
+                    Thread.Sleep(300); continue;
+                }
                 if (told != a.ip) { told = a.ip; no = 0; Dbg.Log("direct", $"address {a.ip} on {a.card}, {(Proto.NowMs() - joined) / 1000.0:0.0} s after joining{(a.ip == before ? " (the same as before)" : "")}"); }
                 if (Sender.Answers(gip)) { Lan.Clear(); Dbg.Log("direct", $"the phone answers on {gip} · {(Proto.NowMs() - start) / 1000.0:0.0} s"); return a.ip; }
                 // It doesn't answer on this address within 2 s: a new one, once per round; then the network is left and joined again.
@@ -552,7 +596,7 @@ public static class Wlan
                 else if (askedAt > 0 && no >= 2) break;
                 Thread.Sleep(500);
             }
-            LastError = told == null ? "nobody handed this PC an address there" : "the phone doesn't answer on it";
+            LastError = never || on == 0 ? "this PC couldn't connect to the phone's network" : told == null ? "nobody handed this PC an address there" : "the phone doesn't answer on it";
         }
         if (LastError.Length == 0) LastError = "this PC couldn't join the phone's network";
         return null;
@@ -1693,8 +1737,8 @@ public static class Race
     {
         if (direct && Hotspot.AnyOn() && !Hotspot.OursOn)
         {
-            Progress(p, "Your Windows Mobile Hotspot is on: it shares this PC's one Wi-Fi radio and slows Wi-Fi Direct. Turn it off for full speed.");
-            _hint = $"{Node.MyName}'s own hotspot was on during this test: it shares the Wi-Fi radio and slows Wi-Fi Direct";
+            Progress(p, "Your Windows Mobile Hotspot is on: it shares this PC's one Wi-Fi radio and slows the phone's hotspot. Turn it off for full speed.");
+            _hint = $"{Node.MyName}'s own hotspot was on during this test: it shares the Wi-Fi radio and slows the phone's hotspot";
         }
         Clean.Both(p, $"a speed test with {p.Name}", test: true);
         if (Clean.LastClosed.Count > 0) Progress(p, "Closed leftovers first: " + string.Join(", ", Clean.LastClosed));
@@ -1748,11 +1792,12 @@ public static class Race
             if (attempt > 0) { Progress(p, "No group yet; asking the phone once more…"); Budget.Sleep(1500); }
             if (!Node.AwaitControl(p, 20_000)) return Entry("direct", false, note: "phone not connected");
             var t = Node.Expect("p2p:" + p.Id);
-            if (!Node.SendSure(p, Proto.Obj(("t", "p2p_create")))) continue;
-            r = Node.Await("p2p:" + p.Id, t, 15_000);
+            var q = Proto.Obj(("t", "p2p_create"));
+            if (!Node.SendSure(p, q)) continue;
+            r = Node.AwaitSure(p, "p2p:" + p.Id, t, 22_000, q);
         }
         Budget.Check();
-        if (r == null) return Entry("direct", false, note: "the phone did not create a Wi-Fi Direct group in time");
+        if (r == null) return Entry("direct", false, note: "the phone opened no hotspot in time");
         if (Proto.S(r, "t") == "p2p_failed") return Entry("direct", false, note: Proto.S(r, "reason"));
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         int freq = Proto.I(r, "freq");
@@ -1765,7 +1810,7 @@ public static class Race
             Proto.Learn(gip, "direct");
             var t0 = Proto.NowMs();
             string? gotIp;
-            using (var beat = new Timer(_ => Budget.Progress(), null, 1000, 1000)) gotIp = Wlan.JoinPhone(ssid, pass, gip, Budget.Cap(45_000));
+            using (var beat = new Timer(_ => Budget.Progress(), null, 1000, 1000)) gotIp = Wlan.JoinPhone(ssid, pass, gip, Budget.Cap(45_000), freq);
             if (gotIp == null) { Dbg.Log("direct", $"no address on {Proto.Net(gip)}x after {(Proto.NowMs() - t0) / 1000} s; adapters: {Wlan.Addresses()}"); return Entry("direct", false, note: Budget.Over ? "not in time (no address yet)" : Wlan.LastError.Length > 0 ? Wlan.LastError : "nobody handed this PC an address on it"); }
             Dbg.Log("direct", $"address after {(Proto.NowMs() - t0) / 1000.0:0.0} s; adapters: {Wlan.Addresses()}");
             // Making the link is part of every file's time (v0.2.5.4).
@@ -2153,6 +2198,7 @@ public static class RouteSwitch
         // On more than one route (v0.2.5.3): only the part since the last change belongs to this one.
         var (full, secs) = Pace.Steady(ev); double all = ms > 0 && Volatile.Read(ref ev.Turns) == 0 ? bytes * 8.0 / ms / 1000.0 : 0; var r0 = route.Length == 0 ? "router" : route;
         // A storage held it back: at least that much for the route, and the pace a file really gets there (v0.2.5.5).
+        if (!slowDisk && bytes >= 200L << 20) Auto.ClearStorage(p, outward, Math.Max(all, full));
         if (slowDisk && bytes >= 200L << 20) Auto.NoteStorage(p, outward, Math.Max(full, ms > 0 ? bytes * 8.0 / ms / 1000.0 : 0), bytes, $"file over {p.NameOf(r0)}");
         if (ms > 0 && !slowDisk && Math.Max(all, full) > 0)
         {
@@ -2496,15 +2542,16 @@ public static class RouteSwitch
         Say(p, Lan.All().Any(a => a.Wired) ? $"Joining {p.Name}'s hotspot (this PC keeps its internet over the cable)…" : $"Joining {p.Name}'s hotspot (this PC has no internet while it's on)…");
         var t = Node.Expect("p2p:" + p.Id);
         Step = "the phone is creating the group";
-        if (!Node.SendSure(p, Proto.Obj(("t", "p2p_create")))) { LastFail = $"{p.Name} isn't connected"; return false; }
-        var r = Node.Await("p2p:" + p.Id, t, 45_000);
+        var q = Proto.Obj(("t", "p2p_create"));
+        if (!Node.SendSure(p, q)) { LastFail = $"{p.Name} isn't connected"; return false; }
+        var r = Node.AwaitSure(p, "p2p:" + p.Id, t, 45_000, q);
         if (r == null || Proto.S(r, "t") == "p2p_failed") { LastFail = r == null ? (Budget.Stopped ? "skipped by you" : $"{p.Name} made no group in time") : $"{p.Name}: {Proto.S(r, "reason", "no group")}"; Say(p, $"{p.Name}'s hotspot did not start" + (r != null ? $" ({Proto.S(r, "reason")})" : "")); return false; }
         string ssid = Proto.S(r, "ssid"), pass = Proto.S(r, "pass"), gip = Proto.S(r, "ip", "192.168.49.1");
         Node.Send(p, Proto.Obj(("t", "route_join"), ("route", "direct")));
         _restore = Wlan.Home(); _ssid = ssid;
         Proto.Learn(gip, "direct");
         Step = "joining the group";
-        string? myDirect = Wlan.JoinPhone(ssid, pass, gip, Budget.Cap(40_000));
+        string? myDirect = Wlan.JoinPhone(ssid, pass, gip, Budget.Cap(40_000), Proto.I(r, "freq"));
         if (myDirect == null)
         {
             LastFail = Wlan.LastError.Length > 0 ? Wlan.LastError : "this PC couldn't join the phone's group";
@@ -2587,7 +2634,7 @@ public static class RouteSwitch
             var was = p.ActiveRoute ?? "direct";
             if (p.ManualRoute == was && Hotspot.CardProblem() is { } bad)
             {
-                Say(p, $"{Race.Label(was)} dropped: {bad}. The next file tries it again.");
+                Say(p, $"{p.NameOf(was)} dropped: {bad}. The next file tries it again.");
                 Deactivate(p, rejoinHome: false);
                 return;
             }
@@ -2595,12 +2642,12 @@ public static class RouteSwitch
             {
                 // Your chosen route dropped: home first, then back to it, with the card from the first second. If it can't come back, the next transfer asks you.
                 Deactivate(p, rejoinHome: true, quiet: true);
-                Home(p, $"{Race.Label(was)} dropped");
-                if (!RouteAsk.BuildLive(p, true, $"{Race.Label(was)} dropped, reconnecting") && p.ManualRoute == was)
-                    Say(p, $"{Race.Label(was)} didn't come back. It stays chosen: the next file tries it again and goes over the router if it can't.");
+                Home(p, $"{p.NameOf(was)} dropped");
+                if (!RouteAsk.BuildLive(p, true, $"{p.NameOf(was)} dropped, reconnecting") && p.ManualRoute == was)
+                    Say(p, $"{p.NameOf(was)} didn't come back. It stays chosen: the next file tries it again and goes over the router if it can't.");
                 return;
             }
-            Say(p, $"The {Race.Label(was)} link stopped answering; back on the router");
+            Say(p, $"The {p.NameOf(was)} link stopped answering; back on the router");
             Deactivate(p);
             return;
         }
@@ -2727,7 +2774,7 @@ public static class RouteSwitch
             Thread.Sleep(10_000); while (Mover.LiveWith(p).Count > 0) Thread.Sleep(1000);
             if (p.ManualRoute == want && p.ActiveRoute == null) { p.ManualRoute = Visit.Kept(p); Node.Publish(); }
         }, "pick-once");
-        Say(p, want == null ? "Route: Auto" : $"Route: {Race.Label(want)} (chosen)");
+        Say(p, want == null ? "Route: Auto" : $"Route: {p.NameOf(want)} (chosen)");
     }
 
     /// <summary>
@@ -2812,7 +2859,7 @@ public static class RouteSwitch
             var r = p.ActiveRoute;
             if (r == null) return;
             p.Closing = true;
-            Dbg.Log("route", $"closing the {Race.Label(r)} link with {p.Name}{(rejoinHome ? "" : " (a new one follows)")}");
+            Dbg.Log("route", $"closing the {p.NameOf(r)} link with {p.Name}{(rejoinHome ? "" : " (a new one follows)")}");
             Node.SendAny(p, Proto.Obj(("t", "route_down")));
             // The phone leaves first, then this PC closes (v0.2.4).
             if (rejoinHome) Thread.Sleep(r == "hotspot" ? 1000 : 500);

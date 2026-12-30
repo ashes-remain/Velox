@@ -316,11 +316,11 @@ public static class Mover
         if (w?.Route == "direct" && left >= Big && Beside(p, "direct"))
         {
             double fast = Auto.FastRouter(p, true);
-            if (v > 0 && w.Known && w.Mbps < v * Auto.Equal) { job.Same = true; Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(v)} here, Wi-Fi Direct {Fmt.MB(w.Mbps)}: about the same, so it stays there"); }
-            else if (fast > 0 && w.Mbps < fast * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(fast)} here: no Wi-Fi Direct for it");
+            if (v > 0 && w.Known && w.Mbps < v * Auto.Equal) { job.Same = true; Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(v)} here, {p.NameOf("direct")} {Fmt.MB(w.Mbps)}: about the same, so it stays there"); }
+            else if (fast > 0 && w.Mbps < fast * Auto.Equal) Dbg.Log("auto", $"{ev.Title}: the router does {Fmt.MB(fast)} here: no hotspot for it");
             else
             {
-                Dbg.Log("auto", $"{ev.Title}: {Fmt.Size(left)} · starts over the router{(v > 0 ? $" ({Fmt.MB(v)})" : "")}, and Wi-Fi Direct is set up at once{(w.Mbps > 0 ? $" (expected {Fmt.MB(w.Mbps)}, {(w.Known ? "history" : "guess")})" : "")}");
+                Dbg.Log("auto", $"{ev.Title}: {Fmt.Size(left)} · starts over the router{(v > 0 ? $" ({Fmt.MB(v)})" : "")}, and {p.NameOf("direct")} is set up at once{(w.Mbps > 0 ? $" (expected {Fmt.MB(w.Mbps)}, {(w.Known ? "history" : "guess")})" : "")}");
                 Work(p, ev, () => Go(p, job, w, v)); return;
             }
         }
@@ -430,7 +430,7 @@ public static class Mover
     static string Weigh(Peer p, TransferItem ev, double v, Auto.Way w, long left, string how, string on = "router", bool mine = false)
     {
         // Routes are compared by what they carry; the time by what a file really gets there, storage included (v0.2.5.5).
-        double m = Auto.AsFile(p, true, w.Mbps);
+        double m = ev.DiskSlow ? Auto.AsFile(p, true, w.Mbps) : w.Mbps;      // only while a storage holds this very file back (v0.2.5.6)
         var what = Auto.Decide(v, left, m, w.Cost, w.SetupS);
         Dbg.Log("auto", $"{ev.Title}: {on} {Fmt.MB(v)} ({how}) · {Fmt.Size(left)} left · {p.NameOf(w.Route)} expected {(w.Mbps > 0 ? Fmt.MB(w.Mbps) : "faster")} ({(w.Known ? "history" : w.Mbps > 0 ? "guess" : "never tried")})" +
             (w.Mbps <= 0 ? "" : Auto.Saves(v, left, m, w.SetupS) is > 0 and var sv ? $" · saves {Auto.Time(sv)}" : " · would take longer") + " · " + (what == "go" ? (mine ? "asking (the route is your pick)" : "moving by itself") : what == "ask" ? "asking" : "staying"));

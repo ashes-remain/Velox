@@ -341,8 +341,8 @@ public partial class MainWindow : Window
             {
                 // The other device's own icon: a PC gets the PC icon, never the phone's.
                 var otherGlyph = p.Plat == "windows" ? GlyphPc : GlyphPhone;
-                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = otherGlyph, ToName = phone, Value = Mb(n.up), Odd = live ? "" : OddWords(last, route, "odd_up"), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
-                dirs.Add(new DirRow { FromGlyph = otherGlyph, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = Mb(n.down), Odd = live ? "" : OddWords(last, route, "odd_down"), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = GlyphPc, FromName = pcName, ToGlyph = otherGlyph, ToName = phone, Value = !live && n.up <= 0 ? "not measured" : Mb(n.up), Odd = live ? "" : OddWords(last, route, "odd_up"), Percent = max > 0 ? Math.Clamp(n.up / max * 100, 0, 100) : 0, Brush = col });
+                dirs.Add(new DirRow { FromGlyph = otherGlyph, FromName = phone, ToGlyph = GlyphPc, ToName = pcName, Value = !live && n.down <= 0 ? "not measured" : Mb(n.down), Odd = live ? "" : OddWords(last, route, "odd_down"), Percent = max > 0 ? Math.Clamp(n.down / max * 100, 0, 100) : 0, Brush = col });
             }
             if (n.state is "failed" || (n.state == "next" && live)) dirs.Clear();
             bool running = live && n.state == "running";
@@ -434,7 +434,7 @@ public partial class MainWindow : Window
     {
         if ((p.ManualRoute ?? "auto") == route) return;
         // (While something runs, the pick waits for its turn, and the line under the name says for what: v0.2.5.4.)
-        if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, "Wi-Fi Direct", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use Wi-Fi Direct", "Cancel") != true) return;
+        if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, $"{p.Name}'s hotspot", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use it", "Cancel") != true) return;
         _picking = true; ShowRouteMode();
         Task.Run(() => { try { if (route == "auto" && Visit.Kept(p) != null) Visit.Keep(p, null); RouteSwitch.SetManual(p, route); } finally { _picking = false; Ui.Run(ShowRouteMode); } });
     }
@@ -668,11 +668,7 @@ public partial class MainWindow : Window
             DockPanel.SetDock(t, Dock.Left);
             row.Children.Add(t);
             var bad = new[] { "failed", "couldn't", "didn't", "error", "doesn't answer", "not in time" }.Any(w => l.Text.Contains(w, StringComparison.OrdinalIgnoreCase));
-            var col = bad ? Color.FromRgb(0xFF, 0x8F, 0x80) : LiveTest.RouteOf(l.Text) switch
-            {
-                "router" => Color.FromRgb(0x5E, 0xE6, 0xD8), "direct" => Color.FromRgb(0xC9, 0xB5, 0xFF), "hotspot" => Color.FromRgb(0xFF, 0x8F, 0x4D),
-                _ => Color.FromRgb(0xC9, 0xC4, 0xBC)
-            };
+            var col = bad ? Color.FromRgb(0xFF, 0x8F, 0x80) : RouteColors.TextOf(LiveTest.RouteOf(l.Text)).Color;
             var txt = new TextBox { Text = l.Text, IsReadOnly = true, BorderThickness = new Thickness(0), Background = Brushes.Transparent,
                 Foreground = new SolidColorBrush(col), FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
             row.Children.Add(txt);
@@ -1362,8 +1358,8 @@ public partial class MainWindow : Window
         {
             "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
             "router" => "Tests the router only (about 15 s).",
-            "hotspot" => "Tests the PC hotspot only (the PC keeps its internet).",
-            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests Wi-Fi Direct only (this PC keeps its internet over the cable)." : "Tests Wi-Fi Direct only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
+            "hotspot" => "Tests this PC's hotspot only (it keeps its internet).",
+            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests the phone's hotspot only (this PC keeps its internet over the cable)." : "Tests the phone's hotspot only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
             _ => "Tests every route. Takes about 2 minutes."
         };
     }
@@ -1411,13 +1407,13 @@ public partial class MainWindow : Window
             {
                 var o = n!.AsObject();
                 var route = Proto.S(o, "route");
-                var name = (Race.LastPeer?.NameOf(route) ?? Race.Label(route)) + (route == winner && !Proto.B(r, "same") ? "  ·  FASTEST" : "");
+                var name = (Race.LastPeer?.NameOf(route) ?? Proto.RouteLabel(route)) + (route == winner && !Proto.B(r, "same") ? "  ·  FASTEST" : "");
                 string a = Proto.S(r, "a").Length > 0 ? Proto.S(r, "a") : Node.MyName, b = Proto.S(r, "b").Length > 0 ? Proto.S(r, "b") : (Race.LastPeer?.Name ?? "the other device");
                 AddSpeedLine(Proto.B(o, "ok")
                     ? $"{name}: {a} → {b} {Fmt.MB(Proto.D(o, "up"))} · {b} → {a} {Fmt.MB(Proto.D(o, "down"))}{(Proto.D(o, "rtt", -1) > 0 ? $" · {Proto.D(o, "rtt"):0.0} ms" : "")}{(Proto.S(o, "note") != "" ? " · " + Proto.S(o, "note") : "")}"
                     : $"{name}: {Outcome.Words(o)}");
             }
-        if (winner == "") AddSpeedLine("No working route found."); else if (Proto.S(r, "verdict").Length == 0) AddSpeedLine($"Fastest: {Race.LastPeer?.NameOf(winner) ?? Race.Label(winner)}");
+        if (winner == "") AddSpeedLine("No working route found."); else if (Proto.S(r, "verdict").Length == 0) AddSpeedLine($"Fastest: {Race.LastPeer?.NameOf(winner) ?? Proto.RouteLabel(winner)}");
         if (Proto.S(r, "verdict").Length > 0) AddSpeedLine(Proto.S(r, "verdict"));
         if (Proto.L(r, "secs") > 0) { var sec = Proto.L(r, "secs"); AddSpeedLine(sec < 60 ? $"Took {sec} s" : $"Took {sec / 60} min {sec % 60} s"); }
     }
@@ -1520,7 +1516,7 @@ public class SettingsWindow : Window
             var old = Wlan.OldLooking();
             if (old.Count > 0)
             {
-                sp.Children.Add(Label("Old Wi-Fi Direct profiles"));
+                sp.Children.Add(Label("Old profiles of phones' hotspots"));
                 var oldText = new TextBlock
                 {
                     Text = $"Found {old.Count} Wi-Fi profile{(old.Count == 1 ? "" : "s")} that look{(old.Count == 1 ? "s" : "")} like old Velox links: {string.Join(", ", old.Take(5))}{(old.Count > 5 ? "…" : "")}. Velox can't prove it made them, so it asks. Remove them?",

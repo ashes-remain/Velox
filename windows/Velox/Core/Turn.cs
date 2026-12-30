@@ -123,6 +123,8 @@ public static class Turn
     /// <summary>The other device keeps a desk too (0.2.5.4 and newer).</summary>
     public static bool Knows(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.4", p.Version);
     /// <summary>Its Velox is 0.2.5.5 or newer: it says when its hotspot is open, numbers its goodbyes and copies like a file in a test.</summary>
+    /// <summary>Its Velox is 0.2.5.6 or newer: a question that comes twice gets its answer again.</summary>
+    public static bool Knows6(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.6", p.Version);
     public static bool Knows5(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.5", p.Version);
     public static Desk.Hold? Live() => D.Live() is { Trial: false } h ? h : null;
     static string _told = "";

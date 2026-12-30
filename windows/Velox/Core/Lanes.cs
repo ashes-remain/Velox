@@ -114,6 +114,7 @@ public sealed class Attempt
         foreach (var o in old) o.Cut();
         Interlocked.Exchange(ref Ev.SettleAt, Proto.NowMs() + Pace.SettleMs);
         Dbg.Log("xfer", $"{_p.NameOf(l.Route)} carries {Ev.Title} now, without a stop ({(Proto.NowMs() - l.BornAt) / 1000.0:0.0} s after it joined)");
+        if (Ev.MoveAct == "skip") Mover.Note(_p, Ev, $"On {_p.NameOf(l.Route)}", "");      // it said "setting it up" for seconds more (v0.2.5.6)
         RouteSwitch.LogChannels(_p); Ui.Run(Ev.RaiseAll);
         foreach (var o in old) Missing(o, "");
         Interlocked.Decrement(ref _asking); Wake();
@@ -219,6 +220,9 @@ public sealed class Attempt
             {
                 if (l.Dead || Volatile.Read(ref l.Running) == 0) continue;
                 long quiet = Proto.NowMs() - Interlocked.Read(ref l.At);
+                // A new link while another one carries the file: nothing is lost by waiting, and some need seconds before anything flows
+                // (v0.2.5.6; 30 Dec: closed after 5 s, and the first data came 2 s later). 15 s from its first second.
+                if (!l.Proven && Proto.NowMs() - l.BornAt < 15_000 && List.Any(o => !ReferenceEquals(o, l) && !o.Dead && Volatile.Read(ref o.Running) > 0)) continue;
                 if (Volatile.Read(ref l.Writing) > 0 && quiet > 5_000)
                 {
                     // A slow disk over there can hold everything up for a moment: if Velox still answers on that link, 20 s.

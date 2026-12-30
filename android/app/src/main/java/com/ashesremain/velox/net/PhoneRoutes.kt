@@ -940,8 +940,8 @@ object PhoneSwitch {
                         Mover.around(p, "the router") { deactivate(p, say = false); Home.await(); Home.both(p, "the router carries the file meanwhile") }
                         if (pickNo.get() != no) return
                     }
-                    if (p.activeRoute != null) Mover.around(p, p.nameOf(route)) { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) } }
-                    else { ok = limited(60_000) { if (route == "direct") activate(p) else activateHotspot(p) }; if (ok) Mover.follow(p) }
+                    if (p.activeRoute != null) Mover.around(p, p.nameOf(route)) { ok = limited(if (route == "direct") 85_000 else 60_000) { if (route == "direct") activate(p) else activateHotspot(p) } }
+                    else { ok = limited(if (route == "direct") 85_000 else 60_000) { if (route == "direct") activate(p) else activateHotspot(p) }; if (ok) Mover.follow(p) }
                 }
                 // Picked something else meanwhile, here or on the other phone: that one counts, and this link goes again.
                 if (pickNo.get() != no || p.manualRoute != route) {

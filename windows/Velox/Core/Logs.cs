@@ -57,7 +57,7 @@ public static class Logs
     /// <summary>"[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours.</summary>
     static string Tag(string l, string route)
     {
-        var tag = route switch { "router" => "[Router] ", "direct" => "[Direct] ", "hotspot" => "[Hotspot] ", _ => "" };
+        var tag = route switch { "router" => "[Router] ", "direct" or "hotspot" => "[Hotspot] ", _ => "" };
         if (tag.Length == 0 || l.Contains(Divider)) return l;
         // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
         var m = System.Text.RegularExpressions.Regex.Match(l, @"^(?:\d{8} )?\d\d:\d\d:\d\d\.\d{3} ");

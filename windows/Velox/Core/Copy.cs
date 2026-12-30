@@ -237,7 +237,16 @@ public static class Copy
             var a = Way(p, ip, streams, chunk, false, label) ?? none;
             if (a.Mbps <= 0 && !Sender.Answers(ip)) return (none, none);
             Budget.Sleep(300);
-            return (a, Way(p, ip, streams, chunk, true, label) ?? none);
+            var b = Way(p, ip, streams, chunk, true, label) ?? none;
+            // One way missing, or under a tenth of the other one (v0.2.5.6; 30 Dec: 0.4 against 26.6): that's looked at once more.
+            double low = Math.Min(a.Mbps, b.Mbps), high = Math.Max(a.Mbps, b.Mbps);
+            if (high > 0 && low * 10 < high && Sender.Answers(ip))
+            {
+                bool back = b.Mbps < a.Mbps;
+                Dbg.Log("test", $"{label}: {(low <= 0 ? "one way wasn't measured" : "one way is under a tenth of the other")}: once more"); Budget.Progress(); Budget.Sleep(1_000);
+                if (Way(p, ip, streams, chunk, back, label) is { } x) { if (back && x.Mbps > b.Mbps) b = x; else if (!back && x.Mbps > a.Mbps) a = x; }
+            }
+            return (a, b);
         }
         finally { _bar = null; }
     }

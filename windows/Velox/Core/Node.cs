@@ -541,7 +541,7 @@ public static class Node
         p.Addrs[route] = ip;
         p.Seen[route] = Proto.NowMs();
         Interlocked.Exchange(ref p.LastSeen, Proto.NowMs());
-        if (!wasOnline) Dbg.Log("net", $"heard {p.Name} at {ip}");
+        if (!wasOnline) { Interlocked.Exchange(ref p.RenewedAt, Proto.NowMs()); Dbg.Log("net", $"heard {p.Name} at {ip}"); }
         if (!wasOnline || !Peers.Contains(p)) Publish();
         if (ShouldDial(p) && p.Ip != null) Dial(p, p.Ip);
     }
@@ -576,6 +576,8 @@ public static class Node
         var mine = Lan.All().FirstOrDefault(a => a.Net == Proto.Net(ip))?.Ip;
         if (Proto.RouteOf(ip) != "router" || p.DialFails < 3 || p.Control != null || t - p.Seen.GetValueOrDefault("router") > 8_000 || mine == null || t - p.StuckAt < 300_000) return;
         p.StuckAt = t;
+        // Just started, just updated, or just back (v0.2.5.6): calls may fail for a moment, and that's no router.
+        if (t - StartedAt < 30_000 || t - Interlocked.Read(ref p.RenewedAt) < 30_000) { p.StuckAt = 0; return; }
         if (p.BtNearby && p.Plat == "android" && Trust.Accepted(p))
         {
             var word = Beacon.AskToCall(p, mine); Thread.Sleep(6_000);
@@ -762,6 +764,20 @@ public static class Node
             Pending.TryRemove("got:" + rid, out _);
         }, "sure");
         return true;
+    }
+
+    static readonly long StartedAt = Proto.NowMs();
+    /// <summary>
+    /// Waits for the answer to [msg] (sent with SendSure). The answer can get lost as well (v0.2.5.6; 30 Dec: 15 s lost): the question
+    /// goes out again, with the same number, and the same answer comes back.
+    /// </summary>
+    public static JsonObject? AwaitSure(Peer p, string key, TaskCompletionSource<JsonObject> t, int ms, JsonObject msg)
+    {
+        long end = Proto.NowMs() + ms;
+        if (Turn.Knows6(p) && Proto.S(msg, "rid").Length > 0)
+            while (!t.Task.IsCompleted && Proto.NowMs() + 8_000 < end && !Budget.Stopped)
+                if (!Budget.WaitTask(t.Task, 7_000) && !Budget.Stopped && p.Control != null) Send(p, (JsonObject)msg.DeepClone());
+        return Await(key, t, (int)Math.Max(500, end - Proto.NowMs()));
     }
 
     public static TaskCompletionSource<JsonObject> Expect(string key)
@@ -995,7 +1011,7 @@ public static class Node
                 break;
             case "inet_a": break;
             case "msg":
-                RouteSwitch.Touch(p);
+                RouteSwitch.Touch(p); Dbg.Log("chat", $"a message from {p.Name} arrived");      // never what's in it
                 // A message sent again after a reconnect isn't shown twice.
                 if (Proto.S(j, "id") is { Length: > 0 } newId && Ui.Get(() => p.Events.OfType<TextItem>().Any(x => x.Id == newId))) break;
                 p.Add(new TextItem(false, Proto.S(j, "text")) { Id = Proto.S(j, "id").Length > 0 ? Proto.S(j, "id") : Guid.NewGuid().ToString() });
@@ -1115,7 +1131,7 @@ public static class Node
         RouteSwitch.Touch(p);
         Trust.Start(p);
         bool sent = Trust.IsOpen(p) && Send(p, Proto.Obj(("t", "msg"), ("id", e.Id), ("text", text)));
-        e.Pending = !sent;
+        e.Pending = !sent; Dbg.Log("chat", sent ? $"a message to {p.Name} sent over the open connection" : $"a message to {p.Name} waits: no open connection");
         p.Add(e);          // in the chat first: what waits below looks for it there
         if (!sent)
         {

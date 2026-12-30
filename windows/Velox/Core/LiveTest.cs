@@ -176,6 +176,8 @@ public static class FastMetric
 /// <summary>Each route's colour (v0.1.24): the owner's three (v0.2.5.3): Router yellow, Wi-Fi Direct violet, Hotspot bright orange, one shade each for signs, bars, words and logs.</summary>
 public static class RouteColors
 {
+    // The one place that decides (v0.2.5.6): "direct" on a PC is a phone's network, joined as ordinary Wi-Fi. That's a hotspot, orange,
+    // in every list, icon, bubble and log. (0.2.5.5 decided it screen by screen, and a dozen places were forgotten.)
     static System.Windows.Media.SolidColorBrush B(byte a, byte r, byte g, byte b)
     {
         var x = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(a, r, g, b)); x.Freeze(); return x;
@@ -183,9 +185,9 @@ public static class RouteColors
     public static readonly System.Windows.Media.SolidColorBrush Router = B(255, 0xFF, 0xD2, 0x1A), Direct = B(255, 0xA0, 0x7A, 0xFF), Hotspot = B(255, 0xFF, 0x8A, 0x1F);
     public static readonly System.Windows.Media.SolidColorBrush RouterTint = B(36, 0xFF, 0xD2, 0x1A), DirectTint = B(48, 0xA0, 0x7A, 0xFF), HotspotTint = B(41, 0xFF, 0x8A, 0x1F);
     public static readonly System.Windows.Media.SolidColorBrush Yellow = B(255, 0xFF, 0xD2, 0x1A), Plain = B(255, 0xF4, 0xF2, 0xEC), Low = B(255, 0xB8, 0xAD, 0xA8), Problem = B(255, 0xFF, 0x8F, 0x80), NoRoute = B(128, 0xFF, 0xC2, 0xA8), Pale = B(255, 0xC9, 0xC4, 0xBC), Dark = B(255, 0x1A, 0x0E, 0x06);
-    public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, "direct" => Direct, _ => Hotspot };
+    public static System.Windows.Media.SolidColorBrush Of(string route) => route switch { "router" => Router, _ => Hotspot };
     public static System.Windows.Media.SolidColorBrush TextOf(string route) => route is "router" or "direct" or "hotspot" ? Of(route) : Pale;
-    public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, "direct" => DirectTint, _ => HotspotTint };
+    public static System.Windows.Media.SolidColorBrush TintOf(string route) => route switch { "router" => RouterTint, _ => HotspotTint };
 }
 
 /// <summary>One line of the full log: when, about which route, what.</summary>

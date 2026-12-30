@@ -65,7 +65,11 @@ class RulesTest {
         assertEquals("couldn't join", rows[2].why); assertEquals("needs a tap · $me leaves the router", rows[3].cost); assertEquals("", rows[1].cost)
         // 90 against 79.5 is less than 15 %: nobody is called the fastest.
         val v = Auto.verdict(s9, a); assertEquals("router", v.winner); assertNull(Rows.fastest(rows))
-        assertEquals("Router and Hotspot, S9 hosts do about the same. Auto takes the router: nothing has to be set up.", v.line)
+        // (v0.2.5.6: "about the same" only when both ways are; 95 against 79.5 one way isn't.)
+        assertEquals("Router and Hotspot, S9 hosts are close. Auto takes the router: nothing has to be set up.", v.line)
+        // One way that wasn't measured isn't 0.0, and is compared with nothing.
+        val h = Rows.of(s9, JSONArray(listOf(route("router", listOf(way("", 79.5, 81.0))), route("hotspot", listOf(way("S9", 95.0, 0.0))))))
+        assertEquals(true, h[1].half); assertEquals(0.0, h[1].score, 0.0); assertNull(Rows.fastest(h))
         val b = JSONArray(listOf(route("router", listOf(way("", 40.0, 41.0))), route("direct", listOf(way(me, 38.0, 39.0))), route("hotspot", listOf(way("S9", 95.0, 90.0)))))
         val w = Auto.verdict(s9, b); assertEquals("router", w.winner); assertEquals("Fastest: Hotspot, S9 hosts, 95 MB/s to S9. Auto takes the router: nobody has to tap or leave it.", w.line)
     }

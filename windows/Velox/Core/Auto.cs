@@ -258,6 +258,13 @@ public static class Auto
         lock (L) { var h = Load("aud_" + p.Id); h[outward ? "out" : "in"] = Proto.Obj(("m", mbps), ("at", Proto.NowMs()), ("bytes", bytes), ("from", from)); Settings.Set("aud_" + p.Id, h.ToJsonString()); }
         Dbg.Log("auto", $"a file {(outward ? "to" : "from")} {p.Name} gets {Fmt.MB(mbps)} at a storage's pace ({from}): kept as that, not as the route's speed");
     }
+    /// <summary>A file went clearly faster than that: the storage isn't the limit any more (v0.2.5.6; it held Auto back for 7 days).</summary>
+    public static void ClearStorage(Peer p, bool outward, double mbps)
+    {
+        if (Storage(p, outward) is not (> 0 and var was) || mbps < was * Equal) return;
+        lock (L) { var h = Load("aud_" + p.Id); h.Remove(outward ? "out" : "in"); Settings.Set("aud_" + p.Id, h.ToJsonString()); }
+        Dbg.Log("auto", $"a file {(outward ? "to" : "from")} {p.Name} did {Fmt.MB(mbps)}: no storage holds it back any more");
+    }
     static double Storage(Peer p, bool outward) => Load("aud_" + p.Id)[outward ? "out" : "in"] is JsonObject o && Proto.NowMs() - Proto.L(o, "at") < 7 * Day ? Proto.D(o, "m") : 0;
     /// <summary>What a file really gets on a route that carries [route]: never more than a storage that has held one back lately.</summary>
     public static double AsFile(Peer p, bool outward, double route) => route > 0 && Storage(p, outward) is > 0 and var s ? Math.Min(route, s) : route;

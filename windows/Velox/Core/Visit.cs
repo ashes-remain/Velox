@@ -21,7 +21,7 @@ public static class Visit
     public static void Keep(Peer p, string? route, bool tell = true)
     {
         Settings.Set(Key(p), route ?? "");
-        Dbg.Log("route", route == null ? $"no kept route for {p.Name} any more" : $"{Proto.RouteLabel(route)} is kept for {p.Name}: every visit starts there");
+        Dbg.Log("route", route == null ? $"no kept route for {p.Name} any more" : $"{p.NameOf(route)} is kept for {p.Name}: every visit starts there");
         if (tell) Node.Send(p, Proto.Obj(("t", "keep_route"), ("route", route ?? "")));
         Node.Publish();
     }
@@ -47,7 +47,7 @@ public static class Visit
 
     /// <summary>Leaving this chat closes the fast link, and no file is on its way: that's asked first. On both devices (v0.2.5.1, the owner's call).</summary>
     public static bool Asks(Peer p) => !Race.TestingWith(p) && p.ActiveRoute != null && p.LinkHow != "external" && Mover.LiveWith(p).Count == 0;
-    public static string Question(Peer p) => $"This closes {Race.Label(p.ActiveRoute ?? "direct")} and takes you back to the router.";
+    public static string Question(Peer p) => $"This closes {p.NameOf(p.ActiveRoute ?? "direct")} and takes you back to the router.";
 
     /// <summary>This chat was left. Returns a line to show when a file goes on without it.</summary>
     public static string? Left(Peer p)
@@ -82,8 +82,8 @@ public static class Visit
         if (p.PickMine || mine || r == null) { if (p.ManualRoute != Kept(p)) p.ManualRoute = Kept(p); p.PickMine = false; }
         if (r != null && mine)
         {
-            Dbg.Log("visit", $"you left the chat with {p.Name}: closing {Race.Label(r)}");
-            Status = $"Closing {Race.Label(r)} with {p.Name}…"; Node.Publish();
+            Dbg.Log("visit", $"you left the chat with {p.Name}: closing {p.NameOf(r)}");
+            Status = $"Closing {p.NameOf(r)} with {p.Name}…"; Node.Publish();
             try
             {
                 RouteSwitch.Deactivate(p, true, quiet: true);
@@ -107,7 +107,7 @@ public static class Visit
         foreach (var q in Node.AllPeers())
             if (!ReferenceEquals(q, p) && q.ActiveRoute != null && Mover.LiveWith(q).Count == 0)
             {
-                Dbg.Log("visit", $"{p.Name} is next: closing {Race.Label(q.ActiveRoute)} with {q.Name} first");
+                Dbg.Log("visit", $"{p.Name} is next: closing {q.NameOf(q.ActiveRoute)} with {q.Name} first");
                 q.LinkMine = true; Close(q);
             }
     }

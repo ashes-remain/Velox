@@ -141,8 +141,6 @@
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Visibility="{Binding Ok, Converter={StaticResource Vis}}">
                                             <Border CornerRadius="6" BorderThickness="1" BorderBrush="{Binding Color}" Padding="4,0" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="{Binding Fastest, Converter={StaticResource Vis}}"><TextBlock Text="FASTEST" FontSize="9.5" FontWeight="ExtraBold" Foreground="{Binding Color}"/></Border>
                                             <Border CornerRadius="6" BorderThickness="1" BorderBrush="{Binding Color}" Padding="4,0" Margin="5,0,0,0" VerticalAlignment="Center" Visibility="{Binding Pick, Converter={StaticResource Vis}}"><TextBlock Text="AUTO'S PICK" FontSize="9.5" FontWeight="ExtraBold" Foreground="{Binding Color}"/></Border>
-                                            <TextBlock Text="{Binding Mbs}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}" Margin="7,0,0,0"/>
-                                            <TextBlock Text=" MB/s" FontSize="10.5" Foreground="{Binding Color}" VerticalAlignment="Bottom" Margin="0,0,0,2"/>
                                             <TextBlock Text="&#xE7BA;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15" Foreground="{StaticResource Yellow}" Background="Transparent" VerticalAlignment="Center" Padding="7,3,2,3" Cursor="Hand" ToolTip="{Binding Odd}" MouseLeftButtonUp="OnOdd" Visibility="{Binding HasOdd, Converter={StaticResource Vis}}"/>
                                         </StackPanel>
                                     </Grid>
@@ -152,8 +150,8 @@
                                         <TextBlock Text="{Binding OutName}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                                             <TextBlock Text="{Binding OutDiff}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding OutDiffColor}" Margin="8,0,0,0"/>
-                                            <TextBlock Text="{Binding OutText}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"/>
-                                            <TextBlock Text=" MB/s" FontSize="11" Foreground="{StaticResource TextLo}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                            <TextBlock Text="{Binding OutText}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}" Margin="8,0,0,0"/>
+                                            <TextBlock Text="{Binding OutUnit}" FontSize="11" Foreground="{Binding Color}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid HorizontalAlignment="Left" Width="256" Height="8" Margin="0,3,0,0">
@@ -165,8 +163,8 @@
                                         <TextBlock Text="{Binding InName}" FontSize="12" Foreground="{StaticResource TextLo}" TextTrimming="CharacterEllipsis"/>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                                             <TextBlock Text="{Binding InDiff}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding InDiffColor}" Margin="8,0,0,0"/>
-                                            <TextBlock Text="{Binding InText}" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"/>
-                                            <TextBlock Text=" MB/s" FontSize="11" Foreground="{StaticResource TextLo}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
+                                            <TextBlock Text="{Binding InText}" FontSize="14" FontWeight="Bold" Foreground="{Binding Color}" Margin="8,0,0,0"/>
+                                            <TextBlock Text="{Binding InUnit}" FontSize="11" Foreground="{Binding Color}" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
                                         </StackPanel>
                                     </Grid>
                                     <Grid HorizontalAlignment="Left" Width="256" Height="8" Margin="0,3,0,0">
@@ -480,10 +478,6 @@
                                     <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Visibility="{Binding Visible, Converter={StaticResource Vis}}">
                                         <Path Visibility="{Binding HasRouter, Converter={StaticResource Vis}}" Stroke="{StaticResource TextHi}" StrokeThickness="1.4"
                                               Data="M1,8 H15 V13 H1 Z M4,8 L3,2 M12,8 L13,2 M4,10.5 H5 M7,10.5 H8" Width="16" Height="14" Stretch="None" Margin="0,0,8,0" ToolTip="Router"/>
-                                        <StackPanel Orientation="Horizontal" Visibility="{Binding HasDirect, Converter={StaticResource Vis}}" Margin="0,0,8,0" ToolTip="Wi-Fi Direct">
-                                            <TextBlock Text="&#xE701;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="{StaticResource Yellow}"/>
-                                            <TextBlock Text="&#xE8AB;" FontFamily="Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource Yellow}" Margin="2,1,0,0"/>
-                                        </StackPanel>
                                         <Grid Width="14" Height="14" Visibility="{Binding HasHotspot, Converter={StaticResource Vis}}" ToolTip="Hotspot" Margin="0,0,8,0">
                                             <Ellipse Stroke="{StaticResource Orange}" StrokeThickness="2"/>
                                             <Ellipse Width="5" Height="5" Fill="{StaticResource Orange}"/>
@@ -590,8 +584,8 @@
                             <ComboBoxItem Content="All routes" Tag="all"/>
                             <ComboBoxItem Content="Current link" Tag="current"/>
                             <ComboBoxItem Content="Router" Tag="router"/>
-                            <ComboBoxItem Content="Wi-Fi Direct" Tag="direct"/>
-                            <ComboBoxItem Content="Hotspot" Tag="hotspot"/>
+                            <ComboBoxItem Content="Hotspot · phone hosts" Tag="direct"/>
+                            <ComboBoxItem Content="Hotspot · PC hosts" Tag="hotspot"/>
                         </ComboBox>
                         <DockPanel Margin="0,0,0,10">
                             <Button x:Name="MoreBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Logs ▾" Click="OnMore" Margin="8,0,0,0">
