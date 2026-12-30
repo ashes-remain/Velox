@@ -855,7 +855,16 @@ Milo read it first: the group was never made, and the tablet wasn't told. The co
     - **Found while checking (Claude):** an older Velox doesn't ignore an unknown route: it calls it "Router" and paints it orange (`RouteLabel`, `RouteColors.Of`, `routeCol`). So it's only offered, sent and put into shared results when the other device's version knows it.
       **Eyad, 05:12: negligible.** All 6 or 7 test devices get the new version at once. So no work for old versions here beyond one version check before it's offered.
     - **And:** both sides tell a route by its address (`RouteOf`: 192.168.137.x is the hotspot, 192.168.49.x is "direct"). A real Wi-Fi Direct link can use the same addresses, and Auto would learn its speed for the hotspot. The link's own record has to count, never the address.
-    - All ways, limits, clean-up and log questions: the old Claude's block of 04:59, not seen here yet. Ask Eyad for it before this part is planned in detail.
+    - **All ways are tried (04:59):** PC hosts and the phone joins; PC with PC, each one hosting once; phone hosts and the PC joins (`WiFiDirectDevice`). Pairing: Velox answers it by itself where Windows allows that, else it's shown and logged as a tap.
+    - Each way has its own time limit and clean-up. One that fails or hangs never stops the next.
+    - Result per way: joined and how long, internet and router kept on both (idle and under load), MB/s both ways, taps, channel, else the exact error.
+    - Each way twice, the second run shows whether the pairing is remembered. In the full test each way runs once; picked alone, "Wi-Fi Direct" runs each way twice (Claude's choice, so the full test doesn't get much longer).
+    - An ordinary Wi-Fi join counts as hotspot, not as a success here.
+    - Afterwards Wi-Fi and Windows' own Mobile Hotspot are as they were, also when Velox is closed in the middle.
+    - One log per run with the Wi-Fi card, driver, Windows and Android version, every step with its time.
+    - Later, if proven: Wi-Fi Direct for a pair that has shown it works, else hotspot. Per pair, never per brand.
+    - Withdrawn (05:02): the separate trial app.
+  - **How it's built (Eyad and Claude, 30 December, 05:14 to 05:17): one version for both.** Tonight's bug fixes first, that state is saved in the project, then real Wi-Fi Direct with a PC, in its own files behind one switch in the settings (off on one device is enough; the log says on or off). If the new code is suspected although it's off: a build from the saved state, same number with a B, which installs over the other. The list is closed: what's found from now on goes into the version after, unless it can damage a file. The new look comes after it.
     - With 21: today's PC links are called hotspot and lose the violet. The violet comes back on the PC only for real Wi-Fi Direct.
 - Tests: two virtual phones, hotspot from one host to the other and back, started from each side; the next host that fails; the next host that says nothing; a group that closes while the question is open.
 
