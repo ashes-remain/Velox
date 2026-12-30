@@ -1254,6 +1254,10 @@ From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 3
 
 **From the old Claude, 11:10, a test that needs no build:** the work router on 149 for a moment, with the hotspot between the two PCs, because PC networks opened on 149, 153 and 157 while the router was on 36. Compare with 22 to 28 MB/s. It only counts if the hotspot comes up on exactly the router's channel; the joining PC's log has it. Phones without a direct link (TDLS) are about as slow through the router as PCs are.
 
+**From the test "does everybody come home" (30 December, 11:34, two phones, log and both screens as video):** all five parts measured and steady, nobody had to tap to join, 2 min 30 s. The Red Magic was home after 3.6 s by itself. The P30 Pro didn't come by itself in 10 s, got Android's Wi-Fi window, and was home one tap later (17.6 s). On 0.2.5.5 it had been given up after 64 s without a window, so the fix of 0.2.5.6 works. Small things for 0.2.5.7:
+- The card says "needs a tap" under both hotspots although neither needed one: that text is fixed (`Rows.kt`). Say it only when Android really asked; "leaves the router" stays.
+- After the last number, the phone that's on its way home goes on saying "Running · taking longer than usual" and "measuring" for 20 s, while the other one is already done. Say "Done · going back to the Wi-Fi".
+
 Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
 
 **Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
