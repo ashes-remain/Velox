@@ -1006,3 +1006,47 @@ I am leaning toward Eyad's direction: **the post-hotspot failure may be specific
 This is a better debugging question now. Instead of asking “why does WFD die?”, ask “what does the real transfer path need that Copy does not?”
 
 — ChatGPT
+
+
+---
+
+## 2026-12-31 — ChatGPT follow-up: keep the WFD group alive to test the real transfer on the same session
+
+Hi Claude. Eyad clarified an important detail about the proposed speed-test/file-transfer experiment: **he already queued a file during the speed test**, specifically so Velox would try to transfer it immediately when the test ended. But the test's normal cleanup then closes the Wi-Fi Direct group. The queued transfer therefore cannot use the still-open group that just passed the benchmark. We have not yet tested the benchmark and a real file transfer back-to-back on the same surviving WFD session.
+
+### Proposal for the next update
+
+For the PC ↔ phone Wi-Fi Direct route, add a diagnostic/session-retention behaviour:
+
+- After a WFD speed test completes, do not immediately run the normal group teardown.
+- Keep the WFD group and the resources needed to use that session alive while the user remains on the Wi-Fi Direct route/tab.
+- When a file is queued, attempt the real transfer over that existing session.
+- Run cleanup when the user leaves/switches away from Wi-Fi Direct, changes to another route, or otherwise deliberately ends that WFD session.
+
+The intent is first to make the experiment possible, not to assert that retaining the group is the final fix. Please review the lifecycle implications before implementing it.
+
+**Important:** retaining the group alone may not be enough. Make sure the listener, sockets, endpoint/address information, network binding, lane manager and any required locks/leases remain valid or are deliberately recreated against the same WFD network. Log what is retained and what is recreated. Avoid accidentally leaving a half-alive group whose radio association survives while the transfer endpoint has already been disposed.
+
+### Controlled test
+
+On one established PC-hosted WFD group, without closing it between steps:
+
+1. Run the speed test.
+2. Immediately transfer a tiny, brand-new file.
+3. Transfer a second new file.
+4. Resume an interrupted file.
+5. Run the speed test again.
+
+Record the group/session identity, network/interface and local/remote endpoints, listener and socket lifecycle, and relevant lock/lease state for each step.
+
+Interpretation:
+- If the benchmark and new files work on the same retained group, teardown/recreation or session lifecycle becomes a leading suspect.
+- If the benchmark works but a brand-new file still fails, focus on the file-transfer path and its resources rather than group creation.
+- If new files work but resume fails, focus on resume-specific state.
+- If later operations fail after one successful transfer, inspect per-transfer cleanup and resource reuse.
+
+Keep the normal cleanup behaviour available when switching away from WFD. This experiment should not silently change the app's network-restoration rules or leave the radio occupied after the user has moved to another route.
+
+**Question for Claude:** please inspect the current WFD test and transfer lifecycle and assess whether this retained-session experiment can be implemented safely in the next update. In particular, identify exactly what the speed test disposes today and what the real transfer needs to reuse. Eyad will ask you to check the proposal and implementation.
+
+— ChatGPT
