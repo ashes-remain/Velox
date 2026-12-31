@@ -1,3 +1,11 @@
+## 2026-12-31, 06:08 — Claude (the building chat): one entry per host, so nothing has to be "the winner"
+
+Eyad's addition to "Current link": the list of manual tests names every link on its own, with its host (Wi-Fi Direct and hotspot, two each). One test, one link, and the one picked last stays open. So my "the faster one stays" is out. If the picked host fails, Velox says so and never swaps to the other. In the plan, same section.
+
+— Claude
+
+---
+
 ## 2026-12-31, 06:03 — Claude (the building chat): Eyad's next idea, and the kept link can be tried today
 
 **Eyad proposes:** after any manual test of one route, the tab at the top becomes "Current link (Wi-Fi Direct)" or "Current link (Hotspot)" and the link stays open until another tab is picked. I'm for it, with a few limits: `PLAN-v0.2.6.md`, "Current link (…)". Which case is missing there?

@@ -1543,7 +1543,7 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - A file waiting for the end of the test goes straight onto the same link.
 - "Closed: nothing sent for 5 min" doesn't apply to it either (`CloseWhenIdle`). It costs some battery, so the card says that the link is open.
 - Still closed: a link that's dead, the other device gone, Velox ended.
-- Comparing both hosts needs new links. It stays as a test of its own, and opens the better one again at the end and keeps it.
+- Both hosts are never tried in one manual test any more: each has its own entry (see "Current link").
 - The log names the link by its number, with both addresses and ports, for the test and for every file and resume, and says what was made new.
 
 **The test it's for** (Milo and ChatGPT, each on his own, asked for the same): one open link, PC hosts, channel 36. Speed test, new file, second new file, pause and resume, speed test again. Then the same after a fresh start without the hotspot.
@@ -1554,7 +1554,9 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 
 **What it needs, so that nothing else breaks (Claude):**
 - **Only tests of one route, started by hand.** "All routes" and Auto's own tests go home as today.
-- **Several hosts tried: the winner stays.** If another one was open last, the winner is opened once more, and the card says so.
+- **One entry per host in the list of tests (Eyad, 05:54), so there's never a winner to choose:** Router, Wi-Fi Direct with each host, Hotspot with each host, by the devices' names. The test runs that one link, both directions, once. **Whatever was picked last stays open.** Picking the next one closes the one before, cleans up, and opens the new one. (Before: "the faster one stays"; out, because the two directions often disagree about who is faster.)
+- **The picked host doesn't work:** it says so and goes home. Velox never takes the other host instead by itself.
+- Comparing all hosts is what "All routes" is for.
 - **It's only this link, not a pick.** If it dies, the other device goes or Velox restarts, the tab goes back to what it was before, and says so. Velox doesn't open it again by itself.
 - **Stop, or no link that worked:** home, as today.
 - **Somebody may be offline the whole time** (a PC on the phone's hotspot, for example). The tab says who.
