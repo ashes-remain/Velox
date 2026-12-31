@@ -1742,7 +1742,7 @@ For the hotspot between two phones too. In the logs of 30 and 31 December the ot
 
 **For the next version (agreed by Eyad, 01:21):**
 1. A fast link is left alone; no guess from other devices moves a file.
-2. The file is done: a setup that was only for it stops.
+2. **The sum comes first, also for a big file between two phones** (Eyad, 01:36). That branch in `Mover.auto` (from 200 MB on) sets Wi-Fi Direct up without it. 540 MB: 10 s at 52.5, against 6 s at 91.4 plus about 8 s of setting up. It should have stayed. The sum is done again while the link is being made: when what's left takes no longer than the change, the setup stops, and at the latest when the file is done.
 3. Nobody is asked to join a hotspot that isn't open any more. A late clean-up never closes a newer hotspot.
 4. **A lock this phone was refused at (his rule): by hand first.** The hotspot stays open, the password stands there with a copy button, and the user tries it himself. If that fails too, this kind is left out for this pair, and Android's own hotspot is used, until he knows what's wrong with the OnePlus.
 5. Android's own hotspot is asked for on 5 GHz, not only in the self-check.
