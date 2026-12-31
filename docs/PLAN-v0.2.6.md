@@ -1730,6 +1730,50 @@ Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at ch
 4. **"Restart the Wi-Fi card" as a button in the recorder, by hand** (Eyad's question, 07:30: the helper has the rights, so it can do it). First exactly what he did, off and then on, because that has worked three times out of three; the single restart command is the second choice there, to compare. Not while a file, a test or a hotspot runs.
 5. The offer that comes by itself on a sick link: only after the button has shown that it cures and costs nothing (the Dell's 5 GHz).
 
+# Two drivers, two hosts, and who joins the hotspot (Eyad's logs, 31 December, 07:42 to 08:52; Red Magic and SuperX)
+
+Router and links on channel 36, test "Current link", MB/s to the phone / to the PC. "Off and on" is read from the log (the PC drops off Wi-Fi for about 10 s), not written there.
+
+| Time | Driver | What | Result |
+|---|---|---|---|
+| 07:48 | 26.40.3.70 | PC's hotspot on for 16 s, nobody joined | |
+| 07:50 | .70 | Wi-Fi Direct, PC hosts | 102 / 97 |
+| 07:51 | .70 | PC's hotspot, phone on it | 130 / 121 |
+| 07:52 | .70 | Wi-Fi Direct, PC hosts | **4.5 / 0.6** |
+| 07:54 | .70 | the same after off and on; files 105 to 117 | 114 / 105 |
+| 08:00 | .70 | Wi-Fi Direct, PC hosts | 113 / 85 |
+| 08:01 | .70 | hotspot on for 36 s, **phone stayed off it** | |
+| 08:03 | .70 | Wi-Fi Direct, PC hosts | **98 / 95** |
+| 08:04 | .70 | hotspot on for about 30 s, **phone joined for 24 s**, no test or file | |
+| 08:06 | .70 | Wi-Fi Direct, PC hosts | **3.7 / 0.6** |
+| 08:09 | .70 | off and on: the router is back, **Windows ends every Wi-Fi Direct at once** ("Aborted"), a new start of Velox doesn't help | none |
+| 08:17 | .72 | Wi-Fi Direct, PC hosts | 72 / 78, 82 / 66 |
+| 08:19 | .72 | the PC's network changed for about 45 s, as with a hotspot; the phone stayed on the router | |
+| 08:20 | .72 | Wi-Fi Direct, PC hosts | **2.7 / 0.5** |
+| 08:21 | .72 | after off and on | 89 / 85 |
+| 08:28 to 08:31 | .72 | Wi-Fi Direct, PC hosts, the PC's own hotspot on in between, nobody seen joining | 54 / 95, 60 / 105, 66 / 110 |
+| 08:29 | .72 | Wi-Fi Direct, phone hosts, twice | refused (0x80070288) |
+| 08:33 to 08:38 | .70 | Wi-Fi Direct, **phone hosts** | 42 to 83 / 45 to 51 |
+| 08:39 | .70 | PC's hotspot, phone on it | 25 / 39 |
+| 08:39 | .70 | Wi-Fi Direct, phone hosts | **1.6 / 0.5** |
+| 08:40 | .70 | off and on: Wi-Fi Direct "Aborted" again | none |
+| 08:43 to 08:52 | .70 | Wi-Fi Direct, phone hosts, after a new start | 70 to 104 / 37 to 54 |
+
+**What it shows**
+- **Joining is the trigger, opening isn't.** 08:01 to 08:06 is the clean pair. This corrects the earlier "opening it is enough": in that test the phone had joined.
+- **Both drivers get sick,** and whoever hosts afterwards.
+- **The cure isn't safe on .70:** Wi-Fi Direct came back once in three times. On .72 four times out of four. In both failures Windows hadn't answered when the old group was to be closed. So the button: close Wi-Fi Direct first, wait for Windows, then off and on, then **check that a group really starts**, and say so if it doesn't.
+- **The host explains what looked like the driver.** With the PC hosting: 19 to 27 s to open, about 12 s of it lost on name and password, and 85 to 105 to the PC. With the phone hosting: 1 to 4 s, and 37 to 54 to the PC. Velox changed the host by itself after a failed try and kept it. Eyad couldn't tell from the screen.
+- **No verdict on which driver is faster.** The same driver gave 130 and 25 on the hotspot; .72 gave 121 in the morning and 54 after it was put back. Unexplained.
+- **Open:** did another device join the hotspot at 08:19? If so, any guest makes the card sick. If nobody did, something else can cause it too.
+
+**For 0.2.5.7, on top of the order in "The Wi-Fi recorder"**
+- The host stands in the tab and in every result; Velox never changes a host that was picked by hand.
+- With the PC hosting: straight to the push button, name and password only if that fails.
+- The log notes every guest that joins or leaves the PC's hotspot, and each test names the driver version, the host and the phone's battery.
+- The restart of the card as above.
+- Closing the PC's own hotspot can hang too (08:27: 15 s before the group started). Same limit as for its start.
+
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
 Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.

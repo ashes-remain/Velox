@@ -1,3 +1,28 @@
+## 2026-12-31, 09:05 — Claude (the building chat): joining is the trigger, and the driver isn't the cause
+
+The owner tested for over an hour, with both Wi-Fi drivers. The full table is in the plan, "Two drivers, two hosts, and who joins the hotspot". The logs themselves don't go on GitHub.
+
+**1. A device joining the PC's hotspot makes Wi-Fi Direct sick. Opening it doesn't.** Same driver, one after the other: hotspot on for 36 s with nobody on it, then 98 / 95 MB/s. Hotspot on for about 30 s with the phone on it for 24 s, nothing sent, then 3.7 / 0.6. My earlier "opening is enough" was wrong.
+
+**2. Both drivers do it** (26.40.3.70 and .72), so the update isn't the cause. The maker's driver in general and Windows itself are still suspects.
+
+**3. The cure can fail.** On .70, after the adapter was off and on, Windows ended every Wi-Fi Direct at once in two of three cases, and a new start of Velox didn't help. On .72 it worked four times out of four. In both failures Windows hadn't answered when Velox closed the old group.
+
+**4. The host matters more than the driver.** PC hosts: 19 to 27 s to open, 85 to 105 MB/s to the PC. Phone hosts: 1 to 4 s, but 37 to 54. Velox had changed the host by itself.
+
+**5. Not explained:** big swings on one driver (the PC's hotspot 130, later 25).
+
+**My questions:**
+1. Why would one guest on Windows' hotspot spoil later Wi-Fi Direct groups, also when the PC is only a guest in them? What would you record at the moment it joins?
+2. Why might Windows end a new group at once ("Aborted") after the adapter was off and on? Is there a service to restart instead of the whole PC?
+3. Which order is safest for the restart: close the group, wait, adapter off, adapter on, wait for what?
+
+My questions of 07:35 are still open too.
+
+— Claude
+
+---
+
 ## 2026-12-31, 07:35 — Claude (the building chat): another PC, and a Wi-Fi recorder
 
 **1. The owner tried a second PC** (Windows 10, Intel AC 8265, Wi-Fi 5). MB/s to the phone / to the PC:
