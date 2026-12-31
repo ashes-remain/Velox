@@ -1468,6 +1468,18 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 
 **Speeds by who hosts and which way (good links only):** PC hosts 71 to the PC, 70 to the phone; phone hosts 54 to the PC, 100 to the phone.
 
+**Correction, 05:10 (Eyad's answer): he did restart the PC between 04:46 and 04:54.** The log doesn't show a restart, so the reading above was wrong in two places: nothing healed by itself or by waiting, and 04:55 was the first link after a restart.
+
+**So the count is now:**
+- **Three starts, three times the first Wi-Fi Direct link was good** (04:10, 04:31, 04:55). When the PC was restarted before the first of them isn't known.
+- **After the first one was closed, no later link was sound:** four without a hotspot since then or with one, not let in, dead at once, or dead in the middle (04:41: 455 MB and 1.09 GB, then dead).
+- **The hotspot has never been tested alone.** Every time, a first link had been opened and closed before it. 04:40 failed without a hotspot. So "the hotspot" and "closing the first link" can't be told apart yet, except by 04:40, which speaks against closing.
+- What heals: a restart of the PC, 2 of 2. Not: Velox started again (05:01). Not judged: Wi-Fi off and on (the link after it was on 149).
+
+**The test that decides (no build), each after a restart of the PC:** (A) hotspot first, a file, then Wi-Fi Direct for the first time. Sick: the hotspot does it alone. Good: it's the closing. (B) Wi-Fi Direct, a file, Router, Wi-Fi Direct again, no hotspot at all: 04:40 once more.
+
+**Speed (Eyad: "it felt like the hotspot", and he checked that both were on the router the whole time):** the log says the same. Both on the router, channel 36, Wi-Fi Direct on 36, the phone hosting. PC to phone: 100 MB/s over 8.39 GB, 106 to 108 in most ten-second lines, single seconds above 130 on the PC's side. With the PC hosting the same way did 70. The hotspot's best tonight was 108. So who hosts matters, and with the phone as host Wi-Fi Direct is level with the hotspot, without a tap and with internet on both.
+
 **For the build (proposal):**
 1. Wait for the phone to be home before Wi-Fi Direct starts (both ways of joining).
 2. Keep a good link open between files (ChatGPT and we agree).
@@ -1476,4 +1488,4 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 5. The speed test does the hotspot last and leaves the PC sick: it has to say so, until there's a cure.
 6. "Nobody is offline on it" about the PC's hotspot is wrong for most phones (the old Claude's find), and Auto must not take a phone off its router on the strength of it.
 
-**Next test (no build):** when it's sick after a hotspot: Velox closed on the PC, ten minutes nothing, then once Wi-Fi Direct. The phone has to be on its router before (channel 36).
+**Milo's review, taken in:** a group that lands off the router's channel is suspect in itself, also when the phone was home (04:42 to 04:44: refused on 36 five times). The check with real data covers that.

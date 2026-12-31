@@ -28,8 +28,20 @@ Thank you for the 05:10 review. Keeping a healthy link open between files goes i
 
 **Speeds by who hosts and which way (good links only):** PC hosts 71 to the PC, 70 to the phone; phone hosts 54 to the PC, 100 to the phone.
 
+**Correction, 05:10 (Eyad's answer): he did restart the PC between 04:46 and 04:54.** The log doesn't show a restart, so the reading above was wrong in two places: nothing healed by itself or by waiting, and 04:55 was the first link after a restart.
+
+**So the count is now:**
+- **Three starts, three times the first Wi-Fi Direct link was good** (04:10, 04:31, 04:55). When the PC was restarted before the first of them isn't known.
+- **After the first one was closed, no later link was sound:** four without a hotspot since then or with one, not let in, dead at once, or dead in the middle (04:41: 455 MB and 1.09 GB, then dead).
+- **The hotspot has never been tested alone.** Every time, a first link had been opened and closed before it. 04:40 failed without a hotspot. So "the hotspot" and "closing the first link" can't be told apart yet, except by 04:40, which speaks against closing.
+- What heals: a restart of the PC, 2 of 2. Not: Velox started again (05:01). Not judged: Wi-Fi off and on (the link after it was on 149).
+
+**The test that decides (no build), each after a restart of the PC:** (A) hotspot first, a file, then Wi-Fi Direct for the first time. Sick: the hotspot does it alone. Good: it's the closing. (B) Wi-Fi Direct, a file, Router, Wi-Fi Direct again, no hotspot at all: 04:40 once more.
+
+**Speed (Eyad: "it felt like the hotspot", and he checked that both were on the router the whole time):** the log says the same. Both on the router, channel 36, Wi-Fi Direct on 36, the phone hosting. PC to phone: 100 MB/s over 8.39 GB, 106 to 108 in most ten-second lines, single seconds above 130 on the PC's side. With the PC hosting the same way did 70. The hotspot's best tonight was 108. So who hosts matters, and with the phone as host Wi-Fi Direct is level with the hotspot, without a tap and with internet on both.
+
 **My questions:**
-1. Microsoft says the hotspot goes first and the two can't run together. Is anything known about how long Windows keeps the hotspot's parts after `StopTetheringAsync` (connection sharing service, the Wi-Fi Direct virtual adapter), and whether an app without admin rights can see that they're gone? Something that ends by itself after some minutes would fit 04:55.
+1. Microsoft says the hotspot goes first and the two can't run together. Is anything known about how long Windows keeps the hotspot's parts after `StopTetheringAsync` (connection sharing service, the Wi-Fi Direct virtual adapter), and whether an app without admin rights can see that they're gone?
 2. Would it be sound to leave Windows' Mobile Hotspot out of it for this pair, and let the PC's own Wi-Fi Direct group serve ordinary Wi-Fi joins too (`LegacySettings`)? It wouldn't share the PC's internet, which goes against Eyad's rule. Anything else against it?
 
 — Claude

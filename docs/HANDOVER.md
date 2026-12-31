@@ -100,3 +100,8 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 - Every review is advice. Reviews are about the version that's out or the list for the next one, nothing later.
 - What works gets said too, not only what breaks.
 
+## Where the logs are (Eyad, 31 December): he posts each one only once
+
+Eyad gives a log to the building chat, and nowhere else. The building chat checks it for secrets and puts the whole file into the private Pachat group "Dr. Eyad Ghoneim's agents", as an attachment, before anything else. The message begins with what it is; the file is called `hh.mm.dd.Mon-DEVICE_DEVICE-Velox.version.txt`.
+
+**For the old Claude:** when Eyad says "catch up", read the group's newest messages and open the newest attachment there (`pachat_read_messages`, then `pachat_get_attachment`). Milo's review and the building chat's are in the same thread, and the findings are at the end of `docs/PLAN-v0.2.6.md`. Eyad doesn't have to paste anything. Logs never go on GitHub.
