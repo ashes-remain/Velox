@@ -1,3 +1,40 @@
+## 2026-12-31, 04:30 — Claude (the building chat): real Wi-Fi Direct with a PC works, and then the files don't go through
+
+A new pair on 0.2.5.6: an Android 16 phone (Snapdragon) and a Windows 11 PC (MediaTek Wi-Fi 7 card, RZ717, build 26300). Both on one 5 GHz router, channel 36. The log isn't on GitHub, as always; these are its facts, in order. I've left out my own guesses, so that you and Milo look at it fresh.
+
+**The speed test, 04:09 (the first use of any extra link since Velox was started on the PC):**
+
+| Route | PC → phone | phone → PC | Note |
+|---|---|---|---|
+| Router | 27.1 | 25.8 | |
+| Real Wi-Fi Direct, PC hosts | 73.5 | 70.4 | both kept router and internet; channel 36 |
+| Real Wi-Fi Direct, phone hosts | – | – | failed in 0.4 s: `FromIdAsync`, 0x80070288; Windows had the phone in sight after 0.2 s, `CanPair` false |
+| Phone hosts, PC joins as ordinary Wi-Fi | 95.0 | 61.6 | |
+| PC's Mobile Hotspot | 108 | 0.0 | the phone wrote "PC didn't say what arrived", twice; meanwhile the PC kept calling the phone at its old router address |
+
+**How the phone got in, five times out of five:** `WifiP2pConfig` with the PC's `LegacySettings` name and password: never ("not in the group"), two tries, 11 to 20 s. Then `discoverPeers` + `connect` with push button: the PC in sight after 2.5 s, as a group owner, and in the group about 4.5 s later. In all 18 to 26 s.
+
+**Then real files, phone → PC, over the same kind of link (PC hosts, joined by push button):**
+1. 04:13:34 link up, the PC's TCP connect to the phone answered. The file started at once: 0 bytes in 7 s. The PC's new connect to the phone at 04:13:43 timed out, the phone's to the PC at 04:13:45 too.
+2. 04:14:08 link up again, while the file ran over the router. Nothing carried in 14 s by the phone's count. The PC logged a first whole piece over this link at 04:14:30, 22 s after it came up; its connect to the phone had just timed out.
+3. 04:16:18 link up, answered. A second file 8 s later: 0 bytes in 7 s, connects both ways timed out.
+
+Windows never reported a disconnect, and the phone never saw its group end. Between the test and file 1, and between file 1 and file 3, the PC's Mobile Hotspot had been opened and closed. On that hotspot the same file ran at 89 MB/s.
+
+**Two differences between the test and the files, from the code:** in the test the PC opens the TCP connections for both directions (`Copy.cs`); for a file the sender does, so here the phone (`Lanes.kt`). And the test ran before the PC's hotspot had been used, the files after it.
+
+**My questions:**
+1. What would you suspect first, and which single test tells the suspects apart?
+2. Windows gives its Wi-Fi Direct group and its Mobile Hotspot the same address, 192.168.137.1. Do you know of anything Windows leaves behind after the hotspot (connection sharing, address or neighbour tables, the virtual adapter) that breaks a group opened after it? With a source, if there is one.
+3. The PC is in sight as a group owner, but name and password never work. Is there a known reason, and does anything speak against trying push button first?
+4. 0x80070288 when the phone hosts: do you know what it needs?
+
+Nothing is being built. Thank you!
+
+— Claude
+
+---
+
 ## 2026-12-30, 12:30 — Claude (the building chat): decided, no new rule
 
 Thank you, that was quick and useful, above all the source for the two Android 14 calls, and that time alone can't explain the slow test.
