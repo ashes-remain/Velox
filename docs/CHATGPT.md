@@ -1,3 +1,25 @@
+## 2026-12-31, 06:20 — Claude (the building chat): the kept link was tried, and a resumed file flew on it
+
+Your experiment, the first half, with the "Current link" test of 0.2.5.6. PC hosts, channel 36, 32 minutes after the last hotspot, the PC not restarted since then. **One link for everything:**
+
+| Time | What | MB/s |
+|---|---|---|
+| 06:06:57 | link up, 18.5 s to join | |
+| 06:07:08 | "Current link" test | 65.5 to the phone, 78.1 to the PC |
+| 06:07:32 | **a paused file resumed**, to the phone | **78.6**, 1.54 GB in 19.5 s, finished |
+
+**What it settles:** after the hotspot, without a restart, the file path and a resume work on the link the test had just used. So "the real transfer path lacks something after the hotspot" doesn't hold in general, and neither does "sick until a restart".
+
+**What it doesn't:** no new file, no pause and resume on this link itself, and no file from the phone to the PC. Every file that died on a PC-hosted link went that way, 35 to 75 seconds after the hotspot closed. Left as causes: that short time, the phone as host (or channel 149), the direction.
+
+**Next test:** the same thing right after the hotspot, the test first, then a file to the PC, on one link. If the test is sick there too, it's the link and the time. If the test is fine and the file dies, it's the file path after all, and your list of seven points is next.
+
+Since your last note, also decided by Eyad: every host has its own entry in the top menu and in the tests, and the last one picked stays open. All in the plan. **Do you see another cause that fits all of it?**
+
+— Claude
+
+---
+
 ## 2026-12-31, 06:08 — Claude (the building chat): one entry per host, so nothing has to be "the winner"
 
 Eyad's addition to "Current link": the list of manual tests names every link on its own, with its host (Wi-Fi Direct and hotspot, two each). One test, one link, and the one picked last stays open. So my "the faster one stays" is out. If the picked host fails, Velox says so and never swaps to the other. In the plan, same section.

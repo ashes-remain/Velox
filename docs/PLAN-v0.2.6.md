@@ -1581,6 +1581,22 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 
 Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; and a test right after it. So "tests work, files don't" has never been seen on one and the same link.
 
+**06:07, the missing box, filled (Eyad's test, "Current link", then a file, all on one link):** PC hosts, channel 36, 32 minutes after the hotspot, no restart of the PC since 05:17.
+
+| On the same open link | To the phone | To the PC |
+|---|---|---|
+| Test "Current link", 06:07:08 | 65.5 (106 at first, about 57 at the end) | 78.1 |
+| **Resumed file, 06:07:32**, two seconds after the test | **78.6**, 1.54 GB in 19.5 s, finished | not tried |
+
+- **The test's link carried a real file, a resumed one, faster than the test.** Files and resuming don't break Wi-Fi Direct as such.
+- **"Sick until a restart" is out for files too.**
+- The file had been paused three times, and only ever run on the router before. It isn't the whole round yet: no new file, no pause and resume on this link itself, no second test.
+- **What's left as the cause:** the time after the hotspot, the phone as host (and channel 149), or the direction. **Every file that died on a link the PC hosts was going to the PC;** this one went to the phone. The test did both ways, so the direction alone isn't likely.
+- Small: the card said 70.0 (router start mixed in); the phone's line per second still says [Router] for Wi-Fi Direct, and its log says "Done: wfd measured".
+- 12 of the 18.5 s to join went into name and password again, which has never worked: push button first (already on the list).
+
+**Next: the same right after the hotspot,** test first, then a file to the PC on the same link; if it dies, once more after three minutes. (Milo) When the two hosts are compared: the hotspot is opened and closed anew before each one, or the order is turned round once. Otherwise the second one simply had more time.
+
 **The round with the new list, each host on its own:** freshly started PC without the hotspot, then after the hotspot at once, then after 3 minutes. Each time on one open link: test, new file, pause and resume, test.
 
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
