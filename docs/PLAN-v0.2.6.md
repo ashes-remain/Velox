@@ -1632,10 +1632,10 @@ Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; a
 - Perhaps a bonus: before the cure the hotspot did 58 and 59, after it 95 and 84. One run each.
 
 **Still open**
-- 05:36 and 05:37: healthy 2 minutes after the hotspot, without a cure anybody noted. Not explained.
+- 05:36 and 05:37: healthy 2 minutes after the hotspot. Eyad doesn't remember touching the adapter, and the log shows no sign of it. **A lead, only a guess (Claude):** it's the one time tonight that the PC had been a guest in the phone's group (05:34:53) after the hotspot and then hosted itself. In the sick rounds (04:13 to 04:16, 05:00, 06:20 to 06:33, 06:38) it had only hosted since the hotspot. Perhaps being a guest and leaving frees something. To try once the host can be picked: hotspot, phone hosts, PC hosts, test.
 - The phone as host after the cure; other PCs and cards (the Dells); whether one automatic restart of the device does the same as his two clicks.
 
-**For the build (proposal; Eyad decides which version):**
+**For the build. Eyad, 06:46: agreed, the speed decides.** (His own first idea was to restart the card before every Wi-Fi Direct with a PC; dropped by him, because the card may be fine.) It's for phone and PC, and PC and PC.
 1. Velox judges only by the link itself, never by the hotspot's past (his decision of 05:30 stands): Wi-Fi Direct picked by hand, up, and a short check with real data is far too slow or gets no answer.
 2. Then a card: "Wi-Fi Direct is stuck on this PC. Restart its Wi-Fi card? Offline for about 20 s." Only after a tap, never while anything runs, never by itself.
 3. One command instead of two: `pnputil /restart-device` (Windows 10 2004 and later, administrator rights), so one "Yes" from Windows. `Firewall.cs` already asks that way. To test first: does it cure like off and on? If the restart fails, the card must be switched on again whatever happens.
