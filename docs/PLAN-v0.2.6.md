@@ -1723,6 +1723,14 @@ Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at ch
 
 **First job for it:** the SuperX: healthy, hotspot, sick, restart by command, healthy? Then the same with the card's driver before the update: **Eyad updated most of the SuperX's drivers before the tests** (Wi-Fi 26.40.3.70 to 26.40.3.72). On the old one nobody has tried a hotspot followed by Wi-Fi Direct.
 
+**From Milo's review (31 December, 07:31):**
+- One clock for everything, and marks that say who did it: hotspot, group, host, test with its result, every change of an adapter.
+- Also record: routes, neighbours and addresses, the firewall profile, repeats and delay of the test's own connections, power settings of the card, the bands Windows allows for the hotspot.
+- Adapters by their fixed identity, never by a name like "Wi-Fi 3". The phone's Wi-Fi state at the same marks.
+- More than one healthy and one sick round, or the comparison is mostly noise. Network names and addresses left out by default.
+- The helper only does what really needs the rights. Visible in Velox while it runs, a log line for all it does, "No" in Windows' question counts as no. It ends with Velox, and never works with another version of Velox.
+- It writes down that the card is off before switching it off, so the next start can put it back.
+
 **Order for 0.2.5.7 (proposal):**
 1. Stop works in "Current link"; a hanging hotspot gives up.
 2. Every host has its entry, at the top and in the tests; the link stays open; Auto and the hotspot stay out of it.
