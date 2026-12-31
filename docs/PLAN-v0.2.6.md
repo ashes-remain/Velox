@@ -1756,7 +1756,7 @@ Router and links on channel 36, test "Current link", MB/s to the phone / to the 
 | 08:06 | .70 | Wi-Fi Direct, PC hosts | **3.7 / 0.6** |
 | 08:09 | .70 | off and on: the router is back, **Windows ends every Wi-Fi Direct at once** ("Aborted"), a new start of Velox doesn't help | none |
 | 08:17 | .72 | Wi-Fi Direct, PC hosts | 72 / 78, 82 / 66 |
-| 08:19 | .72 | the PC's network changed for about 45 s, as with a hotspot; the phone stayed on the router | |
+| 08:19 | .72 | PC's hotspot on for about 45 s, **another phone joined**, the Red Magic stayed on the router | |
 | 08:20 | .72 | Wi-Fi Direct, PC hosts | **2.7 / 0.5** |
 | 08:21 | .72 | after off and on | 89 / 85 |
 | 08:28 to 08:31 | .72 | Wi-Fi Direct, PC hosts, the PC's own hotspot on in between, nobody seen joining | 54 / 95, 60 / 105, 66 / 110 |
@@ -1773,7 +1773,7 @@ Router and links on channel 36, test "Current link", MB/s to the phone / to the 
 - **The cure isn't safe on .70:** Wi-Fi Direct came back once in three times. On .72 four times out of four. In both failures Windows hadn't answered when the old group was to be closed. So the button: close Wi-Fi Direct first, wait for Windows, then off and on, then **check that a group really starts**, and say so if it doesn't.
 - **The host explains what looked like the driver.** With the PC hosting: 19 to 27 s to open, about 12 s of it lost on name and password, and 85 to 105 to the PC. With the phone hosting: 1 to 4 s, and 37 to 54 to the PC. Velox changed the host by itself after a failed try and kept it. Eyad couldn't tell from the screen.
 - **No verdict on which driver is faster.** The same driver gave 130 and 25 on the hotspot; .72 gave 121 in the morning and 54 after it was put back. Unexplained.
-- **Open:** did another device join the hotspot at 08:19? If so, any guest makes the card sick. If nobody did, something else can cause it too.
+- **Any guest does it** (Eyad, 08:58): at 08:19 a different phone, an older one, joined the hotspot, and the Red Magic stayed off it. The Red Magic's Wi-Fi Direct was sick afterwards all the same (2.7 / 0.5). So it's the PC's card or Windows as a whole, not something left over about one phone. Restarting the card is still the only cure known.
 
 **For 0.2.5.7, on top of the order in "The Wi-Fi recorder"**
 - The host stands in the tab and in every result; Velox never changes a host that was picked by hand.

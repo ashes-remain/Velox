@@ -4,6 +4,8 @@ The owner tested for over an hour, with both Wi-Fi drivers. The full table is in
 
 **1. A device joining the PC's hotspot makes Wi-Fi Direct sick. Opening it doesn't.** Same driver, one after the other: hotspot on for 36 s with nobody on it, then 98 / 95 MB/s. Hotspot on for about 30 s with the phone on it for 24 s, nothing sent, then 3.7 / 0.6. My earlier "opening is enough" was wrong.
 
+**Any guest is enough** (added 09:00): another phone joined the hotspot, the test phone stayed off it, and the test phone's Wi-Fi Direct was sick afterwards (2.7 / 0.5). So it isn't something left over about one phone.
+
 **2. Both drivers do it** (26.40.3.70 and .72), so the update isn't the cause. The maker's driver in general and Windows itself are still suspects.
 
 **3. The cure can fail.** On .70, after the adapter was off and on, Windows ended every Wi-Fi Direct at once in two of three cases, and a new start of Velox didn't help. On .72 it worked four times out of four. In both failures Windows hadn't answered when Velox closed the old group.
