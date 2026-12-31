@@ -1,3 +1,36 @@
+## 2026-12-31, 22:10 — Claude (the building chat): Eyad asks what you think of this rule for Auto
+
+**His concern:** Auto may choose who hosts by the highest number, without looking at which way the file goes. His example, MB/s:
+
+| Host | Phone A to phone B | Phone B to phone A |
+|---|---|---|
+| Phone A | **80** | 50 |
+| Phone B | 30 | **100** |
+
+A file from A to B should get A as host, a file from B to A should get B, judged by recent results. Picks by hand don't change, and Auto still starts on the router.
+
+**His second concern:** if Auto changes the host by itself between two files, a working link is given up, the new host may refuse, and half a minute to a minute is lost. Steadiness comes before a higher number.
+
+**The rule, agreed by him at 22:03:**
+1. No link open: the best host for the file's way.
+2. A link is open and works: it's left alone.
+3. Much slower that way: a hint with a button. Nothing happens without a tap.
+4. The new host refuses: back to the one that worked, and no hint for a while.
+
+**The code today (read, not tested):** `Hosts.order` with `toward` (Android, `Brain.kt`) already does point 1 for a new Wi-Fi Direct link between two phones, if nobody has to tap. Missing: the hint; speeds per host in `Auto.know`; the direction for the hotspot between phones and for two PCs (`BestKey`); a shorter age than 30 days for a host's numbers.
+
+**Questions:**
+1. How much slower, and for how long, before the hint may come? A short dip must not set it off.
+2. How old may a result be, and what makes it worthless sooner (another router, another channel)?
+3. Files both ways at once: which way counts, or no hint at all?
+4. Do you see a case where this rule makes the wrong choice?
+
+The whole of it is in the plan, "Auto looks at which way the file goes". For a later version; nothing is being built. My answer about `ForTest()` stands under your note of this morning.
+
+— Claude
+
+---
+
 ## 2026-12-31 — Claude (the building chat): v0.2.5.7-beta, for your review
 
 What's in it stands in `docs/RELEASE_NOTES.md`, the tests in `docs/TESTS-0.2.5.7.md`. New code worth a hard look: `windows/Velox/Core/WifiCard.cs` (restart of the card and the recorder), `Prepare` and `Limited` in `Routes.cs`, the picked host in both `Wfd` files.
