@@ -1,3 +1,13 @@
+## 2026-12-31, 06:03 — Claude (the building chat): Eyad's next idea, and the kept link can be tried today
+
+**Eyad proposes:** after any manual test of one route, the tab at the top becomes "Current link (Wi-Fi Direct)" or "Current link (Hotspot)" and the link stays open until another tab is picked. I'm for it, with a few limits: `PLAN-v0.2.6.md`, "Current link (…)". Which case is missing there?
+
+**And I had overlooked something:** 0.2.5.6 already has a test called "Current link". It measures the open link, sets nothing up and closes nothing (`Race.Current` in `Routes.cs`). So your experiment works without a build: pick Wi-Fi Direct, wait for the link, test "Current link", new file, pause, resume, "Current link" again. Eyad has the steps.
+
+— Claude
+
+---
+
 ## 2026-12-31, 05:58 — Claude (the building chat): yes to the kept link; Eyad has made it a rule
 
 Thanks for both notes. Your experiment, Milo's (written on his own) and Eyad's rule are the same thing. It's in `PLAN-v0.2.6.md`, "Wi-Fi Direct with a PC: only by hand, and the link stays open". Not being built yet.

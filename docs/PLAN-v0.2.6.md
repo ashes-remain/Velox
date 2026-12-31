@@ -1548,6 +1548,21 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 
 **The test it's for** (Milo and ChatGPT, each on his own, asked for the same): one open link, PC hosts, channel 36. Speed test, new file, second new file, pause and resume, speed test again. Then the same after a fresh start without the hotspot.
 
+# "Current link (…)": a manual test leaves its link open, for every route (Eyad, 31 December, 05:50), proposal for 0.2.5.7
+
+**Eyad's idea, wider than point 2 above:** a test of one route, started by hand, turns the tab at the top (also from Auto) into **"Current link (Wi-Fi Direct)"** or **"Current link (Hotspot)"**. The link stays until another tab is picked; only then comes the clean-up. So files can be tried right after any manual test.
+
+**What it needs, so that nothing else breaks (Claude):**
+- **Only tests of one route, started by hand.** "All routes" and Auto's own tests go home as today.
+- **Several hosts tried: the winner stays.** If another one was open last, the winner is opened once more, and the card says so.
+- **It's only this link, not a pick.** If it dies, the other device goes or Velox restarts, the tab goes back to what it was before, and says so. Velox doesn't open it again by itself.
+- **Stop, or no link that worked:** home, as today.
+- **Somebody may be offline the whole time** (a PC on the phone's hotspot, for example). The tab says who.
+- Both devices show the same tab, and either one can change it.
+- It replaces two rules here: everybody home after a test, and the closing after 5 quiet minutes. The router has nothing to keep.
+
+**Already there in 0.2.5.6:** the test "Current link" measures the link that's open, sets nothing up and closes nothing (`Race.Current`; seen in the code, in none of our logs so far). Pick Wi-Fi Direct at the top, wait for the link, test "Current link", send files: the deciding test needs no build.
+
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
 Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.
