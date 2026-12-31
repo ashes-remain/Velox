@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "D:\a\Velox\Velox\tools\cuts_win.py", line 136, in <module>
+    ph.dial(); time.sleep(3); ph.send({"t": "knock", "what": "a file"}); time.sleep(2); say("accept:", press("Accept")); time.sleep(2)
+    ^^^^^^^^^
+  File "D:\a\Velox\Velox\tools\cuts_win.py", line 20, in dial
+    c = socket.socket(); c.bind(("127.0.0.2", 0)); c.connect(("127.0.0.1", 47701)); c.sendall(b"VLX1\x01"); s.ctl = c; s.lock = threading.Lock(); s.m = keys.Meet(s.key)
+                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ConnectionRefusedError: [WinError 10061] No connection could be made because the target machine actively refused it
+06:25:21.041 [trust] 0 known devices accepted at the update
+06:25:22.101 [send-menu] right-click entry written: D:\a\Velox\Velox\out\Velox.exe (0.2.5.7)
+BAD: ['the test itself']
