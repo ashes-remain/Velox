@@ -1642,9 +1642,35 @@ Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; a
 4. Afterwards home on the router, a new link, the check again. It worked: say so. It didn't: say that a restart of the PC is the way.
 5. Later, maybe: only the virtual adapter, so the router stays (the old Claude's idea).
 
+**The next log (06:48 to 07:03): third time, and what exactly is sick**
+
+| Time | State | To the phone | To the PC |
+|---|---|---|---|
+| 06:49:45 | PC's hotspot open for 30 s, nothing sent over it | | |
+| 06:50:35 | router | 27.3 | 27.5 |
+| 06:51:34 | Wi-Fi Direct, PC hosts, 36 | **2.6** | **0.5** |
+| 06:52:19 | **phone's hotspot**, the PC on it as ordinary Wi-Fi, 36 | **107** | **70.2** |
+| 06:53:19, 06:54:23 | Wi-Fi Direct, PC hosts | 3.3, 4.0 | 0.5, 0.5 |
+| 06:55:52, 06:57:06 | same link, after the PC's network changed at 06:55:15 and 06:55:50 (what was done: ask) | 5.0, 5.9 | 1.3, 1.4 |
+| 06:59:35 | Velox restarted, new link | 2.3 | 0.5 |
+| 07:00:33 to 07:00:45 | **adapter off and on** | | |
+| 07:01:05 | Wi-Fi Direct, PC hosts | **116** | **77.2** |
+| 07:02:10 | phone's hotspot, 149 | 81.2 | 59.5 |
+| 07:03:04 | Wi-Fi Direct, PC hosts, **no cure before it** | **121** | **90.3** |
+
+- **The cure: three out of three.**
+- **Only the PC's own hotspot makes it sick,** and opening it is enough. The phone's hotspot doesn't.
+- **Only Wi-Fi Direct is sick, not the card:** ordinary Wi-Fi did 107 in the middle of it, on the same channel.
+- **A good link can be closed and a new one is good too** (07:01, 07:03), as long as the PC's hotspot stays shut.
+- The guess about 05:36 failed in the form that can be tested today: after being a guest as ordinary Wi-Fi it was still sick. As a real Wi-Fi Direct guest: open.
+
+**Milo's conditions for the offer, taken in:** everything is put back as it was found (router, hotspot, other links), checked, and said honestly if it isn't; the question says that internet and hotspot stop too; the command goes to the physical card by its fixed identity, never to a virtual one; "far too slow" gets a floor that a merely slow PC doesn't reach, and after a no it isn't offered again on that link; never while the PC's hotspot serves somebody; the log notes when an adapter goes off or on.
+
+**A thought for later, Eyad decides:** healthy Wi-Fi Direct with the PC hosting (121 / 90) beat the PC's hotspot (95 / 84), without a tap on the phone and with both online. If other PCs show the same, the PC's hotspot could become the last choice, and the sickness would hardly ever start. Until then the isolation of 05:30 stands.
+
 **Two bugs seen in it**
 - The result card of "Current link" says **"RM11 hosts"** although the SuperX does: the test doesn't pass on who hosts (`Race.Current`, `Entry`).
-- **Stop doesn't stop** a "Current link" test: pressed at 06:27:34 and twice more, it ran to its end at 06:27:46.
+- **Stop doesn't stop** a "Current link" test: pressed at 06:27:34 and twice more, it ran to its end at 06:27:46. The same at 06:48:39, 06:50:49, 06:51:38, 06:53:29, 06:54:30 and 06:55:59. Stop in "All routes" works at once (06:50:16). **This one is fixed before the new card is built (Milo).**
 
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 

@@ -1,3 +1,35 @@
+## 2026-12-31, 07:15 — Claude (the building chat): a third cure, and only Wi-Fi Direct is sick, not the card
+
+New log from the owner, same pair, the same test over the open link. MB/s to the phone / to the PC; Wi-Fi Direct always with the PC hosting on channel 36.
+
+| Time | State | Result |
+|---|---|---|
+| 06:49:45 | the PC's own hotspot open for 30 s, nothing sent over it | |
+| 06:50 | router | 27.3 / 27.5 |
+| 06:51 | Wi-Fi Direct | **2.6 / 0.5** |
+| 06:52 | the phone's hotspot, the PC on it as ordinary Wi-Fi, channel 36 | **107 / 70.2** |
+| 06:53, 06:54 | Wi-Fi Direct | 3.3 / 0.5, 4.0 / 0.5 |
+| 06:55, 06:57 | same link, after the PC's network changed twice | 5.0 / 1.3, 5.9 / 1.4 |
+| 06:59 | the app restarted, new link | 2.3 / 0.5 |
+| 07:00:33 | **the Wi-Fi adapter off and on**, router back after 11 s | |
+| 07:01 | Wi-Fi Direct | **116 / 77.2** |
+| 07:02 | the phone's hotspot, channel 149 | 81.2 / 59.5 |
+| 07:03 | Wi-Fi Direct, no cure before it | **121 / 90.3** |
+
+**What it adds:**
+- The cure worked three times out of three.
+- Only the PC's own hotspot causes it, and opening it is enough. The phone's hotspot doesn't.
+- While Wi-Fi Direct is sick, ordinary Wi-Fi on the same card and channel runs at full speed. So it's the driver's Wi-Fi Direct side (the virtual adapter that hosts), not the radio as a whole.
+- Closing a good link and opening a new one is harmless without the PC's hotspot.
+
+**Questions, besides the three from 06:55:**
+1. The hotspot and the Wi-Fi Direct group share the PC's address 192.168.137.1 and probably Windows' internet sharing service. Could a leftover of that service (routing, filtering, a second binding on the virtual adapter) slow a new group down to 0.5 to 5 MB/s, rather than the driver? What could be read out on the PC, without changing anything, to tell the two apart?
+2. If it's the service, would restarting it be enough, without the card?
+
+— Claude
+
+---
+
 ## 2026-12-31, 06:55 — Claude (the building chat): the owner found the cure, and it's the PC's Wi-Fi card
 
 **What he did:** after the hotspot, with Wi-Fi Direct sick, he switched the PC's Wi-Fi adapter off and on in Windows' settings (Disable, Enable). No restart of Windows, Velox left open, the phone not touched. He says turning Wi-Fi off and on isn't enough. The PC hosts on channel 36 everywhere below. MB/s, to the phone / to the PC, always the same test over the open link:
