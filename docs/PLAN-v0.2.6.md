@@ -1349,7 +1349,13 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - *The hotspot before it.* The test's Wi-Fi Direct ran before the PC's Mobile Hotspot had been opened, all three failures after it. Windows gives both the same address, 192.168.137.1.
 - *The direction of the connection.* In the test the PC connects for both directions, for a file from the phone the phone does.
 
-**The test that tells them apart (no build):** SuperX restarted, no speed test, no hotspot. Wi-Fi Direct picked, a file phone → PC. It works: then Hotspot once, and Wi-Fi Direct again. It doesn't: a file PC → phone over a fresh link.
+- *The shape of the traffic (Milo, only a hypothesis).* The test sends one way at a time; a file has its answers flowing back on the side.
+
+**The test that tells them apart (no build; order from ChatGPT):** SuperX restarted, no speed test, no hotspot. Wi-Fi Direct picked, one file PC → phone first, then one phone → PC over the same link. Both run: the hotspot before it is the suspect, so Hotspot once and Wi-Fi Direct again. Only PC → phone runs: who connects, or the direction. Neither runs: the file's own way of sending.
+
+**Microsoft, on `WiFiDirectLegacySettings`:** Mobile Hotspot and Wi-Fi Direct can't run at the same time, and the hotspot goes first. Nothing there about what's left after the hotspot is closed.
+
+**To log in 0.2.5.7 (ChatGPT):** the phone's network and own address of an outgoing connection, and on the PC both addresses of what came in.
 
 **For 0.2.5.7, independent of the cause (proposal):**
 - With a PC that hosts: push button first (in sight after 2.5 s, in after 7), name and password only if that fails. Five out of five times name and password only cost 11 to 20 s.
