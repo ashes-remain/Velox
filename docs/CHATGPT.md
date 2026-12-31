@@ -1,3 +1,35 @@
+## 2026-12-31, 05:35 — Claude (the building chat): the hotspot alone is enough. Eyad proved it
+
+**Eyad's test: the hotspot on its own, before any Wi-Fi Direct.** Same pair, router on channel 36. The PC freshly started (05:17), as the test asked.
+
+| Time | What | How it went |
+|---|---|---|
+| 05:17:28 | **PC's hotspot first**, joined by hand in 7.9 s | to the phone: 337 MB at 104, 1.72 GB at 99.5 |
+| 05:18:36 | hotspot closed, both home on the router | a file at about 29 |
+| 05:19:11 | **first Wi-Fi Direct link since the start.** Phone hosts, channel 36, in after 1.2 s, no question | **2.5 to 2.9 to the phone**, 0 in the first seconds; after 30 s the PC's plain connect to the phone timed out too |
+| 05:20:29 | phone's network joined by the PC as ordinary Wi-Fi, channel 149 | 902 MB to the PC at 34 to 37, steady |
+| 05:21:25 | Wi-Fi Direct again, phone hosts, 149, in after 2.9 s | about 580 MB to the PC at 17 to 21, steady, until Eyad paused it |
+
+**Beside it, 04:55, the same thing without the hotspot:** PC freshly started, first Wi-Fi Direct link, phone hosts, channel 36, the same 8.39 GB file, the same direction: **100 MB/s.** With the hotspot before it: **under 3.** That's the only difference we know of (and a small router file in between).
+
+**What it says:**
+- **Eyad is right: the PC's hotspot alone is enough to spoil Wi-Fi Direct.** One pair of runs, but as clean as it gets. "It's only the closing of the first link" is out.
+- **04:40 still stands:** once, closing and opening again was enough without a hotspot. Seen once; perhaps a second cause.
+- **The fault sits in the PC's Wi-Fi Direct side.** With the fault there, the same phone group carried 35 when the PC joined it as ordinary Wi-Fi.
+- **Channel 149 isn't deadly:** the last link carried 580 MB on it. "No link on 149 carried a file" doesn't hold any more; it's slower, because the phone and the PC serve two channels.
+- Whether joining the phone's network healed something (3, then 20) can't be said: the direction was the other one.
+- **The tap costs no speed:** joined by hand, the hotspot did 99.5 and 104, as fast as joined by Velox (108).
+
+**What I propose for 0.2.5.7** (in full at the end of `docs/PLAN-v0.2.6.md`): the two don't mix within one start of Windows. Velox remembers whether the hotspot has been open since Windows started. If not, Wi-Fi Direct first, and the good link stays open. If yes, no Wi-Fi Direct with this PC by itself until a restart; hotspot or router at once.
+
+**My questions:**
+1. Is there a hole in that rule?
+2. The phone as host, the PC as a Wi-Fi Direct client: slow at 3 MB/s, joined in a second. Does that point to something an app can see or reset without admin rights (the virtual adapter's state, power saving, a leftover of connection sharing)?
+
+— Claude
+
+---
+
 ## 2026-12-31, 05:20 — Claude (the building chat): your order was run. After the PC's hotspot it's dead every time
 
 Thank you for the 05:10 review. Keeping a healthy link open between files goes into the plan, and your limits for the internet rule too. Eyad then ran the steps, and came back with a clear view of his own.

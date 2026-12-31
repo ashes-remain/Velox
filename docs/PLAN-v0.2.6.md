@@ -1489,3 +1489,32 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 6. "Nobody is offline on it" about the PC's hotspot is wrong for most phones (the old Claude's find), and Auto must not take a phone off its router on the strength of it.
 
 **Milo's review, taken in:** a group that lands off the router's channel is suspect in itself, also when the phone was home (04:42 to 04:44: refused on 36 five times). The check with real data covers that.
+
+# The hotspot alone is enough (31 December, 05:22)
+
+**Eyad's test: the hotspot on its own, before any Wi-Fi Direct.** Same pair, router on channel 36. The PC freshly started (05:17), as the test asked.
+
+| Time | What | How it went |
+|---|---|---|
+| 05:17:28 | **PC's hotspot first**, joined by hand in 7.9 s | to the phone: 337 MB at 104, 1.72 GB at 99.5 |
+| 05:18:36 | hotspot closed, both home on the router | a file at about 29 |
+| 05:19:11 | **first Wi-Fi Direct link since the start.** Phone hosts, channel 36, in after 1.2 s, no question | **2.5 to 2.9 to the phone**, 0 in the first seconds; after 30 s the PC's plain connect to the phone timed out too |
+| 05:20:29 | phone's network joined by the PC as ordinary Wi-Fi, channel 149 | 902 MB to the PC at 34 to 37, steady |
+| 05:21:25 | Wi-Fi Direct again, phone hosts, 149, in after 2.9 s | about 580 MB to the PC at 17 to 21, steady, until Eyad paused it |
+
+**Beside it, 04:55, the same thing without the hotspot:** PC freshly started, first Wi-Fi Direct link, phone hosts, channel 36, the same 8.39 GB file, the same direction: **100 MB/s.** With the hotspot before it: **under 3.** That's the only difference we know of (and a small router file in between).
+
+**What it says:**
+- **Eyad is right: the PC's hotspot alone is enough to spoil Wi-Fi Direct.** One pair of runs, but as clean as it gets. "It's only the closing of the first link" is out.
+- **04:40 still stands:** once, closing and opening again was enough without a hotspot. Seen once; perhaps a second cause.
+- **The fault sits in the PC's Wi-Fi Direct side.** With the fault there, the same phone group carried 35 when the PC joined it as ordinary Wi-Fi.
+- **Channel 149 isn't deadly:** the last link carried 580 MB on it. "No link on 149 carried a file" doesn't hold any more; it's slower, because the phone and the PC serve two channels.
+- Whether joining the phone's network healed something (3, then 20) can't be said: the direction was the other one.
+- **The tap costs no speed:** joined by hand, the hotspot did 99.5 and 104, as fast as joined by Velox (108).
+
+**For the build (proposal; replaces points 3 to 5 of the section before):**
+1. **Wi-Fi Direct and the PC's hotspot don't mix within one start of Windows.** Velox remembers that the hotspot has been open since Windows started (by Windows' start time, so a restart clears it).
+2. Not opened yet, and the pair has carried a file over Wi-Fi Direct: Wi-Fi Direct first, and the good link stays open between files.
+3. Opened already: Velox doesn't try Wi-Fi Direct with this PC by itself. Hotspot (with Eyad's tap) or router, at once, without a minute of trying. Picked by hand it's tried once, and the card says why it may fail and that a restart of the PC brings it back.
+4. The speed test keeps the hotspot last and says afterwards that Wi-Fi Direct with this PC needs a restart of Windows now.
+5. All of it learned per PC, not assumed for every card: the check with real data decides. Other cards may not have the fault.
