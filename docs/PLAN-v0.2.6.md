@@ -1672,6 +1672,63 @@ Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; a
 - The result card of "Current link" says **"RM11 hosts"** although the SuperX does: the test doesn't pass on who hosts (`Race.Current`, `Entry`).
 - **Stop doesn't stop** a "Current link" test: pressed at 06:27:34 and twice more, it ran to its end at 06:27:46. The same at 06:48:39, 06:50:49, 06:51:38, 06:53:29, 06:54:30 and 06:55:59. Stop in "All routes" works at once (06:50:16). **This one is fixed before the new card is built (Milo).**
 
+# Another PC: slow, but not sick (Eyad's log, 31 December, 07:05 to 07:21; Red Magic and Dell AIO_2)
+
+Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at channel 36. MB/s, test "Current link".
+
+| Time | What | To the phone | To the PC |
+|---|---|---|---|
+| 07:05:37 | Wi-Fi Direct, PC hosts | the phone didn't see it | |
+| 07:06:32 | Wi-Fi Direct, phone hosts, 36 | 17.3 | 19.3 |
+| 07:07:17 to 07:07:28 | adapter off and on | | |
+| 07:07:37, 07:08:04 | Wi-Fi Direct, phone hosts, 36 | 16.0, 15.4 | 26.7, 26.1 |
+| 07:08:26 | a new file on that link | | 19.8 |
+| 07:09:30 | **phone's hotspot, 36, the PC on it as ordinary Wi-Fi** | **52.4** | **62.9** |
+| 07:10:15, 07:12:50 | Wi-Fi Direct, phone hosts, 149 | 19.9, 20.9 | 13.0, 12.1 |
+| 07:17:32 | PC's hotspot, 2.4 GHz, channel 1 | 6.1 | 3.0 |
+| 07:18:28 | Wi-Fi Direct, phone hosts, 149, right after it | 21.9 | 18.9 |
+
+- **Not the SuperX's sickness.** The hotspot didn't cause it, and the cure changed little. Two differences (Milo): this hotspot ran on 2.4 GHz, and the phone hosted the group afterwards. So 5 GHz and PC-hosted groups on other PCs are still open.
+- **Wi-Fi Direct is just slow on this PC,** a third of the phone's hotspot on the same channel. A guess: the card keeps two connections at once, or the group is narrow. The recorder has to show the link speed of the group.
+- **So there's no order that holds for every PC.** Here: phone's hotspot (the PC is offline on it), then Wi-Fi Direct, then the PC's hotspot. On the SuperX: Wi-Fi Direct with the PC hosting. Learned per pair, never carried over.
+- **The offer to restart the card must not come up here:** 12 to 27 is slow, not sick. Sick was 0.5 to 6.
+- **A possible price of the cure:** on 30 December this PC opened its hotspot on 5 GHz (channel 153). After the adapter was off and on, Windows refused 5 GHz three times ("WiFiDeviceOff"). Perhaps chance; perhaps the card has to learn first what's allowed in its country. To check before any offer is built.
+
+**Bugs in it, for 0.2.5.7**
+- **The PC's hotspot hangs while starting.** Twice after "starting it with the band on Any" nothing more came for a minute and longer (07:13:33 to 07:15:46, 07:19:14 to 07:21:19); the hotspot was even on at the next start. A limit, an honest message, and everything put back.
+- "the phone is asking you to join" is written about 40 times in 10 s (07:17:13 on).
+- (Milo) "This PC: 5 GHz, channel 36" is the router's line. In a test of a 2.4 GHz hotspot or a group on 149 it has to say so, and name the tested link's own channel.
+
+# The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
+
+**What for:** to see what the PC's hotspot leaves behind, and why switching the adapter off and on clears it.
+
+**How (agreed by Eyad):** in the same exe, nothing extra to install. Velox itself stays without administrator rights, so dropping files from Explorer goes on working. "Start deep recording" asks Windows once ("Yes") and starts the same exe a second time, hidden, with administrator rights and only this job. It ends with Stop, with Velox, or by itself after a time limit.
+
+**Without administrator rights, once a second:**
+- per adapter, the virtual ones too: bytes and packets in and out, dropped, errors, state, **link speed each way**, addresses
+- router Wi-Fi: signal, channel, kind, rates
+- hotspot and internet sharing: state, clients, the Windows services behind them
+- card, driver version and date, power plan
+- Windows' own Wi-Fi messages, from its event log
+- Velox's own marks: hotspot opened and closed, link up, test, file, adapter off and on
+
+**With them:** Windows' deep Wi-Fi trace, limited in size, and the restart of the card by one command, so its healing is recorded.
+
+**What it gives:** snapshots by name (healthy, after the hotspot, sick, cured) and a list of **only what differs** between two of them.
+
+**Limits, said openly:** it doesn't see inside the maker's driver. It stays on the PC until Eyad sends it, never contains file contents or visited sites, and never goes to GitHub.
+
+**The helper takes only fixed commands** (start, stop, restart this one card, chosen by its fixed identity), nothing by name or text from outside, and only from the Velox that started it. If the card isn't back after a restart, it's switched on again whatever happens.
+
+**First job for it:** the SuperX: healthy, hotspot, sick, restart by command, healthy? Then the same with the card's driver before the update: **Eyad updated most of the SuperX's drivers before the tests** (Wi-Fi 26.40.3.70 to 26.40.3.72). On the old one nobody has tried a hotspot followed by Wi-Fi Direct.
+
+**Order for 0.2.5.7 (proposal):**
+1. Stop works in "Current link"; a hanging hotspot gives up.
+2. Every host has its entry, at the top and in the tests; the link stays open; Auto and the hotspot stay out of it.
+3. The recorder with its helper.
+4. The offer to restart the card only after the recorder has shown that it cures and costs nothing.
+
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
 Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.

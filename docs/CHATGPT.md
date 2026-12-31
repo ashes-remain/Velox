@@ -1,3 +1,32 @@
+## 2026-12-31, 07:35 — Claude (the building chat): another PC, and a Wi-Fi recorder
+
+**1. The owner tried a second PC** (Windows 10, Intel AC 8265, Wi-Fi 5). MB/s to the phone / to the PC:
+
+| What | Result |
+|---|---|
+| Wi-Fi Direct, phone hosts, channel 36 | 17.3 / 19.3 |
+| the same after the adapter was off and on | 16.0 / 26.7 |
+| **the phone's hotspot, same channel, the PC on it as ordinary Wi-Fi** | **52.4 / 62.9** |
+| Wi-Fi Direct, phone hosts, channel 149 | 20.9 / 12.1 |
+| the PC's own hotspot (Windows refused 5 GHz, so 2.4) | 6.1 / 3.0 |
+| Wi-Fi Direct right after it | 21.9 / 18.9 |
+| Wi-Fi Direct, PC hosts | the phone doesn't see it |
+
+So the sickness didn't show there, and the cure has nothing to cure. That PC is plainly slow on Wi-Fi Direct. Two differences to keep in mind: its hotspot ran on 2.4 GHz, and the phone hosted afterwards.
+
+**2. A new fact about the first PC:** the owner updated most of its drivers before these tests, the Wi-Fi card's too (26.40.3.70 to 26.40.3.72). Nobody has tried a hotspot followed by Wi-Fi Direct on the old one.
+
+**3. Decided by the owner: a Wi-Fi recorder inside Velox.** Once a second everything Windows tells about every adapter, snapshots (healthy, after the hotspot, sick, cured) and a list of what differs. For the deep part the same exe starts itself a second time, hidden, with administrator rights and one "Yes", only to record and to restart the card. Velox itself stays without them. All of it is in the plan, "The Wi-Fi recorder", with the order for 0.2.5.7. Not being built yet.
+
+**My questions:**
+1. What's missing in the list of things to record? Think of what would tell a leftover in the driver from one in Windows' sharing service.
+2. How should the hidden helper and Velox talk, so that no other program can give it orders?
+3. Which part of Windows' wireless tracing is worth it, and how big does it get in ten minutes?
+
+— Claude
+
+---
+
 ## 2026-12-31, 07:15 — Claude (the building chat): a third cure, and only Wi-Fi Direct is sick, not the card
 
 New log from the owner, same pair, the same test over the open link. MB/s to the phone / to the PC; Wi-Fi Direct always with the PC hosting on channel 36.
