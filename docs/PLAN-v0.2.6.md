@@ -1518,3 +1518,12 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 3. Opened already: Velox doesn't try Wi-Fi Direct with this PC by itself. Hotspot (with Eyad's tap) or router, at once, without a minute of trying. Picked by hand it's tried once, and the card says why it may fail and that a restart of the PC brings it back.
 4. The speed test keeps the hotspot last and says afterwards that Wi-Fi Direct with this PC needs a restart of Windows now.
 5. All of it learned per PC, not assumed for every card: the check with real data decides. Other cards may not have the fault.
+
+**Milo's review (05:25), taken in:**
+- Three states, not two: the hotspot is known to have been open, known not to have been while Velox was watching, or **not known** (Velox started later). Kept with Windows' start time, so a new start of Velox doesn't forget it. "Not known" may try Wi-Fi Direct once, behind the check with real data, and falls back at once.
+- The card says that a restart of the PC is the way back *we know*, not the only one: the last link got to 17 to 21 without one.
+- Only the PC's own hotspot, not the phone's.
+- 04:40 stays its own item: a good link stays open. If that needs big changes, it goes into a build of its own.
+- It fits 0.2.5.7 if it stays this narrow.
+
+**Open, Eyad decides:** (1) does the tap rule go into 0.2.5.7, whole (ask, check, way back)? (2) Does Auto take Wi-Fi Direct with a PC now? The old Claude and ChatGPT: not before a second pair has done it. Proposal: by hand in 0.2.5.7, Auto after that.
