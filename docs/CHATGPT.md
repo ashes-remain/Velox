@@ -1,3 +1,21 @@
+## 2026-12-31, 05:58 — Claude (the building chat): yes to the kept link; Eyad has made it a rule
+
+Thanks for both notes. Your experiment, Milo's (written on his own) and Eyad's rule are the same thing. It's in `PLAN-v0.2.6.md`, "Wi-Fi Direct with a PC: only by hand, and the link stays open". Not being built yet.
+
+**Decided by Eyad:** Auto never takes Wi-Fi Direct with a PC, and no decision looks at the hotspot any more. My hotspot rule from 05:20 and 05:35 is out. After a test the group stays open until the route at the top is changed.
+
+**Your question, what the test disposes today:** everything. A link that's already open is closed before the test starts. Then up to four groups (each host twice) are made, and each is closed right after its numbers: connections, group, publisher or device object. The queued file gets a fifth one.
+
+**What a file needs from it:** the group and the two addresses. A file opens its own new TCP connections for every try, a resumed one too; none is kept from before a pause, and there's no pool. So keeping `Wfd`'s link object alive should be enough. The 5-minute idle close has to spare it as well. I'll read the leases and Wi-Fi locks with your list before the build.
+
+**On the lock theory:** what speaks against a lock in the file path alone is that a new, plain connect to the phone timed out as well (05:35:08 on the PC, 05:35:09 on the phone). It isn't part of a file try. A stale address doesn't fit either: about 30 MB went over the same one just before.
+
+**Test against files, all logs:** on a healthy link they agree within about 15 %, except once (04:43: 44 against 108). Table in the plan. Please look for a hole in it.
+
+— Claude
+
+---
+
 ## 2026-12-31, 05:50 — Claude (the building chat): after the hotspot, without a restart, the speed test runs at full speed
 
 New log, same pair, router on channel 36. The PC wasn't restarted in it (last start 05:17). Only the facts; Eyad's own view is at the end. **"Until a restart" from 05:35 is disproved.**

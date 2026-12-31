@@ -1512,6 +1512,8 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - Whether joining the phone's network healed something (3, then 20) can't be said: the direction was the other one.
 - **The tap costs no speed:** joined by hand, the hotspot did 99.5 and 104, as fast as joined by Velox (108).
 
+**Overruled by Eyad, 31 December, 05:30 (see "Wi-Fi Direct with a PC: only by hand, and the link stays open" below): no rule of Velox's looks at the hotspot's past. What follows, with Milo's review, is only the record.**
+
 **For the build (proposal; replaces points 3 to 5 of the section before):**
 1. **Wi-Fi Direct and the PC's hotspot don't mix within one start of Windows.** Velox remembers that the hotspot has been open since Windows started (by Windows' start time, so a restart clears it).
 2. Not opened yet, and the pair has carried a file over Wi-Fi Direct: Wi-Fi Direct first, and the good link stays open between files.
@@ -1527,3 +1529,43 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - It fits 0.2.5.7 if it stays this narrow.
 
 **Open, Eyad decides:** (1) does the tap rule go into 0.2.5.7, whole (ask, check, way back)? (2) Does Auto take Wi-Fi Direct with a PC now? The old Claude and ChatGPT: not before a second pair has done it. Proposal: by hand in 0.2.5.7, Auto after that.
+
+# Wi-Fi Direct with a PC: only by hand, and the link stays open (Eyad, 31 December, 05:30 and 05:48), for 0.2.5.7
+
+**Not started: "build" is missing.**
+
+**Decided by Eyad:**
+1. **Auto never takes real Wi-Fi Direct with a PC, and the hotspot plays no part in decisions about it.** The two are kept apart until Wi-Fi Direct is understood. Whether the hotspot has been open since Windows started is only a note in the log.
+2. **After a Wi-Fi Direct test the group stays open.** It's closed and cleaned up only when the route at the top is changed.
+
+**How point 2 is meant to work:**
+- Eyad picks Wi-Fi Direct at the top, then starts the test. The link is up by then, so **the test measures that very link** and leaves it alone. Today it closes it first ("Closed leftovers first", 05:36:35) and opens up to four of its own, each closed after its numbers (`Wfd.Test`).
+- A file waiting for the end of the test goes straight onto the same link.
+- "Closed: nothing sent for 5 min" doesn't apply to it either (`CloseWhenIdle`). It costs some battery, so the card says that the link is open.
+- Still closed: a link that's dead, the other device gone, Velox ended.
+- Comparing both hosts needs new links. It stays as a test of its own, and opens the better one again at the end and keeps it.
+- The log names the link by its number, with both addresses and ports, for the test and for every file and resume, and says what was made new.
+
+**The test it's for** (Milo and ChatGPT, each on his own, asked for the same): one open link, PC hosts, channel 36. Speed test, new file, second new file, pause and resume, speed test again. Then the same after a fresh start without the hotspot.
+
+# Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
+
+Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.
+
+| Pair, direction, link | Test | Files on that link | On the card |
+|---|---|---|---|
+| Red Magic to OPPO, Wi-Fi Direct | 105 (OPPO hosts) | 104, 91 to 99, 97, 100 | 101, 86, 87, 102 |
+| Red Magic to OnePlus, Wi-Fi Direct | 93 (OnePlus hosts) | 93 to 96 | 90 |
+| Red Magic to Tab S9, hotspot | 58 | 70 to 72 | 71 |
+| Red Magic to Dell, phone's hotspot | 58 | 62 | **30** |
+| Red Magic to SuperX, Wi-Fi Direct, PC hosts | 70 | 71 | 71 |
+| SuperX to Red Magic, Wi-Fi Direct, PC hosts | 74 | 70 | 70 |
+| SuperX to Red Magic, PC's hotspot, 05:18 | 108 | 100 | 100 |
+| SuperX to Red Magic, PC's hotspot, 04:43, after a dead link | 108 | **44** | **31** |
+
+- **A healthy link carries a file about as fast as the test says.** One clear exception, 04:43, not explained. For the first two rows the host during the files is taken from the numbers, not read from a line.
+- **What makes the card lower:** its number is the whole file over the whole time, the slow start on the router included. Dell: 55 s at 12, then 62. Another one, 04:15: 73 s at about 20, then 85, and the card said 27.9.
+- **The direction:** Red Magic to SuperX over the hotspot did 56; the 108 beside it was the other way.
+- **Ten seconds are short.** 05:37: 109 falling to 57 within the test itself; 111 falling to 60.
+- **The path (code):** the same address of the link, 8 connections, 2 MB pieces, the same way of writing. Different: made-up data that isn't saved (storage waited 0 to 6 % in files, so not the reason), new connections for every test and every try of a file, and the PC opens them all in a test, the sender in a file.
+- **For the card (proposal):** the speed on each route beside the total, "62 on the hotspot, 30 with the start on the router".
