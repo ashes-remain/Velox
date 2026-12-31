@@ -1719,7 +1719,7 @@ Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at ch
 
 **Limits, said openly:** it doesn't see inside the maker's driver. It stays on the PC until Eyad sends it, never contains file contents or visited sites, and never goes to GitHub.
 
-**The helper takes only fixed commands** (start, stop, restart this one card, chosen by its fixed identity), nothing by name or text from outside, and only from the Velox that started it. If the card isn't back after a restart, it's switched on again whatever happens.
+**The helper takes only fixed commands** (start, stop, restart this one card, chosen by its fixed identity), nothing by name or text from outside, and only from the Velox that started it. If the card isn't back after a restart, it's switched on again whatever happens. The helper does that by itself, also when Velox has crashed meanwhile. If the helper dies too, the next start of Velox sees the switched-off card, says so, and offers to switch it on.
 
 **First job for it:** the SuperX: healthy, hotspot, sick, restart by command, healthy? Then the same with the card's driver before the update: **Eyad updated most of the SuperX's drivers before the tests** (Wi-Fi 26.40.3.70 to 26.40.3.72). On the old one nobody has tried a hotspot followed by Wi-Fi Direct.
 
@@ -1727,7 +1727,8 @@ Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at ch
 1. Stop works in "Current link"; a hanging hotspot gives up.
 2. Every host has its entry, at the top and in the tests; the link stays open; Auto and the hotspot stay out of it.
 3. The recorder with its helper.
-4. The offer to restart the card only after the recorder has shown that it cures and costs nothing.
+4. **"Restart the Wi-Fi card" as a button in the recorder, by hand** (Eyad's question, 07:30: the helper has the rights, so it can do it). First exactly what he did, off and then on, because that has worked three times out of three; the single restart command is the second choice there, to compare. Not while a file, a test or a hotspot runs.
+5. The offer that comes by itself on a sick link: only after the button has shown that it cures and costs nothing (the Dell's 5 GHz).
 
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
