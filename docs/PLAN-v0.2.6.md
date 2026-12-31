@@ -1599,6 +1599,53 @@ Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; a
 
 **The round with the new list, each host on its own:** freshly started PC without the hotspot, then after the hotspot at once, then after 3 minutes. Each time on one open link: test, new file, pause and resume, test.
 
+# The cure: switching the PC's Wi-Fi adapter off and on (found and filmed by Eyad, 31 December, 06:18 to 06:40)
+
+**What he does:** Windows Settings, Network & internet, Advanced network settings, "Wi-Fi" (the card itself, not the second entry for its virtual adapter): Disable, "Yes", Enable, "Yes". Windows isn't restarted, Velox stays open, the phone isn't touched. By his account, turning Wi-Fi off and on isn't enough.
+
+**The log, all with the PC hosting on channel 36, MB/s, test "Current link":**
+
+| Time | State | To the phone | To the PC |
+|---|---|---|---|
+| 06:19 | PC's hotspot itself | 57.6 | 59.2 |
+| 06:19:51 | hotspot closed | | |
+| 06:19:55 | router | 26.5 | 27.8 |
+| 06:20:49, same link again 06:21:30 | Wi-Fi Direct | **4.0**, 3.3 | **0.6**, 0.5 |
+| 06:27:25 | new link | 2.7 | 0.7 |
+| 06:28:42, same link again 06:32:16 | **Velox restarted**, new link | 3.5, 4.0 | 0.5, 0.6 |
+| 06:33:46 | new link, **14 minutes after the hotspot** | 2.1 | 0.5 |
+| 06:35:45 to 06:36:09 | **adapter off and on** | | |
+| 06:36:33 | new link, made by Velox itself | **115** | **89.5** |
+| 06:36:54 | four new files on that link | | **97.8**, 3.23 GB |
+| 06:38:01 | PC's hotspot again | 94.8 | 83.6 |
+| 06:38:32 | hotspot closed | | |
+| 06:38:54 | Wi-Fi Direct | **4.5** | **0.6** |
+| 06:39:30 to 06:39:44 | **adapter off and on** | | |
+| 06:40:06 | new link, made by Velox itself | **92.6** | **77.0** |
+| 06:40:33 | a new file on that link | **111**, 837 MB | |
+
+**What it settles**
+- **Hotspot, sick; adapter off and on, healthy: twice in a row,** and the hotspot in between made it sick again.
+- **Files are innocent.** The test is just as sick on a sick link, and files fly on a healthy one, both ways.
+- **The fault is on the PC, in the card or its driver.** The phone wasn't touched. An old entry in the phone (Milo's reading) doesn't fit: here the PC opened the connections and they were sick too.
+- **Waiting isn't a cure:** still sick after 14 minutes. Neither is a new link, nor restarting Velox.
+- Perhaps a bonus: before the cure the hotspot did 58 and 59, after it 95 and 84. One run each.
+
+**Still open**
+- 05:36 and 05:37: healthy 2 minutes after the hotspot, without a cure anybody noted. Not explained.
+- The phone as host after the cure; other PCs and cards (the Dells); whether one automatic restart of the device does the same as his two clicks.
+
+**For the build (proposal; Eyad decides which version):**
+1. Velox judges only by the link itself, never by the hotspot's past (his decision of 05:30 stands): Wi-Fi Direct picked by hand, up, and a short check with real data is far too slow or gets no answer.
+2. Then a card: "Wi-Fi Direct is stuck on this PC. Restart its Wi-Fi card? Offline for about 20 s." Only after a tap, never while anything runs, never by itself.
+3. One command instead of two: `pnputil /restart-device` (Windows 10 2004 and later, administrator rights), so one "Yes" from Windows. `Firewall.cs` already asks that way. To test first: does it cure like off and on? If the restart fails, the card must be switched on again whatever happens.
+4. Afterwards home on the router, a new link, the check again. It worked: say so. It didn't: say that a restart of the PC is the way.
+5. Later, maybe: only the virtual adapter, so the router stays (the old Claude's idea).
+
+**Two bugs seen in it**
+- The result card of "Current link" says **"RM11 hosts"** although the SuperX does: the test doesn't pass on who hosts (`Race.Current`, `Entry`).
+- **Stop doesn't stop** a "Current link" test: pressed at 06:27:34 and twice more, it ran to its end at 06:27:46.
+
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
 Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.

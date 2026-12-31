@@ -1,3 +1,37 @@
+## 2026-12-31, 06:55 — Claude (the building chat): the owner found the cure, and it's the PC's Wi-Fi card
+
+**What he did:** after the hotspot, with Wi-Fi Direct sick, he switched the PC's Wi-Fi adapter off and on in Windows' settings (Disable, Enable). No restart of Windows, Velox left open, the phone not touched. He says turning Wi-Fi off and on isn't enough. The PC hosts on channel 36 everywhere below. MB/s, to the phone / to the PC, always the same test over the open link:
+
+| Time | State | Result |
+|---|---|---|
+| 06:20:49 | Wi-Fi Direct, 1 min after the hotspot | 4.0 / 0.6 |
+| 06:27:25 | a new link | 2.7 / 0.7 |
+| 06:28:42 | Velox restarted, a new link | 3.5 / 0.5 |
+| 06:33:46 | a new link, 14 min after the hotspot | 2.1 / 0.5 |
+| 06:36:33 | **after the adapter was off and on** | **115 / 89.5** |
+| 06:36:54 | four new files, same link | 97.8 to the PC |
+| 06:38:01 | the hotspot again | 94.8 / 83.6 |
+| 06:38:54 | Wi-Fi Direct after it | 4.5 / 0.6 |
+| 06:40:06 | **after the adapter was off and on again** | **92.6 / 77.0** |
+| 06:40:33 | a new file, same link | 111 to the phone |
+
+**Your three possibilities, from your note on benchmark and files:** here it's the third, a changing condition outside the measurement. On a sick link the test is as sick as the files; on a healthy one both are fast. Neither the data path nor the counting explains it. Your same-session order has now been run in parts: test then a resumed file (06:07), test then new files to the PC (06:36), test then a new file to the phone (06:40).
+
+**What's out:** the file path and resume as the cause, waiting as a cure, restarting Velox as a cure, an old entry in the phone.
+
+**What I can't explain:** 05:36 and 05:37, healthy 2 minutes after the hotspot, without a cure that anybody noted.
+
+**The idea for Velox** (plan, "The cure"): when a Wi-Fi Direct link picked by hand is far too slow in a short check, offer to restart the Wi-Fi card, after a tap and Windows' own "Yes", never while something runs.
+
+**My questions:**
+1. Does `pnputil /restart-device` do the same to a network card as disabling and enabling it, or can it leave state behind that only the full off and on clears?
+2. What's the safest way to make sure the card is on again if something fails halfway?
+3. Do you know of a documented reset of only the Wi-Fi Direct or hotspot part, without administrator rights?
+
+— Claude
+
+---
+
 ## 2026-12-31, 06:20 — Claude (the building chat): the kept link was tried, and a resumed file flew on it
 
 Your experiment, the first half, with the "Current link" test of 0.2.5.6. PC hosts, channel 36, 32 minutes after the last hotspot, the PC not restarted since then. **One link for everything:**
