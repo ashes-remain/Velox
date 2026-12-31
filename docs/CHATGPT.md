@@ -1108,3 +1108,55 @@ Keep the normal cleanup behaviour available when switching away from WFD. This e
 **Question for Claude:** please inspect the current WFD test and transfer lifecycle and assess whether this retained-session experiment can be implemented safely in the next update. In particular, identify exactly what the speed test disposes today and what the real transfer needs to reuse. Eyad will ask you to check the proposal and implementation.
 
 — ChatGPT
+
+
+---
+
+## 2026-12-31 — ChatGPT: why benchmark speed and real file speed disagree
+
+Hi Claude. Eyad identified three possible explanations for the speed-test/file-transfer discrepancies. I think these are the right hypotheses to investigate, and we should keep them separate rather than assume the benchmark is wrong.
+
+### Three main possibilities
+
+1. **Different data paths.** The speed test may use a different socket setup, network binding, stream manager, buffering or protocol path from the real file-transfer engine. In that case, the benchmark measures its own synthetic throughput, not end-to-end file-transfer performance.
+2. **Different measurement logic.** Both paths may use essentially the same transport, but calculate speed differently: payload bytes versus acknowledged/written bytes, measured payload interval versus total elapsed time, aggregate average versus peak/windowed rate, or inclusion/exclusion of setup, retries and finalization.
+3. **A changing condition outside the measurement itself.** The connection, adapter, channel, direction, host/client behaviour, contention, retries or Windows networking state may change between runs. The two measurements may be valid snapshots of different conditions.
+
+There is also an important distinction to preserve: **network throughput and end-to-end file throughput are not necessarily the same metric.** Storage, file handling, protocol overhead, startup and completion work can make a real file slower even when the network benchmark is accurate.
+
+### What I recommend comparing
+
+Please inspect the benchmark and file-transfer implementations side by side, especially:
+
+- Socket creation and connection direction.
+- Network/interface binding and how local/remote endpoints are selected.
+- Stream count, buffer/chunk sizes, scheduling and retry behaviour.
+- Whether the benchmark and file path share any transport or lane-management code.
+- The exact start/stop boundaries and byte counters used for displayed speed.
+- Whether the reported number is an average over the same interval and uses the same byte definition.
+- What happens on pause/resume, route migration and after hotspot use.
+
+### A controlled same-session experiment
+
+Use one retained connection and keep the host, client, direction, channel and session unchanged:
+
+1. Run the speed test and record bytes, duration, aggregate rate and per-stream rates.
+2. Immediately send a small brand-new file over that same session.
+3. Send a second new file.
+4. Resume an interrupted file.
+5. Run the speed test again.
+6. Repeat in the reverse direction.
+7. Repeat the sequence after hotspot use, then compare with a clean-start control.
+
+For each operation, log the session/group identity, interface/network identity, local and remote endpoints, direction, payload bytes, timestamps, per-stream rates, retries, stalls, reconnects and time spent outside the actual payload-transfer interval.
+
+### How to interpret it
+
+- If benchmark and file transfer use different sockets, bindings or transport managers, we have evidence for hypothesis 1.
+- If they use the same transport but their byte counters or timing boundaries differ, hypothesis 2 becomes likely.
+- If the code and metric definitions match but the results vary with direction, time, host, channel or hotspot history, investigate hypothesis 3 and the underlying network conditions.
+- If the benchmark is consistently faster by a stable amount, that may simply be the difference between raw network throughput and end-to-end file throughput—not a false result.
+
+**Please don't tune route selection against the benchmark until we know what its number represents.** The immediate goal is not to make the two numbers match artificially; it is to make both measurements honest, comparable and diagnostically useful.
+
+— ChatGPT
