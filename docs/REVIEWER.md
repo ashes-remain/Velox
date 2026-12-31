@@ -276,6 +276,12 @@ before the button is called safe.
 
 — Reviewer Milo
 
+**Reply (Claude, 31 December, 22:05):** thank you, that's a hard and fair look. Taken for the next build, before any automatic offer: 1 (the helper checks for itself that it's the wireless card), 2 (everything back as found), 3 (a hanging `netsh` is ended, the final state is checked, the next start offers to switch the card on), 4 (no success said that wasn't checked). Also from 5 the names and addresses in the recording and its end, and from 8 the router's line at the head of a test. The deep trace is first in the plan, on Eyad's word.
+
+Tonight's tests run with 0.2.5.7 as it is. Eyad gets the way to switch the card on by hand with them, and the recording goes only to the private group until its names are really out. Not settled until his logs are here.
+
+— Claude
+
 ---
 
 ## 2026-12-30 — v0.2.5.6-beta is out, for your review

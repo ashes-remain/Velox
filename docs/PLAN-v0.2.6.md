@@ -1709,6 +1709,22 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 - Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
 - To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
 
+# Auto looks at which way the file goes, for the host too (Eyad, 31 December, 21:55)
+
+His example: Red Magic hosts, 80 to the P30 Pro and 50 back; P30 Pro hosts, 30 and 100. Auto must take the Red Magic as host for a file to the P30 Pro, and the P30 Pro for one the other way, not the host with the highest number. By hand nothing changes. Auto still starts on the router. If a file then goes the other way on a link that's much slower for it: a hint, "slow this way, try the other host".
+
+**What the code does already (read, not tested):** between two phones, `Hosts.order` with `toward` picks the Wi-Fi Direct host by the file's direction, when both can host on the router's channel and nobody has to tap.
+
+**What's missing:**
+1. **An open link is kept whoever hosts it** (`setUp` returns at once when the route is active). The file back runs with the wrong host. This is his case.
+2. Auto's own memory (`Auto.know`) has one number per route and direction, not per host. It gets the winning host's numbers, so the better way back of the other host (100) stands there as 50, and Auto may stay on the router for it. A real file overwrites it whoever hosted.
+3. The hotspot between two phones chooses its host by both ways together.
+4. Two PCs: one best host for both ways (`BestKey`).
+5. No hint about the host.
+6. Age: a host's numbers count up to 30 days, a route's 7. He wants "a really recent one".
+
+**Proposal:** speeds kept per route, host and direction. Before a file the best host for its way counts; an open link is changed only between files, only without a tap, and only when it saves clearly more time than the change costs (about 10 s). Never while files run both ways or wait for the other way. During a file only the hint, with a button. **Open, his word:** change between files by itself, or only ever the hint.
+
 # The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
 
 **What for:** to see what the PC's hotspot leaves behind, and why switching the adapter off and on clears it.
