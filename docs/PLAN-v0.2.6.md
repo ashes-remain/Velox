@@ -1699,6 +1699,16 @@ Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at ch
 - "the phone is asking you to join" is written about 40 times in 10 s (07:17:13 on).
 - (Milo) "This PC: 5 GHz, channel 36" is the router's line. In a test of a 2.4 GHz hotspot or a group on 149 it has to say so, and name the tested link's own channel.
 
+# FIRST in the next version, whatever happens: the deep recorder (Eyad, 31 December, 09:35)
+
+His words: "the deep recorder goes in the next version no matter what happens, even if it's a separate app if you like, or a separate exe small file. I need it. I want it." It was agreed for 0.2.5.7, and Claude left it out without asking him first. **It isn't cut or put off again without his word, given before the build.**
+
+- One button on the PC, "Deep recording". Windows asks once. A helper with administrator rights starts Windows' deep Wi-Fi trace (`netsh trace start wireless_dbg`), ends it by itself after a set time or at Stop, and closes. Same exe, or a small one of its own if that turns out safer or simpler: he doesn't mind which.
+- The helper takes no orders while it runs, except "stop". The trace has a size limit, and it's ended also when Velox crashes.
+- Velox's own recorder runs along on the same clock, so the second to look at is known.
+- Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
+- To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
+
 # The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
 
 **What for:** to see what the PC's hotspot leaves behind, and why switching the adapter off and on clears it.
