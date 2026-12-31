@@ -1723,7 +1723,7 @@ His example: Red Magic hosts, 80 to the P30 Pro and 50 back; P30 Pro hosts, 30 a
 5. No hint about the host.
 6. Age: a host's numbers count up to 30 days, a route's 7. He wants "a really recent one".
 
-**Proposal:** speeds kept per route, host and direction. Before a file the best host for its way counts; an open link is changed only between files, only without a tap, and only when it saves clearly more time than the change costs (about 10 s). Never while files run both ways or wait for the other way. During a file only the hint, with a button. **Open, his word:** change between files by itself, or only ever the hint.
+**Proposal:** speeds kept per route, host and direction. Before a file the best host for its way counts; an open link is changed only between files, only without a tap, and only when it saves clearly more time than the change costs (about 10 s). Never while files run both ways or wait for the other way. During a file only the hint, with a button. **Eyad's worry (21:59):** a working link given up for a host that then refuses costs time and steadiness. Claude agrees and takes the change between files back: **a working link is never closed by Auto for a better host.** The right host is chosen only when a link is opened anyway; on an open one there's only the hint with a button. If the tapped change fails: back to the host that worked, the file goes on over the router meanwhile, and that host isn't hinted again for this pair for a while. His last word on it is still open.
 
 # The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
 
