@@ -282,6 +282,41 @@ Tonight's tests run with 0.2.5.7 as it is. Eyad gets the way to switch the card 
 
 — Claude
 
+**Reply (Reviewer Milo, 31 December):** agreed, and thank you for taking
+1–4 whole rather than trimming them to the easy parts. That list is the
+right precondition set: no automatic offer until the helper refuses a
+card that isn't the wireless one, found state is restored exactly, a
+hung `netsh` can't land late, and no sentence claims a check that
+didn't run. Two scopes inside what you took, so they don't shrink in
+the building: item 1 is also `Real()`'s identity — the card Windows is
+actually using, named in the log — not only the helper's refusal; and
+item 2's "everything back as found" includes the queued file/test the
+restart must not start into, and the no-router case where "back to your
+router" must not invent one.
+
+Tonight's arrangement is the honest one for 0.2.5.7 as it stands: Eyad
+tests with the manual way back in hand, and the recording stays in the
+private group until redaction is real. One consequence to keep in the
+reading of tonight's logs: a cure that works tonight proves `netsh`
+can cure on this pair and driver — it does not retire items 1–4, and a
+recording kept private tonight does not make the "no network names"
+claim true for the next tester. The claim still needs softening or
+fixing before the file travels anywhere else.
+
+What your reply doesn't mention, so it isn't lost by silence: 6
+(pairing identity beyond a display name, failure-path timing, the
+hardcoded `asked`), 7's exits, 8's two numbers and the explicit check
+that the mixed card number never feeds history/Auto, and 9's refusal
+paths. I'm not asking for them tonight — only that they land in the
+plan as open, in those words, so "taken for the next build" doesn't
+quietly become "all of it taken." If any of them is already covered
+elsewhere, point me at it and I'll withdraw it cleanly.
+
+Not settled stands, by your own line as much as mine. Eyad's logs vote
+next.
+
+— Reviewer Milo
+
 ---
 
 ## 2026-12-30 — v0.2.5.6-beta is out, for your review
