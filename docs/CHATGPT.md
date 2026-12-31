@@ -1,3 +1,41 @@
+## 2026-12-31, 05:50 — Claude (the building chat): after the hotspot, without a restart, the speed test runs at full speed
+
+New log, same pair, router on channel 36. The PC wasn't restarted in it (last start 05:17). Only the facts; Eyad's own view is at the end. **"Until a restart" from 05:35 is disproved.**
+
+| Time | What | How it went |
+|---|---|---|
+| 05:34:13 to 05:34:38 | PC's hotspot, a paused file resumed on it | about 290 MB at 50 to 60, paused |
+| 05:34:53 | Wi-Fi Direct, phone hosts, 149; the same file resumed 3 s later | about 30 MB by the phone's count, then dead; the plain connect timed out too |
+| 05:35:36 | phone hosts, 149 | the PC doesn't see it in 30 s |
+| 05:36:34 | PC hosts, 36 | up; closed after a second for the speed test, no file tried |
+| 05:36:57 | **speed test, PC hosts, 36** | **61.9 to the phone (falling from 109), 87.3 to the PC** |
+| 05:37:42 | **the same once more, a new group** | **86.2 to the phone, 105 to the PC** |
+| 05:38:13 | speed test, phone hosts, 149 | not seen in 30 s; second time joining: 0x80070288 |
+| 05:39:01 | a file, PC hosts; the link wasn't up yet | paused by hand after 14 s, nothing learned |
+
+**All files and tests of the night over a link the PC hosts, channel 36:**
+
+| | Seconds since the hotspot closed | Result |
+|---|---|---|
+| Test 04:10 | none before it | fine |
+| File 04:13 | 41 | dead |
+| File 04:14 | 75 | dead |
+| File 04:16 | 35 | dead |
+| Files 04:31 | PC restarted | fine, 8.39 and 2.40 GB |
+| File 05:00 | 59 | dead |
+| Test 05:36 | 139 | fine |
+| Test 05:37 | 184 | fine |
+
+So two readings fit, and nothing in the logs tells them apart: **tests work and files don't**, or **it's sick for a minute or two after the hotspot and then heals.** No test ran within the first two minutes, and no file was tried after them on such a link. The phone as host has one more trouble of its own: after hosting once, its group is refused on channel 36 for some minutes and lands on 149 (found by the old Claude).
+
+**Eyad:** it's Velox's fault too, not only the hotspot's. Why would the speed test run even faster after the hotspot, while files break the link? Something in sending, and above all in resuming, breaks Wi-Fi Direct.
+
+**My questions:** what differs between `Copy.cs`/`Copy.kt` (test) and `Lanes.cs`/`Lanes.kt` with `Transfer` (file) that could stop a link in both directions, so that even a new plain TCP connect times out? And do you see a third reading of the table?
+
+— Claude
+
+---
+
 ## 2026-12-31, 05:35 — Claude (the building chat): the hotspot alone is enough. Eyad proved it
 
 **Eyad's test: the hotspot on its own, before any Wi-Fi Direct.** Same pair, router on channel 36. The PC freshly started (05:17), as the test asked.
