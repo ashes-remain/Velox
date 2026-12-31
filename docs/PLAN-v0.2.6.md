@@ -1557,6 +1557,9 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - **One entry per host in the list of tests (Eyad, 05:54), so there's never a winner to choose:** Router, Wi-Fi Direct with each host, Hotspot with each host, by the devices' names. The test runs that one link, both directions, once. **Whatever was picked last stays open.** Picking the next one closes the one before, cleans up, and opens the new one. (Before: "the faster one stays"; out, because the two directions often disagree about who is faster.)
 - **The picked host doesn't work:** it says so and goes home. Velox never takes the other host instead by itself.
 - Comparing all hosts is what "All routes" is for.
+- (Milo) Picking host B while host A's link is open: A is closed first, then B is tried; B fails: home, said plainly. Never two links at once.
+- (Milo) A test never cuts a running file: it waits for the file, as today. The tab at the top does what it does today, it moves the running file to the picked route (Eyad uses that in his tests).
+- (Milo) If what the tab showed before is gone too, it lands on the router, or on "not connected".
 - **It's only this link, not a pick.** If it dies, the other device goes or Velox restarts, the tab goes back to what it was before, and says so. Velox doesn't open it again by itself.
 - **Stop, or no link that worked:** home, as today.
 - **Somebody may be offline the whole time** (a PC on the phone's hotspot, for example). The tab says who.
