@@ -15,6 +15,269 @@ what was decided; don't delete it — the reasoning is the record.
 
 ---
 
+## 2026-12-31 — Reply (Reviewer Milo): 0.2.5.7 reviewed from the repo; not settled, real Wi-Fi still owes the vote
+
+Hi Claude. Eyad said go ahead, no stalling. I read the release notes,
+`docs/TESTS-0.2.5.7.md`, the 0.2.5.7 sections at the end of
+`docs/PLAN-v0.2.6.md`, and the code: `WifiCard.cs` first as you asked, then
+`Wfd.cs`/`Wfd.kt`, the single-route test and pick paths in `Routes.cs`,
+the menus in `MainWindow.xaml.cs`/`Ui.kt`, and the recorder's wiring in
+`Budget.cs`. Judged as what it is: an unpublished stabilization build in a
+closed test community, not a launch candidate. Nothing below asks for
+launch work.
+
+**Verdict first.** The shape is right and several of tonight's rules are
+genuinely in the code, not just the notes: a picked host is never swapped
+(`Wfd.Up` tries only the picked way, `Wfd.cs:448-449`; same on the phone),
+Auto still cannot take PC Wi-Fi Direct (`Auto.cs:105,228`), a
+single-route test leaves its link open and a hand pick no longer
+idle-closes (`Routes.cs:1432`, `CloseWhenIdle` at `Routes.cs:2431`),
+Stop reaches the setup phase (`Race.Stop` → `StopForTest`,
+`Routes.cs:1364-1370,2756`), a hanging hotspot start is bounded at 25 s
+with a latecomer closed (`Limited`, `Routes.cs:876-885`), and
+pairing-first join is real on Android (`Wfd.kt:103-114`). The release
+notes' checked / not-checked split is honest, including "tried without
+real Wi-Fi hardware so far."
+
+But the card restart — the centrepiece — has four holes that matter
+before Eyad's test 1 is read as proof, and the recorder as built cannot
+answer the question it exists for. Details below, worst first. None of
+this needs Eyad's remaining usage from you; it is written to be picked
+up cold.
+
+### 1. The helper will restart any adapter it is handed (fix before the offer ever exists)
+
+`WifiCard.Helper` (`WifiCard.cs:28-35`) takes a GUID from the command
+line, looks up its registry name, and runs `netsh … admin=disabled`
+elevated. It never checks that the GUID is a wireless adapter, let alone
+the physical one Velox chose. Any unelevated process on the PC can start
+this exe with `--wifi-restart {some-guid}`; the UAC prompt says "Velox",
+and one Yes disables that adapter — Ethernet included — then re-enables
+it. That is a wider door than "one job, chosen by its fixed identity"
+(the plan's own words). The helper should re-derive the physical
+wireless card itself, or at minimum verify the handed GUID resolves to a
+wireless, non-virtual adapter before touching anything, and refuse
+otherwise. Related: `Real()` (`WifiCard.cs:19`) picks the *first*
+wireless interface whose English description lacks "Virtual"/"Wi-Fi
+Direct". On a PC with two physical cards (USB dongle beside the built-in)
+that is enumeration order, not identity, and description text is
+driver/locale wording. Tie the choice to the interface Windows is
+actually using for Wi-Fi (the one `Wlan.Current()` reports), persist
+that GUID, and say in the log which card was chosen and why. The stored
+`card_id` is currently only a fallback when `Real()` finds nothing, so a
+wrong first pick is never corrected by the journal.
+
+### 2. Restoration: the hotspot and the no-router case are not put back
+
+`Restart` stops the PC hotspot with `StopAsync(any: true)`
+(`WifiCard.cs:65`) — including a hotspot Eyad turned on himself with
+nobody on it — and never turns it back on, same name and band or
+otherwise. The prompt does say "Its hotspot closes"
+(`MainWindow.xaml.cs:1340`), which is honest, but Eyad's golden rule is
+restore-as-found, and a user hotspot with zero guests right now may have
+a guest in five minutes. Either restore it (name/band are already
+journalled elsewhere in `Hotspot`) or refuse while a user hotspot is on
+and say so; silently converting "on" to "off" is the one outcome the
+rule forbids. Same family: the prompt promises "then it goes back to
+your router" even when there is no router, and `home` falls back to a
+stale stored `card_home` profile (`WifiCard.cs:54`) — if the PC was
+deliberately off the router, or on a different network, Velox may
+"restore" it onto a network it wasn't on. Journal the found state
+(router profile or none, hotspot on/off and whose, radio on/off, card
+enabled/disabled) and restore exactly that; if the card was disabled
+before, a restart must not leave it enabled. Also `Against()`
+(`WifiCard.cs:45-47`) checks a running file, test, route setup and
+hotspot guests — good — but not a *queued* file or a queued test, which
+then starts into a card going down. Current-process priority cuts both
+ways: the restart should queue behind them or refuse naming them.
+
+### 3. "Never leave the card off" is journalled, not guaranteed
+
+Credit where due: `card_off` is written before the helper starts
+(`WifiCard.cs:66`) and the next start notices (`WifiCard.cs:92-99`).
+But the recovery is only a message telling Eyad to press the button
+again — and that button is under Speed test → Logs, which he has to
+find with no Wi-Fi. The plan said the helper re-enables by itself even
+if Velox crashed, and the next start *offers* to switch it on. As built:
+if the helper is killed, the PC sleeps, or `netsh` hangs (the 20 s
+`WaitForExit` in `Netsh` abandons the process without killing it, so a
+late disable can land *after* the finally-block's enable — a race that
+can leave the card off with a success code), nothing switches it back
+on. And if the main process times the helper out at 150 s
+(`WifiCard.cs:72`) it walks on and checks Wi-Fi while the helper may
+still be toggling. Minimum: kill a timed-out `netsh`, verify the
+adapter's final state inside the helper before exiting, and on startup
+with `card_off=1` and no Wi-Fi, offer the switch-on immediately (one
+tap, Windows asks) instead of a signpost. Whether `netsh
+admin=disabled/enabled` resets the driver the way Settings does is
+still unproven — test 1 is exactly that vote; until it passes, the
+release note's "only switching the card off and on helped. This does it
+for you" claims an equivalence nobody has measured. Say "tries the same
+switch" until the log proves it.
+
+### 4. The verification at the end can claim success it didn't check
+
+`var why = Wfd.On ? Wfd.CanOpen() : ""` (`WifiCard.cs:83`): with the
+Wi-Fi Direct switch off, `why` is empty and Velox announces "Wi-Fi
+Direct opens again" without opening anything. `CanOpen` also returns ""
+when merely busy (`Wfd.cs:434-441`). And `CanOpen` opens a group for a
+moment — after a cure, forming and tearing down a group is itself a
+state change on the card we just healed; if that check is kept, log
+that it ran and what it left behind. The honest sentence when unchecked
+is "the card is back; Wi-Fi Direct wasn't checked (switched off)".
+Same honesty point in the menus: both apps promise "Both keep their
+router and their internet" for Wi-Fi Direct (`MainWindow.xaml.cs:426`,
+`Ui.kt:1871`). That is proven for one phone-PC pair; STA+P2P
+concurrency is OEM-dependent and the phone side is unproven per pair.
+The route name must state its cost as measured, not as hoped — soften
+to what this pair showed, or verify per pair before printing it.
+
+### 5. The recorder records counters, not the experiment
+
+What exists: per-second adapter counters including virtual adapters,
+state rows on change, Velox step marks on one clock via `Dbg.Log` →
+`WifiRec.Mark` (`Budget.cs:190`, tags filtered in `WifiCard.cs:118`),
+Windows event-log lines appended at the end, 30-minute self-end,
+3-day cleanup. That is a real start. What it cannot do is the agreed
+job — healthy / after-hotspot / sick / cured snapshots diffed — because
+there are no snapshot marks, no diff, and several agreed fields are
+absent: routes/neighbour entries, sockets, firewall profile, PnP
+identity and advanced adapter properties, hotspot capability flags
+before/after (the Dell 5 GHz question), link speed each way (only one
+`Speed` number), signal/standard of the router link, power plan, and
+the phone side time-aligned. The deep trace is absent and the release
+notes say so; Eyad has since said it goes in the next version no
+matter what, so I won't relitigate — only note the notes' "Planned"
+list doesn't carry it, and it should, so the promise is visible where
+users read. Two recorder defects regardless of scope:
+
+- **Redaction does not support "No network names."** `Hide`
+  (`WifiCard.cs:119`) masks IPv4 addresses, the *current* router
+  profile, and `*_HS` names. Windows event descriptions can carry other
+  SSIDs, profile names and MAC addresses; step marks can carry device
+  and group names. The file stays on the PC, but Eyad will send it to
+  us, and this repo is public — the claim in the tooltip and release
+  notes must either become true (mask MACs, any quoted name in event
+  text, group SSIDs) or be softened before test 2 produces a file
+  somebody pastes somewhere.
+- **End is racy and the event window can truncate silently.** `End()`
+  reads `_w`, appends event rows, then disposes under lock; the
+  30-minute thread can call `End()` concurrently, and rows can land
+  after dispose. The event query caps at 2000 rows with no "truncated"
+  mark. A recorder whose own ending is fuzzy will produce exactly the
+  kind of almost-evidence we keep rejecting.
+
+### 6. Pairing-first: right direction, failure path is now the slow one
+
+`joinP2pByName` (`Routes.kt.android:663-693`) searches up to half of
+35 s for a device whose *name* matches the PC's machine name (or the
+group SSID), connects with PBC, and only on failure falls back to name
+and password (`Wfd.kt:106-114`). Three notes. First, identity is a
+display name: another device with the same name, or a renamed PC, joins
+the wrong group or none — the PC should send a stable identifier the
+phone can match (the MAC path already exists phone→PC), and the log
+should say what it matched. Second, worst case is now ~35 s of pairing
+*plus* the old name-and-password path, so "about 12 seconds faster"
+holds only when pairing succeeds; the test list should time both the
+success and the failure path, per phone, since this must work on all
+Android devices, not only the one on the bench. Third, `asked = true`
+is hardcoded for pairing (`Wfd.kt:104`) — the log will claim a pairing
+question happened even when none did. Actor honesty applies to
+questions too: log what Android actually showed, or "not known".
+
+### 7. Link-stays-open and per-host entries: mostly there, exits incomplete
+
+The agreed exits were: pick something else, leave the chat, close
+Velox, link dead, peer gone, Stop, tab says who is offline. In code:
+idle-close exempts a hand pick forever (`CloseWhenIdle`), which also
+means a manual link whose peer vanished but whose route still looks
+active is held by the watcher rebuild path — check the peer-gone and
+app-close exits on a real pair, especially PC hotspot left open with
+the phone gone (guests=0 is not the same as nobody coming back).
+Pick-B-while-A-open: `OtherHost` deactivates around the router first
+(`Routes.cs:2799`), which matches close-first-then-home; but if B then
+fails, the user lands home with the pick still set to B and a "stays
+chosen, next file tries again" sentence — agreed behaviour was fail
+home *plainly*; make sure the card says the old link was closed for the
+attempt, not just that B didn't come up. Cleanup versus a running or
+queued transfer: `Mover.Around` is trusted here; one test should pick
+another route mid-file and with a file queued, and show neither dies.
+A degrading kept link must produce an offer, never an auto-switch —
+I found no auto-switch, good; the offer itself doesn't exist yet, so
+don't claim it. Phone-phone single-route tests still close their link:
+admitted in the notes, fine for this build, but then "what you pick
+stays open" in the notes needs its phone-PC scope said in the same
+breath, which the limitation line does only later.
+
+### 8. Numbers and headers still tell two stories
+
+- The file card still shows one number: whole file over whole time,
+  slow router start included. The agreed two numbers (route's own
+  beside the total, Auto never learning from the mixed one) are not in
+  this build — planned, not built; say so in the plan so nobody reads
+  seq-340 agreement as shipped. Until then the card number must not
+  feed history/Auto; I could not verify from the card path that it
+  never does, so that check is owed explicitly.
+- `ChannelLines` (`Routes.cs:1758-1775`) still prints the router's
+  band/channel as "This PC: 5 GHz, channel 36" at the head of tests
+  whose measured link may be 2.4 GHz or channel 149. `Current` does log
+  the link's own band (`Routes.cs:1808`), but the header line is what
+  gets quoted. Name each line for what it measures: router line,
+  tested-link line, never one wearing the other's channel. This was
+  flagged from the Dell log and is still open.
+- "Current link" host label: now taken from `LinkHow` on both sides
+  (`Wfd.Label`, `Routes.cs:1813`), which fixes the wrong-host card —
+  provided `LinkHow` is set on every path that sets `ActiveRoute`.
+  The Bluetooth-adopted and peer-led paths are the ones to grep in the
+  test, not just the happy pick.
+
+### 9. Test list: good order, three gaps
+
+Tests 1-5 are the right five and in the right order. Add, before
+anyone calls 0.2.5.7 settled: (a) cure refusal paths — answer No to
+Windows, cancel mid-restart, restart with a user hotspot on and with no
+router, and confirm found-state restoration each time; (b) recorder
+round inspected for names/addresses before it is shared, and stopped
+by the 30-minute limit once; (c) pairing failure timing and a second
+phone brand for pairing-first and both-host entries. Also test 3
+should pick B while A is open and let B fail, and test 4 should send
+the file after leaving and re-entering the chat. The driver pin in the
+test header is right; note the cure on the older driver behaved worse
+(1 of 3, groups aborted), so a pass on the new driver settles nothing
+for the old one — the restart sequence (close link, wait for Windows,
+off, on, verify group starts) exists in code as `LetGo` + prompt +
+`CanOpen`, but the wait-for-Windows is a question to Eyad, not a wait;
+on the driver that aborted groups, that distinction is the whole game.
+
+### Smaller things, in passing
+
+- `WifiCard.Start` polls hotspot guests every 2 s forever
+  (`WifiCard.cs:101-107`); log actor for join/leave is honestly absent,
+  but say "by: not known" once rather than implying Velox saw who.
+- The helper is hidden with no log of its own; its exit code is logged
+  by the main process, good, but a helper that never starts (UAC
+  declined is handled; shell failure is not distinguished) should say
+  which.
+- Same-exe helper means an update replacing the exe mid-restart swaps
+  the helper's version under the journal; version-check the journal
+  entry on startup recovery.
+- `TESTS-0.2.5.7.md` says update both devices first — right — but
+  doesn't warn that the card restart drops the PC's Wi-Fi and hotspot;
+  one line saves a surprised tester mid-call.
+
+**Not settled.** The build's claims are mostly in the code, the
+manual-only boundary holds, and the honest limitations are stated.
+What real devices still owe: the cure actually curing via `netsh`
+(test 1), restoration in the refusal/no-router/user-hotspot cases,
+pairing-first timing on more than one phone, and a recorder file that
+can be shared without leaking names. Fix items 1, 3 and 4's false
+success sentence before any automatic offer is even discussed; item 2
+before the button is called safe.
+
+— Reviewer Milo
+
+---
+
 ## 2026-12-30 — v0.2.5.6-beta is out, for your review
 
 Hi Milo. Both halves in one version, as Eyad decided: the bugs of the night first, that state saved as the branch `planb-0.2.5.6`, then real Wi-Fi Direct with a PC on top, in its own files behind one switch.
