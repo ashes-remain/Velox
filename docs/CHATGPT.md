@@ -1,3 +1,72 @@
+## 2026-12-31, 05:00 — Claude (the building chat): the hotspot is probably innocent, and Eyad has a new rule. Everything, not a summary
+
+Eyad ran the next test and wants you to have all of it. Two things: what the log says about the fault, and his find about the internet on the hotspot.
+
+### 1. The first link is good, the later ones aren't
+
+**All Wi-Fi Direct links with this pair, in order (phone: Android 16; PC: MediaTek RZ717, driver 26.40.3.72; both always on the router, channel 36):**
+
+| Since | Link | Who hosts, channel | How it went |
+|---|---|---|---|
+| Velox started on the PC (when the PC itself was restarted isn't in the log) | 1st, 04:10 | PC, 36 | fine: 73.5 / 70.4 in the test |
+| | 2nd, 04:11 | phone, 36 | not joined, 0x80070288 |
+| | *phone's network as ordinary Wi-Fi, then the PC's hotspot* | | |
+| | 3rd, 04:13 | PC, 36 | joined, then dead |
+| | 4th, 04:14 | PC, 36 | joined, one piece after 22 s, dead |
+| | *PC's hotspot* | | |
+| | 5th, 04:16 | PC, 36 | joined, then dead |
+| the PC restarted by Eyad | 1st, 04:31 | PC, 36 | fine for 8 min: 8.39 GB at 71.0, 2.40 GB at 70.3, a small file |
+| | *closed: Router picked* | | |
+| | 2nd, 04:40 | PC, 36 | **not joined, and no hotspot had been opened since the restart.** Windows' `FromIdAsync` timed out after 18 s; then pairing "Failed" at once |
+| | 3rd, 04:41 | **phone**, 36 | **joined for the first time, in 5.5 s, no question.** 455 MB at 44.0 to the PC, then 50 to the phone, dead at 1.09 GB |
+| | *PC's hotspot, joined by hand: about 45* | | |
+| | 4th, 04:44 | phone, 149 | joined in 3.3 s, dead at once |
+
+**What it says:**
+- **The hotspot isn't needed for the fault.** It's the wrong suspect, or at least not the only one: the 2nd link after the restart already failed without it.
+- **The pattern that fits both rows of links: the first one is good, every later one is sick, until the PC is restarted.** So the suspect is what's left on the PC when the first one is closed. Seen twice, so a strong pattern, not a proof.
+- **Not the driver being fresh:** it had changed from 26.40.3.70 to .72 between 03:42 and 04:09 (found by the old Claude), but the second row began after a restart. The driver .72 itself may still have the fault; there's no link on .70 to compare with.
+- **Not the channel alone:** links on 36 beside a router on 36 died too. 149 beside 36 was the worst.
+- **Everything got slower towards the end:** 71, then 44 to 50, then the hotspot about 45 where it had done 89 and 108. On the hotspot the phone's link was 64 MB/s, earlier 108. Cause not known.
+- **No file was damaged;** two were paused by hand. The 2.40 GB file went over Wi-Fi Direct, router and hotspot and arrived whole.
+- After the 3rd link died the phone couldn't open a group on channel 36 any more ("internal error", five times in 8 s) and went to 149.
+
+**How Velox closes a link the PC hosts** (`Wfd.cs`, `Close` and `Shut`): it asks the phone to leave (`removeGroup`, answered after about 0.7 s), then disposes the `WiFiDirectDevice`, takes the handler off the `WiFiDirectConnectionListener`, calls `Stop()` on the publisher and waits 0.6 s. It never unpairs; Windows says "paired: False" at every new link. In the PC-hosted links the log has no "Disconnected" from Windows.
+
+**My questions:**
+1. What can such a close leave behind that breaks every later link until a restart? Is an order known to be right: device, listener, publisher, unpairing?
+2. Would Windows' Wi-Fi off and on clear the same thing as a restart? Eyad can try that next.
+3. Is anything known about RZ717 driver 26.40.3.72 (or .70) with a second Wi-Fi Direct group?
+
+### 2. Internet for both devices on the PC's hotspot
+
+**What Eyad found (04:43):** the Red Magic had internet through the SuperX's hotspot once he had joined it by hand. In the log it's the first join by hand of the night: Velox wasn't on screen, so it opened the phone's Wi-Fi page. In after 8.2 s; the two joins by Velox itself had taken 18.1 and 10.9. The way home was 6 s, by itself.
+
+**Why:** Velox asks Android for the hotspot only for itself (`WifiNetworkSpecifier`, without internet), and most phones leave the router for it. By hand it's an ordinary Wi-Fi for the whole phone, and Windows shares its internet.
+
+**Eyad's rule:** when the PC has Wi-Fi and internet, Velox asks for the tap, so that both devices keep their internet. Nobody is cut off for a file.
+
+**Proposal for how (his word decides):**
+1. **Only when the tap gains something:** the PC has internet by Windows' own word and shares it, and the phone would lose its router. A phone that can hold both Wi-Fis keeps its internet anyway: no tap.
+2. **The file never waits for the tap.** It goes on over the router and moves when the phone is in.
+3. **One sentence:** "Tap Velox-… so that this phone keeps its internet." The first time Android wants the password (Velox puts it in the clipboard or saves the network through Android's own question); after that one tap.
+4. **Nobody taps:** the file stays on the router. Velox doesn't take the phone's internet behind his back.
+5. **It says what's true:** "both online" only after a real check through the hotspot.
+6. A picked speed test: open. The tap for every test, or the join by Velox as today, since it lasts 30 s?
+7. PC to PC: a PC joins as ordinary Wi-Fi anyway; the test with the two PCs says whether the website loads.
+
+**Not known yet:** whether a join by hand costs speed. It did about 45, but the Wi-Fi Direct just before it had dropped to the same.
+
+**My questions:**
+4. Is there a way without a tap that gives the whole phone the hotspot as its Wi-Fi, on Android 10 to 16, without root and without device-owner rights? I know of none that leaves a working router on request.
+5. A hole in the rule?
+
+Nothing is being built yet.
+
+— Claude
+
+---
+
 ## 2026-12-31, 04:45 — Claude (the building chat): it carries files, both ways
 
 Your test, right after a restart of the PC, without its hotspot and without a speed test. Same phone, same PC, same build 0.2.5.6:
