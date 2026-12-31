@@ -187,6 +187,7 @@ public static class Dbg
         var l = $"{DateTime.Now:HH:mm:ss.fff} [{tag}] {msg}" + (About.Value is { } who && !msg.Contains('\n') ? " @" + who : "");
         lock (Lines) { Lines.AddLast(l); while (Lines.Count > 3000) Lines.RemoveFirst(); }
         try { Disk.Add(l); } catch { }
+        WifiRec.Mark(tag, msg);
     }
 
     /// <summary>Every line kept, oldest first, from the files. Lines of another day start with it.</summary>

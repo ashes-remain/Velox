@@ -31,6 +31,14 @@ object Wfd {
         }
     /** Both have it, and it's on on both. */
     fun with(p: Peer) = p.plat == "windows" && p.wfd && on
+    /** Who hosts, as picked by hand on one of the two (v0.2.5.7): "us", "them", or "" when nobody said. Velox never changes a picked host. */
+    fun pick(p: Peer): String = if (Core.ready) Core.ctx.prefs().getString("wfd_pick_" + p.id, "") ?: "" else ""
+    fun want(p: Peer, us: Boolean, tell: Boolean = true) {
+        Core.ctx.prefs().edit().putString("wfd_pick_" + p.id, if (us) "us" else "them").apply(); log("picked: ${if (us) Core.myName else p.name} hosts")
+        if (tell) Core.sendAny(p, Proto.obj("t" to "wfd_want", "me" to us)); Core.publish()
+    }
+    /** "Wi-Fi Direct · SuperX hosts": the open one, else the picked one. */
+    fun label(p: Peer): String { val w = if (p.activeRoute == KEY && p.linkHow.startsWith("wfd_")) p.linkHow.substring(4) else pick(p); return if (w.isEmpty()) "Wi-Fi Direct" else "Wi-Fi Direct · ${if (w == "us") Core.myName else p.name} hosts" }
     private fun log(s: String) = Dbg.log("wfd", s)
     fun start() = log("real Wi-Fi Direct with a PC is ${if (on) "on" else "off"} (settings)")
 
@@ -42,6 +50,7 @@ object Wfd {
         val no = j.optLong("no")
         when (val t = j.optString("t")) {
             "wfd_on" -> { p.wfd = j.optBoolean("on"); log("${p.name}: ${if (p.wfd) "on" else "off"}"); Core.publish() }
+            "wfd_want" -> if (Trust.accepted(p)) want(p, !j.optBoolean("me"), tell = false)
             "wfd_q" -> if (Trust.accepted(p)) thread(isDaemon = true) {
                 val (ok, ms) = inet()
                 Core.sendAny(p, Proto.obj("t" to "wfd_a", "no" to no, "inet" to ok, "ms" to ms, "router" to Home.onRouter(), "freq" to Routes.groupFreqNow()))
@@ -90,16 +99,16 @@ object Wfd {
         return Proto.obj("ok" to true, "ssid" to r.optString("ssid"), "pass" to r.optString("pass"), "ip" to r.optString("ip"), "freq" to r.optInt("freq"), "dev" to name, "mac" to mac)
     }
 
-    /** Joins the PC's group: by its name and password, as between two phones; else the way Wi-Fi Direct devices pair with a button. */
+    /** Joins the PC's group the way Wi-Fi Direct devices pair with a button; its name and password only if that fails (v0.2.5.7: with a PC they never worked and cost 12 s). */
     private fun join(p: Peer, l: Link, j: JSONObject, say: (String) -> Unit): JSONObject {
-        val t0 = now(); var how = "name and password"; var asked = false
+        val t0 = now(); var how = "pairing"; var asked = true
         Routes.withPc.set(true)      // (this thread ends with it)
-        val gw = try { Routes.joinP2p(j.getString("ssid"), j.getString("pass"), 0) }
+        val gw = try { Routes.joinP2pByName(j.optString("dev"), j.getString("ssid"), 35_000) }
             catch (e: Exception) {
                 if (Budget.stopped) throw e
-                say("by name and password: ${e.message}. Now by looking for \"${j.optString("dev")}\"")
-                how = "pairing"; asked = true
-                try { Routes.joinP2pByName(j.optString("dev"), j.getString("ssid"), 35_000) } catch (x: Exception) { throw IllegalStateException("${e.message}; by looking for it: ${x.message}") }
+                say("by looking for \"${j.optString("dev")}\": ${e.message}. Now by name and password")
+                how = "name and password"; asked = false
+                try { Routes.joinP2p(j.getString("ssid"), j.getString("pass"), 0) } catch (x: Exception) { throw IllegalStateException("${e.message}; by name and password: ${x.message}") }
             }
         Proto.learn(gw, KEY); l.theirs = gw
         val mine = Routes.ipNear(gw) ?: Routes.p2pIp() ?: ""; val f = Routes.groupFreqNow()

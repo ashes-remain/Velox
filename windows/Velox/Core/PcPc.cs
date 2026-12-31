@@ -280,7 +280,7 @@ public static class PcPc
             if (p.ActiveRoute != null || p.Route == "hotspot") RouteSwitch.ToRouter(p, () => RouteSwitch.Deactivate(p));
             p.Add(new InfoItem("Route: Router (chosen)"));
         }
-        else if (route is "hotspot" or Wfd.Key && p.ActiveRoute != route)
+        else if (route is "hotspot" or Wfd.Key && (p.ActiveRoute != route || Wfd.OtherHost(p)))
         {
             bool ok = false; if (p.ActiveRoute != null) RouteSwitch.Deactivate(p, true, quiet: true);
             Mover.Around(p, p.NameOf(route), () => ok = RouteSwitch.SetUp(p, route, true, false, _ => { }));

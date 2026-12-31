@@ -392,13 +392,18 @@ public partial class MainWindow : Window
     void ShowRouteMode()
     {
         if (_peer is not { } p) return;
-        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : p.NameOf(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
+        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : p.ManualRoute == Wfd.Key ? Wfd.Label(p) : p.NameOf(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
         RouteBtn.IsEnabled = !_picking;
         VisitText.Text = Visit.Status; VisitText.Visibility = Visit.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The four routes, and below them (only after a pick by hand) the switch that keeps it for this device (v0.2.4).</summary>
-    void OnPickOpened(object? sender, EventArgs e) { WfdPick.Visibility = Wfd.With(_peer) ? Visibility.Visible : Visibility.Collapsed; PhonePick.Visibility = _peer?.Plat == "windows" ? Visibility.Collapsed : Visibility.Visible; }
+    void OnPickOpened(object? sender, EventArgs e)
+    {
+        WfdPick.Visibility = WfdPick2.Visibility = Wfd.With(_peer) ? Visibility.Visible : Visibility.Collapsed;
+        WfdPick.Content = $"Wi-Fi Direct · {Node.MyName} hosts"; WfdPick2.Content = $"Wi-Fi Direct · {_peer?.Name} hosts";
+        CurPick.Content = _peer is { ActiveRoute: { } a } q ? $"Current link ({(a == Wfd.Key ? Wfd.Label(q) : q.NameOf(a))})" : "Current link";
+        PhonePick.Visibility = _peer?.Plat == "windows" ? Visibility.Collapsed : Visibility.Visible; }
     void OnRouteMenu(object sender, RoutedEventArgs e)
     {
         if (_peer is not { } p) return;
@@ -415,7 +420,12 @@ public partial class MainWindow : Window
         }
         Add("auto", "Auto", "Finds the fastest way for each file", null);
         Add("router", "Router", "Always the shared Wi-Fi", null);
-        if (Wfd.With(p) || cur == Wfd.Key) Add(Wfd.Key, "Wi-Fi Direct", "Being tested. Both should keep their router and their internet", card != null && cur != Wfd.Key ? card : null);
+        if (Wfd.With(p) || cur == Wfd.Key)
+            foreach (bool us in new[] { true, false })
+            {
+                bool here = cur == Wfd.Key && Wfd.Label(p) == $"Wi-Fi Direct · {(us ? Node.MyName : p.Name)} hosts";
+                Add(here ? Wfd.Key : us ? "wfd:us" : "wfd:them", $"Wi-Fi Direct · {(us ? Node.MyName : p.Name)} hosts", "Both keep their router and their internet", card != null && cur != Wfd.Key ? card : null);
+            }
         if (!pc) Add("direct", "Hotspot · phone hosts", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
         Add("hotspot", pc ? "Hotspot" : "Hotspot · PC hosts", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (cur != "auto")
@@ -436,6 +446,7 @@ public partial class MainWindow : Window
     void PickRoute(Peer p, string route)
     {
         if ((p.ManualRoute ?? "auto") == route) return;
+        if (route.StartsWith("wfd:")) { Wfd.Want(p, route == "wfd:us"); route = Wfd.Key; }
         // (While something runs, the pick waits for its turn, and the line under the name says for what: v0.2.5.4.)
         if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, $"{p.Name}'s hotspot", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use it", "Cancel") != true) return;
         _picking = true; ShowRouteMode();
@@ -1314,6 +1325,23 @@ public partial class MainWindow : Window
             };
             cm.Items.Add(mi);
         }
+        if (!Wlan.HasWifi() && Settings.Get("card_off") != "1") return;
+        cm.Items.Add(new Separator());
+        var rec = new MenuItem { Header = WifiRec.On ? "Stop the Wi-Fi recording" : "Record this PC's Wi-Fi" , ToolTip = "Once a second, what Windows says about the Wi-Fi card. No network names, nothing about your files. It stays on this PC and ends by itself after 30 minutes." };
+        rec.Click += (_, _) =>
+        {
+            if (!WifiRec.On) { WifiRec.Begin(); AddSpeedLine("Recording this PC's Wi-Fi. Stop it in the same menu; it ends by itself after 30 minutes."); return; }
+            Task.Run(() => { var f = WifiRec.End(); Ui.Run(() => { AddSpeedLine("Wi-Fi recording: " + f); try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{f}\""); } catch { } }); });
+        };
+        cm.Items.Add(rec);
+        var card = new MenuItem { Header = "Restart the Wi-Fi card…", ToolTip = "For when Wi-Fi Direct has become very slow, for example after a device was on this PC's hotspot." };
+        card.Click += (_, _) =>
+        {
+            if (VAsk.Show(this, "Restart the Wi-Fi card?", "This PC loses its Wi-Fi for about 20 seconds, then it goes back to your router. Its hotspot closes. Windows asks once: tap Yes.", "Restart it", "Cancel") != true) return;
+            AddSpeedLine("Restarting the Wi-Fi card…");
+            Task.Run(() => { var s = WifiCard.Restart(q => (bool)Dispatcher.Invoke(() => VAsk.Show(this, "Go on all the same?", q, "Go on", "Leave it") == true)); Ui.Run(() => { AddSpeedLine(s); ShowCopied(s); }); });
+        };
+        cm.Items.Add(card);
     }
 
     /// <summary>⋮ at the top of a chat (v0.2.4): logs, what was chosen and measured, forgetting the device, and in red the bin.</summary>
@@ -1360,10 +1388,10 @@ public partial class MainWindow : Window
         RouteNote.Text = PickedRoute switch
         {
             "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
-            "router" => "Tests the router only (about 15 s).",
-            Wfd.Key => "Tests real Wi-Fi Direct only: each of the two hosts, each way twice. New and being tested; it can take up to 6 minutes.",
-            "hotspot" => "Tests this PC's hotspot only (it keeps its internet).",
-            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests the phone's hotspot only (this PC keeps its internet over the cable)." : "Tests the phone's hotspot only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
+            "router" => "Goes to the router and measures it.",
+            "wfd:us" or "wfd:them" => "Opens Wi-Fi Direct with this host, measures it, and leaves it open.",
+            "hotspot" => "Opens this PC's hotspot, measures it, and leaves it open. The PC keeps its internet.",
+            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Opens the phone's hotspot, measures it, and leaves it open. This PC keeps its internet over the cable." : "Opens the phone's hotspot, measures it, and leaves it open. This PC is offline until you pick another route.") : "Not available: this PC has no Wi-Fi adapter.",
             _ => "Tests every route. Takes a few minutes."
         };
     }
@@ -1379,11 +1407,12 @@ public partial class MainWindow : Window
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
         if (p.Plat != "android" && p.Plat != "windows" && route != "current") return;
+        if (route.StartsWith("wfd:")) { if (Wfd.With(p)) Wfd.Want(p, route == "wfd:us"); route = Wfd.Key; }
         if (route == Wfd.Key && !Wfd.With(p)) { AddSpeedLine($"Wi-Fi Direct is off here or on {p.Name}, or {p.Name} needs the update."); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so it can't join a phone's hotspot."); return; }
         // A PC without a cable is offline on Wi-Fi Direct: said before the test, not in the middle of it.
         if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable()
-            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet for about a minute while it's on {p.Name}'s hotspot. Then it goes back to your Wi-Fi.", "Test", "Cancel") != true) return;
+            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet while it's on {p.Name}'s hotspot{(route == "all" ? ", about a minute. Then it goes back to your Wi-Fi" : ". It stays there until you pick another route")}.", "Test", "Cancel") != true) return;
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
                                     : $"Testing {(route == "current" ? "the current link" : p.NameOf(route))} with {p.Name} (this can take a few minutes)…");

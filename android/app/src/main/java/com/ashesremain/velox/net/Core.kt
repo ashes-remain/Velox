@@ -1145,7 +1145,7 @@ object Core {
             "forgot" -> Trust.onForgot(cc, p)
             "forgot_a" -> Trust.onForgotAnswer(cc, p)
             // v0.2.0
-            "wfd_on", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
+            "wfd_on", "wfd_want", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
             "ask_show" -> SharedAsk.onShow(p, j)

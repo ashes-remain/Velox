@@ -223,7 +223,7 @@ public static class Wfd
             var p = _pub; _pub = null; try { p?.Stop(); } catch { }
             Thread.Sleep(600); Lan.Clear();
         });
-        if (!t.Wait(8_000)) Say("Windows doesn't answer to closing it: left alone");
+        _stuck = !t.Wait(8_000); if (_stuck) Say("Windows doesn't answer to closing it: left alone");
         Proto.Unlearn(Key);
         foreach (var q in Node.AllPeers()) { q.Addrs.TryRemove(Key, out _); q.Seen.TryRemove(Key, out _); }
         Back();
@@ -332,7 +332,7 @@ public static class Wfd
 
     // ---------------- the test ----------------
     /// <summary>The Wi-Fi card and its driver: what decides whether this can work at all.</summary>
-    static string Card()
+    public static string Card()
     {
         try
         {
@@ -349,7 +349,7 @@ public static class Wfd
         }
         catch (Exception e) { return e.Message; }
     }
-    static string Win() { try { using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"); return $"Windows {k?.GetValue("DisplayVersion")} build {k?.GetValue("CurrentBuild")}.{k?.GetValue("UBR")}"; } catch { return Environment.OSVersion.VersionString; } }
+    public static string Win() { try { using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"); return $"Windows {k?.GetValue("DisplayVersion")} build {k?.GetValue("CurrentBuild")}.{k?.GetValue("UBR")}"; } catch { return Environment.OSVersion.VersionString; } }
 
     /// <summary>
     /// The route "Wi-Fi Direct" of a test: this PC hosts, then the other one. Each way has its own time and its own clean-up, and one that
@@ -416,12 +416,37 @@ public static class Wfd
     }
 
     // ---------------- picked by hand ----------------
+    /// <summary>Who hosts, as picked by hand (v0.2.5.7): "us", "them", or "" when nobody said. A picked host is never changed by Velox.</summary>
+    public static string Pick(Peer p) => Settings.Get("wfd_pick_" + p.Id) ?? "";
+    public static void Want(Peer p, bool us, bool tell = true)
+    {
+        Settings.Set("wfd_pick_" + p.Id, us ? "us" : "them"); Say($"picked: {(us ? Node.MyName : p.Name)} hosts");
+        if (tell) Node.SendAny(p, Proto.Obj(("t", "wfd_want"), ("me", us))); Node.Publish();
+    }
+    /// <summary>It's open, but the other one hosts than the one picked.</summary>
+    public static bool OtherHost(Peer p) => p.ActiveRoute == Key && Pick(p) is { Length: > 0 } w && p.LinkHow is "wfd_us" or "wfd_them" && p.LinkHow != "wfd_" + w;
+    /// <summary>"Wi-Fi Direct · SuperX hosts": the open one, else the picked one.</summary>
+    public static string Label(Peer p) => (p.ActiveRoute == Key && p.LinkHow.StartsWith("wfd_") ? p.LinkHow[4..] : Pick(p)) is { Length: > 0 } w ? $"Wi-Fi Direct · {(w == "us" ? Node.MyName : p.Name)} hosts" : "Wi-Fi Direct";
+
+    /// <summary>Everything of it is closed, for the restart of the card. False: Windows didn't answer to that.</summary>
+    public static bool LetGo() { lock (Gate) { if (_link is { } l) Close(l.Peer); else if (Busy) Shut(); return !_stuck; } }
+    /// <summary>Does Windows open a group at all? Opens one for a moment. "" yes, else why not.</summary>
+    public static string CanOpen()
+    {
+        lock (Gate)
+        {
+            if (Busy) return "";
+            try { HostGroup(true); return ""; } catch (Exception e) { return e.Message; } finally { Shut(); }
+        }
+    }
+    static volatile bool _stuck;
+
     /// <summary>Makes the link and keeps it, for files: the way that worked last time first. False: RouteSwitch.LastFail says why.</summary>
     public static bool Up(Peer p)
     {
         if (!With(p)) { RouteSwitch.LastFail = !On ? "it's switched off in the settings" : !p.HasWfd ? $"it's switched off on {p.Name}, or {p.Name} needs the update" : "this PC has no Wi-Fi card"; return false; }
-        bool first = Settings.Get("wfd_ok_" + p.Id) != "them"; var why = "";
-        foreach (bool us in new[] { first, !first })
+        var pick = Pick(p); bool first = pick.Length > 0 ? pick == "us" : Settings.Get("wfd_ok_" + p.Id) != "them"; var why = "";
+        foreach (bool us in pick.Length > 0 ? new[] { first } : new[] { first, !first })
         {
             if (Budget.Stopped) break;
             RouteSwitch.Step = us ? $"{p.Name} joins {Node.MyName}'s Wi-Fi Direct group" : $"{Node.MyName} joins {p.Name}'s Wi-Fi Direct group";
@@ -465,6 +490,7 @@ public static class Wfd
         if (t == "wfd_on") { p.HasWfd = Proto.B(j, "on"); Say($"{p.Name}: {(p.HasWfd ? "on" : "off")}"); Node.Publish(); return; }
         if (t is "wfd_joined" or "wfd_hosting" or "wfd_a" or "wfd_ended") { if (Asked.TryGetValue("" + no, out var f)) f.TrySetResult(j); return; }
         if (!Trust.Accepted(p)) return;
+        if (t == "wfd_want") { Want(p, !Proto.B(j, "me"), tell: false); return; }
         if (t == "wfd_q") { Node.Bg(() => { var (ok, ms) = Inet(); Node.SendAny(p, Proto.Obj(("t", "wfd_a"), ("no", no), ("inet", ok), ("ms", ms), ("router", Lan.HasCable() || Wlan.Current() != null), ("freq", 0))); }, "wfd-q"); return; }
         if (t == "wfd_end") { Node.Bg(() => { bool was = p.ActiveRoute == Key; Close(p, tell: false); if (was) p.Add(new InfoItem("Wi-Fi Direct closed; back on the router", true)); Node.SendAny(p, Proto.Obj(("t", "wfd_ended"), ("no", no))); }, "wfd-end"); return; }
         if (t == "wfd_use" && _link is { } u && ReferenceEquals(u.Peer, p))

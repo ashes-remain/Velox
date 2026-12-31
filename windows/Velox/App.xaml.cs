@@ -31,6 +31,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // The helper that restarts the Wi-Fi card: one job, no window, and it ends (v0.2.5.7).
+        if (e.Args.Length > 0 && e.Args[0] == Core.WifiCard.Arg) Environment.Exit(Core.WifiCard.Helper(e.Args));
         // From the right-click menu: hand the files to the running Velox and end. Never a second one, never a take-over.
         if (e.Args.Length > 0 && e.Args[0].Equals("--send", StringComparison.OrdinalIgnoreCase) && Core.SendMenu.HandOver(e.Args)) Environment.Exit(0);
         if (Core.AutoStart.MoveHome(e.Args)) Environment.Exit(0);
