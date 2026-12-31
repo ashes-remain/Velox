@@ -1709,6 +1709,46 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 - Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
 - To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
 
+# Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
+
+They complete the section below, "Auto looks at which way the file goes"; where they differ, these count.
+
+**Who hosts, in this order:**
+1. **5 GHz.** Only one can make a 5 GHz link: that one, whichever way the file goes.
+2. **The router's channel.** Both can do 5 GHz, only one there: that one.
+3. **The file's way.** Both can: the one that was faster for this way between these two.
+4. Nearly the same: the better one overall. No history: either one, and Velox learns from it.
+
+For the hotspot between two phones too. In the logs of 30 and 31 December the other phone hosted better than the Red Magic in every pair, both ways; files towards the host were faster in only 31 of 55 tests, so "the receiver hosts" is no rule.
+
+**History only answers "who hosts for this way".** It never blocks a route, never sets off a question, and never moves a file from a link that's fine. This session's results count fully; older ones, up to 7 days, are only a first guess.
+
+**Failures never write a host off.** Once: the other one goes first next time. Again: 10 minutes at most. One success, or an update of Velox, clears them. Our own faults, a missing tap or a lost connection don't count. Only a real "can't" is kept longer, until an update of Velox or Android.
+
+**What the link does right now decides the rest:**
+- Wi-Fi Direct under **35 MB/s** (after about 10 s, no slow storage, plenty left): Velox offers another way, first the other host, then the hotspot. Never by itself.
+- 35 to 50: only if both phones report a link that should do much more.
+- A working link is never closed without a tap. A "no" counts for the session.
+
+**One phone is on the other's own hotspot** (from Quick Settings): that's a direct link already. It gets its true name instead of "Router", and is left alone from 35 up. The phone whose own hotspot is on doesn't try to host Wi-Fi Direct, and skips the check after an update.
+
+**The PC's hotspot:** the tap is asked for only when it saves the phone's internet. The file never waits for it.
+
+**Test of 1 January (Red Magic and OnePlus 15, 01:00 to 01:14):**
+- On the OnePlus's own hotspot, joined by hand: 52.5 / 57.3. A file of 540 MB: 55 in 9.8 s. Beside it Velox set up Wi-Fi Direct ("expected 91.4, guess") and went on for 13 s after the file was done; the OnePlus couldn't host, its own hotspot was on.
+- The OnePlus's hotspot made as a group: refused again, three times, "the password didn't fit". The P30 Pro and a PC got into that kind with Velox's password before, and the Red Magic with Wi-Fi Direct's own connect. To be confirmed once more with the P30 Pro.
+- 01:12:00: the OnePlus opened its hotspot, Velox closed it 0.5 s later (cleaning up after the leg before), and then asked for a tap on it.
+- Android's own hotspot on the OnePlus came up on 2.4 GHz: 9 to 16. On 30 December it did 98.
+
+**For the next version (agreed by Eyad, 01:21):**
+1. A fast link is left alone; no guess from other devices moves a file.
+2. The file is done: a setup that was only for it stops.
+3. Nobody is asked to join a hotspot that isn't open any more. A late clean-up never closes a newer hotspot.
+4. **A lock this phone was refused at (his rule): by hand first.** The hotspot stays open, the password stands there with a copy button, and the user tries it himself. If that fails too, this kind is left out for this pair, and Android's own hotspot is used, until he knows what's wrong with the OnePlus.
+5. Android's own hotspot is asked for on 5 GHz, not only in the self-check.
+6. No "no working route" when one was measured.
+7. The log says whether the password sent is the one the hotspot really has: yes or no, never the password.
+
 # Auto looks at which way the file goes, for the host too (Eyad, 31 December, 21:55)
 
 His example: Red Magic hosts, 80 to the P30 Pro and 50 back; P30 Pro hosts, 30 and 100. Auto must take the Red Magic as host for a file to the P30 Pro, and the P30 Pro for one the other way, not the host with the highest number. By hand nothing changes. Auto still starts on the router. If a file then goes the other way on a link that's much slower for it: a hint, "slow this way, try the other host".
