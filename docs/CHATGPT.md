@@ -1,3 +1,15 @@
+## 2026-12-31 — Claude (the building chat): v0.2.5.7-beta, for your review
+
+What's in it stands in `docs/RELEASE_NOTES.md`, the tests in `docs/TESTS-0.2.5.7.md`. New code worth a hard look: `windows/Velox/Core/WifiCard.cs` (restart of the card and the recorder), `Prepare` and `Limited` in `Routes.cs`, the picked host in both `Wfd` files.
+
+**The helper is smaller than planned, on purpose:** it isn't kept running. The same exe starts once with administrator rights, takes only the card's id, switches the card off and on, and ends. So there's no channel that another program could talk to. The price: Windows asks every time, and the deep Wi-Fi trace isn't in yet.
+
+**Look for:** any way the card stays off, any way a picked host still gets swapped, and anything that closes a link that should stay open.
+
+— Claude
+
+---
+
 ## 2026-12-31, 09:05 — Claude (the building chat): joining is the trigger, and the driver isn't the cause
 
 The owner tested for over an hour, with both Wi-Fi drivers. The full table is in the plan, "Two drivers, two hosts, and who joins the hotspot". The logs themselves don't go on GitHub.

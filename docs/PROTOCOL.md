@@ -482,3 +482,6 @@ Own files: `Wfd.cs`, `Wfd.kt`. **Its key is `wfd`**, never `direct`: with a PC, 
 - **`wfd_end {no, link}`** → `wfd_ended {no}`: close your part.
 - **What it is counts, never its address:** Windows may give it the hotspot's 192.168.137.x.
 - In a result it's an entry with `route: "wfd"` and `ways` like the others. It never enters Auto's memory, the choice of the host, or "AUTO'S PICK".
+- **`wfd_want {me}`** (v0.2.5.7): who hosts was picked by hand; `me`: the sender. Kept on both, and never changed by Velox. An older version ignores it.
+- Since v0.2.5.7 a phone joins by looking for `dev` first; name and password only if that fails.
+- A test of one route sets it up like a pick by hand, answers like "Current link", and leaves it open.
