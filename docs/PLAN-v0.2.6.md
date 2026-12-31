@@ -1565,6 +1565,21 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 
 **Already there in 0.2.5.6:** the test "Current link" measures the link that's open, sets nothing up and closes nothing (`Race.Current`; seen in the code, in none of our logs so far). Pick Wi-Fi Direct at the top, wait for the link, test "Current link", send files: the deciding test needs no build.
 
+**The top menu names the hosts too (Eyad, 05:56: "as clear as the hotspot"):** the same entries at the top and in the tests, Wi-Fi Direct with each host on its own. Picked there, only that host is tried.
+
+**What it's for: which Wi-Fi Direct fails after the hotspot, and which one is faster.** Known so far, Red Magic and SuperX, files in MB/s:
+
+| | Phone hosts | PC hosts |
+|---|---|---|
+| Healthy, to the phone | 100 (04:55) | 70 (04:35) |
+| Healthy, to the PC | 44 to 54 (04:41, 04:57) | 71 (04:32) |
+| Files after the hotspot | dead (04:44, 05:04, 05:34), under 3 (05:19), 17 to 21 (05:21) | dead (04:13, 04:14, 04:16, 05:00), all within 75 s of it |
+| Tests after the hotspot | never joined (05:38, twice) | 62 to 86 and 87 to 105 (05:36, 05:37), over 2 min after it |
+
+Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; and a test right after it. So "tests work, files don't" has never been seen on one and the same link.
+
+**The round with the new list, each host on its own:** freshly started PC without the hotspot, then after the hotspot at once, then after 3 minutes. Each time on one open link: test, new file, pause and resume, test.
+
 # Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
 
 Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.
