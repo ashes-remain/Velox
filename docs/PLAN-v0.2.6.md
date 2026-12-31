@@ -1338,3 +1338,25 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - The look is only a hint. Do it on 2.4 GHz as well as 5: Wi-Fi Direct's search spends most of its time on 2.4 GHz channels, so "not there" on 5 GHz says little. Joining with name and password doesn't need the PC in that list. "There" only proves the mark, not the join.
 - Joined isn't kept: measure the router link and the internet before, during and after, and that everything is put back.
 - For the experiment: an ordinary 5 GHz channel without radar rules; Velox's sockets bound to the Wi-Fi Direct side; the speed of a real file, not only that it joined.
+
+# Real Wi-Fi Direct with a PC: first success, and the files that don't go through (31 December, 04:17; Red Magic and SuperX, 0.2.5.6)
+
+**It works in the test:** PC hosts, 73.5 / 70.4 MB/s, both kept router and internet, channel 36. Router 27 / 26, phone's network 95 / 62, PC's hotspot 108 / not measured.
+
+**It doesn't work for files (phone → PC):** three links, all up, nothing usable carried. Not only the file's connections: a plain connect timed out in both directions a few seconds later, while neither side saw the group end. One piece did arrive, 22 s after the second link came up. So it isn't a binding that never works; the link itself stops carrying.
+
+**Two suspects, not told apart yet:**
+- *The hotspot before it.* The test's Wi-Fi Direct ran before the PC's Mobile Hotspot had been opened, all three failures after it. Windows gives both the same address, 192.168.137.1.
+- *The direction of the connection.* In the test the PC connects for both directions, for a file from the phone the phone does.
+
+**The test that tells them apart (no build):** SuperX restarted, no speed test, no hotspot. Wi-Fi Direct picked, a file phone → PC. It works: then Hotspot once, and Wi-Fi Direct again. It doesn't: a file PC → phone over a fresh link.
+
+**For 0.2.5.7, independent of the cause (proposal):**
+- With a PC that hosts: push button first (in sight after 2.5 s, in after 7), name and password only if that fails. Five out of five times name and password only cost 11 to 20 s.
+- **A direction that wasn't measured is "not measured", never 0.** Here it became "Files from RM11: the router" (26), while the hotspot did 89 a minute later. Cause: the phone had left the router, and the PC kept calling it at its old address, so its word about what had arrived never came. The phone has to tell the PC its new address over the hotspot first.
+- After a link that carried nothing: no second attempt of the same kind for this file, unless picked again.
+- A paused file stops a setup that runs only for it.
+- "Wi-Fi Direct ready" / "Moving to Wi-Fi Direct" was the hotspot (`Mover`): the name of the route that's really up.
+- Before a link is called "up", and again 3 s later: a few hundred KB both ways, not only a connect.
+
+**Open:** phone hosts, Windows sees it in 0.2 s and fails with 0x80070288 after 0.4 s.
