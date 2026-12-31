@@ -1431,3 +1431,11 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 7. PC to PC: a PC joins as ordinary Wi-Fi anyway; the test with the two PCs says whether the website loads.
 
 **Not known yet:** whether a join by hand costs speed. It did about 45, but the Wi-Fi Direct just before it had dropped to the same.
+
+**Milo's review (31 December, 04:48), taken in:**
+- The rule needs its second half, the way back: a network joined by hand is Android's, not Velox's. After the file Velox guides back to the router and says "back" only when the phone is there; whoever stays on the hotspot by choice is told so. (Tonight it was home by itself after 6 s, because the PC closed its hotspot. A test with others has to show that it's always so.)
+- Ask only when it's worth a tap: a big file or a slow router. A "no" holds until Velox is closed.
+- The check for "online" is made by the phone itself.
+- Into 0.2.5.7 only whole: ask, check, way back. Otherwise not.
+- On the sick links: the fault moves (not let in, then dying in the middle, then nothing at all). Before Windows' Wi-Fi off and on, restart only Velox on the PC: if that heals it, the leftover is Velox's own.
+- The slower speeds aren't one trend yet: other host, other direction, and the phone's link rate had changed too.
