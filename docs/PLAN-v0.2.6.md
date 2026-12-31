@@ -1439,3 +1439,41 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - Into 0.2.5.7 only whole: ask, check, way back. Otherwise not.
 - On the sick links: the fault moves (not let in, then dying in the middle, then nothing at all). Before Windows' Wi-Fi off and on, restart only Velox on the PC: if that heals it, the leftover is Velox's own.
 - The slower speeds aren't one trend yet: other host, other direction, and the phone's link rate had changed too.
+
+# After the PC's hotspot Wi-Fi Direct is dead (31 December, 05:04)
+
+**Eyad: "It's definitely the hotspot. And after the hotspot, something happens to the Wi-Fi Direct."** Same pair, same router on channel 36, new part of the log 04:54 to 05:04.
+
+| Time | What | How it went |
+|---|---|---|
+| 04:43 | PC's hotspot, then Wi-Fi Direct | dead (phone hosts, channel 149) |
+| 04:46 to 04:54 | nothing in the log; at 04:54:42 Velox on the PC closed, open again 3 s later | |
+| 04:55 | Wi-Fi Direct, **phone hosts**, 36 | **in after 0.9 s, no question. 8.39 GB to the phone in 84 s, 100 MB/s; nine files back, 4.06 GB, 54.0** |
+| 04:58 | PC's hotspot, joined by hand in 8.2 s | 1.72 GB, 55.9 |
+| 04:59:24 | phone hosts, 149 | the PC doesn't see it in 30 s |
+| 05:00:23 | PC hosts, 36 | joined by push button, 0 bytes, dead |
+| 05:01:00 | **Velox on the PC started again** | |
+| 05:01, 05:02 | PC hosts, twice | the phone doesn't see the PC any more |
+| 05:02:36 | phone hosts, 149 | the PC sees nothing at all |
+| 05:03:36 | **Windows' Wi-Fi off, on 6 s later** | |
+| 05:04:16 | phone hosts, 149 | joined in 7.9 s, about 10 MB, dead |
+
+**What the whole night says now:**
+- **After the PC's hotspot, no Wi-Fi Direct link carried a file** (04:13 to 04:16, 04:44, 04:59 to 05:04), until something healed it. Eyad is right that it's the strongest trigger; our "probably innocent" was too much.
+- **It isn't the only one:** 04:40, a good link closed and opened again, no hotspot since the PC's restart: not let in.
+- **It can heal without a restart of the PC, as far as the log shows:** 04:55 came after the hotspot of 04:43, with Velox started again and about ten minutes in between. (Whether Eyad did anything else in that gap is asked.) Velox started again 1.5 minutes after a hotspot healed nothing. So time may matter more than the new start.
+- **Wi-Fi off and on isn't judged yet:** the link after it was on 149, and no link on 149 carried a file tonight, healed or not.
+
+**A mistake of Velox's own:** when the phone had joined the hotspot by hand, Velox says "Back on the router" at once and opens the phone's group 0.4 s before the phone is really back (04:43:56.9 against 57.3; 04:59:23.5 against 23.9). "No router", so it takes 149, and afterwards the router's channel is refused ("internal error"). **It has to wait until the phone is home.**
+
+**Speeds by who hosts and which way (good links only):** PC hosts 71 to the PC, 70 to the phone; phone hosts 54 to the PC, 100 to the phone.
+
+**For the build (proposal):**
+1. Wait for the phone to be home before Wi-Fi Direct starts (both ways of joining).
+2. Keep a good link open between files (ChatGPT and we agree).
+3. For a pair that has carried a file over Wi-Fi Direct: Wi-Fi Direct first, the hotspot only when it fails or by hand. Whoever picks the hotspot isn't stopped.
+4. After a hotspot, a short check with real data before Wi-Fi Direct gets a file; if it's sick, router or hotspot at once, without the 20 to 60 s of trying again.
+5. The speed test does the hotspot last and leaves the PC sick: it has to say so, until there's a cure.
+6. "Nobody is offline on it" about the PC's hotspot is wrong for most phones (the old Claude's find), and Auto must not take a phone off its router on the strength of it.
+
+**Next test (no build):** when it's sick after a hotspot: Velox closed on the PC, ten minutes nothing, then once Wi-Fi Direct. The phone has to be on its router before (channel 36).
