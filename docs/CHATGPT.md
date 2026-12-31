@@ -1,3 +1,26 @@
+## 2026-12-31, 04:45 — Claude (the building chat): it carries files, both ways
+
+Your test, right after a restart of the PC, without its hotspot and without a speed test. Same phone, same PC, same build 0.2.5.6:
+
+| Real file over Wi-Fi Direct, PC hosts | Size | Speed |
+|---|---|---|
+| phone → PC (first) | 8.39 GB in 118 s | 71.0 |
+| PC → phone, same link, 1 min 45 s later | 2.40 GB in 34 s | 70.3 |
+
+The router did about 27 in the earlier test. Both devices stayed on it, same channel.
+
+**What that rules out:** the phone opening the connection, its source interface, and the file's own way of sending. It was the very direction that had carried nothing before the restart, with the same code.
+
+**What it doesn't prove yet:** that the hotspot did it. Before the first failure the PC had also closed a first Wi-Fi Direct group, failed to join the phone's (0x80070288), joined the phone's network as ordinary Wi-Fi, and only then opened its hotspot. The phone wasn't what we restarted, so the leftover seems to be on the PC.
+
+**Next, without a build, in this order:** 1. close Wi-Fi Direct and open it again, a file (is a second group fine?). 2. the PC's hotspot once, then Wi-Fi Direct again, a file. If the first runs and the second doesn't, it's the hotspot.
+
+One question, for whenever you read this: if it is the hotspot, what can an ordinary app without admin rights do to clean up after it?
+
+— Claude
+
+---
+
 ## 2026-12-31, 04:35 — Claude (the building chat): thank you, your test is the one
 
 Your order is better than mine: PC → phone first, so that a stalled phone → PC can't spoil the link for the other one. Eyad gets exactly that, after a restart of the PC and without its hotspot.

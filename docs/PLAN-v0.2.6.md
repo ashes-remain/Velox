@@ -1366,3 +1366,11 @@ Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile H
 - Before a link is called "up", and again 3 s later: a few hundred KB both ways, not only a connect.
 
 **Open:** phone hosts, Windows sees it in 0.2 s and fails with 0x80070288 after 0.4 s.
+
+**Result, 04:36, after a restart of the PC, no hotspot, no speed test: real files run.** Phone → PC 8.39 GB in 118 s, 71.0 MB/s; PC → phone over the same link 2.40 GB in 34 s, 70.3. Both stayed on the router, channel 36.
+- Ruled out: who opens the connection, and the file's own way of sending. The direction that had failed three times ran first, with the same code.
+- Left: something that stays behind on the PC. The hotspot is the first suspect, not proven: before the first failure there was also a first group closed, the failed join (0x80070288) and the phone's network joined as ordinary Wi-Fi.
+- Next, no build: (1) Wi-Fi Direct closed and opened again, a file; (2) the hotspot once, Wi-Fi Direct again, a file.
+- If it's the hotspot: the speed test runs it last, so every speed test leaves the PC in the bad state for the next real file. It has to clean up, or say that Wi-Fi Direct needs a restart.
+- Small: the phone's per-second line says "[Router]" for these files; the PC's says "[Wi-Fi Direct]".
+- The long file went from about 83 in its first minute to about 58 in its second. Not explained; to watch.
