@@ -1711,6 +1711,15 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 
 # The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
 
+**Newest, 10:21, counts over points 1 and 5 below for leaving the ROUTER: size starts the build, time decides the move.** Eyad's old 200 MB rule comes back; waiting for a speed first only wasted Wi-Fi Direct.
+- **200 MB or more (the whole queue): Wi-Fi Direct is built from the first second**, beside the file on the router. Nothing is measured first; the router is measured meanwhile.
+- **Under 200 MB:** the router carries it. Only when more than 45 s are left at the measured speed (a very slow router) is it built too.
+- **The move:** the link is ready and at least 30 s are left. Then the trial of about 10 s, and back when it's more than 10 % slower than the router was.
+- **The build stops** as soon as the measured speed says under 30 s are left, and at the latest when the file is done. That check is what the old rule didn't have.
+- Not built when Wi-Fi Direct wasn't faster for these two, this way, in this session.
+- On a current link nothing of this counts: it has its own rule (35 and 50), and the 1 minute stays there.
+- 30 and 45 s are Claude's numbers, to be corrected by logs.
+
 Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" (phone to phone). Not final. It may be built one section per version, the route rules first; the deep recorder goes before all of it. Where the draft differs from these points, these count:
 
 1. **The golden rule is the minute** (Eyad, 09:53; he asked Claude to forge the rule, this is the proposal). Time left = what's left of the whole queue / the speed now. Size and speed are both in it, so there are no size bands and no router speed limits (no 200 MB, 500 MB, 5 GB, 20 or 25 MB/s) for leaving the router:
