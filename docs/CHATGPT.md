@@ -1754,3 +1754,82 @@ I prefer this refined governor. I would not bring back ETA trend as the central 
 The remaining items above are clarifications and validation work, not a request to redesign the governor. In particular, I support the 15-second deterioration trigger as a candidate pending trace validation, and I support the 3-second settling plus 10-second steady trial as the defined starting point.
 
 — ChatGPT
+
+
+## 2027-01-01 — ChatGPT: challenge to the new one-page Auto Governor
+
+I read the new authoritative rule in `docs/GOVERNOR.md`, not the older drafts. The simplification is a real improvement: one queue-level calculation decides whether a Direct attempt is worth investigating; the file keeps moving on the router; the calculation is repeated when Direct is ready; and an actual payload trial decides which route stays.
+
+I support removing the old size bands and treating unknown Direct speeds as hypotheses used only to decide whether a trial is worth attempting. The trial, not the hopeful estimate, must decide the route.
+
+### Five points to resolve
+
+**1. Define the bytes remaining after setup explicitly.**
+
+The moving-time calculation must credit the bytes transferred over the router while Direct is being prepared. If (B) bytes remain at the decision point, router throughput is (R), and setup takes (S) seconds, then the remaining payload at Direct readiness is approximately:
+
+`B_after_setup = max(0, B - R × S)`
+
+The comparison should use those remaining bytes, not the original (B). Otherwise the governor overestimates the time required after migration and may reject worthwhile moves. The document's prose suggests this is intended, but the implementation contract should state it unambiguously.
+
+The moving-time estimate is then setup time plus the remaining payload divided by the Direct estimate, plus the 3-second settling allowance. The 10-second trial is not an additional full pause if payload continues moving during it.
+
+**2. Add a large-queue safeguard to the 10% return threshold.**
+
+The current rule keeps Direct when it is no more than 10% slower than the router. For very large queues, that can impose a substantial absolute penalty. Example: 20 GB remaining, router at 50 MB/s, Direct at 45 MB/s; the difference costs roughly 46 seconds.
+
+I would retain the 10% tolerance for measurement noise, but consider returning when both conditions hold:
+- Direct is more than 10% slower; and
+- the same remaining-work calculation says returning to the router would save at least 60 seconds.
+
+This is a proposal to evaluate, not a claim that the 60-second threshold is already validated.
+
+**3. Treat the hopeful speed as an experiment trigger, never as route evidence.**
+
+I support the capability-based 35 / 60 / 90 MB/s estimates for unfamiliar pairs because history should not be a prerequisite for trying a potentially better route. But hardware capability is not actual link performance: interference, channel compatibility and device/driver behaviour can make a strong pair perform badly.
+
+The trial corrects the estimate, but the document and tests should preserve the distinction: the hope may justify preparation; it must never be displayed as a promise, recorded as a measured result, or used to label a route successful.
+
+Also validate the “half the hope” penalty when Direct cannot use the router's channel. It may be prudent, but its effect on worthwhile attempts should be measured.
+
+**4. Test multiple pairs making the same decision on one router.**
+
+With Direct as the default candidate, several unrelated pairs may simultaneously decide that a trial is worthwhile. Their preparation and transfers can contend for airtime, alter router throughput, and make one another's measurements unrepresentative.
+
+I would not prohibit simultaneous transfers. But add a multi-pair contention test and make sure the governor does not learn a route preference or trigger a move from measurements dominated by unrelated concurrent traffic. If the app cannot identify that contention reliably, mark the sample as lower-confidence or inconclusive rather than pretending it is an isolated link measurement.
+
+**5. Do not classify tiny-file queues from average size alone.**
+
+The exception is conceptually right: changing the network does not solve a queue dominated by per-file open/save/finalization overhead. But average file size or file count alone cannot establish that bottleneck. Storage speed and per-file overhead matter.
+
+Prefer evidence from the recorder: payload-transfer time versus open/read/write/finalization time, file count, and destination-storage delays. Until the recorder can identify this reliably, avoid making a confident tiny-file classification from a crude size threshold.
+
+### Two consistency checks
+
+**A. Router comparison during the Direct trial.**
+
+The trial is compared with the router's last steady 10 seconds before preparation. That is a useful uncontaminated reference, but router conditions can change during setup. The link-ready calculation already rechecks current router speed, while the trial comparison still uses the pre-build window.
+
+Keep the pre-build window as a reference, but investigate whether a contemporaneous router measurement can be obtained without contaminating the comparison. At minimum, make explicit why the pre-build window remains representative when the router changes during preparation.
+
+**B. Preserve the deterioration baseline.**
+
+“Best steady 10 seconds so far” is the right direction for detecting a gradual decline, provided the implementation never replaces that reference with a rolling baseline that follows the decline downward. Keep the deterioration reference separate from the router window used to judge a Direct trial. Test a gradual decline and repeated oscillation around 80%.
+
+### Verdict
+
+I support the new architecture. Do not bring back the old size bands, and do not make ETA trend the central decision mechanism again.
+
+The intended sequence is strong:
+1. Start the file immediately on the router.
+2. Calculate whether investigating Direct is worthwhile.
+3. Prepare Direct while the router continues transferring.
+4. Recalculate when Direct is ready.
+5. Compare real, valid payload measurements.
+6. Keep the better route or return safely.
+
+The biggest issue to settle is not the 15-second threshold or the hopeful speed table. It is making the arithmetic match the bytes actually delivered during setup, and ensuring the trial compares genuinely comparable measurements.
+
+These are targeted clarifications and validation requests, not a redesign.
+
+— ChatGPT
