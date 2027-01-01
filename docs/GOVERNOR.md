@@ -18,9 +18,9 @@
    - Setup: the usual time of these two (the middle one of their good ones), 8 s when unknown, 25 s when somebody has to tap.
 4. **Built when both are true:** it saves **15 s or more**, and **20 s or more** are left on the router after the setup.
 5. **The speed of Wi-Fi Direct in the sum:** known for these two and this way: that one. Unknown: the **hope** by the weaker phone (table below). It only decides whether to try: never shown as a promise, never written down as a result.
-6. **A tap needed and the speed only a hope:** asked only when at least **a minute** could be saved.
+6. **A tap needed and the speed only a hope:** asked only when at least **a minute** could be saved. Found out only during the build that Android wants a tap: the same counts from that moment, with what's left then. Less than a minute to save: it stops quietly and the file stays on the router.
 7. **Link ready: the sum is done again,** with the router's speed of that moment (TDLS may have come up) and at least 20 s left. Not on the router's channel and the speed only a hope: half the hope.
-8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router: its last steady 10 s before the build, or its speed when the link was ready if that was higher (TDLS). More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
+8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router: its steady seconds before the build, up to the last 10 and without the ramp-up (a new file has fewer than 10), or its speed when the link was ready if that was higher (TDLS). Too few steady seconds: the speed when the link was ready. More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
    - Up to 10 % slower it stays, because that takes the load off the router (Eyad, 23:23). The one exception, for very big queues: 5 to 10 % slower over 30 s AND going back saves a minute or more: back too (20 GB at 45 instead of 50 takes 46 s longer, 50 GB almost two minutes).
 
 | The weaker phone | Hope (for the sum) | Too slow under (for the hint in section 3) |
@@ -98,6 +98,10 @@ Speeds are measured with the running clock, never the one that can be set.
 
 - Under 10 % and not charging: a yellow triangle on both phones, naming the phone. No question, no forecast, the file goes on.
 - One question at a time, gone when it no longer matters. First what holds a file up, then what could cost something, last what's only about speed. **What Velox can decide safely it doesn't ask.**
+
+## In the log
+
+Every decision with its numbers, on one line: bytes left, the router's speed, the speed used for the other way and whether it was known or a hope, the setup time, the seconds saved, what was decided and why. Skipped tries and the verdict of a trial too. Without it nobody can tell from a log which part did what.
 
 ## Before it's switched on
 
