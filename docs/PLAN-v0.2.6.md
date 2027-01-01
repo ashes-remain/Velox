@@ -1728,7 +1728,11 @@ For the hotspot between two phones too. In the logs of 30 and 31 December the ot
 **What the link does right now decides the rest:**
 - Wi-Fi Direct under **35 MB/s** (after about 10 s, no slow storage, plenty left): Velox offers another way, first the other host, then the hotspot. Never by itself.
 - 35 to 50: only if both phones report a link that should do much more.
-- **Slow AND enough left, both together** (Eyad, 01:42). Time left alone never sets anything off: from **50 MB/s** up a file stays where it is, however big, on the router too. Below that: with the other speed known from this session, only when the sum saves time; without it, only with at least **one minute** left at the present speed. No made-up speeds (ChatGPT). Known price: a very big file at 52 stays there, even if Wi-Fi Direct could do 100. By hand it can always be moved. This replaces "from 50 up when it saves 2 minutes" in `Auto.kt`.
+- **First question, always: is the file on the router, or on a current link?** (Eyad, 1 January, 03:41; phone to phone only.) A current link is a direct one that's open already: Wi-Fi Direct, a hotspot of Velox's, or one phone on the other's own hotspot.
+  - **Current link:** 50 MB/s or more: it stays, however big the file. 35 to 50: another way is offered only if both phones report a much faster link, and at least a minute is left. Under 35: the other host is offered, then the hotspot, with at least a minute left. Slow AND enough left, both together (01:42).
+  - **Router: the old rule stays.** The file starts there at once, the router is looked at for 5 s (up to 10), then the sum decides. "50 or more stays" does NOT count here: from 50 up it still moves when that saves 2 minutes or more (`SAVE_FREE_FINE`). Only the shortcut "200 MB or more: Wi-Fi Direct at once, without looking" goes.
+  - No made-up speeds (ChatGPT): without a known speed for the other way, at least a minute has to be left.
+  - `SLOW`/`FINE` in `Auto.kt` and `Auto.cs` are the router's numbers, also with a PC: the current link gets its own, and the PC's rules aren't touched by this.
 - A working link is never closed without a tap. A "no" counts for the session.
 
 **One phone is on the other's own hotspot** (from Quick Settings): that's a direct link already. It gets its true name instead of "Router", and is left alone from 35 up. The phone whose own hotspot is on doesn't try to host Wi-Fi Direct, and skips the check after an update.
