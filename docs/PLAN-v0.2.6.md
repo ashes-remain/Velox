@@ -1749,6 +1749,13 @@ Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" 
   - Not sure: it's called "Direct link", without a guess, and the hint names no route: "Too slow? Pick another route."
   - TDLS can't be seen for certain; it counts as Router.
 
+## The small parts of the draft (Eyad, 1 January, 21:38 to 21:40)
+
+- **Battery under 10 % and not charging: a warning that can't be missed, not a question** (Eyad, 21:40): a yellow triangle with an exclamation mark, on both phones, naming the phone, as long as it's true. No forecast of whether it lasts: under 10 % the number can't be trusted, and makers switch off at different points (2 to 5 %). The file goes on and no route is forbidden; the other phone hosts when it can. Replaces the draft's approval under 10 % and "stay on the router".
+- Everything else equal, the fuller phone hosts.
+- Before the build, tested: a phone that dies in the middle leaves no half file that looks whole, and the file goes on from there afterwards.
+- Claude's comments, not objected to, not confirmed one by one: free space is checked before the start; storage speed is learned from real files, no test at setup; slow storage is never blamed on the route; one question at a time, gone when it no longer matters; **what Velox can decide safely it doesn't ask**, only when the user could lose something (internet, his own link, a file); "don't know why" is an honest answer, advice only with a reason (weak signal); searches are saved for going home.
+
 # Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
 
 They complete the section below, "Auto looks at which way the file goes"; where they differ, these count.
