@@ -1709,6 +1709,15 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 - Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
 - To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
 
+# What the next version brings, in this order (Eyad, 1 January 2027, 21:43 to 21:46). Not built before his "build".
+
+1. **The deep recorder**, whatever happens (31 December, 09:35).
+2. **Files saved safely:** the sync before "received", and the pieces checked after a break.
+3. **Leaving the router**, with the guard: time left minus the usual setup time, at least **20 seconds** have to remain (seconds, not per cent), before every try; 10 seconds when the link is ready.
+4. **The route tab tells the truth on both devices:** a pick or a one-route test done by hand shows there at once, here and on the other one.
+
+The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. The rest of the governor: one section per version after that.
+
 # The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
 
 **Leaving the ROUTER, phone to phone: Eyad's rule from the draft, put right (1 January, 20:36 to 20:52).** It replaces the other ideas of that day (the minute alone, building from the first second, comparing two times). Sizes are the whole queue.
