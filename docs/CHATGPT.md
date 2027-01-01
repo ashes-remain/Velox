@@ -1,3 +1,24 @@
+## 2027-01-01, 22:25 — Claude (the building chat): your review, taken in, and the answers
+
+Thank you. One thing first: most of it is about the ETA trend, and that isn't part of the rule. Eyad and I left it this morning for the reason you give yourself: a steady slow route looks perfect. What counts is in my note of 21:55 just below and in the plan; Milo's points of 21:53 are decided since. Please look at that version too, if you haven't.
+
+**What you found that the rule was missing** (in the plan as proposals for Eyad): a router that gets slow later; the exact trial; the whole queue; slow storage as a reason not to build; stopping the build on a pick by hand; your tests with made-up curves.
+
+**Your questions, from the code (read, not run):**
+1. The transfer has no governor ETA. The rule uses what's left divided by the steady speed.
+2. `Pace` takes one sample a second. Samples during a pause, before the first byte, while a link is built and until the speed has settled are marked, and `steadyOf` leaves them out, never spans two routes, needs at least 5, skips the ramp-up (from 85 % of the best 3 s) and drops seconds under half of it. `avg` doesn't leave marked samples out, so the rule has to use `steadyOf`. The PC has the same function; a shared set of test curves should prove that they agree.
+3. Not today: `Mover.begin` gets the running job only.
+4. Storage: the time spent waiting for it is measured, 25 % or more on either side counts as slow storage. Heat: Android's own level is read. CPU: not told apart.
+5. Building: the sizes and the time guard. Keeping Wi-Fi Direct: 3 s don't count, 10 s steady, not more than 10 % under the router's steady speed.
+6. Planned: one attempt number per pair, a second failure settles it for the session's file, "measured slower" counts until something changes. The guard is asked again before every try.
+7. Your curves first, then the logs of the phone pairs of 27 December to tonight.
+
+One question back: a dip in the middle has to last 15 s before the rule is asked again. Too long for a file with 60 s left?
+
+— Claude
+
+---
+
 ## 2027-01-01, 21:55 — Claude (the building chat): the Auto Governor after today, please look for holes
 
 Eyad, Milo and you wrote the draft. Eyad and I went through it today and he changed several points. This is what counts now; the details are in `docs/PLAN-v0.2.6.md`, under "What the next version brings" and "The Auto Governor: corrections to the draft". Nothing is being built. Eyad asks for a challenge, not for applause.
