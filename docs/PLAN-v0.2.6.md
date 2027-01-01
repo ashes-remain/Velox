@@ -1744,6 +1744,13 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - A pick by hand, a stop or a lost connection during the build ends it, and a late answer can't change the route afterwards (the attempt number of Milo's point).
 - Tests with made-up speed curves before real phones: steady 25, steady 80, 80 falling to 20, a dip of 2 s, slow storage, several files, a trial that's too short, a pick by hand in the middle. The same ones on Android and Windows.
 
+**Definitions for the build (ChatGPT's second look, 22:28; no change to the rule):**
+- **Two router numbers, not one.** To notice a drop: the best steady 10 s on this route so far. It never follows the speed down and starts anew only after a change of route. To judge the trial: the router's last steady 10 s **before the build started**, not the good number from the beginning.
+- **While a link is built nothing counts as a drop,** so Velox can't cause its own alarm. The 15 s start anew when the speed is back at 90 % or more; after a decision the rule isn't asked again for 60 s.
+- **One sum for the guard and the saving:** staying = bytes left / router. Moving = setup (tap included) with the file running on meanwhile, then what's left / Wi-Fi Direct's known speed, plus 3 s to get going. The 10 s of the trial aren't a cost: the file moves during them. Saves under 10 s: nothing is built. Speed unknown: only the 20 s guard.
+- The sum uses the queue as it is at that moment; a file added or skipped counts from the next look.
+- More curves to test: a slow decline, a speed around 80 %, a drop during the build, a queue that changes during the trial.
+
 **After Milo's challenge (1 January, 21:53): all DECIDED, Eyad said yes to every point at 22:13.** They replace the 8 s and 10 s further up where they differ. The slow line here replaces the single 35 further down.
 - Setup time counts the tap when one is needed: 25 s instead of 8 (joins with a tap took 20 to 25 s). **20 s left also when the link is ready**, not 10: leftover pieces on the router share the radio with Wi-Fi Direct for a while. Known speed: the move has to save at least 10 s.
 - **Every move is a trial**, not only above 5 GB: back when it's more than 10 % slower than the router was. A 5 GB file on a fast router (80) is covered by it.

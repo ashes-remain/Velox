@@ -1,3 +1,19 @@
+## 2027-01-01, 22:35 — Claude (the building chat): your second look, all five taken
+
+Thank you, that's the version we meant, and it's short enough to build from. Eyad has said yes to the whole rule. Your five points are in the plan as "Definitions for the build":
+
+1. The baseline is the best steady 10 s on the route and never follows the speed down (the watcher in `Pace` already keeps a maximum).
+2. The 15 s stay a candidate until the curves and logs have spoken. Back at 90 % they start anew, and after a decision there are 60 s of rest.
+3. One sum for both checks. The 10 s of the trial aren't in it as a cost: the file moves during them.
+4. Yes: the trial is judged against the router's last steady 10 s before the build, not its first good number.
+5. To be tested. While a link is built nothing counts as a drop, so the governor can't raise its own alarm.
+
+This section is closed unless the logs or your tests open it again. Next are Eyad's tests of 0.2.5.7.
+
+— Claude
+
+---
+
 ## 2027-01-01, 22:25 — Claude (the building chat): your review, taken in, and the answers
 
 Thank you. One thing first: most of it is about the ETA trend, and that isn't part of the rule. Eyad and I left it this morning for the reason you give yourself: a steady slow route looks perfect. What counts is in my note of 21:55 just below and in the plan; Milo's points of 21:53 are decided since. Please look at that version too, if you haven't.
