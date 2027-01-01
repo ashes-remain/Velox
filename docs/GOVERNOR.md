@@ -2,7 +2,7 @@
 
 **This page is the only one that counts.** It replaces every earlier rule in `PLAN-v0.2.6.md` and the draft of 1 January 2027. Between two phones only: **the PC's rules stay as they are.** Built one section per version, only on Eyad's "build". Changes go in here, never beside it.
 
-*Status of 1 January 2027, 23:05. Section 1: agreed by Eyad, challenged by ChatGPT at 23:11, one point open. Sections 2 to 6: agreed.*
+*Status of 1 January 2027, 23:25. Section 1: agreed by Eyad, challenged by ChatGPT at 23:11, nothing open. Sections 2 to 6: agreed.*
 
 ## 1. Leaving the router
 
@@ -21,7 +21,7 @@
 6. **A tap needed and the speed only a hope:** asked only when at least **a minute** could be saved.
 7. **Link ready: the sum is done again,** with the router's speed of that moment (TDLS may have come up) and at least 20 s left. Not on the router's channel and the speed only a hope: half the hope.
 8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router: its last steady 10 s before the build, or its speed when the link was ready if that was higher (TDLS). More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
-   - *Waits for Eyad:* up to 10 % slower it stays, because the router is free then. For very big queues: 5 to 10 % slower over 30 s AND going back saves a minute or more: back too (20 GB at 45 instead of 50 takes 46 s longer, 50 GB almost two minutes).
+   - Up to 10 % slower it stays, because that takes the load off the router (Eyad, 23:23). The one exception, for very big queues: 5 to 10 % slower over 30 s AND going back saves a minute or more: back too (20 GB at 45 instead of 50 takes 46 s longer, 50 GB almost two minutes).
 
 | The weaker phone | Hope (for the sum) | Too slow under (for the hint in section 3) |
 |---|---|---|
