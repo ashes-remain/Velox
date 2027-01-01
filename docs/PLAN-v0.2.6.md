@@ -1735,7 +1735,7 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - Once Wi-Fi Direct is open, files of every size use it, small ones too.
 - Checked with a 5 s look, 8 s to build and 90 MB/s: 400 MB at 10: 40 s becomes 16. 500 MB at 10: 50 becomes 17. 400 MB at 14 stays (29 s; it would be 15).
 
-**After ChatGPT's review (1 January, 22:14): Claude's proposals, not decided yet by Eyad.** Most of the review is about the ETA trend, which isn't part of the rule. What the rule was missing:
+**After ChatGPT's review (1 January, 22:14): DECIDED, Eyad said yes to all at 22:27.** Most of the review is about the ETA trend, which isn't part of the rule. What the rule was missing:
 - **A router that gets slow later.** The rule only looks at the start. So: clearly slower than it was (under 80 %) for 15 s in a row, no storage in the way: the rule is asked again, with what's left. The watcher is there since 0.2.5.4 but only writes it down (`Pace`, "would look at").
 - **The storage is the slow part:** nothing is built, no route is judged by it (`Mover` already stays in that case; keep it in the new rule).
 - **The trial, exactly:** 3 s to get going don't count, then 10 s of steady speed against the router's steady speed. The queue ends before that: no verdict, nothing recorded, no way back.
