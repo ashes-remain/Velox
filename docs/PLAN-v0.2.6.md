@@ -1711,7 +1711,9 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 
 # The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
 
-**Newest, 10:21, counts over points 1 and 5 below for leaving the ROUTER: size starts the build, time decides the move.** Eyad's old 200 MB rule comes back; waiting for a speed first only wasted Wi-Fi Direct.
+**NOT DECIDED (Eyad, 10:22: "just discussing, I haven't made my mind up on anything yet").** Two candidates for leaving the router: this one (10:21), and the minute in points 1 and 5 below. Open too: two phones that talk directly through TDLS on the router may not need Wi-Fi Direct at all.
+
+**Candidate: size starts the build, time decides the move.** Eyad's old 200 MB rule comes back; waiting for a speed first only wasted Wi-Fi Direct.
 - **200 MB or more (the whole queue): Wi-Fi Direct is built from the first second**, beside the file on the router. Nothing is measured first; the router is measured meanwhile.
 - **Under 200 MB:** the router carries it. Only when more than 45 s are left at the measured speed (a very slow router) is it built too.
 - **The move:** the link is ready and at least 30 s are left. Then the trial of about 10 s, and back when it's more than 10 % slower than the router was.
