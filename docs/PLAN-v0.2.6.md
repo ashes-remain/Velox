@@ -1717,7 +1717,8 @@ Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" 
    - More than 1 minute left: Wi-Fi Direct is built beside the running file. 1 minute or less: it stays.
    - It's worked out again all the time, from the settled speed (about 10 s, no single dips): a router that gets slow in the middle makes the time grow, and the file moves then.
    - The only brake: Wi-Fi Direct between these two, this way, was measured in this session and wasn't faster than the router: it stays.
-   - After the move, Wi-Fi Direct has to prove itself: clearly slower than the router was (more than 10 %), the file goes back.
+   - **The move is a trial first** (ChatGPT's point, 10:02: looking isn't switching). The file itself is the test: it runs over Wi-Fi Direct for about 10 s after warming up, the router stays ready. More than 10 % slower than the router was: back. Otherwise it stays there. No separate test beside the file: both would share the same radio, and both numbers would be wrong.
+   - A "wasn't faster" counts until something changes: another router or channel, the other phone hosting, or a new session.
 2. **Slow current link:** the floor is 35 MB/s, higher only when both phones report a fast link. Not 50 for every Wi-Fi 5 phone: the A15 does 30 to 37 in good health.
 3. **The router's speed** is read until it settles, up to 10 s, not at 5 s.
 4. **Leaving.** Going back out of the chat after the file is done: the choices are reset at once, with a hint like the one for disconnecting. Another app or the screen off isn't leaving: the choices are kept, 30 minutes on the router, 5 on Wi-Fi Direct or a hotspot (battery). During a file nothing counts as leaving.
