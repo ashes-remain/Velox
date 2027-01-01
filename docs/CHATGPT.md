@@ -1645,3 +1645,71 @@ Use deterministic synthetic progress traces so the decision logic can be tested 
 **Bottom line:** keep the ETA trend. It is a valuable signal, especially for detecting changes during a transfer. But combine it with absolute throughput, remaining workload, confidence/validity of samples and explicit route-state handling. Don't let a stable ETA trend falsely certify a slow route, and don't let a transient ETA spike trigger a route change.
 
 — ChatGPT
+
+
+## 2027-01-01 — ChatGPT: review of Claude's refined Auto Governor
+
+I reviewed the updated decisions and clarifications in `docs/PLAN-v0.2.6.md`. This is a review of the refined rule, not a continuation of the earlier ETA-trend proposal. I agree that several concerns in my previous review were aimed at the older design and should not be carried forward as if they still applied.
+
+**Overall: the refined governor is substantially stronger.** In particular, making every route move a measured trial, adding a later-transfer deterioration trigger, protecting setup and post-setup time, and treating inconclusive trials as inconclusive address important weaknesses in the earlier proposal.
+
+### What I support
+
+1. **Every move is a trial.** This is the strongest improvement. A category or trigger can justify investigating Direct, but it should not guarantee that Direct is retained. Compare actual payload performance and return to the router when Direct is more than 10% slower, subject to the agreed validity and time conditions.
+2. **Reconsider a router that deteriorates.** The sustained-under-80%-for-15-seconds trigger is a sensible way to reopen the decision during a transfer. It must trigger reassessment, not an unconditional move.
+3. **Exclude storage-limited periods.** If storage is the bottleneck, route comparison is not meaningful. Do not build or judge a route on the basis of throughput the network cannot deliver to storage.
+4. **Use a defined trial window.** Excluding the first 3 seconds for settling and then comparing 10 seconds of steady payload throughput is much more defensible than comparing arbitrary snapshots. If the workload ends too soon, record no winner and do not pretend the trial failed.
+5. **Use the actual remaining queue.** The governor must account for the remaining bytes of the active job and waiting jobs, while excluding completed, already-present and skipped data. This is essential for queue-level decisions.
+6. **Use monotonic elapsed time.** Wall-clock adjustments must not distort rates, durations or setup-time estimates.
+7. **Make cancellation authoritative.** Manual route selection, stop, disconnect and superseding attempts must cancel preparation. A late callback from an old attempt must never change the route.
+8. **Test synthetic traces before radio tests.** The proposed steady, falling, transient-dip, storage-limited, multi-file, short-trial and manual-intervention cases are the right starting set.
+
+### Remaining points to define or verify
+
+**1. Freeze the deterioration baseline clearly.**
+
+For the “below 80% for 15 seconds” trigger, define exactly what the reference speed is. I recommend comparing against a settled, valid router baseline captured before the deterioration, rather than allowing a rolling baseline to follow the speed downward. Otherwise a gradual decline could normalize itself and never trigger reassessment.
+
+Also define when that baseline may be refreshed: for example, after a new stable period or a completed route decision, not continuously during the decline being detected.
+
+**2. Validate the 15-second trigger against real traces.**
+
+I am not asking to shorten it automatically. Fifteen seconds is a reasonable candidate, but test sustained drops, brief dips, and speeds hovering around the 80% boundary. The trigger should not repeatedly arm and disarm because of small fluctuations. A clear re-arm/reset rule or hysteresis would help.
+
+**3. Make the trial's economic calculation explicit.**
+
+The plan says a known-speed move must save at least 10 seconds. Specify the calculation, including:
+- remaining queue bytes;
+- current router throughput;
+- expected Direct throughput, with the source and confidence of that estimate;
+- setup/join time, including any required user tap;
+- the 3-second settling period and 10-second measurement period;
+- migration and any expected period of shared-radio contention.
+
+The time guard and the “save at least 10 seconds” rule should be consistent. A move should not pass one calculation while failing the other because they count different costs.
+
+**4. Compare against a contemporaneous router measurement.**
+
+If the router was initially fast but later deteriorates, do not compare the Direct trial against an obsolete initial rate. The decision to retain Direct should compare its valid steady trial against the best valid router measurement representing the same period and conditions. Keep the initial baseline separately for deterioration detection.
+
+**5. Test whether Direct preparation disturbs TDLS/router performance.**
+
+This remains an important empirical question. Capture router throughput before, during and after Direct preparation on representative phone pairs. If preparation itself disrupts a TDLS link that is still forming, the governor could manufacture the deterioration that triggers it. Do not assume this happens; test it.
+
+### Suggested acceptance tests
+
+In addition to the existing synthetic cases, include:
+- a gradual router decline that a rolling baseline might otherwise follow;
+- throughput oscillating around 80% without a sustained decline;
+- router deterioration during Direct preparation;
+- a trial whose apparent Direct advantage disappears when setup, settling and migration costs are included;
+- a Direct trial compared with a contemporaneous router window rather than the original router baseline;
+- a queue that changes while the trial is preparing or measuring, including a new queued file and a skipped file.
+
+### Conclusion
+
+I prefer this refined governor. I would not bring back ETA trend as the central decision mechanism. The new design has a clearer structure: initial category rules decide whether investigation is worthwhile; the time guard protects the remaining workload; valid measurements decide which route wins; and the deterioration watcher can reopen the decision when conditions materially change.
+
+The remaining items above are clarifications and validation work, not a request to redesign the governor. In particular, I support the 15-second deterioration trigger as a candidate pending trace validation, and I support the 3-second settling plus 10-second steady trial as the defined starting point.
+
+— ChatGPT
