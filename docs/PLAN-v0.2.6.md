@@ -1744,6 +1744,13 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - A pick by hand, a stop or a lost connection during the build ends it, and a late answer can't change the route afterwards (the attempt number of Milo's point).
 - Tests with made-up speed curves before real phones: steady 25, steady 80, 80 falling to 20, a dip of 2 s, slow storage, several files, a trial that's too short, a pick by hand in the middle. The same ones on Android and Windows.
 
+**From the old Claude (22:45):**
+- **PROPOSAL, waits for Eyad: when the speed of Wi-Fi Direct for these two and this way is known, the sum decides alone,** with the 20 s guard and at least 15 s saved; the sizes only count while it's unknown. Today's lines "under a minute and 20 or more: stays" and "200 MB or less: stays" keep files on a slow router before the sum ever sees them. Counted again with a 5 s look, 8 s to build, 3 s to get going, 90 MB/s: 1.1 GB at 20: 55 s becomes 26. 1.45 GB at 25: 58 becomes 29. 200 MB at 5: 40 becomes 18. A fast router stays by itself: 5 GB at 80 is 63 against 60.
+- Taken: "under 25" does nothing for 200 MB or less (a minute left already means under 3.3 MB/s); it goes.
+- Taken: **before the build the Governor is written once, cleanly, on one page,** and these layers go. Its rules run between two phones only; the PC's rules stay as they are.
+- Taken: the sync is the most important fix, next to the recorder. The helper finds the physical Wi-Fi card by itself, and a card can't stay off, before anything offers the restart by itself.
+- On the PC's list, nothing to decide now: Auto can still put a phone on the PC's hotspot by itself, which takes it off its router and makes the SuperX's Wi-Fi Direct sick.
+
 **Definitions for the build (ChatGPT's second look, 22:28; no change to the rule):**
 - **Two router numbers, not one.** To notice a drop: the best steady 10 s on this route so far. It never follows the speed down and starts anew only after a change of route. To judge the trial: the router's last steady 10 s **before the build started**, not the good number from the beginning.
 - **While a link is built nothing counts as a drop,** so Velox can't cause its own alarm. The 15 s start anew when the speed is back at 90 % or more; after a decision the rule isn't asked again for 60 s.
