@@ -1738,8 +1738,16 @@ Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" 
 
 - **One law: what the user did by hand, only the user changes.** Inside Velox (a pick in the tab, a test of one route) or outside it (a hotspot joined by hand). Velox may always offer, with a button, and never acts on it by itself. So a link opened by a manual test counts as the user's decision too, not as "made by Velox" (the draft said both).
 - **A test of one route moves the tab** to that exact route, on both phones, as soon as the route works: Wi-Fi Direct with its host, a hotspot with its owner, and **Router too**. A failed test changes nothing. Auto's own tests and the test of all routes change nothing.
-- **The tab goes back to what it was** when that link closes or the chat is left (the clocks of point 4 above: 5 and 30 minutes). Tested the router: until the chat is left, or 30 minutes away from it.
-- Claude's, to confirm: another host for a big file is offered only when it's more than 20 % faster AND saves at least 30 s after building (5 GB at 75 against 90: 67 s against 56, minus 8 to build, saves 3). "Too slow?" doesn't offer a way that was just measured slower; once per session, then only a quiet button.
+- **After 5 minutes without a file or a test everything is back on Auto** (Eyad, 21:35), on every route, Router too; there nothing is closed, only the tab changes. A Velox link is closed then. This replaces the 30 minutes on the router in point 4. Leaving the chat still resets at once. A hotspot joined by hand outside Velox isn't closed.
+- **What's offered, always as a question, never done:**
+  - On Router by hand: always Wi-Fi Direct, when the time guard allows it.
+  - On Wi-Fi Direct: the other host, when it's known to be about 20 % faster (Eyad: 15 or 20) for this way, and the time guard allows it, closing and building included.
+  - On a hotspot (Claude's, he left it open): Wi-Fi Direct when it's known to be about as fast or faster, because both phones get their internet back. Under 35 MB/s: Wi-Fi Direct without knowing.
+  - Never a way that was measured slower in this session. "Too slow?" once per session, then only a quiet button.
+- **First, Velox finds out what the current link is** (Eyad, 21:35), before any hint: Wi-Fi Direct and who hosts, a hotspot and whose, the router, a cable. It never holds a file up. It never offers the kind of link the phones are on already.
+  - How: the network card the connection runs on and its kind (Android and Windows both tell Wi-Fi, Wi-Fi Direct and Ethernet or USB apart); the other device is itself the gateway: its hotspot. To be checked on real devices, the cable too.
+  - Not sure: it's called "Direct link", without a guess, and the hint names no route: "Too slow? Pick another route."
+  - TDLS can't be seen for certain; it counts as Router.
 
 # Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
 
