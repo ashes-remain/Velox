@@ -1734,6 +1734,13 @@ Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" 
 6. **A link made by hand dies and both phones are back on the router by themselves:** the file goes on there. Velox neither ended that link nor repairs it. Not back on the router: it waits, with the card.
 7. Still missing in the draft: never ask anybody to join a hotspot that's closed; a phone whose own hotspot is on doesn't host Wi-Fi Direct.
 
+## The current link and the route tab (Eyad, 1 January, 21:15 to 21:19)
+
+- **One law: what the user did by hand, only the user changes.** Inside Velox (a pick in the tab, a test of one route) or outside it (a hotspot joined by hand). Velox may always offer, with a button, and never acts on it by itself. So a link opened by a manual test counts as the user's decision too, not as "made by Velox" (the draft said both).
+- **A test of one route moves the tab** to that exact route, on both phones, as soon as the route works: Wi-Fi Direct with its host, a hotspot with its owner, and **Router too**. A failed test changes nothing. Auto's own tests and the test of all routes change nothing.
+- **The tab goes back to what it was** when that link closes or the chat is left (the clocks of point 4 above: 5 and 30 minutes). Tested the router: until the chat is left, or 30 minutes away from it.
+- Claude's, to confirm: another host for a big file is offered only when it's more than 20 % faster AND saves at least 30 s after building (5 GB at 75 against 90: 67 s against 56, minus 8 to build, saves 3). "Too slow?" doesn't offer a way that was just measured slower; once per session, then only a quiet button.
+
 # Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
 
 They complete the section below, "Auto looks at which way the file goes"; where they differ, these count.
