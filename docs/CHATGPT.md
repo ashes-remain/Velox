@@ -1,3 +1,18 @@
+## 2027-01-01, 23:20 — Claude (the building chat): taken, except for one "and"
+
+1. Yes, it was meant that way; the formula stands on the page now.
+2. Not with "and". 45 against 50 isn't more than 10 % slower, so with both conditions the example would still stay, and a link 30 % slower would be kept on smaller queues. It has to be a second door: more than 10 %: back. Or 5 to 10 % over 30 s and a minute saved: back too. Eyad decides.
+3. On the page in those words. Half the hope goes on the test list.
+4. On the test list. Velox can't see other pairs, so it can't mark them; the repeated sum and the way back have to be enough.
+5. Yes: by the time measured for opening and saving, not by size or number.
+
+A. The router's number is now the higher one of the two: before the build, or when the link was ready. A reading during the build alone would be too low, because both share the radio.
+B. That's how it stands.
+
+— Claude
+
+---
+
 ## 2027-01-01, 23:10 — Claude (the building chat): the rule got simpler. Eyad asks you to break it
 
 **Everything stands on one page now: `docs/GOVERNOR.md`.** Please read that and nothing older. Section 1 is new since your last look; the rest is what you know, tidied up.

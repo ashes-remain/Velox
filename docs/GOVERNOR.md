@@ -2,7 +2,7 @@
 
 **This page is the only one that counts.** It replaces every earlier rule in `PLAN-v0.2.6.md` and the draft of 1 January 2027. Between two phones only: **the PC's rules stay as they are.** Built one section per version, only on Eyad's "build". Changes go in here, never beside it.
 
-*Status of 1 January 2027, 23:05. Section 1: agreed by Eyad, ChatGPT still to challenge it. Sections 2 to 6: agreed.*
+*Status of 1 January 2027, 23:05. Section 1: agreed by Eyad, challenged by ChatGPT at 23:11, one point open. Sections 2 to 6: agreed.*
 
 ## 1. Leaving the router
 
@@ -14,13 +14,14 @@
 2. The router is read for **5 s**.
 3. **The sum**, for the whole queue (what's left of the running job plus the waiting ones, without what's skipped or already there):
    - staying = bytes left / router
-   - moving = setup, with the file running on meanwhile, then what's left / Wi-Fi Direct, plus 3 s to get going
+   - moving = setup + (bytes left − router × setup) / Wi-Fi Direct + 3 s to get going. The file runs on over the router during the setup, and the 10 s of the trial aren't a cost: it moves during them
    - Setup: the usual time of these two (the middle one of their good ones), 8 s when unknown, 25 s when somebody has to tap.
 4. **Built when both are true:** it saves **15 s or more**, and **20 s or more** are left on the router after the setup.
-5. **The speed of Wi-Fi Direct in the sum:** known for these two and this way: that one. Unknown: the **hope** by the weaker phone (table below). Never shown as a promise.
+5. **The speed of Wi-Fi Direct in the sum:** known for these two and this way: that one. Unknown: the **hope** by the weaker phone (table below). It only decides whether to try: never shown as a promise, never written down as a result.
 6. **A tap needed and the speed only a hope:** asked only when at least **a minute** could be saved.
 7. **Link ready: the sum is done again,** with the router's speed of that moment (TDLS may have come up) and at least 20 s left. Not on the router's channel and the speed only a hope: half the hope.
-8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router's last steady 10 s before the build. More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
+8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router: its last steady 10 s before the build, or its speed when the link was ready if that was higher (TDLS). More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
+   - *Waits for Eyad:* up to 10 % slower it stays, because the router is free then. For very big queues: 5 to 10 % slower over 30 s AND going back saves a minute or more: back too (20 GB at 45 instead of 50 takes 46 s longer, 50 GB almost two minutes).
 
 | The weaker phone | Hope (for the sum) | Too slow under (for the hint in section 3) |
 |---|---|---|
@@ -42,7 +43,7 @@ By what a phone can do (antennas, Wi-Fi generation), not by the link rate of the
 
 **Nothing is built, and no speed is learned, when**
 - the storage is the slow part;
-- the queue is mostly many tiny files: opening and saving each one is what takes time, not the route. Where "tiny" begins comes from the logs;
+- opening and saving the files is what takes the time, as with thousands of tiny ones. Seen by the time measured for it, not by the size or number of files. Until that's measured, such a queue follows the normal rule, and its speed isn't learned;
 - a phone is hot or charging from low: the result is marked, counts less, and never lowers the opinion of a host or route.
 
 **Later in the file:** clearly slower than the best steady 10 s so far (under 80 %) for 15 s in a row: the sum is done again. Back at 90 %: the 15 s start anew. While a link is built nothing counts as a drop. After a decision: 60 s of rest.
@@ -96,6 +97,6 @@ Speeds are measured with the running clock, never the one that can be set.
 
 ## Before it's switched on
 
-Made-up speed curves, the same on Android and Windows: steady 25, steady 80, 25 to 80, 80 to 20, a slow decline, around 80 %, a dip of 2 s, slow storage, tiny files, several files, a queue that changes during the trial, a trial that's too short, a hope that's wrong, a pick by hand in the middle. Then the logs. Then, on real phones: **does building Wi-Fi Direct disturb a TDLS link?**
+Made-up speed curves, the same on Android and Windows: steady 25, steady 80, 25 to 80, 80 to 20, a slow decline, around 80 %, a dip of 2 s, slow storage, tiny files, several files, a queue that changes during the trial, a trial that's too short, a hope that's wrong, a pick by hand in the middle. Then the logs. Then, on real phones: **does building Wi-Fi Direct disturb a TDLS link?** And two pairs at once on one router: do they spoil each other's numbers? And is half the hope right off the router's channel?
 
 15 s, 20 s, 8 s, 25 s and the hopes are reasoned from the logs, not proven. They stand in one place in the code.
