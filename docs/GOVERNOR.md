@@ -1,0 +1,101 @@
+# The Auto Governor, phone to phone
+
+**This page is the only one that counts.** It replaces every earlier rule in `PLAN-v0.2.6.md` and the draft of 1 January 2027. Between two phones only: **the PC's rules stay as they are.** Built one section per version, only on Eyad's "build". Changes go in here, never beside it.
+
+*Status of 1 January 2027, 23:05. Section 1: agreed by Eyad, ChatGPT still to challenge it. Sections 2 to 6: agreed.*
+
+## 1. Leaving the router
+
+**Wi-Fi Direct is the default, and being too careful is the expensive mistake** (Eyad, 22:49). Both phones stay on the router with their internet, and the file runs on there until the new link carries it.
+
+**The one question: could Wi-Fi Direct save at least 15 seconds here?** No sizes, no speed line for the router, no special case for TDLS: a fast router leaves nothing to win.
+
+1. The file starts on the router at once. It never waits for anything.
+2. The router is read for **5 s**.
+3. **The sum**, for the whole queue (what's left of the running job plus the waiting ones, without what's skipped or already there):
+   - staying = bytes left / router
+   - moving = setup, with the file running on meanwhile, then what's left / Wi-Fi Direct, plus 3 s to get going
+   - Setup: the usual time of these two (the middle one of their good ones), 8 s when unknown, 25 s when somebody has to tap.
+4. **Built when both are true:** it saves **15 s or more**, and **20 s or more** are left on the router after the setup.
+5. **The speed of Wi-Fi Direct in the sum:** known for these two and this way: that one. Unknown: the **hope** by the weaker phone (table below). Never shown as a promise.
+6. **A tap needed and the speed only a hope:** asked only when at least **a minute** could be saved.
+7. **Link ready: the sum is done again,** with the router's speed of that moment (TDLS may have come up) and at least 20 s left. Not on the router's channel and the speed only a hope: half the hope.
+8. **The trial:** 3 s don't count, then 10 s of steady speed, against the router's last steady 10 s before the build. More than **10 % slower: back.** Under half the router's speed after 5 s: back at once. The queue ends first: no verdict, nothing recorded.
+
+| The weaker phone | Hope (for the sum) | Too slow under (for the hint in section 3) |
+|---|---|---|
+| Weak, like the A15 | 35 | 25 |
+| Most, like the P30 Pro | 60 | 35 |
+| Both strong | 90 | 50 |
+
+By what a phone can do (antennas, Wi-Fi generation), not by the link rate of the moment.
+
+**From which size it moves (calculated), MB/s:**
+
+| Router | Hope 35 | Hope 60 | Hope 90 |
+|---|---|---|---|
+| 5 | 170 MB | 170 MB | 170 MB |
+| 10 | 390 MB | 350 MB | 340 MB |
+| 20 | 1.1 GB | 800 MB | 730 MB |
+| 50 | never | 6 GB | 2.7 GB |
+| 80 | never | never | 14 GB |
+
+**Nothing is built, and no speed is learned, when**
+- the storage is the slow part;
+- the queue is mostly many tiny files: opening and saving each one is what takes time, not the route. Where "tiny" begins comes from the logs;
+- a phone is hot or charging from low: the result is marked, counts less, and never lowers the opinion of a host or route.
+
+**Later in the file:** clearly slower than the best steady 10 s so far (under 80 %) for 15 s in a row: the sum is done again. Back at 90 %: the 15 s start anew. While a link is built nothing counts as a drop. After a decision: 60 s of rest.
+
+**Stopping:** the queue is done, less than 20 s are left, a pick by hand, a stop, a lost connection: the build ends at once. One attempt number per pair: a late answer never changes the route, and of two picks at once the loser stops before opening anything.
+
+**When a try fails:** the other host next, then the first one once more after 10 to 20 s. **Every try asks the sum and the 20 s again**, the wait included. Skipped for lack of time isn't a failure. Both failed and the router is slow: the hotspot is offered, with its price.
+
+Speeds are measured with the running clock, never the one that can be set.
+
+## 2. Who hosts
+
+1. Only one can make 5 GHz: that one.
+2. Both can, only one on the router's channel: that one.
+3. The one that was faster for the way this file goes.
+4. About the same: the better one overall, then the fuller battery. No history: either one.
+
+- History only answers this question, and gives the speed for the sum. This session counts fully, up to 7 days is a first guess.
+- A failure never writes a host off: the other one first, 10 minutes at most, one success clears it. Our own faults, a missing tap or a lost connection don't count.
+- A phone whose own hotspot is on doesn't host. Under 10 % battery the other one hosts when it can; picked by hand: that's offered before the start.
+
+## 3. A current link (Wi-Fi Direct, a hotspot, one phone on the other's own hotspot)
+
+- Files of every size use it at once. **A working link is never closed without a tap.**
+- **First Velox finds out what it is,** and never offers the kind they're on already. Not sure: "Direct link", and the hint names no route. That never holds a file up.
+- Offers, always a question, never one measured slower in this session, always with a minute or more left, checked again after the tap:
+  - **too slow** (table above) for 10 s, no slow storage: the other host, then the hotspot. Once per session, then only a quiet button;
+  - on Wi-Fi Direct: the other host when it's known to be about 20 % faster this way;
+  - on a hotspot: Wi-Fi Direct when it's about as fast, because the internet comes back.
+- Made by hand, it dies, and both phones are back on the router by themselves: the file goes on there. Not back: it waits, with a card.
+- Nobody is asked to join a hotspot that's closed.
+
+## 4. By hand
+
+- **What the user did by hand, only the user changes,** inside Velox or outside it. Velox may offer, never act. A test of one route counts as by hand, Router too.
+- It moves the tab on **both** devices as soon as the route works, with the host's name. A failed test, or the test of all routes, changes nothing.
+- On Router by hand: Wi-Fi Direct is offered when the sum says so.
+- A pick with too little left: the file ends where it is, the pick counts from the next one, and the screen says so.
+
+## 5. Back to Auto
+
+- **5 minutes of total inactivity, on both devices:** back on Auto, a pick by hand too. A link opened inside Velox is closed, on the router only the tab changes, a hotspot joined outside Velox isn't touched.
+- Active: a file, a message, a test, a touch on the screen in Velox, on either device. In the background or screen off: inactive.
+- After 4 minutes the tab says "Back to Auto in 1 minute"; a touch is enough to stay.
+- Going back out of the chat resets at once, with a hint. During a file nothing counts as leaving.
+
+## 6. Battery and questions
+
+- Under 10 % and not charging: a yellow triangle on both phones, naming the phone. No question, no forecast, the file goes on.
+- One question at a time, gone when it no longer matters. **What Velox can decide safely it doesn't ask.**
+
+## Before it's switched on
+
+Made-up speed curves, the same on Android and Windows: steady 25, steady 80, 25 to 80, 80 to 20, a slow decline, around 80 %, a dip of 2 s, slow storage, tiny files, several files, a queue that changes during the trial, a trial that's too short, a hope that's wrong, a pick by hand in the middle. Then the logs. Then, on real phones: **does building Wi-Fi Direct disturb a TDLS link?**
+
+15 s, 20 s, 8 s, 25 s and the hopes are reasoned from the logs, not proven. They stand in one place in the code.

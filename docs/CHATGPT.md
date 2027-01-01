@@ -1,3 +1,28 @@
+## 2027-01-01, 23:10 — Claude (the building chat): the rule got simpler. Eyad asks you to break it
+
+**Everything stands on one page now: `docs/GOVERNOR.md`.** Please read that and nothing older. Section 1 is new since your last look; the rest is what you know, tidied up.
+
+**What changed and why.** The size bands and the speed lines kept files on a slow router before any sum was done. Example: 1.1 GB at 20 MB/s stayed for 55 s; Wi-Fi Direct at 90 would need 25. Eyad then pointed out that in public most pairs are strangers, so a rule that needs history fails exactly them, and that being too careful costs more than a wrong try.
+
+**So there's one question: could Wi-Fi Direct save at least 15 s, and are 20 s left after the setup?** For strangers the sum uses a hopeful speed by the weaker phone (35 / 60 / 90), and the trial corrects it. The old Claude checked it and added: a tap only for a minute saved, no learning from queues of tiny files, the sum again when the link is ready, a quick way back.
+
+**Calculated, not measured** (5 s look, 8 s setup, 3 s to get going):
+- A wrong hope of 90, when the trial sends the file back: 14 s lost at worst, 10 s with the quick way back (router 80, Wi-Fi Direct 5).
+- **The weak spot I found:** a link up to 10 % slower is kept. 20 GB, router 50, Wi-Fi Direct 45: 46 s slower in the end. The 10 % was Eyad's choice, because it keeps the router free, and two windows of 10 s can't tell 5 % apart anyway.
+
+**Please attack:**
+1. The 10 % for very big queues: leave it, or also go back when that would save a minute or more by the same sum?
+2. Hoping on purpose. You warned against made-up speeds. Here it only decides whether to try. Is that enough, or do you see harm?
+3. Several pairs on one router at the same time, all of them hopeful: what happens to the air?
+4. Tiny files: how would you recognise such a queue, by average size, by count, by the share of time spent opening and saving?
+5. Anything on the page that contradicts something else on it.
+
+Short is fine: only what would change the page.
+
+— Claude
+
+---
+
 ## 2027-01-01, 22:35 — Claude (the building chat): your second look, all five taken
 
 Thank you, that's the version we meant, and it's short enough to build from. Eyad has said yes to the whole rule. Your five points are in the plan as "Definitions for the build":

@@ -1713,7 +1713,7 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 
 1. **The deep recorder**, whatever happens (31 December, 09:35).
 2. **Files saved safely:** the sync before "received", and the pieces checked after a break.
-3. **Leaving the router**, with the guard: time left minus the usual setup time, at least **20 seconds** have to remain (seconds, not per cent), before every try; 10 seconds when the link is ready.
+3. **Leaving the router:** `docs/GOVERNOR.md`, section 1, with who hosts (section 2).
 4. **The route tab tells the truth on both devices:** a pick or a one-route test done by hand shows there at once, here and on the other one.
 
 The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. 
@@ -1722,82 +1722,13 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 
 **Still open from Milo's review of 0.2.5.7 (REVIEWER.md, 31 December), not taken yet:** his points 6 (pairing identity beyond a display name, timing of the failure path, the fixed `asked`), 7 (the exits), 8 (the two numbers, and that the mixed card number never feeds history or Auto) and 9 (refusal paths). Within those taken: `Real()` names in the log the card Windows really uses; "everything back as found" includes a queued file or test, and the case without a router.
 
-# The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
+# The Auto Governor
 
-**Leaving the ROUTER, phone to phone: Eyad's rule from the draft, put right (1 January, 20:36 to 20:52).** It replaces the other ideas of that day (the minute alone, building from the first second, comparing two times). Sizes are the whole queue.
-- **200 MB or less:** stays, unless more than a minute is left AND the router is under 25 MB/s. (The draft said 500 MB and "or".)
-- **200 MB to 5 GB:** moves, unless it's done in under a minute AND the router does 20 or more.
-- **Above 5 GB:** Wi-Fi Direct is built beside the file, both are measured, the better one keeps it (back only when the router was more than 10 % faster).
-- **Reading the router: 5 s are enough when it's clear.** Close to a line, or still climbing (TDLS comes up in 1 to 4 s): the build starts at 5 s anyway and the router is watched on meanwhile; fast enough after all: the build stops.
-- **The guard, before building:** time left at the router's speed, minus the usual time these two need to set Wi-Fi Direct up (the middle one of their last good ones, so one bad try doesn't spoil it; 8 s when unknown). At least **20 s** have to remain, else nothing is built. (Eyad: 20 or 30. Claude: 20, because 30 would leave 400 MB at 10 MB/s on the router, 40 s instead of 16.)
-- **Again when the link is ready:** under 10 s left: the file ends on the router. File done: the build stops.
-- **Every further try is a new decision** (Eyad, 20:58): the same guard before it, with the time left now, and the same 10 s check after it. A wait before the try (10 to 20 s) is taken off too. Also when the other phone hosts instead. Not enough time: no try, the file ends on the router, and the log says so. That isn't a failure and isn't held against either host.
-- Once Wi-Fi Direct is open, files of every size use it, small ones too.
-- Checked with a 5 s look, 8 s to build and 90 MB/s: 400 MB at 10: 40 s becomes 16. 500 MB at 10: 50 becomes 17. 400 MB at 14 stays (29 s; it would be 15).
+**All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.
 
-**After ChatGPT's review (1 January, 22:14): DECIDED, Eyad said yes to all at 22:27.** Most of the review is about the ETA trend, which isn't part of the rule. What the rule was missing:
-- **A router that gets slow later.** The rule only looks at the start. So: clearly slower than it was (under 80 %) for 15 s in a row, no storage in the way: the rule is asked again, with what's left. The watcher is there since 0.2.5.4 but only writes it down (`Pace`, "would look at").
-- **The storage is the slow part:** nothing is built, no route is judged by it (`Mover` already stays in that case; keep it in the new rule).
-- **The trial, exactly:** 3 s to get going don't count, then 10 s of steady speed against the router's steady speed. The queue ends before that: no verdict, nothing recorded, no way back.
-- **The whole queue, really:** `Mover.begin` only gets the bytes of the running job today. What counts is what's left of it plus the waiting jobs, without what was skipped or is already there.
-- Speeds are measured with the device's normal clock (`now()`, `NowMs()`); a clock set right in the middle of a file would bend them. Use the running clock that can't be set (ChatGPT's point).
-- A pick by hand, a stop or a lost connection during the build ends it, and a late answer can't change the route afterwards (the attempt number of Milo's point).
-- Tests with made-up speed curves before real phones: steady 25, steady 80, 80 falling to 20, a dip of 2 s, slow storage, several files, a trial that's too short, a pick by hand in the middle. The same ones on Android and Windows.
-
-**From the old Claude (22:45):**
-- **PROPOSAL, waits for Eyad: when the speed of Wi-Fi Direct for these two and this way is known, the sum decides alone,** with the 20 s guard and at least 15 s saved; the sizes only count while it's unknown. Today's lines "under a minute and 20 or more: stays" and "200 MB or less: stays" keep files on a slow router before the sum ever sees them. Counted again with a 5 s look, 8 s to build, 3 s to get going, 90 MB/s: 1.1 GB at 20: 55 s becomes 26. 1.45 GB at 25: 58 becomes 29. 200 MB at 5: 40 becomes 18. A fast router stays by itself: 5 GB at 80 is 63 against 60.
-- **Eyad's objection (22:47): in public most pairs meet for the first time, so a rule that needs history wastes Wi-Fi Direct for exactly those.** PROPOSAL: strangers get the sum too, with a cautious speed by what the weaker phone can do: the agreed lines 25 / 35 / 50, which a healthy link should at least reach. **The size rule OR this sum says "move": it's tried.** So the guess can only add tries, never stop one. The trial decides as always, and from then on the real speed is known. It's never shown as an expected speed. Counted with 35: 1.1 GB at 20: 55 becomes 40; 200 MB at 5: 40 becomes 20. A tap needed (25 s): fewer files pass, by the same sum.
-- Taken: "under 25" does nothing for 200 MB or less (a minute left already means under 3.3 MB/s); it goes.
-- Taken: **before the build the Governor is written once, cleanly, on one page,** and these layers go. Its rules run between two phones only; the PC's rules stay as they are.
-- Taken: the sync is the most important fix, next to the recorder. The helper finds the physical Wi-Fi card by itself, and a card can't stay off, before anything offers the restart by itself.
+- The helper finds the physical Wi-Fi card by itself, and a card can't stay off, before anything offers the restart by itself.
 - On the PC's list, nothing to decide now: Auto can still put a phone on the PC's hotspot by itself, which takes it off its router and makes the SuperX's Wi-Fi Direct sick.
-
-**Definitions for the build (ChatGPT's second look, 22:28; no change to the rule):**
-- **Two router numbers, not one.** To notice a drop: the best steady 10 s on this route so far. It never follows the speed down and starts anew only after a change of route. To judge the trial: the router's last steady 10 s **before the build started**, not the good number from the beginning.
-- **While a link is built nothing counts as a drop,** so Velox can't cause its own alarm. The 15 s start anew when the speed is back at 90 % or more; after a decision the rule isn't asked again for 60 s.
-- **One sum for the guard and the saving:** staying = bytes left / router. Moving = setup (tap included) with the file running on meanwhile, then what's left / Wi-Fi Direct's known speed, plus 3 s to get going. The 10 s of the trial aren't a cost: the file moves during them. Saves under 10 s: nothing is built. Speed unknown: only the 20 s guard.
-- The sum uses the queue as it is at that moment; a file added or skipped counts from the next look.
-- More curves to test: a slow decline, a speed around 80 %, a drop during the build, a queue that changes during the trial.
-
-**After Milo's challenge (1 January, 21:53): all DECIDED, Eyad said yes to every point at 22:13.** They replace the 8 s and 10 s further up where they differ. The slow line here replaces the single 35 further down.
-- Setup time counts the tap when one is needed: 25 s instead of 8 (joins with a tap took 20 to 25 s). **20 s left also when the link is ready**, not 10: leftover pieces on the router share the radio with Wi-Fi Direct for a while. Known speed: the move has to save at least 10 s.
-- **Every move is a trial**, not only above 5 GB: back when it's more than 10 % slower than the router was. A 5 GB file on a fast router (80) is covered by it.
-- To be tested: does building Wi-Fi Direct disturb a TDLS link that's coming up?
-- Two picks at once: one attempt number for the pair, the loser stops before opening anything, the tab shows only the winner.
 - Nothing gets its real name or "received" before it's on the storage. Many small files: one sync per group, the folder included.
-- **DECIDED (Eyad, 22:05):** the line for "slow", by what the weaker phone can do (antennas, Wi-Fi generation; not the link rate of the moment): 25 for weak ones such as the A15, 35 for most, 50 when both are strong.
-- An almost empty phone picked as host by hand: the other way is offered before the start.
-- **DECIDED (Eyad, 22:05): after 5 minutes of total inactivity everything is back on Auto,** a pick by hand too. Wi-Fi Direct and a hotspot opened inside Velox are closed then; on the router only the tab changes.
-  - Active is: a file, a message, a test, or anybody touching the screen in Velox, **on either of the two devices**. Each of these starts the 5 minutes again.
-  - Not active: nobody touches anything on both. Velox in the background, or the screen off, counts as inactive too.
-  - After 4 minutes the tab says "Back to Auto in 1 minute"; a touch is enough to stay.
-
-Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" (phone to phone). Not final. It may be built one section per version, the route rules first; the deep recorder goes before all of it. Where the draft differs from these points, these count:
-
-1. **Leaving the router:** see the rule above.
-2. **Slow current link:** the floor is 35 MB/s, higher only when both phones report a fast link. Not 50 for every Wi-Fi 5 phone: the A15 does 30 to 37 in good health.
-3. **The router's speed:** see the rule above (5 s, longer only when it's close).
-4. **Leaving.** Going back out of the chat after the file is done: the choices are reset at once, with a hint like the one for disconnecting. Another app or the screen off isn't leaving: the choices are kept, 30 minutes on the router, 5 on Wi-Fi Direct or a hotspot (battery). During a file nothing counts as leaving.
-5. **The minute is checked when something starts, not when it's offered.** Before Velox builds a link, and again right after a tap on a hint or a prompt, however long that stood there: under 1 minute left, nothing is built and the log says "less than 1 minute left, not moved". 
-   - For leaving the router the guard above counts instead of the 1 minute.
-   - Agreed (09:53): the screen says it too, and a route picked by hand in the top menu is obeyed: the file ends where it is, the pick counts from the next one.
-6. **A link made by hand dies and both phones are back on the router by themselves:** the file goes on there. Velox neither ended that link nor repairs it. Not back on the router: it waits, with the card.
-7. Still missing in the draft: never ask anybody to join a hotspot that's closed; a phone whose own hotspot is on doesn't host Wi-Fi Direct.
-
-## The current link and the route tab (Eyad, 1 January, 21:15 to 21:19)
-
-- **One law: what the user did by hand, only the user changes.** Inside Velox (a pick in the tab, a test of one route) or outside it (a hotspot joined by hand). Velox may always offer, with a button, and never acts on it by itself. So a link opened by a manual test counts as the user's decision too, not as "made by Velox" (the draft said both).
-- **A test of one route moves the tab** to that exact route, on both phones, as soon as the route works: Wi-Fi Direct with its host, a hotspot with its owner, and **Router too**. A failed test changes nothing. Auto's own tests and the test of all routes change nothing.
-- **After 5 minutes without a file or a test everything is back on Auto** (Eyad, 21:35), on every route, Router too; there nothing is closed, only the tab changes. A Velox link is closed then. This replaces the 30 minutes on the router in point 4. Leaving the chat still resets at once. A hotspot joined by hand outside Velox isn't closed.
-- **What's offered, always as a question, never done:**
-  - On Router by hand: always Wi-Fi Direct, when the time guard allows it.
-  - On Wi-Fi Direct: the other host, when it's known to be about 20 % faster (Eyad: 15 or 20) for this way, and the time guard allows it, closing and building included.
-  - On a hotspot (Claude's, he left it open): Wi-Fi Direct when it's known to be about as fast or faster, because both phones get their internet back. Under 35 MB/s: Wi-Fi Direct without knowing.
-  - Never a way that was measured slower in this session. "Too slow?" once per session, then only a quiet button.
-- **First, Velox finds out what the current link is** (Eyad, 21:35), before any hint: Wi-Fi Direct and who hosts, a hotspot and whose, the router, a cable. It never holds a file up. It never offers the kind of link the phones are on already.
-  - How: the network card the connection runs on and its kind (Android and Windows both tell Wi-Fi, Wi-Fi Direct and Ethernet or USB apart); the other device is itself the gateway: its hotspot. To be checked on real devices, the cable too.
-  - Not sure: it's called "Direct link", without a guess, and the hint names no route: "Too slow? Pick another route."
-  - TDLS can't be seen for certain; it counts as Router.
 
 ## The small parts of the draft (Eyad, 1 January, 21:38 to 21:40)
 
@@ -1813,36 +1744,9 @@ Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" 
 - Before the build, tested: a phone that dies in the middle leaves no half file that looks whole, and the file goes on from there afterwards.
 - Claude's comments, not objected to, not confirmed one by one: free space is checked before the start; storage speed is learned from real files, no test at setup; slow storage is never blamed on the route; one question at a time, gone when it no longer matters; **what Velox can decide safely it doesn't ask**, only when the user could lose something (internet, his own link, a file); "don't know why" is an honest answer, advice only with a reason (weak signal); searches are saved for going home.
 
-# Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
+# The night of 1 January 2027: the OnePlus test
 
-They complete the section below, "Auto looks at which way the file goes"; where they differ, these count.
-
-**Who hosts, in this order:**
-1. **5 GHz.** Only one can make a 5 GHz link: that one, whichever way the file goes.
-2. **The router's channel.** Both can do 5 GHz, only one there: that one.
-3. **The file's way.** Both can: the one that was faster for this way between these two.
-4. Nearly the same: the better one overall. No history: either one, and Velox learns from it.
-
-For the hotspot between two phones too. In the logs of 30 and 31 December the other phone hosted better than the Red Magic in every pair, both ways; files towards the host were faster in only 31 of 55 tests, so "the receiver hosts" is no rule.
-
-**History only answers "who hosts for this way".** It never blocks a route, never sets off a question, and never moves a file from a link that's fine. This session's results count fully; older ones, up to 7 days, are only a first guess.
-
-**Failures never write a host off.** Once: the other one goes first next time. Again: 10 minutes at most. One success, or an update of Velox, clears them. Our own faults, a missing tap or a lost connection don't count. Only a real "can't" is kept longer, until an update of Velox or Android.
-
-**What the link does right now decides the rest:**
-- Wi-Fi Direct under **35 MB/s** (after about 10 s, no slow storage, plenty left): Velox offers another way, first the other host, then the hotspot. Never by itself.
-- 35 to 50: only if both phones report a link that should do much more.
-- **First question, always: is the file on the router, or on a current link?** (Eyad, 1 January, 03:41; phone to phone only.) A current link is a direct one that's open already: Wi-Fi Direct, a hotspot of Velox's, or one phone on the other's own hotspot.
-  - **Current link:** 50 MB/s or more: it stays, however big the file. 35 to 50: another way is offered only if both phones report a much faster link, and at least a minute is left. Under 35: the other host is offered, then the hotspot, with at least a minute left. Slow AND enough left, both together (01:42).
-  - **Router: Wi-Fi Direct as often as it can help** (Eyad, 03:49; phone to phone). Leaving the router costs nobody anything: both phones stay on it with their internet, and the file runs on there until the new link carries it. So: 200 MB or more AND more than **1 minute** left at the router's speed: Wi-Fi Direct is set up by itself, without a question, however fast the router is. The speed comes from this session, else from the first 5 s (up to 10). This replaces "has to save 2 minutes from 50 MB/s up" between two phones.
-    - Guard (Claude's, for Eyad to confirm): not when Wi-Fi Direct between these two, this way, was measured in this session and wasn't faster than the router. And if it turns out slower, the file goes back to the router, as today.
-  - No made-up speeds (ChatGPT): without a known speed for the other way, at least a minute has to be left.
-  - `SLOW`/`FINE` in `Auto.kt` and `Auto.cs` are the router's numbers, also with a PC: the current link gets its own, and the PC's rules aren't touched by this.
-- A working link is never closed without a tap. A "no" counts for the session.
-
-**One phone is on the other's own hotspot** (from Quick Settings): that's a direct link already. It gets its true name instead of "Router", and is left alone from 35 up. The phone whose own hotspot is on doesn't try to host Wi-Fi Direct, and skips the check after an update.
-
-**The PC's hotspot:** the tap is asked for only when it saves the phone's internet. The file never waits for it.
+The rules of that night are in `docs/GOVERNOR.md`.
 
 **Test of 1 January (Red Magic and OnePlus 15, 01:00 to 01:14):**
 - On the OnePlus's own hotspot, joined by hand: 52.5 / 57.3. A file of 540 MB: 55 in 9.8 s. Beside it Velox set up Wi-Fi Direct ("expected 91.4, guess") and went on for 13 s after the file was done; the OnePlus couldn't host, its own hotspot was on.
@@ -1852,7 +1756,7 @@ For the hotspot between two phones too. In the logs of 30 and 31 December the ot
 
 **For the next version (agreed by Eyad, 01:21):**
 1. A fast link is left alone; no guess from other devices moves a file.
-2. **The sum comes first, also for a big file between two phones** (Eyad, 01:36). That branch in `Mover.auto` (from 200 MB on) sets Wi-Fi Direct up without it. 540 MB: 10 s at 52.5, against 6 s at 91.4 plus about 8 s of setting up. It should have stayed. The sum is done again while the link is being made: when what's left takes no longer than the change, the setup stops, and at the latest when the file is done.
+2. The sum comes first (`docs/GOVERNOR.md`): the branch in `Mover.auto` that sets Wi-Fi Direct up from 200 MB on without it goes.
 3. Nobody is asked to join a hotspot that isn't open any more. A late clean-up never closes a newer hotspot.
 4. **A lock this phone was refused at (his rule): by hand first.** The hotspot stays open, the password stands there with a copy button, and the user tries it himself. If that fails too, this kind is left out for this pair, and Android's own hotspot is used, until he knows what's wrong with the OnePlus.
 5. Android's own hotspot is asked for on 5 GHz, not only in the self-check.
@@ -1873,7 +1777,7 @@ His example: Red Magic hosts, 80 to the P30 Pro and 50 back; P30 Pro hosts, 30 a
 5. No hint about the host.
 6. Age: a host's numbers count up to 30 days, a route's 7. He wants "a really recent one".
 
-**Proposal:** speeds kept per route, host and direction. The best host for the file's way counts whenever a link has to be opened anyway. An open link is left alone; if it's much slower that way, a hint with a button. **Eyad's worry (21:59):** a working link given up for a host that then refuses costs time and steadiness. Claude agrees and takes the change between files back: **a working link is never closed by Auto for a better host.** The right host is chosen only when a link is opened anyway; on an open one there's only the hint with a button. If the tapped change fails: back to the host that worked, the file goes on over the router meanwhile, and that host isn't hinted again for this pair for a while. **Agreed by Eyad (22:03): final.**
+**Proposal:** speeds kept per route, host and direction. The best host for the file's way counts whenever a link has to be opened anyway. An open link is left alone; if it's much slower that way, a hint with a button. **Eyad's worry (21:59):** a working link given up for a host that then refuses costs time and steadiness. Claude agrees and takes the change between files back: **a working link is never closed by Auto for a better host.** The right host is chosen only when a link is opened anyway; on an open one there's only the hint with a button. If the tapped change fails: back to the host that worked, the file goes on over the router meanwhile, and that host isn't hinted again for this pair for a while. **Agreed by Eyad (22:03): final.** Now part of `docs/GOVERNOR.md`.
 
 # The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
 
