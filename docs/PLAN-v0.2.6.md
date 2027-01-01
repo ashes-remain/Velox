@@ -1718,6 +1718,7 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 - **Reading the router: 5 s are enough when it's clear.** Close to a line, or still climbing (TDLS comes up in 1 to 4 s): the build starts at 5 s anyway and the router is watched on meanwhile; fast enough after all: the build stops.
 - **The guard, before building:** time left at the router's speed, minus the usual time these two need to set Wi-Fi Direct up (the middle one of their last good ones, so one bad try doesn't spoil it; 8 s when unknown). At least **20 s** have to remain, else nothing is built. (Eyad: 20 or 30. Claude: 20, because 30 would leave 400 MB at 10 MB/s on the router, 40 s instead of 16.)
 - **Again when the link is ready:** under 10 s left: the file ends on the router. File done: the build stops.
+- **Every further try is a new decision** (Eyad, 20:58): the same guard before it, with the time left now, and the same 10 s check after it. A wait before the try (10 to 20 s) is taken off too. Also when the other phone hosts instead. Not enough time: no try, the file ends on the router, and the log says so. That isn't a failure and isn't held against either host.
 - Once Wi-Fi Direct is open, files of every size use it, small ones too.
 - Checked with a 5 s look, 8 s to build and 90 MB/s: 400 MB at 10: 40 s becomes 16. 500 MB at 10: 50 becomes 17. 400 MB at 14 stays (29 s; it would be 15).
 
