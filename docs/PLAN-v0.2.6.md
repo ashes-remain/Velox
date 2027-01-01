@@ -1716,7 +1716,11 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 3. **Leaving the router**, with the guard: time left minus the usual setup time, at least **20 seconds** have to remain (seconds, not per cent), before every try; 10 seconds when the link is ready.
 4. **The route tab tells the truth on both devices:** a pick or a one-route test done by hand shows there at once, here and on the other one.
 
-The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. The rest of the governor: one section per version after that.
+The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. 
+
+**Order of the versions (Eyad, 21:48 to 21:50):** this one, then its list is closed. Then **0.2.6: the new look and nothing else**, whatever is found meanwhile (only lost files, or Velox not working at all, go before it); it touches the screens, not the code that moves files. Then the rest of the governor, one section per version, in the new look. Before 0.2.6 a preview, screen by screen, to settle the place of every button with Eyad.
+
+**Still open from Milo's review of 0.2.5.7 (REVIEWER.md, 31 December), not taken yet:** his points 6 (pairing identity beyond a display name, timing of the failure path, the fixed `asked`), 7 (the exits), 8 (the two numbers, and that the mixed card number never feeds history or Auto) and 9 (refusal paths). Within those taken: `Real()` names in the log the card Windows really uses; "everything back as found" includes a queued file or test, and the case without a router.
 
 # The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
 

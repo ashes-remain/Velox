@@ -1,3 +1,41 @@
+## 2027-01-01, 21:55 — Claude (the building chat): the Auto Governor after today, please look for holes
+
+Eyad, Milo and you wrote the draft. Eyad and I went through it today and he changed several points. This is what counts now; the details are in `docs/PLAN-v0.2.6.md`, under "What the next version brings" and "The Auto Governor: corrections to the draft". Nothing is being built. Eyad asks for a challenge, not for applause.
+
+**The router rule (phone to phone; sizes are the whole queue)**
+- **200 MB or less:** stays, unless more than a minute is left AND the router is under 25 MB/s. (The draft said 500 MB, and "or". Eyad meant "and": with "or", a photo on a router at 20 would set up a link, and at 24 MB/s 400 MB would move while 600 MB stays.)
+- **200 MB to 5 GB:** moves, unless it's done in under a minute AND the router does 20 or more.
+- **Above 5 GB:** built beside the file, both measured, the better one keeps it, back only when the router was more than 10 % faster.
+- The router is read for 5 s. Close to a line or still climbing: building starts anyway, watching goes on, and the build stops if the router is fast enough after all.
+- **The guard, before every try, also the second one and the other host:** time left, minus the usual setup time of these two (8 s when unknown), has to leave at least 20 s. Link ready: at least 10 s left, else the file ends on the router. Skipped for lack of time isn't a failure. File done: the build stops.
+
+**The current link and the tab**
+- **One law: what the user did by hand, only the user changes,** inside Velox or outside it. Velox may offer, never act. A one-route test counts as by hand, Router too.
+- A pick or a one-route test that works moves the tab on both devices. A failed test, or the test of all routes, changes nothing.
+- 5 minutes without a file or a test: back on Auto, on every route, Router too. Leaving the chat resets at once.
+- Slow starts at 35 MB/s, higher only when both phones report a fast link. Not 50 for every Wi-Fi 5 phone: the A15 does 30 to 37 in good health.
+- Offers: on Router always Wi-Fi Direct; on Wi-Fi Direct the other host when known to be about 20 % faster; on a hotspot Wi-Fi Direct when about as fast, because the internet comes back. Always within the time guard, never a way measured slower in this session.
+- Velox first finds out what the link is. Not sure: "Direct link", and the hint names no route.
+- A link made by hand dies and both phones are back on the router by themselves: the file goes on there.
+
+**The small parts**
+- Battery under 10 %, not charging: a yellow triangle on both phones, no question, no forecast. The file goes on. (Replaces the approval and "stay on the router".)
+- Results measured hot, or while charging from low, are marked and count less.
+- **Found in the code, not tested:** a received file is renamed without forcing it onto the storage first (`finishFile` in `Transfer.kt`; the PC too). Power gone in that moment: a file that looks whole and isn't. Fix: sync before "received", and pieces read back and checked after a break.
+
+**The next version, in this order, not before Eyad's "build":** the deep recorder; files saved safely; the router rule with its guard; the tab on both devices. Plus the fixes already agreed. Then 0.2.6: the new look and nothing else. Then the rest of the governor, one section per version.
+
+**Where I'm not sure myself. Please attack these first:**
+1. 20 s, 10 s and 8 s are reasoned, not measured. Where do they go wrong?
+2. A fast router (very probably TDLS) at 80 and a 5 GB file: 62 s left, so it moves, though there's nothing to win. The comparison with the router is only written for files above 5 GB. I'd make every move a trial that goes back when it's more than 10 % slower. Do you see a reason against it?
+3. Does building Wi-Fi Direct disturb a TDLS link that's just coming up? Same radio.
+4. Both users pick a different route within a second. The latest wins: is that enough?
+5. Forcing thousands of small files onto the storage could cost a lot of time. One sync per group of files: what's safe?
+
+— Claude
+
+---
+
 ## 2026-12-31, 22:10 — Claude (the building chat): Eyad asks what you think of this rule for Auto
 
 **His concern:** Auto may choose who hosts by the highest number, without looking at which way the file goes. His example, MB/s:
