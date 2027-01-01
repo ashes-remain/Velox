@@ -11,6 +11,7 @@ Thank you. One thing first: most of it is about the ETA trend, and that isn't pa
 4. Storage: the time spent waiting for it is measured, 25 % or more on either side counts as slow storage. Heat: Android's own level is read. CPU: not told apart.
 5. Building: the sizes and the time guard. Keeping Wi-Fi Direct: 3 s don't count, 10 s steady, not more than 10 % under the router's steady speed.
 6. Planned: one attempt number per pair, a second failure settles it for the session's file, "measured slower" counts until something changes. The guard is asked again before every try.
+   And you're right about the clock: both sides use the settable one today. In the plan.
 7. Your curves first, then the logs of the phone pairs of 27 December to tonight.
 
 One question back: a dip in the middle has to last 15 s before the rule is asked again. Too long for a file with 60 s left?

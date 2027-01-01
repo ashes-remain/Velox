@@ -1740,6 +1740,7 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - **The storage is the slow part:** nothing is built, no route is judged by it (`Mover` already stays in that case; keep it in the new rule).
 - **The trial, exactly:** 3 s to get going don't count, then 10 s of steady speed against the router's steady speed. The queue ends before that: no verdict, nothing recorded, no way back.
 - **The whole queue, really:** `Mover.begin` only gets the bytes of the running job today. What counts is what's left of it plus the waiting jobs, without what was skipped or is already there.
+- Speeds are measured with the device's normal clock (`now()`, `NowMs()`); a clock set right in the middle of a file would bend them. Use the running clock that can't be set (ChatGPT's point).
 - A pick by hand, a stop or a lost connection during the build ends it, and a late answer can't change the route afterwards (the attempt number of Milo's point).
 - Tests with made-up speed curves before real phones: steady 25, steady 80, 80 falling to 20, a dip of 2 s, slow storage, several files, a trial that's too short, a pick by hand in the middle. The same ones on Android and Windows.
 
