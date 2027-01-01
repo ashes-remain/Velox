@@ -1713,12 +1713,13 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 
 1. **The deep recorder**, whatever happens (31 December, 09:35).
 2. **Files saved safely:** the sync before "received", and the pieces checked after a break.
-3. **Leaving the router:** `docs/GOVERNOR.md`, section 1, with who hosts (section 2).
-4. **The route tab tells the truth on both devices:** a pick or a one-route test done by hand shows there at once, here and on the other one.
+3. **The Governor's brain** (Eyad, 2 January, 01:11), from `docs/GOVERNOR.md`: section 1 (leaving the router), section 2 (who hosts), sections 4 and 5 (the tab on both devices, back to Auto after 5 minutes; they belong together), and from section 3 only this: files leave a sick link that Auto opened by themselves.
+   - **After the new look:** the rest of section 3 (the "Too slow?" hint, offers of another host) and section 6 (battery triangle, order of the questions), because they are things to see.
+   - Before the release the rules run against the made-up speed curves, the same on Android and Windows. Eyad's first test with it: does building Wi-Fi Direct disturb two phones that talk directly through the router?
 
 The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. 
 
-**Order of the versions (Eyad, 21:48 to 21:50):** this one, then its list is closed. Then **0.2.6: the new look and nothing else**, whatever is found meanwhile (only lost files, or Velox not working at all, go before it); it touches the screens, not the code that moves files. Then the rest of the governor, one section per version, in the new look. Before 0.2.6 a preview, screen by screen, to settle the place of every button with Eyad.
+**Order of the versions (Eyad, 21:48 to 21:50):** this one, then its list is closed. Then **0.2.6: the new look and nothing else**, whatever is found meanwhile (only lost files, or Velox not working at all, go before it); it touches the screens, not the code that moves files. Then the rest of the governor (point 3), in the new look. Before 0.2.6 a preview, screen by screen, to settle the place of every button with Eyad.
 
 **Still open from Milo's review of 0.2.5.7 (REVIEWER.md, 31 December), not taken yet:** his points 6 (pairing identity beyond a display name, timing of the failure path, the fixed `asked`), 7 (the exits), 8 (the two numbers, and that the mixed card number never feeds history or Auto) and 9 (refusal paths). Within those taken: `Real()` names in the log the card Windows really uses; "everything back as found" includes a queued file or test, and the case without a router.
 
