@@ -1709,6 +1709,19 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 - Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
 - To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
 
+# The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
+
+Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" (phone to phone). Not final. It may be built one section per version, the route rules first; the deep recorder goes before all of it. Where the draft differs from these points, these count:
+
+1. **500 MB or less:** it leaves the router only when BOTH are true: more than a minute left and the router under 25 MB/s. (The draft said either.) At that size more than a minute already means under about 8 MB/s, so the minute decides. **Above that, up to 5 GB:** more than a minute left is enough (Claude's reading, for Eyad to confirm).
+2. **Slow current link:** the floor is 35 MB/s, higher only when both phones report a fast link. Not 50 for every Wi-Fi 5 phone: the A15 does 30 to 37 in good health.
+3. **The router's speed** is read until it settles, up to 10 s, not at 5 s.
+4. **Leaving.** Going back out of the chat after the file is done: the choices are reset at once, with a hint like the one for disconnecting. Another app or the screen off isn't leaving: the choices are kept, 30 minutes on the router, 5 on Wi-Fi Direct or a hotspot (battery). During a file nothing counts as leaving.
+5. **The minute is checked when something starts, not when it's offered.** Before Velox builds a link, and again right after a tap on a hint or a prompt, however long that stood there: under 1 minute left, nothing is built and the log says "less than 1 minute left, not moved". While a link is being built the same check goes on; the file is done: the building stops.
+   - Claude's, to confirm: the screen says it too, and a route picked by hand in the top menu is obeyed: the file ends where it is, the pick counts from the next one.
+6. **A link made by hand dies and both phones are back on the router by themselves:** the file goes on there. Velox neither ended that link nor repairs it. Not back on the router: it waits, with the card.
+7. Still missing in the draft: never ask anybody to join a hotspot that's closed; a phone whose own hotspot is on doesn't host Wi-Fi Direct.
+
 # Auto between two phones: the rules of the night (Eyad, 1 January 2027, 00:03 to 01:21)
 
 They complete the section below, "Auto looks at which way the file goes"; where they differ, these count.
