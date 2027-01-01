@@ -1711,30 +1711,24 @@ His words: "the deep recorder goes in the next version no matter what happens, e
 
 # The Auto Governor: corrections to the draft (Eyad and Claude, 1 January 2027, 09:40 to 09:50)
 
-**NOT DECIDED (Eyad, 10:22: "just discussing, I haven't made my mind up on anything yet").** Two candidates for leaving the router: this one (10:21), and the minute in points 1 and 5 below. Open too: two phones that talk directly through TDLS on the router may not need Wi-Fi Direct at all.
-
-**Candidate: size starts the build, time decides the move.** Eyad's old 200 MB rule comes back; waiting for a speed first only wasted Wi-Fi Direct.
-- **200 MB or more (the whole queue): Wi-Fi Direct is built from the first second**, beside the file on the router. Nothing is measured first; the router is measured meanwhile.
-- **Under 200 MB:** the router carries it. Only when more than 45 s are left at the measured speed (a very slow router) is it built too.
-- **The move:** the link is ready and at least 30 s are left. Then the trial of about 10 s, and back when it's more than 10 % slower than the router was.
-- **The build stops** as soon as the measured speed says under 30 s are left, and at the latest when the file is done. That check is what the old rule didn't have.
-- Not built when Wi-Fi Direct wasn't faster for these two, this way, in this session.
-- On a current link nothing of this counts: it has its own rule (35 and 50), and the 1 minute stays there.
-- 30 and 45 s are Claude's numbers, to be corrected by logs.
+**Leaving the ROUTER, phone to phone: Eyad's rule from the draft, put right (1 January, 20:36 to 20:52).** It replaces the other ideas of that day (the minute alone, building from the first second, comparing two times). Sizes are the whole queue.
+- **200 MB or less:** stays, unless more than a minute is left AND the router is under 25 MB/s. (The draft said 500 MB and "or".)
+- **200 MB to 5 GB:** moves, unless it's done in under a minute AND the router does 20 or more.
+- **Above 5 GB:** Wi-Fi Direct is built beside the file, both are measured, the better one keeps it (back only when the router was more than 10 % faster).
+- **Reading the router: 5 s are enough when it's clear.** Close to a line, or still climbing (TDLS comes up in 1 to 4 s): the build starts at 5 s anyway and the router is watched on meanwhile; fast enough after all: the build stops.
+- **The guard, before building:** time left at the router's speed, minus the usual time these two need to set Wi-Fi Direct up (the middle one of their last good ones, so one bad try doesn't spoil it; 8 s when unknown). At least **20 s** have to remain, else nothing is built. (Eyad: 20 or 30. Claude: 20, because 30 would leave 400 MB at 10 MB/s on the router, 40 s instead of 16.)
+- **Again when the link is ready:** under 10 s left: the file ends on the router. File done: the build stops.
+- Once Wi-Fi Direct is open, files of every size use it, small ones too.
+- Checked with a 5 s look, 8 s to build and 90 MB/s: 400 MB at 10: 40 s becomes 16. 500 MB at 10: 50 becomes 17. 400 MB at 14 stays (29 s; it would be 15).
 
 Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" (phone to phone). Not final. It may be built one section per version, the route rules first; the deep recorder goes before all of it. Where the draft differs from these points, these count:
 
-1. **The golden rule is the minute** (Eyad, 09:53; he asked Claude to forge the rule, this is the proposal). Time left = what's left of the whole queue / the speed now. Size and speed are both in it, so there are no size bands and no router speed limits (no 200 MB, 500 MB, 5 GB, 20 or 25 MB/s) for leaving the router:
-   - More than 1 minute left: Wi-Fi Direct is built beside the running file. 1 minute or less: it stays.
-   - It's worked out again all the time, from the settled speed (about 10 s, no single dips): a router that gets slow in the middle makes the time grow, and the file moves then.
-   - The only brake: Wi-Fi Direct between these two, this way, was measured in this session and wasn't faster than the router: it stays.
-   - **The move is a trial first** (ChatGPT's point, 10:02: looking isn't switching). The file itself is the test: it runs over Wi-Fi Direct for about 10 s after warming up, the router stays ready. More than 10 % slower than the router was: back. Otherwise it stays there. No separate test beside the file: both would share the same radio, and both numbers would be wrong.
-   - A "wasn't faster" counts until something changes: another router or channel, the other phone hosting, or a new session.
+1. **Leaving the router:** see the rule above.
 2. **Slow current link:** the floor is 35 MB/s, higher only when both phones report a fast link. Not 50 for every Wi-Fi 5 phone: the A15 does 30 to 37 in good health.
-3. **The router's speed** is read until it settles, up to 10 s, not at 5 s.
+3. **The router's speed:** see the rule above (5 s, longer only when it's close).
 4. **Leaving.** Going back out of the chat after the file is done: the choices are reset at once, with a hint like the one for disconnecting. Another app or the screen off isn't leaving: the choices are kept, 30 minutes on the router, 5 on Wi-Fi Direct or a hotspot (battery). During a file nothing counts as leaving.
 5. **The minute is checked when something starts, not when it's offered.** Before Velox builds a link, and again right after a tap on a hint or a prompt, however long that stood there: under 1 minute left, nothing is built and the log says "less than 1 minute left, not moved". 
-   - **Two numbers, not one** (Eyad found the hole, 10:06; numbers are Claude's proposal): **1 minute to start** building, **30 seconds to finish.** Counted after the router's 10 s look, not from the first byte. With one number, a build started at 65 s left would be stopped 5 s later, every time. While it's built the file runs on the router, so nothing is lost: 30 s or more left when the link is ready: the trial starts. Under 30 s left at any moment of the build: it stops, the file ends on the router.
+   - For leaving the router the guard above counts instead of the 1 minute.
    - Agreed (09:53): the screen says it too, and a route picked by hand in the top menu is obeyed: the file ends where it is, the pick counts from the next one.
 6. **A link made by hand dies and both phones are back on the router by themselves:** the file goes on there. Velox neither ended that link nor repairs it. Not back on the router: it waits, with the card.
 7. Still missing in the draft: never ask anybody to join a hotspot that's closed; a phone whose own hotspot is on doesn't host Wi-Fi Direct.
