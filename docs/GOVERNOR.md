@@ -2,7 +2,7 @@
 
 **This page is the only one that counts.** It replaces every earlier rule in `PLAN-v0.2.6.md` and the draft of 1 January 2027. Between two phones only: **the PC's rules stay as they are.** Built one section per version, only on Eyad's "build". Changes go in here, never beside it.
 
-*Status of 1 January 2027, 23:25. Section 1: agreed by Eyad, challenged by ChatGPT and Milo, nothing open. Sections 2 to 6: agreed; Milo's points of 23:34 are in, one waits for Eyad (section 3, the sick link).*
+*Status of 2 January 2027, 00:25: agreed by Eyad from section 1 to 6, nothing open. Read and challenged by the old Claude, ChatGPT and Milo.*
 
 ## 1. Leaving the router
 
@@ -69,13 +69,13 @@ Speeds are measured with the running clock, never the one that can be set.
 
 ## 3. A current link (Wi-Fi Direct, a hotspot, one phone on the other's own hotspot)
 
-- Files of every size use it at once. **A working link is never closed without a tap.**
+- Files of every size use it at once. **A working link is never closed without a tap;** a sick one that Auto opened is no working link (below).
 - **First Velox finds out what it is,** and never offers the kind they're on already. Not sure: "Direct link", and the hint names no route. That never holds a file up.
 - Offers, always a question, never one measured slower in this session, always with the sum of section 1 (15 s saved, 20 s left, closing and the tap included; a minute saved when the other speed is only a hope), done again after the tap:
   - **too slow** (table above) for 10 s, no slow storage: the other host, then the hotspot. Once per session, then only a quiet button;
   - on Wi-Fi Direct: the other host when it's known to be about 20 % faster this way;
   - on a hotspot: Wi-Fi Direct when it's about as fast, because the internet comes back.
-- *Waits for Eyad (Milo's point, 23:34):* **a link Auto opened, and that turned sick:** under "too slow" for 10 s, no slow storage, and the router is known to be more than 10 % faster: the files go back to the router by themselves, as in the trial. A link made by hand: only the offer.
+- **A link Auto opened, and that turned sick** (Milo's point; Eyad: yes, 2 January, 00:24)**:** under "too slow" for 10 s, no slow storage, and the router is known to be more than 10 % faster: the files go back to the router by themselves, as in the trial. A link made by hand: only the offer.
 - Made by hand, it dies, and both phones are back on the router by themselves: the file goes on there. Not back: it waits, with a card.
 - Nobody is asked to join a hotspot that's closed.
 
@@ -89,7 +89,7 @@ Speeds are measured with the running clock, never the one that can be set.
 
 ## 5. Back to Auto
 
-- **5 minutes of total inactivity, on both devices:** back on Auto, a pick by hand too. A link opened inside Velox is closed, on the router only the tab changes, a hotspot joined outside Velox isn't touched.
+- **5 minutes of total inactivity, one shared clock for both devices** (Eyad, 00:24)**:** back on Auto, a pick by hand too. A link opened inside Velox is closed, on the router only the tab changes, a hotspot joined outside Velox isn't touched.
 - Active: a file, a message, a test, a touch on the screen in Velox, on either device. In the background or screen off: inactive. A paused queue, or one that waits for space or the other phone, isn't active either: it goes on later where it was, on Auto.
 - After 4 minutes the tab says "Back to Auto in 1 minute"; a touch is enough to stay. That's for whoever is looking; with the screen off it simply ends.
 - Going back out of the chat resets at once, with a hint. During a file nothing counts as leaving.
