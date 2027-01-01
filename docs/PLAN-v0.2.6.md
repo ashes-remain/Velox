@@ -1735,6 +1735,16 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - Once Wi-Fi Direct is open, files of every size use it, small ones too.
 - Checked with a 5 s look, 8 s to build and 90 MB/s: 400 MB at 10: 40 s becomes 16. 500 MB at 10: 50 becomes 17. 400 MB at 14 stays (29 s; it would be 15).
 
+**After Milo's challenge (1 January, 21:53): proposals, not decided yet by Eyad.**
+- Setup time counts the tap when one is needed: 25 s instead of 8 (joins with a tap took 20 to 25 s). **20 s left also when the link is ready**, not 10: leftover pieces on the router share the radio with Wi-Fi Direct for a while. Known speed: the move has to save at least 10 s.
+- **Every move is a trial**, not only above 5 GB: back when it's more than 10 % slower than the router was. A 5 GB file on a fast router (80) is covered by it.
+- To be tested: does building Wi-Fi Direct disturb a TDLS link that's coming up?
+- Two picks at once: one attempt number for the pair, the loser stops before opening anything, the tab shows only the winner.
+- Nothing gets its real name or "received" before it's on the storage. Many small files: one sync per group, the folder included.
+- The line for "slow", by what the weaker phone can do (antennas, Wi-Fi generation; not the link rate of the moment): 25 for weak ones such as the A15, 35 for most, 50 when both are strong.
+- An almost empty phone picked as host by hand: the other way is offered before the start.
+- Open between Eyad and Milo: does a pick by hand end after 5 idle minutes (Eyad, 21:35: yes, always), or only a link made by a test (Milo)? Middle way: the tab says that it's about to go back.
+
 Eyad, Milo and ChatGPT wrote a draft, "Velox Auto Governor, Categories 1 and 2" (phone to phone). Not final. It may be built one section per version, the route rules first; the deep recorder goes before all of it. Where the draft differs from these points, these count:
 
 1. **Leaving the router:** see the rule above.
