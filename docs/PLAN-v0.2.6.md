@@ -2019,3 +2019,8 @@ For the next version. Not built; it waits for Eyad's "build".
 - Auto goes on choosing the host by `GOVERNOR.md`, section 2. Nothing changes there.
 - The result still goes into the host's record. A picked host that needs a tap asks for it: it was picked by hand.
 - The pick and the test say the host in the message too; an older Velox on the other phone gets today's entries without hosts.
+
+**"Current link" must not get lost in the longer lists (Eyad, 2 January, 12:09: "one of Velox's strongest points").**
+- As built: it's a test only, second in the row after "All routes". With a PC it says which link is meant; between two phones only the bare words. The route menu doesn't have it.
+- In the test: it says the link and the host, between phones too: "Current link (Wi-Fi Direct · A hosts)". It stays second.
+- Proposed by Claude, for the route menu: while a link is open, it stands at the top of the list with the same words. Picking it keeps exactly that link, the same as picking it by hand, and nothing is closed or set up. Without an open link it isn't there.
