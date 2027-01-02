@@ -1723,6 +1723,24 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 
 **Still open from Milo's review of 0.2.5.7 (REVIEWER.md, 31 December), not taken yet:** his points 6 (pairing identity beyond a display name, timing of the failure path, the fixed `asked`), 7 (the exits), 8 (the two numbers, and that the mixed card number never feeds history or Auto) and 9 (refusal paths). Within those taken: `Real()` names in the log the card Windows really uses; "everything back as found" includes a queued file or test, and the case without a router.
 
+# First tests of 0.2.5.7 on the PC with the MediaTek card (2 January 2027, 04:33 to 04:45)
+
+| MB/s, PC to phone / back | |
+|---|---|
+| Wi-Fi Direct, PC hosts, healthy | 52.8 / 74.6 |
+| The PC's hotspot, the phone joined | 98.8 / 92.7 |
+| Wi-Fi Direct after it | **3.6 / 0.5** |
+| after Velox's restart button | **1.8 / 0.5** |
+| after switching the card off and on by hand | **80.6 / 62.2** |
+
+1. **The restart button restarted the wrong adapter.** The log: "Wi-Fi 4" off and on, helper ended with 3 after 18.7 s. The card on the router is "Wi-Fi"; it kept its address and started a router test in the middle of the restart. `WifiCard.Real()` takes the first Wi-Fi adapter whose description doesn't say "Virtual" or "Wi-Fi Direct". On this driver every adapter is called like the card itself, with #3, #4 and so on behind it. Milo's first point and the old Claude's fifth, now proven. So the button proves nothing about the cure; by hand it worked again (5 of 5 with this driver).
+   - Fix: the adapter that holds the router's connection, by its id from Windows' Wi-Fi list; without a router, the one Windows marks as real hardware. The helper checks that itself and refuses any other. The log names the adapter that is restarted, not the one of the last link. After "off" it checks that the card is really off, else nothing was cured, and says so.
+   - To look at: switching "Wi-Fi 4" on again failed five times. It may have been left switched off.
+2. **A test could be started while the restart was running** (04:43:39). Files and tests have to wait for it.
+3. **The phone waited a minute after the test was over** ("No result in time"): a test that ends without a result has to say so to the other device.
+4. **The first Wi-Fi Direct test found nothing:** 17 s of looking, not even the TV next door, and then the name and password failed too. Five minutes later the same phone saw both within 1.2 s. It was the only one started from the phone. Cause not known.
+5. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
+
 # The Auto Governor
 
 **All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.
