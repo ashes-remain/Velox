@@ -68,7 +68,7 @@ public sealed class NameHider
         s = Regex.Replace(s, @"(?<!driver )(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)", m => m.Value.Split('.').All(x => int.Parse(x) < 256) ? "(address)" : m.Value);
         s = Regex.Replace(s, @"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "(address)");
         s = Regex.Replace(s, @"DIRECT-[^\s;,·""]+", "(group)");
-        s = Regex.Replace(s, @"(?<![0-9A-Za-z])(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Za-z])", "(address)");
+        s = Regex.Replace(s, @"(?<![0-9A-Za-z-])(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Za-z])", "(address)");
         s = Regex.Replace(s, @"\b(?:fe80|fd[0-9a-f]{2}|2[0-9a-f]{3}):[0-9a-f:]*:[0-9a-f:]+", "(address)", RegexOptions.IgnoreCase);
         s = Regex.Replace(s, @"(\b\w*ssid\w*\s*(?:name)?\s*[:=]\s*)(?!\()(?:""[^""]*""|'[^']*'|[^\t,;|\])}]+)", "$1(network)", RegexOptions.IgnoreCase);
         (Regex rx, string by)[] l;

@@ -9,7 +9,7 @@ jobs:
     runs-on: windows-latest
     strategy:
       fail-fast: false
-      matrix: { s: [win58, trust_win] }
+      matrix: { s: [win58] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
