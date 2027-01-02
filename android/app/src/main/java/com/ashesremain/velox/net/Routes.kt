@@ -228,6 +228,7 @@ object Routes {
                 }
             }
             p2pBusy = true; askedAt = now(); bornAt = 0L
+            Dbg.log("p2p", "a group is asked for, ${if (SpeedState.running.value || SpeedState.remote.value != null) "by a test" else if (Core.activeBulk.get() > 0) "for a file" else "for a route"}")
             SpeedState.line("Creating Wi-Fi Direct group…")
             // v0.2.2: the old group has to be really gone; a second one is never made on top of it.
             if (!removeGroupAndWait(m, c)) { fail(BUSY); return }
@@ -369,25 +370,26 @@ object Routes {
     private fun watchIdle(m: WifiP2pManager, c: WifiP2pManager.Channel) {
         if (idleWatch?.isAlive == true) return
         idleWatch = kotlin.concurrent.thread(isDaemon = true) {
-            var idleSince = now(); var lonely = 0
+            var idleSince = now(); var lonely = 0; var none = 0
             while (hosting) {
                 Thread.sleep(5000)
-                val g = groupInfo(m, c) ?: break
+                // One missing answer ended this watch for good, and the group stayed open (v0.2.5.8): only Android's "there's none", twice, does.
+                val g = groupInfo(m, c)
+                if (g == null) { if (groupUp(ensure().first, ensure().second) == false) { if (++none >= 2) { Dbg.log("p2p", "this phone's group is gone, says Android${age()}"); break } } else none = 0; continue }
+                none = 0
                 // Used as a link, and nobody is on it any more, and its goodbye never came (v0.2.5: it stayed open for minutes).
                 val on = Core.peers.value.filter { it.plat != "windows" && it.activeRoute != null && it.linkHow != "external" }
                 if (on.isNotEmpty() && g.clientList.isEmpty() && Core.activeBulk.get() == 0 && !SpeedState.running.value && !Budget.anyActive() && on.none { q -> q.control?.remoteIp?.let { Proto.routeOf(it) != "router" } == true } && on.none { Core.reachable(it, 500) }) {
                     if (++lonely >= 2) { Dbg.log("p2p", "nobody is on this phone's group any more: closing it"); for (q in on) { q.routeIp = null; q.routeFactory = null; q.activeRoute = null }; PhoneHotspot.stopHosting(); removeP2p(); Core.publish(); break }
                     continue
                 } else lonely = 0
-                // "In use" counts any device on it, including a PC that joined as ordinary Wi-Fi (Android doesn't list
-                // those as group members): a device we route to, the other side saying it's on Wi-Fi Direct, or a
-                // connection from the group's network.
+                // In use: by a guest of this very group, or while something is being set up or measured. A PC that joined as ordinary Wi-Fi isn't
+                // in Android's list, so an address in the group's network counts too. A link with anybody else doesn't (v0.2.5.8).
                 val net = p2pIp()?.let { Proto.net(it) }
                 val used = g.clientList.isNotEmpty() || SpeedState.running.value || waitingForUser() || Budget.anyActive() ||
-                    Core.peers.value.any { it.activeRoute == "direct" || it.peerRoute == "direct" || (it.activeRoute != null && it.routeIp != null) ||
-                        (net != null && it.control?.remoteIp?.let { r -> Proto.net(r) == net } == true) }
+                    (net != null && Core.peers.value.any { (it.activeRoute != null && it.routeIp?.let { r -> Proto.net(r) == net } == true) || it.control?.remoteIp?.let { r -> Proto.net(r) == net } == true })
                 if (used) idleSince = now()
-                else if (now() - idleSince > 60_000) { Dbg.log("p2p", "group idle for a minute; closing it"); removeP2p(); break }
+                else if (now() - idleSince > 60_000) { Dbg.log("p2p", "nobody has used this phone's group for a minute: closing it${age()}"); removeP2p(); break }
             }
         }
     }
@@ -655,27 +657,50 @@ object Routes {
         val f = CompletableFuture<Int>(); val (m, c) = ensure()
         return try { m.requestGroupInfo(c) { g -> f.complete(g?.frequency ?: 0) }; f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { 0 }
     }
+    /** What Android says about its search while it's watched: that it began, that it ended. */
+    private class Search(val off: () -> Unit) { val words = java.util.concurrent.CopyOnWriteArrayList<String>(); fun said() = if (words.isEmpty()) "nothing said" else words.takeLast(6).joinToString(", "); fun close() = off() }
+    private fun watchSearch(): Search {
+        var r: android.content.BroadcastReceiver? = null; val t0 = now(); val s = Search { r?.let { try { Core.ctx.unregisterReceiver(it) } catch (_: Exception) {} } }
+        r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(x: Context?, i: android.content.Intent?) { val on = i?.getIntExtra(WifiP2pManager.EXTRA_DISCOVERY_STATE, -1) == WifiP2pManager.WIFI_P2P_DISCOVERY_STARTED; s.words += "${if (on) "began" else "ended"} at ${SpeedState.fmt((now() - t0) / 1000.0)} s" }
+        }
+        try { androidx.core.content.ContextCompat.registerReceiver(Core.ctx, r, android.content.IntentFilter(WifiP2pManager.WIFI_P2P_DISCOVERY_CHANGED_ACTION), androidx.core.content.ContextCompat.RECEIVER_EXPORTED) } catch (e: Exception) { Dbg.log("wfd", "watching the search: ${e.message}") }
+        return s
+    }
+
     /**
      * Joins the group of the device called [dev] the classic way: search, find it by its name, connect (see Wfd; only with a PC). Returns the
      * owner's address.
      */
     @android.annotation.SuppressLint("MissingPermission")
     fun joinP2pByName(dev: String, ssid: String, ms: Long): String = WifiLocks.letGo("joining $dev") {
-        val (m, c) = ensure(); val t0 = now(); p2pBusy = true
+        var (m, c) = ensure(); p2pBusy = true
+        // Android needs a moment after the Wi-Fi locks are gone: with them held until the search, 1 of 4 found anything (v0.2.5.8).
+        WifiLocks.settle(); val t0 = now()
         try {
             fun done(f: CompletableFuture<Int>) = object : WifiP2pManager.ActionListener { override fun onSuccess() { f.complete(-1) }; override fun onFailure(r: Int) { f.complete(r) } }
-            // Busy (code 2) for a moment after the first try: asked again, up to 6 s.
-            var code: Int? = 0
-            for (k in 1..4) { val s = CompletableFuture<Int>(); m.discoverPeers(c, done(s)); code = Budget.await(s, 5_000); if (code == -1 || Budget.stopped) break; Budget.sleep(1_500) }
-            if (code != -1) throw IllegalStateException("Android doesn't search (code $code)")
-            var hit: android.net.wifi.p2p.WifiP2pDevice? = null; val seen = LinkedHashSet<String>()
-            while (hit == null && now() - t0 < ms / 2 && !Budget.stopped) {
-                val f = CompletableFuture<List<android.net.wifi.p2p.WifiP2pDevice>>(); m.requestPeers(c) { f.complete(it.deviceList.toList()) }
-                val l = try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { emptyList() }
-                for (d in l) if (seen.add(d.deviceName)) Dbg.log("wfd", "in sight after ${SpeedState.fmt((now() - t0) / 1000.0)} s: \"${d.deviceName}\"${if (d.isGroupOwner) ", hosting" else ""}")
-                hit = l.firstOrNull { it.deviceName.equals(dev, ignoreCase = true) || it.deviceName == ssid }; Budget.hold(); Thread.sleep(500)
-            }
-            val d = hit ?: throw IllegalStateException("not in sight (${if (seen.isEmpty()) "nothing found" else "found: " + seen.joinToString(", ")})")
+            // One search asked for once went quiet in 3 of 3 starts from the phone (v0.2.5.7): asked again every 4 s, the second time with a new line to Android.
+            var hit: android.net.wifi.p2p.WifiP2pDevice? = null; val seen = LinkedHashSet<String>(); var others = 0
+            val state = watchSearch(); var asks = 0; var askAt = 0L; var ok = false; var code: Int? = 0
+            try {
+                while (hit == null && now() - t0 < ms * 2 / 3 && !Budget.stopped) {
+                    if (now() - askAt >= 4_000) {
+                        askAt = now(); asks++
+                        if (asks == 2 && seen.isEmpty()) { Dbg.log("wfd", "nothing in sight: a new line to Android's Wi-Fi Direct"); try { m.stopPeerDiscovery(c, null) } catch (_: Exception) {}; try { if (Build.VERSION.SDK_INT >= 27) c.close() } catch (_: Exception) {}; ch = null; Budget.sleep(400); val n = ensure(); m = n.first; c = n.second }
+                        val s = CompletableFuture<Int>(); m.discoverPeers(c, done(s)); code = Budget.await(s, 3_000); if (code == -1) ok = true
+                        Dbg.log("wfd", "search $asks: ${if (code == -1) "started" else "refused (${when (code) { 0 -> "internal error"; 1 -> "not supported"; 2 -> "busy"; null -> "no answer"; else -> "code $code" }})"} · ${WifiLocks.about()} · Android: ${state.said()}")
+                        if (code != -1) askAt = now() - 2_500       // busy for a moment after the last one: again in 1.5 s
+                    }
+                    val f = CompletableFuture<List<android.net.wifi.p2p.WifiP2pDevice>>(); m.requestPeers(c) { f.complete(it.deviceList.toList()) }
+                    val l = try { f.get(2, TimeUnit.SECONDS) } catch (_: Exception) { emptyList() }
+                    hit = l.firstOrNull { it.deviceName.equals(dev, ignoreCase = true) || it.deviceName == ssid }
+                    for (d in l) if (seen.add(d.deviceAddress ?: d.deviceName)) { if (d !== hit) others++ else Dbg.log("wfd", "in sight after ${SpeedState.fmt((now() - t0) / 1000.0)} s: \"${d.deviceName}\"${if (d.isGroupOwner) ", hosting" else ""} · search $asks") }
+                    Budget.hold(); Thread.sleep(500)
+                }
+            } finally { state.close() }
+            Dbg.log("wfd", "search over after ${SpeedState.fmt((now() - t0) / 1000.0)} s: ${if (hit != null) "found" else "not found"} · $others other device${if (others == 1) "" else "s"} in sight · asked $asks times · Android: ${state.said()}")
+            if (!ok) throw IllegalStateException("Android doesn't search (code $code)")
+            val d = hit ?: throw IllegalStateException("your phone couldn't find this PC over Wi-Fi Direct")
             val g = CompletableFuture<Int>()
             m.connect(c, WifiP2pConfig().apply { deviceAddress = d.deviceAddress; wps.setup = android.net.wifi.WpsInfo.PBC; groupOwnerIntent = 0 }, done(g))
             Budget.await(g, 10_000).let { if (it != -1) throw IllegalStateException("Android didn't connect (code $it)") }
@@ -721,12 +746,15 @@ object Routes {
         try { try { m.cancelConnect(c, null) } catch (_: Exception) {}; removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() }
     }
 
+    /** Android kept a group of Velox's open all the same: asked once more when it has settled. */
+    private fun again() { kotlin.concurrent.thread(isDaemon = true) { Thread.sleep(15_000); if (!hosting && !joinedP2p && !p2pBusy && !Budget.anyActive() && group()?.mine == true) { Dbg.log("p2p", "the old group is still there: closing it"); dropGroup(hard = true) } } }
+
     /** Closes the group this phone hosts, and forgets the routes that used it. */
     fun removeP2p() {
         val had = hosting || mine != null
         hosting = false
         val m = mgr; val c = ch
-        if (m != null && c != null) { p2pBusy = true; try { removeGroupAndWait(m, c) } finally { p2pBusy = false; lastP2pEnd = now() } }
+        if (m != null && c != null) { p2pBusy = true; try { if (!removeGroupAndWait(m, c)) again() } finally { p2pBusy = false; lastP2pEnd = now() } }
         for (p in Core.peers.value) if (Proto.routeOf(p.routeIp) == "direct" && !joinedP2p) { p.routeIp = null; p.routeFactory = null; if (p.activeRoute == "direct") p.activeRoute = null }
         if (!joinedP2p) Proto.forget("direct")
         if (had) SpeedState.line("Wi-Fi Direct group removed")

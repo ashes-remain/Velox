@@ -64,6 +64,8 @@ object Wfd {
                         link?.let { shut(it.p) }
                         val l = Link(p, t == "wfd_host", j.optLong("link")); link = l; val t0 = now()
                         say("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} · ${Platform.linkInfo().let { if (it.optInt("freq") > 0) "router on ${PhoneSwitch.bandText(it.optInt("freq"))}" else "no router" }}")
+                        // Still on its way back to the router from the last link: first home, then the next one (v0.2.5.8).
+                        if (Home.going || !Home.onRouter() && now() - Platform.wifiDownAt < 30_000) { val h0 = now(); if (Home.going) Home.await(10_000); while (!Home.onRouter() && now() - h0 < 8_000 && !Budget.stopped) Thread.sleep(200); say(if (Home.onRouter()) "home on the router after ${SpeedState.fmt((now() - h0) / 1000.0)} s" else "no router after ${SpeedState.fmt((now() - h0) / 1000.0)} s: going on") }
                         if (l.weHost) host(p, ::say) else join(p, l, j, ::say)
                     } catch (e: Exception) { log("didn't work: ${e.message}"); shut(p); Proto.obj("ok" to false, "why" to (e.message ?: e.javaClass.simpleName)) }
                     finally { if (own) Budget.finish() }
@@ -106,9 +108,9 @@ object Wfd {
         val gw = try { Routes.joinP2pByName(j.optString("dev"), j.getString("ssid"), 35_000) }
             catch (e: Exception) {
                 if (Budget.stopped) throw e
-                say("by looking for \"${j.optString("dev")}\": ${e.message}. Now by name and password")
+                say("by looking for it: ${e.message}. Now by name and password")
                 how = "name and password"; asked = false
-                try { Routes.joinP2p(j.getString("ssid"), j.getString("pass"), 0) } catch (x: Exception) { throw IllegalStateException("${e.message}; by name and password: ${x.message}") }
+                try { Routes.joinP2p(j.getString("ssid"), j.getString("pass"), 0) } catch (x: Exception) { log("by name and password: ${x.message}"); throw IllegalStateException(e.message ?: "it didn't get in") }
             }
         Proto.learn(gw, KEY); l.theirs = gw
         val mine = Routes.ipNear(gw) ?: Routes.p2pIp() ?: ""; val f = Routes.groupFreqNow()

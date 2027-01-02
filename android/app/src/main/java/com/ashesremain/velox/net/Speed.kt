@@ -284,7 +284,9 @@ object SpeedState {
     private val endedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** The other device's test ended (its result, or its test_end message). */
-    fun remoteEnded(p: Peer) { Routes.remoteDone(p, "its test ended"); endedAt[p.id] = now(); if (remote.value == p.id) { remote.value = null; if (LiveTest.active && LiveTest.remoteMeasured) LiveTest.end() } }
+    fun remoteEnded(p: Peer) { Routes.remoteDone(p, "its test ended"); endedAt[p.id] = now(); if (remote.value == p.id) { remote.value = null; if (LiveTest.active && LiveTest.remoteMeasured) LiveTest.end() }
+        // Asked for from here, measured there, and over without a result: nobody waits a minute for one (v0.2.5.8).
+        if (p.plat == "windows" && running.value && peer === p && now() - startedAt > 2_000) thread(isDaemon = true) { val s = startedAt; Thread.sleep(2_000); if (running.value && startedAt == s && race.value == null && queued.value == null) { running.value = false; LiveTest.end() } } }
 
     /** [late]: kept while the connection was down. Such a line is history: it never starts a test here (v0.2.3). */
     fun remoteLine(p: Peer, s: String, prefix: Boolean = true, late: Boolean = false, left: Int = 0) {

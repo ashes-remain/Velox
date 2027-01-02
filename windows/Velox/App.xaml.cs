@@ -10,8 +10,7 @@ public partial class App : Application
     /// <summary>Started by Windows (or with --tray): no window, only the icon next to the clock.</summary>
     public static bool InTray { get; private set; }
 
-    static string CrashLog => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "crash.log");
+    static string CrashLog => Core.Places.Crash;
 
     static void Report(Exception e, bool show)
     {
@@ -33,6 +32,7 @@ public partial class App : Application
     {
         // The helper that restarts the Wi-Fi card: one job, no window, and it ends (v0.2.5.7).
         if (e.Args.Length > 0 && e.Args[0] == Core.WifiCard.Arg) Environment.Exit(Core.WifiCard.Helper(e.Args));
+        if (e.Args.Length > 0 && e.Args[0] == Core.Deep.Arg) Environment.Exit(Core.Deep.Helper(e.Args));
         // From the right-click menu: hand the files to the running Velox and end. Never a second one, never a take-over.
         if (e.Args.Length > 0 && e.Args[0].Equals("--send", StringComparison.OrdinalIgnoreCase) && Core.SendMenu.HandOver(e.Args)) Environment.Exit(0);
         if (Core.AutoStart.MoveHome(e.Args)) Environment.Exit(0);

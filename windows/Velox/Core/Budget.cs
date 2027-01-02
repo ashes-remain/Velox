@@ -145,7 +145,7 @@ public static class Dbg
     static readonly LinkedList<string> Lines = new();
     /// <summary>v0.2.0: also written to a file per day (kept for a day), so it survives restarts, Quit and updates.</summary>
     static readonly System.Collections.Concurrent.BlockingCollection<object> Disk = new();
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "logs");
+    static string Dir => Places.Logs;
     static int _started;
 
     /// <summary>

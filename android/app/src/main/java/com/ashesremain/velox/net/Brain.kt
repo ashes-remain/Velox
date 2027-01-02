@@ -859,11 +859,21 @@ object WifiLocks {
     /** …for work (not just for an open link). */
     @Volatile var work = false
     private val searching = java.util.concurrent.atomic.AtomicInteger()
+    /** When they were let go of last. */
+    @Volatile var offAt = 0L
+    /** A test's data moves right now: only then a test needs them (v0.2.5.8). */
+    @Volatile var movedAt = 0L
+    /** Being set up, and nothing moves yet: a search would suffer from them. */
+    fun settingUp(why: String?) = (why == "a speed test" || why == "a route setup") && now() - movedAt > 3_000
+    /** 1.5 s between letting go and searching. */
+    fun settle() { val left = 1_500 - (now() - offAt); if (left > 0) { Dbg.log("quiet", "1.5 s for Android after the Wi-Fi locks"); Budget.sleep(left) } }
+    /** For the log of a search. */
+    fun about(): String { val pm = Core.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager; return "Wi-Fi locks ${if (held) "ON" else if (offAt > 0) "off for ${(now() - offAt) / 1000} s" else "off"}, screen ${if (pm.isInteractive) "on" else "off"}, Velox ${if (Alerts.foreground) "in front" else "behind"}" }
     /** Someone is looking for a network: no Wi-Fi lock now (it makes Android scan less while Velox is on screen). */
     val off get() = searching.get() > 0
 
     fun <T> letGo(why: String, block: () -> T): T {
-        if (searching.incrementAndGet() == 1) { Dbg.log("quiet", "Wi-Fi locks off while $why"); try { release?.invoke() } catch (_: Exception) {} }
+        if (searching.incrementAndGet() == 1) { Dbg.log("quiet", "Wi-Fi locks off while $why"); if (held) { held = false; offAt = now() }; try { release?.invoke() } catch (_: Exception) {} }
         try { return block() } finally { searching.decrementAndGet() }
     }
 }

@@ -25,6 +25,31 @@ public static class Wlan
 
     public record Info(string Profile, int RxMbps, int TxMbps, int Channel, int Phy);
 
+    /// <summary>Windows' own Wi-Fi list: the id of every adapter in it, and whether it's connected to a network.</summary>
+    public static List<(string id, bool connected)> Adapters()
+    {
+        var l = new List<(string, bool)>(); IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
+        try
+        {
+            if (WlanOpenHandle(2, IntPtr.Zero, out _, out h) != 0 || WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return l;
+            for (int i = 0, n = Marshal.ReadInt32(list); i < n; i++) { IntPtr it = list + 8 + i * InfoSize; l.Add((Marshal.PtrToStructure<Guid>(it).ToString("B").ToUpperInvariant(), Marshal.ReadInt32(it + 16 + 512) == 1)); }
+        }
+        catch { }
+        finally { if (list != IntPtr.Zero) WlanFreeMemory(list); if (h != IntPtr.Zero) WlanCloseHandle(h, IntPtr.Zero); }
+        return l;
+    }
+    /// <summary>Every network this PC has saved, by name: for what must not stand in a recording.</summary>
+    public static List<string> Saved() => WithWlan((h, ifs) =>
+    {
+        var l = new List<string>();
+        foreach (var x in ifs)
+        {
+            var g = x; if (WlanGetProfileList(h, ref g, IntPtr.Zero, out var p) != 0) continue;
+            try { for (int i = 0, n = Marshal.ReadInt32(p); i < n; i++) if (Marshal.PtrToStringUni(p + 8 + i * 516) is { Length: > 0 } s) l.Add(s); } finally { WlanFreeMemory(p); }
+        }
+        return l.Distinct().ToList();
+    }, new List<string>());
+
     public static Info? Current()
     {
         IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
@@ -678,6 +703,10 @@ public static class Hotspot
     public static bool OursOn { get { try { return (Says() || AddressUp()) && OurName(Mgr()?.GetCurrentAccessPointConfiguration().Ssid ?? ""); } catch { return false; } } }
     /// <summary>A Mobile Hotspot is on (started by anyone).</summary>
     public static bool AnyOn() => Says() || AddressUp();
+    /// <summary>Windows' own word alone: a Wi-Fi Direct group of this PC has the same address.</summary>
+    public static bool Really => Says();
+    /// <summary>Your hotspot's name, for what must not stand in a recording.</summary>
+    public static string NameNow() { try { return Mgr()?.GetCurrentAccessPointConfiguration().Ssid ?? ""; } catch { return ""; } }
     static void LogState(string when) => Dbg.Log("hotspot", $"{when}: Windows says {(Says() ? "on" : "off")}, its address is {(AddressUp() ? "there" : "gone")}");
 
     /// <summary>
@@ -1088,8 +1117,8 @@ public static class Hotspot
                 for (int i = 0; i < 2; i++)
                 {
                     try { await mgr.StopTetheringAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception e) { Dbg.Log("hotspot", "stop: " + e.Message); }
-                    for (var end = Proto.NowMs() + 5000; Proto.NowMs() < end && (AddressUp() || Says());) await Task.Delay(150);
-                    if (!AddressUp() && !Says()) break;
+                    for (var end = Proto.NowMs() + 5000; Proto.NowMs() < end && (AddressUp() || Says() || Clients() > 0);) await Task.Delay(150);
+                    if (!AddressUp() && !Says() && Clients() == 0) break;
                     Dbg.Log("hotspot", "still on after stopping it: once more");
                 }
                 Lan.Clear();

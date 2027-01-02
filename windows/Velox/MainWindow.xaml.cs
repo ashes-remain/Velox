@@ -31,6 +31,12 @@ public partial class MainWindow : Window
             if (id == null && StatusText.Text.StartsWith("Waiting for ")) StatusText.Visibility = Visibility.Collapsed;      // over: nothing stays standing there
         });
         SetupAlerts();
+        WifiRec.Ended += OnRecording;
+        WifiCard.Offer += () => Ui.Run(() =>
+        {
+            if (IsVisible) AskCard("This PC's Wi-Fi Direct is stuck", "Windows ended it at once. Restarting the Wi-Fi card cured that before. ");
+            else ToastText("This PC's Wi-Fi Direct is stuck", "Velox → Speed test → Logs → \"Restart the Wi-Fi card\" usually cures it.");
+        });
         Velox.Core.Logs.CheckUpdate();
         _ = Velox.Core.Hotspot.CleanStart();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
         SetupTray();
@@ -1209,12 +1215,20 @@ public partial class MainWindow : Window
         bool ok = Clip(text);
         AddSpeedLine((ok ? file != null ? "Logs saved and copied" : "Both logs copied (couldn't save the file)" : file != null ? "Both logs saved, but not copied: another program is using the clipboard" : "Couldn't save or copy the logs") + (note.Length > 0 ? $" · {note}" : ""));
         ShowCopied(ok ? "Logs copied ✓" : "Couldn't copy the logs. They're saved in Downloads\\Velox");
-        _logText = text; _logFile = file;
+        _logText = text; _logFile = file; _logMore = Velox.Core.Logs.Brought;
+        if (_logMore.Count > 0 && file != null) AddSpeedLine("The Wi-Fi recording of this hour lies beside it; \"Send it…\" sends both.");
         LogButtons.Visibility = Visibility.Visible; ShowLogFile.Visibility = SendLogFile.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         t.Tick += (_, _) => { t.Stop(); if (ReferenceEquals(_logText, text)) LogButtons.Visibility = Visibility.Collapsed; }; t.Start();
     }
-    string _logText = ""; string? _logFile;
+    string _logText = ""; string? _logFile; List<string> _logMore = new();
+    /// <summary>A recording ended, by hand or by itself: said, with the button to its file.</summary>
+    void OnRecording(string file, bool alone) => Ui.Run(() =>
+    {
+        AddSpeedLine($"The Wi-Fi recording {(alone ? "ended by itself after 30 minutes" : "is done")}. It comes along when you collect the logs, and stands in the Logs menu.");
+        _logText = file; _logFile = file; _logMore = new(); LogButtons.Visibility = ShowLogFile.Visibility = SendLogFile.Visibility = Visibility.Visible;
+        ToastText("The Wi-Fi recording is done", "Logs → its time shows the file.");
+    });
     void OnCopyAgain(object sender, RoutedEventArgs e) => CopyText(_logText);
     void OnShowLogFile(object sender, RoutedEventArgs e)
     {
@@ -1325,23 +1339,44 @@ public partial class MainWindow : Window
             };
             cm.Items.Add(mi);
         }
+        var dir = new MenuItem { Header = "Open folder", ToolTip = "Where Velox keeps its logs and recordings on this PC." };
+        dir.Click += (_, _) => { try { System.IO.Directory.CreateDirectory(Places.Recordings); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Places.Folder}\"") { UseShellExecute = true }); } catch { } };
+        cm.Items.Add(dir);
         if (!Wlan.HasWifi() && Settings.Get("card_off") != "1") return;
         cm.Items.Add(new Separator());
-        var rec = new MenuItem { Header = WifiRec.On ? "Stop the Wi-Fi recording" : "Record this PC's Wi-Fi" , ToolTip = "Once a second, what Windows says about the Wi-Fi card. No network names, nothing about your files. It stays on this PC and ends by itself after 30 minutes." };
-        rec.Click += (_, _) =>
+        foreach (var f in WifiRec.Files().Take(4))
         {
-            if (!WifiRec.On) { WifiRec.Begin(); AddSpeedLine("Recording this PC's Wi-Fi. Stop it in the same menu; it ends by itself after 30 minutes."); return; }
-            Task.Run(() => { var f = WifiRec.End(); Ui.Run(() => { AddSpeedLine("Wi-Fi recording: " + f); try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{f}\""); } catch { } }); });
-        };
-        cm.Items.Add(rec);
+            var one = new MenuItem { Header = $"{(f.Extension == ".zip" ? "Deep recording" : "Recording")} · {f.LastWriteTime:d MMM, HH:mm}", ToolTip = "Shows the file. It comes along by itself when you collect the logs within the hour." };
+            one.Click += (_, _) => { try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.FullName}\"") { UseShellExecute = true }); } catch { } };
+            cm.Items.Add(one);
+        }
+        bool deepOn = Deep.On;
+        if (WifiRec.On || deepOn)
+        {
+            var stop = new MenuItem { Header = deepOn ? "Stop the deep recording" : "Stop the Wi-Fi recording" };
+            stop.Click += (_, _) => { AddSpeedLine(deepOn ? "Ending the deep recording. Windows needs a few minutes to write it; Velox says when it's done." : "Ending the recording…"); Task.Run(() => { if (deepOn) Deep.End(); else WifiRec.End(); }); };
+            cm.Items.Add(stop);
+        }
+        else
+        {
+            var rec = new MenuItem { Header = "Record this PC's Wi-Fi", ToolTip = "Once a second, what Windows says about the Wi-Fi card. No network names, nothing about your files. It stays on this PC and ends by itself after 30 minutes." };
+            rec.Click += (_, _) => { WifiRec.Begin(); AddSpeedLine("Recording this PC's Wi-Fi. Stop it in the same menu; it ends by itself after 30 minutes."); };
+            cm.Items.Add(rec);
+            var deep = new MenuItem { Header = "Deep recording…", ToolTip = "The same, and Windows' own Wi-Fi trace and its list of devices and drivers. Windows asks once: tap Yes. Ends by itself after 30 minutes." };
+            deep.Click += (_, _) => { AddSpeedLine("Starting the deep recording. Windows asks once: tap Yes."); Task.Run(() => { var w = Deep.Begin(); Ui.Run(() => AddSpeedLine(w.Length > 0 ? w : "The deep recording runs. Stop it in the same menu; it ends by itself after 30 minutes.")); }); };
+            cm.Items.Add(deep);
+        }
         var card = new MenuItem { Header = "Restart the Wi-Fi card…", ToolTip = "For when Wi-Fi Direct has become very slow, for example after a device was on this PC's hotspot." };
-        card.Click += (_, _) =>
-        {
-            if (VAsk.Show(this, "Restart the Wi-Fi card?", "This PC loses its Wi-Fi for about 20 seconds, then it goes back to your router. Its hotspot closes. Windows asks once: tap Yes.", "Restart it", "Cancel") != true) return;
+        card.Click += (_, _) => AskCard("Restart the Wi-Fi card?", "");
+        cm.Items.Add(card);
+    }
+
+    /// <summary>The restart of the card, asked for in the Logs menu or offered because Windows ended Wi-Fi Direct at once. Never by itself.</summary>
+    void AskCard(string title, string first)
+    {
+            if (VAsk.Show(this, title, first + "This PC loses its Wi-Fi for about 20 seconds, then it goes back to your router. Its hotspot closes. Windows asks once: tap Yes.", "Restart it", "Cancel") != true) return;
             AddSpeedLine("Restarting the Wi-Fi card…");
             Task.Run(() => { var s = WifiCard.Restart(q => (bool)Dispatcher.Invoke(() => VAsk.Show(this, "Go on all the same?", q, "Go on", "Leave it") == true)); Ui.Run(() => { AddSpeedLine(s); ShowCopied(s); }); });
-        };
-        cm.Items.Add(card);
     }
 
     /// <summary>⋮ at the top of a chat (v0.2.4): logs, what was chosen and measured, forgetting the device, and in red the bin.</summary>
@@ -1377,7 +1412,7 @@ public partial class MainWindow : Window
 
     void OnSendLogFile(object sender, RoutedEventArgs e)
     {
-        if (_logFile is { } f) try { new SendToWindow(new List<string> { f }, OpenFor) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
+        if (_logFile is { } f) try { new SendToWindow(_logMore.Prepend(f).ToList(), OpenFor) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
     }
 
     string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";

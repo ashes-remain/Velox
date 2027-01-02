@@ -124,14 +124,23 @@ public static class Logs
         return ($"{at.ToString("HH.mm.dd.MMM", R)}-{who}-{what}-Velox.{string.Join("+", vers)}", head);
     }
 
-    static string? Save(ref string text, string? other, int others = 0, bool test = false)
+    /// <summary>The recordings that came along with the last log.</summary>
+    public static volatile List<string> Brought = new();
+
+    static string? Save(ref string text, string? other, int others = 0, bool test = false, List<FileInfo>? recs = null)
     {
+        Brought = new();
         try
         {
             var (name, head) = NameOf(text, Node.MyName, other, others, test, DateTime.Now); text = head + "\n\n" + text;
             Directory.CreateDirectory(Files.ReceiveRoot);
             var f = Path.Combine(Files.ReceiveRoot, name + ".txt");
             for (int k = 2; File.Exists(f); k++) f = Path.Combine(Files.ReceiveRoot, $"{name}.{k}.txt");
+            // A recording of the same hour comes along as a file of its own: too big to stand inside (v0.2.5.8).
+            var got = new List<string>(); var stem = Path.GetFileNameWithoutExtension(f);
+            foreach (var r in recs ?? new())
+                try { var to = Path.Combine(Files.ReceiveRoot, $"{stem}.recording{(got.Count > 0 ? "." + (got.Count + 1) : "")}{r.Extension}"); File.Copy(r.FullName, to, true); got.Add(to); } catch (Exception e) { Dbg.Log("logs", "recording: " + e.Message); }
+            if (got.Count > 0) { int nl = text.IndexOf('\n'); text = text[..nl] + "\nWi-Fi recording beside it: " + string.Join(", ", got.Select(Path.GetFileName)) + text[nl..]; Brought = got; }
             File.WriteAllText(f, text);
             return f;
         }
@@ -148,7 +157,7 @@ public static class Logs
         var all = both && p != null ? new List<Peer>() : Node.AllPeers().Where(q => q.Control != null || ReferenceEquals(q, p)).ToList();
         foreach (var q in all) Add(q, 5_000);
         text = sb.ToString();
-        return Save(ref text, both && p != null ? p.Name : all.Count == 1 ? all[0].Name : null, all.Count);
+        return Save(ref text, both && p != null ? p.Name : all.Count == 1 ? all[0].Name : null, all.Count, recs: WifiRec.Files().Where(r => DateTime.Now - r.LastWriteTime < TimeSpan.FromHours(kind == "half" ? 12 : 1)).Take(3).ToList());
     }
 
     /// <summary>The test on one card, from both devices' logs ("" when it's in neither).</summary>

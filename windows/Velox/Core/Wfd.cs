@@ -96,9 +96,15 @@ public static class Wfd
         lis.ConnectionRequested += OnRequest;
         pub.Start();
         var why = Wait(up.Task, 12_000, "opening the group");
-        if (why.Length > 0) throw new IOException(why);
+        if (why.Length > 0) { Stuck = true; throw new IOException(why + Only5()); }
         var l = pub.Advertisement.LegacySettings;
         return phone ? (l.Ssid, l.Passphrase.Password) : ("", "");
+    }
+    /// <summary>A card set to 5 GHz only can't be found by others: named when hosting is refused (seen on an Intel card).</summary>
+    static string Only5()
+    {
+        var b = WifiCard.Known().FirstOrDefault(x => x.Hardware)?.Band ?? ""; var v = b[(b.LastIndexOf(": ") + 1)..].ToLowerInvariant().Replace(" ", "");
+        return (v.Contains("5ghz") || v.Contains("5.2ghz") || v.Contains("802.11a")) && !v.Contains("2.4") && !v.Contains('b') && !v.Contains("dual") && !v.Contains("prefer") ? "; its Wi-Fi card is set to 5 GHz only" : "";
     }
     static volatile bool _named;
     static volatile TaskCompletionSource<WiFiDirectDevice>? _arrived;
@@ -161,13 +167,18 @@ public static class Wfd
         var found = new TaskCompletionSource<DeviceInformation>(TaskCreationOptions.RunContinuationsAsynchronously); var seen = new ConcurrentDictionary<string, string>();
         bool Is(DeviceInformation d) => d.Name.Length > 0 && (string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase) || string.Equals(d.Name, ssid, StringComparison.OrdinalIgnoreCase)) || mac.Length > 0 && M(d.Id).Contains(M(mac));
         var w = DeviceInformation.CreateWatcher(WiFiDirectDevice.GetDeviceSelector(WiFiDirectDeviceSelectorType.AssociationEndpoint), new[] { "System.Devices.WiFiDirect.InformationElements" });
-        void Look(DeviceInformation d) { if (seen.TryAdd(d.Id, d.Name)) Say($"in sight after {Sec(Proto.NowMs() - t0)}: \"{d.Name}\" · paired: {d.Pairing?.IsPaired}{(Is(d) ? " · that's it" : "")}"); if (Is(d)) found.TrySetResult(d); }
+        void Look(DeviceInformation d) { if (seen.TryAdd(d.Id, d.Name)) Say($"in sight after {Sec(Proto.NowMs() - t0)}: {(Is(d) ? $"\"{d.Name}\" · paired: {d.Pairing?.IsPaired} · that's it" : "another device")}"); if (Is(d)) found.TrySetResult(d); }
         w.Added += (_, d) => Look(d); w.Updated += (_, _) => { }; w.Removed += (_, _) => { }; w.EnumerationCompleted += (_, _) => { };
-        DeviceInformation di;
+        DeviceInformation di; bool ended = false; WiFiDirectAdvertisementPublisher? show = null;
         // Looking works only for one that shows itself too (Windows' own sample does the same).
-        if (_pub == null) try { var me = new WiFiDirectAdvertisementPublisher(); me.Advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Normal; me.StatusChanged += (_, e) => Say($"showing itself: {e.Status}{(e.Error == WiFiDirectError.Success ? "" : $" ({e.Error})")}"); _pub = me; me.Start(); } catch (Exception e) { Say("showing itself: " + e.Message); }
+        if (_pub == null) try { var me = new WiFiDirectAdvertisementPublisher(); me.Advertisement.ListenStateDiscoverability = WiFiDirectAdvertisementListenStateDiscoverability.Normal; me.StatusChanged += (_, e) => { Say($"showing itself: {e.Status}{(e.Error == WiFiDirectError.Success ? "" : $" ({e.Error})")}"); if (e.Status == WiFiDirectAdvertisementPublisherStatus.Aborted) ended = true; }; show = _pub = me; me.Start(); } catch (Exception e) { Say("showing itself: " + e.Message); }
         try { w.Start(); di = Wait(found.Task, Math.Min(ms, 30_000), $"looking for \"{name}\""); }
-        catch (IOException) when (!found.Task.IsCompleted) { throw new IOException($"Windows doesn't see \"{name}\" over Wi-Fi Direct ({(seen.IsEmpty ? "nothing in sight" : "in sight: " + string.Join(", ", seen.Values.Where(x => x.Length > 0).Distinct()))})"); }
+        catch (IOException) when (!found.Task.IsCompleted) 
+        {
+            // Who else is in sight is nobody's business in a message: the number stands in the log.
+            Say($"not in sight; {seen.Count} other device{(seen.Count == 1 ? "" : "s")}{(ended ? "; Windows ended its own showing at once" : "")}"); if (ended && seen.IsEmpty) Stuck = true;
+            throw new IOException($"{Node.MyName} couldn't find it over Wi-Fi Direct");
+        }
         finally { try { w.Stop(); } catch { } }
         bool was = di.Pairing?.IsPaired == true;
         var d = Wait(OnUi(async () =>
@@ -175,7 +186,9 @@ public static class Wfd
             if (!was && di.Pairing is { CanPair: true }) await Pair(di, 0); else Say(was ? "paired before: no question" : "Windows says it can't be paired: connecting without it");
             return await WiFiDirectDevice.FromIdAsync(di.Id, new WiFiDirectConnectionParameters { GroupOwnerIntent = 0 });
         }), (int)Math.Max(5_000, end - Proto.NowMs()), "joining") ?? throw new IOException("Windows gave no device for it");
-        Take(d); Say($"connected after {Sec(Proto.NowMs() - t0)} · {Pairs(d)}");
+        Take(d); Say($"connected after {Sec(Proto.NowMs() - t0)} · {Pairs(d)}"); Stuck = false;
+        // Joined: nobody else has to find this PC now. Showing itself went on through the whole link until 0.2.5.7 (v0.2.5.8).
+        if (show != null && ReferenceEquals(_pub, show)) { _pub = null; try { show.Stop(); } catch (Exception e) { Say("stop showing itself: " + e.Message); } }
         return d;
     }
     static string Rand(int n, string from) => new(Enumerable.Range(0, n).Select(_ => from[System.Security.Cryptography.RandomNumberGenerator.GetInt32(from.Length)]).ToArray());
@@ -185,11 +198,20 @@ public static class Wfd
     /// <summary>Windows' own Mobile Hotspot uses the same part of the card. It's closed for this, and opened again after it, also when Velox was closed in the middle.</summary>
     static void Aside()
     {
-        _wifiWas = Wlan.Current()?.Profile;
+        Interlocked.Increment(ref _homeNo); _wifiWas = Wlan.Current()?.Profile; Say("Wi-Fi adapters: " + WifiCard.Line());
+        if (_wifiWas == null && !Lan.HasCable() && Settings.Get("home_wifi").Length > 0)
+        {
+            long t0 = Proto.NowMs(); while (Wlan.Current() == null && Proto.NowMs() - t0 < 10_000 && !Budget.Stopped) Thread.Sleep(250);
+            _wifiWas = Wlan.Current()?.Profile; Say(_wifiWas != null ? $"home on the router after {Sec(Proto.NowMs() - t0)}" : "no router after 10 s: going on");
+        }
         if (!Hotspot.AnyOn()) return;
-        bool yours = !Hotspot.OursOn; if (yours) Settings.Set("wfd_hs", "1");
-        Say($"closing {(yours ? "your own Mobile Hotspot (it's opened again afterwards)" : "Velox's hotspot")} first");
-        try { Hotspot.StopAsync(any: true).Wait(15_000); } catch (Exception e) { Say(e.Message); }
+        // A hotspot you opened yourself is never closed for this (v0.2.5.8).
+        if (Hotspot.Really && !Hotspot.OursOn) throw new IOException($"{Node.MyName}'s own Mobile Hotspot is on, and Wi-Fi Direct needs the same part of the card. Switch it off first");
+        if (!Hotspot.Really) return;
+        Say("closing Velox's hotspot first");
+        try { Hotspot.StopAsync().Wait(40_000); } catch (Exception e) { Say(e.Message); }
+        if (Hotspot.Really) throw new IOException("Windows doesn't close its hotspot, so nothing new was started on top of it");
+        Say("after the hotspot, Wi-Fi adapters: " + WifiCard.Line());
     }
     static void Back()
     {
@@ -200,10 +222,28 @@ public static class Wfd
                 Settings.Set("wfd_hs", ""); var ok = Hotspot.OpenYours();
                 Say(ok ? "your own Mobile Hotspot is on again" : "your own Mobile Hotspot couldn't be opened again: switch it on in Windows' settings");
             }
+            if (_wifiWas is { Length: > 0 } w0 && !Lan.HasCable() && !WifiCard.Busy) Home(w0);
             if (_wifiWas is { Length: > 0 } was && !Lan.HasCable() && Wlan.Current()?.Profile != was) { Say($"this PC isn't on {was} any more: going back"); Wlan.GoHome(was); }
         }
         catch (Exception e) { Say("putting things back: " + e.Message); }
         _wifiWas = null;
+    }
+
+    static int _homeNo;
+    /// <summary>Some cards lose the router a few seconds after the group is closed (35 s seen): looked after for 40 s (v0.2.5.8).</summary>
+    static void Home(string was)
+    {
+        int no = Interlocked.Increment(ref _homeNo);
+        Node.Bg(() =>
+        {
+            int off = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                Thread.Sleep(1_000); if (Volatile.Read(ref _homeNo) != no || WifiCard.Busy || Lan.HasCable() || Node.AllPeers().Any(p => p.ActiveRoute != null)) return;
+                off = Wlan.Current() == null ? off + 1 : 0;
+                if (off >= 2) { Say("off the router after closing: going back"); Wlan.GoHome(was); return; }
+            }
+        }, "wfd-home");
     }
 
     /// <summary>At the start of Velox: what a crash in the middle left behind, and one line that says whether this is on.</summary>
@@ -230,6 +270,8 @@ public static class Wfd
     }
 
     // ---------------- making and closing the link: the PC that leads ----------------
+    /// <summary>What an older Velox saw besides is left out: a stranger's TV has no place in a message.</summary>
+    static string Plain(string s) => System.Text.RegularExpressions.Regex.Replace(s, @" ?\((?:found|in sight): [^)]*\)", "");
     static JsonObject? AskIt(Peer p, JsonObject j, int ms)
     {
         long no = Interlocked.Increment(ref _no); j["no"] = no; var t = Asked["" + no] = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -255,7 +297,7 @@ public static class Wfd
             var r = AskIt(p, Proto.Obj(("t", "wfd_join"), ("link", l.No), ("ssid", ssid), ("pass", pass), ("dev", Environment.MachineName), ("ms", 60_000)), 70_000);
             if (r == null) throw new IOException($"{p.Name} didn't say whether it joined");
             foreach (var s in Lines(r)) Say($"{p.Name}: {s}");
-            if (!Proto.B(r, "ok")) throw new IOException($"{p.Name}: {Proto.S(r, "why", "couldn't join")}");
+            if (!Proto.B(r, "ok")) throw new IOException($"{Plain(Proto.S(r, "why", "couldn't join"))}");
             l.Theirs = Proto.S(r, "ip"); l.Mine = Proto.S(r, "gw"); l.How = Proto.S(r, "how"); l.Question = Proto.B(r, "asked"); p.LinkFreq = Proto.I(r, "freq");
             // Windows' own word about it, when it comes; the addresses can come from either.
             if (l.Theirs.Length == 0 || l.Mine.Length == 0) { try { var d = Wait(arrive.Task, 10_000, "Windows' word that it joined"); var (m, t) = Ips(d); if (l.Theirs.Length == 0) l.Theirs = t; if (l.Mine.Length == 0) l.Mine = m; } catch (IOException e) { Say(e.Message); } }
@@ -265,7 +307,7 @@ public static class Wfd
             var r = AskIt(p, Proto.Obj(("t", "wfd_host"), ("link", l.No)), 35_000);
             if (r == null) throw new IOException($"{p.Name} didn't say whether its group is open");
             foreach (var s in Lines(r)) Say($"{p.Name}: {s}");
-            if (!Proto.B(r, "ok")) throw new IOException($"{p.Name}: {Proto.S(r, "why", "couldn't open a group")}");
+            if (!Proto.B(r, "ok")) throw new IOException($"{p.Name}: {Plain(Proto.S(r, "why", "couldn't open a group"))}");
             Say($"{p.Name} hosts {Proto.S(r, "ssid")}; this PC looks for \"{Proto.S(r, "dev")}\""); l.AskedAt = Proto.NowMs();
             var d = JoinGroup(Proto.S(r, "dev"), Proto.S(r, "mac"), Proto.S(r, "ssid"), 70_000);
             for (int i = 0; i < 40 && l.Theirs.Length == 0; i++) { (l.Mine, l.Theirs) = Ips(d); if (l.Theirs.Length == 0) { Budget.Progress(); Budget.Sleep(250); } }
@@ -404,6 +446,7 @@ public static class Wfd
             (double up, double down, int n) m;
             try { m = Race.Measure(p, Key, l.Theirs, true); } finally { Volatile.Write(ref on, false); }
             try { t.Wait(10_000); } catch { }
+            WifiCard.Measured(m.up, m.down);
             if (m.up <= 0 && m.down <= 0) return Res(false, Race.ThrownOut.Length > 0 ? Race.ThrownOut : "joined, but no data got through");
             var lost = new[] { Lost(p, before, idle), load1 == null ? "" : Lost(p, before, load1), load2 == null ? "" : Lost(p, before, load2) }.Where(x => x.Length > 0).Distinct().ToList();
             var kept = lost.Count == 0 ? before.All ? "both kept router and internet" : "nobody lost anything" : string.Join(", ", lost);
@@ -431,34 +474,39 @@ public static class Wfd
     /// <summary>Everything of it is closed, for the restart of the card. False: Windows didn't answer to that.</summary>
     public static bool LetGo() { lock (Gate) { if (_link is { } l) Close(l.Peer); else if (Busy) Shut(); return !_stuck; } }
     /// <summary>Does Windows open a group at all? Opens one for a moment. "" yes, else why not.</summary>
-    public static string CanOpen()
+    public static string CanOpen(Action? open = null)
     {
         lock (Gate)
         {
             if (Busy) return "";
-            try { HostGroup(true); return ""; } catch (Exception e) { return e.Message; } finally { Shut(); }
+            try { HostGroup(true); try { open?.Invoke(); } catch { } return ""; } catch (Exception e) { return e.Message; } finally { Shut(); }
         }
     }
+    static readonly ConcurrentDictionary<string, byte> Unseen = new();
     static volatile bool _stuck;
+    /// <summary>Windows ended a group or a search at once: the restart of the card is offered, never done by itself.</summary>
+    public static volatile bool Stuck;
 
     /// <summary>Makes the link and keeps it, for files: the way that worked last time first. False: RouteSwitch.LastFail says why.</summary>
     public static bool Up(Peer p)
     {
         if (!With(p)) { RouteSwitch.LastFail = !On ? "it's switched off in the settings" : !p.HasWfd ? $"it's switched off on {p.Name}, or {p.Name} needs the update" : "this PC has no Wi-Fi card"; return false; }
         var pick = Pick(p); bool first = pick.Length > 0 ? pick == "us" : Settings.Get("wfd_ok_" + p.Id) != "them"; var why = "";
-        foreach (bool us in pick.Length > 0 ? new[] { first } : new[] { first, !first })
+        // A host the other one couldn't even see isn't tried again with it until Velox starts anew; a picked one always is (v0.2.5.8).
+        var ways = pick.Length > 0 ? new[] { first } : new[] { first, !first }; if (ways.Length > 1 && ways.Any(u => !Unseen.ContainsKey(p.Id + u))) ways = ways.Where(u => !Unseen.ContainsKey(p.Id + u)).ToArray();
+        foreach (bool us in ways)
         {
             if (Budget.Stopped) break;
-            RouteSwitch.Step = us ? $"{p.Name} joins {Node.MyName}'s Wi-Fi Direct group" : $"{Node.MyName} joins {p.Name}'s Wi-Fi Direct group";
+            RouteSwitch.Step = us ? $"{p.Name} joins {Node.MyName} directly" : $"{Node.MyName} joins {p.Name} directly";
             try
             {
                 var l = Make(p, us);
-                p.LinkHow = us ? "wfd_us" : "wfd_them"; p.RouteIp = l.Theirs; p.ActiveRoute = Key; Settings.Set("wfd_ok_" + p.Id, us ? "us" : "them");
+                p.LinkHow = us ? "wfd_us" : "wfd_them"; p.RouteIp = l.Theirs; p.ActiveRoute = Key; Settings.Set("wfd_ok_" + p.Id, us ? "us" : "them"); Unseen.TryRemove(p.Id + us, out _);
                 Node.Send(p, Proto.Obj(("t", "wfd_use"), ("ip", l.Mine), ("link", l.No), ("freq", p.LinkFreq)));
                 p.Add(new InfoItem($"Now on Wi-Fi Direct ({(us ? Node.MyName : p.Name)} hosts)")); RouteSwitch.Adopt(p); Node.Publish();
                 return true;
             }
-            catch (Exception e) { why = e.Message; Say($"{(us ? Node.MyName : p.Name)} hosting: {why}"); Close(p); }
+            catch (Exception e) { why = e.Message; if (why.Contains("couldn't find")) Unseen[p.Id + us] = 0; Say($"{(us ? Node.MyName : p.Name)} hosting: {why}"); Close(p); }
         }
         RouteSwitch.LastFail = Budget.Stopped ? "skipped by you" : why;
         return false;
