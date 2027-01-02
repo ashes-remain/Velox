@@ -1,4 +1,4 @@
-**Velox 0.2.5.7 beta: you pick who hosts Wi-Fi Direct, and a cure when it's stuck**
+**Velox 0.2.5.8 beta: Auto works out what's worth it, files are safe on the storage, and the deep recorder**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
@@ -7,24 +7,29 @@
 
 **Done (in this build)**
 
-- **You pick who hosts Wi-Fi Direct with a PC.** Both devices have their own entry, at the top of the chat and in the speed test. Velox never swaps the one you picked.
-- **What you pick stays open.** A test of one route opens it, measures it and leaves it open, until you pick something else, leave the chat or close Velox. "Current link" says which link that is.
-- **Wi-Fi Direct should open about 12 seconds faster when the PC hosts.** The phone starts with the way that works.
-- **Stop works in "Current link".**
-- **A PC's hotspot that hangs while starting gives up** after 25 seconds, and says so.
-- **"Restart the Wi-Fi card…"** (on the PC: Speed test, Logs). On a PC of ours Wi-Fi Direct became very slow after any device had joined the PC's hotspot, and only switching the card off and on helped. This does it for you: Windows asks once, Velox closes the link first, goes back to your router, and checks whether Wi-Fi Direct opens again. Velox itself never runs as administrator.
-- **"Record this PC's Wi-Fi"** (same menu), to find out why that happens. Off until you start it. No network names, nothing about your files, and it stays on the PC.
-- The log says who hosts, which driver the card has, and when a device joins or leaves the PC's hotspot.
+- **New rules for Auto between two phones.** A file starts on the router at once. Velox reads its speed for 5 seconds and works out whether Wi-Fi Direct would save at least 15 seconds, for everything that's waiting. Only then it's built, beside the running file. Then it has to prove itself: more than 10 % slower than the router, and the file goes back. A link Velox opened that turns bad is left again too. What you picked by hand, only you change.
+- **After 5 minutes without anything, both phones are back on Auto.** One clock for both. The tab says so a minute before.
+- **A test of one route counts as your pick,** on both phones.
+- **All of that has a switch:** Settings, "New rules between two phones". Off on one of the two brings the old rules back for both, from the next start of Velox.
+- **"Received" now means it's on the storage.** A file gets its real name only once everything is written out. If the battery dies or Velox is killed in the middle, the pieces that are there are read back and compared before the file goes on, and a damaged one is sent again.
+- **"Restart the Wi-Fi card" takes the right card.** On some PCs it restarted another adapter and cured nothing. It now checks that the card really went away and came back, and the next measurement says whether it helped. Files and tests wait meanwhile. When Windows ends Wi-Fi Direct at once, Velox offers it, and never does it by itself.
+- **The deep recorder** (PC: Logs, "Deep recording…"): Windows' own Wi-Fi trace and its list of devices and drivers, next to the ordinary recording. Windows asks once.
+- **Recordings are in the Logs menu** and come along when you collect the logs. Network names, device names and addresses are taken out. "Open folder" shows where everything is.
+- **Wi-Fi Direct with a PC, started from the phone:** the phone asks Android to search again and again instead of once. A PC that joined stops showing itself, and goes back to its router if the card lost it.
+- **The chat shows what ended last at the bottom,** and what's still running below it. The "What happened" window has an X, and closes with Esc or a click beside it.
+- **Hotspot between two phones:** a lock a phone isn't let into is tried by hand first, with the password to copy. A late goodbye never closes a newer hotspot.
+- Messages no longer name devices of other people nearby.
 
 **Planned**
-- 0.2.6: the new look.
-- Offering the restart of the card by itself when a link is stuck, once it has proved to be safe.
+- 0.2.6: the new look, and nothing else.
+- After it, the part of the new rules you can see: hints on a slow link, and a warning when a phone's battery is nearly empty.
 
 **Known limitations**
-- New and tried without real Wi-Fi hardware so far: the restart of the card, and the faster opening.
-- On one driver Wi-Fi Direct sometimes stayed off after the card was switched off and on, until the PC was restarted. Velox says so when it happens.
-- The recorder doesn't include Windows' deep Wi-Fi trace yet.
-- Between two phones a test of one route still closes its link afterwards.
+- The new rules are checked against made-up speed curves and on two virtual phones. Real Wi-Fi comes now.
+- Wi-Fi Direct started from the phone: the search is new, and whether it finds the PC every time has to show itself.
+- On a PC of ours with an older Intel card Wi-Fi Direct is slow, and a phone doesn't find it when it hosts. One suspect is gone in this version, the other one isn't.
+- The read-back after a break happens when Velox was started anew, not after every short loss of the link.
+- The raw file of a deep recording has network names in it. It stays on the PC, its name says so, and it never goes with the logs.
 - Auto doesn't use Wi-Fi Direct with a PC.
 
-*Thanks* to Milo, independent reviewer, who specializes in asking what happens when the thing that should work doesn't, and to everybody whose devices sat through another night of tests.
+*Thanks* to Milo and ChatGPT, who read the rules until nothing was left to argue about, and to everybody whose devices sat through another night of tests.

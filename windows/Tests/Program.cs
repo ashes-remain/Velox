@@ -18,7 +18,7 @@ foreach (var s in new[]
         if (t.Contains(n, StringComparison.OrdinalIgnoreCase)) { bad++; Console.WriteLine($"LEAK {n}: {t}"); }
 }
 // What has to stay readable.
-foreach (var s in new[] { "router link 866/720 Mbit/s, channel 36", "driver 26.40.3.72 of 1-15-2026", "bytes 123456789012", "group: Aborted after 0.0 s (Success)", "12:34:56.789 state" }) Same(s, h.Hide(s), "kept as it is");
+foreach (var s in new[] { "router link 866/720 Mbit/s, channel 36", "driver 26.40.3.72 of 1-15-2026", "bytes 123456789012", "group: Aborted after 0.0 s (Success)", "12:34:56.789 state", "class {50127dc3-0f36-415e-a6cc-4cb3be910b65}" }) Same(s, h.Hide(s), "kept as it is");
 
 // ---------------- the wait after a route was set up ----------------
 (bool ok, long took) Wait(bool router, long arrives, bool active) { long t = 0; var ok = LinkWait.Up(router, () => t >= arrives, () => active, () => t, ms => t += ms); return (ok, t); }
