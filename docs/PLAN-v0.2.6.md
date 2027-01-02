@@ -2032,3 +2032,5 @@ For the next version. Not built; it waits for Eyad's "build".
   - Proposed by Claude: a hint under a result on 2.4 GHz: "This hotspot is on 2.4 GHz. Set it to 5 GHz in Android's settings for more speed." No hint about a speed Velox hasn't measured.
   - Bug: the quiet check of Wi-Fi Direct (new channel) ran at 12:13:24-26 into a speed test that started at 12:13:25. It must wait for the test, and a test that starts must stop it. Here it touched only the seconds that don't count.
   - Not tried yet: a file over such a hotspot, and the hotspot on 5 GHz.
+  - **Correction, 12:16 (Eyad's screenshots):** the hotspot was already set to "5.0 GHz Band preferred", with Wi-Fi 6 on. Still the joined phone was on 2437 MHz, as its own Android reported. "Preferred" is a wish, not a promise. Why it came up on 2.4 GHz isn't known; the guess is that the phone was on its router on 5 GHz at the same time. To try: the same hotspot with that phone's Wi-Fi off.
+  - So the hint must not say "set it to 5 GHz". It says only what's true: "This hotspot is running on 2.4 GHz now, whatever its setting says." What helps is added once the test shows it.
