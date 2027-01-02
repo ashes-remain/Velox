@@ -1746,6 +1746,7 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
    - Fix: ask again every 4 s while nothing is in sight; after the second time with a new channel to Android's Wi-Fi Direct; log when Android says that its search began and ended, how many devices it sees, its error if there is one, and the channel of the PC's group (Milo). Only after that the name and password. To be tested from the phone at least 5 times, as a test and as a pick.
    - For now: start it on the PC.
 5. **Good:** 13.68 GB in 4 files from the phone to the PC over Wi-Fi Direct at 79.1 MB/s, 2 min 52 s. And after the cure the link stayed healthy through two more groups (80.6 / 62.2, then 69.2 / 67.8), without a hotspot in between.
+- **The recording belongs to the logs** (Eyad, 05:16; he couldn't find it). "Recording" stands in the Logs menu with its time and opens the file. Collecting the logs brings it along by itself when it's from the same hour: as a file of its own beside the log, named like the log with "recording" in it (too big to stand inside), and the log says so in its header. The names and addresses come out of it first, as agreed for the next version: logs are passed on. When it ends by itself, Velox says so, with a button to open it; today it says nothing. The deep recorder the same way.
 6. On the phone the tags are wrong: a file over Wi-Fi Direct with a PC stands there as [Hotspot] and its speed line as [Router].
 7. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
 
