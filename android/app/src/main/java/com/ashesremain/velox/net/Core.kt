@@ -70,7 +70,7 @@ class ResultEvent(val title: String, val lines: List<String>, val log: List<Stri
             if (j.optLong("secs") > 0) out += "Took ${SpeedState.dur(j.optLong("secs") * 1000)}"
             val data = JSONObject().put("routes", routes).put("winner", if (one || dirty) "" else win?.fastest ?: w).put("line", win?.line ?: "").put("take", if (dirty) "" else win?.winner ?: w).put("secs", j.optLong("secs")).put("tap", j.optLong("tap")).put("unclean", j.optString("unclean")).put("wifi", Beacon.wifiSsid()).put("hint", j.optString("hint"))
             // A test of one route alone has nothing to beat: no "fastest", no star.
-            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${p?.nameOf(w) ?: Proto.routeLabel(w)}" else if (fast == null) "Speed test" else "Speed test · ${fast.said} fastest") else "Speed test · no working route", out, log.takeLast(400), data = data)
+            return ResultEvent(if (w.isNotEmpty()) (if (one) "Speed test · ${p?.nameOf(w) ?: Proto.routeLabel(w)}" else if (fast == null) "Speed test" else "Speed test · ${fast.said} fastest") else if ((0 until routes.length()).any { routes.optJSONObject(it)?.optBoolean("ok") == true }) "Speed test" else "Speed test · no working route", out, log.takeLast(400), data = data)
         }
     }
 }
@@ -84,7 +84,9 @@ class TransferEvent(
     /** Bytes the receiver has confirmed (sender side only); -1 until the first report. */
     val confirmed = AtomicLong(-1)
     @Volatile var status = "Queued"
+    /** Done, one way or the other: from now on it stands where it ended (v0.2.5.8). */
     @Volatile var finished = false
+        set(v) { val was = field; field = v; if (v && !was) settled(this) }
     @Volatile var ok = false
     @Volatile var startMs = 0L
     @Volatile var endMs = 0L
@@ -205,6 +207,8 @@ class TransferEvent(
 class Peer(val id: String) {
     @Volatile var name = "Unknown"
     @Volatile var plat = "?"
+    /** What the other phone said for the Governor: its switch, what it can do, battery, its own hotspot (v0.2.5.8). */
+    @Volatile var gov: JSONObject? = null
     /** Addresses by route, learned from discovery. */
     val addrs = ConcurrentHashMap<String, String>()
     val seen = ConcurrentHashMap<String, Long>()
@@ -354,9 +358,20 @@ class Peer(val id: String) {
             // Everything that happens here shows on the other device too (queued while it's away).
             if (!e.remote) Core.mirror(this, Proto.obj("t" to "note", "text" to e.text, "time" to e.time), e.text)
         }
-        synchronized(this) { events.value = events.value + e }
+        // What's running stays at the very bottom (v0.2.5.8): everything else comes in above it.
+        synchronized(this) { events.value = if (e is TransferEvent && !e.finished) events.value + e else above(events.value, e) }
         History.changed(this)
     }
+}
+
+/** [e] above the files that are still running at the end of the chat. */
+fun above(l: List<Event>, e: Event): List<Event> { val k = l.size - l.takeLastWhile { it is TransferEvent && !it.finished && it !== e }.size; return l.take(k) + e + l.drop(k) }
+/** The place of a file is where it ended, not where it began (the owner's rule, 2 January): who ended first stands first, on both devices. */
+private fun settled(e: TransferEvent) {
+    if (!Core.ready) return
+    for (p in Core.peers.value) { var hit = false
+        synchronized(p) { val l = p.events.value; if (l.any { it === e }) { hit = true; e.time = now(); val n = above(l.filter { it !== e }, e); if (n.indices.any { n[it] !== l[it] }) p.events.value = n } }
+        if (hit) { History.changed(p); return } }
 }
 
 /** Moves a card to the end of its chat (a continued transfer): one card, now the newest thing there. */
@@ -514,7 +529,7 @@ object Core {
         Prep.onStart()
         publish()
         Platform.watchWifi(); Platform.watchSwitches()
-        Quiet.start()
+        Quiet.start(); Governor.start()
         // Wi-Fi Direct connects and drops are announced by Android: notice a group that ended.
         try {
             val f = android.content.IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
@@ -1147,7 +1162,8 @@ object Core {
             "forgot" -> Trust.onForgot(cc, p)
             "forgot_a" -> Trust.onForgotAnswer(cc, p)
             // v0.2.0
-            "wfd_on", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
+            "wfd_on", "wfd_want", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
+            "gov" -> Governor.onMessage(p, j)
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
             "ask_show" -> SharedAsk.onShow(p, j)
@@ -1235,7 +1251,7 @@ object Core {
             "lohs_ready", "lohs_failed" -> pending["lohs:" + p.id]?.complete(j)
             "lohs_join" -> thread(isDaemon = true) { PhoneHotspot.onJoinRequest(p, j) }
             "lohs_joined" -> PhoneHotspot.onJoined(p, j)
-            "lohs_end" -> { p.byeAt = now(); Routes.hostClosed(p, j.optLong("no")); thread(isDaemon = true) { PhoneHotspot.onEnd(p); publish() } }
+            "lohs_end" -> { p.byeAt = now(); Routes.hostClosed(p, j.optLong("no")); thread(isDaemon = true) { PhoneHotspot.onEnd(p, j); publish() } }
             "hotspot_join" -> thread(isDaemon = true) { Routes.joinHotspotAndTest(p, j) }
             "race_progress" -> if (SpeedState.fresh(p, j.optString("run"), j.optInt("no"))) SpeedState.remoteLine(p, j.optString("text"), prefix = false, late = j.optBoolean("late"), left = j.optInt("left"))
             // Stops any measuring on this side at once (also the hotspot leg a PC asked for).

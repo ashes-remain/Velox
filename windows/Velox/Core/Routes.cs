@@ -25,6 +25,31 @@ public static class Wlan
 
     public record Info(string Profile, int RxMbps, int TxMbps, int Channel, int Phy);
 
+    /// <summary>Windows' own Wi-Fi list: the id of every adapter in it, and whether it's connected to a network.</summary>
+    public static List<(string id, bool connected)> Adapters()
+    {
+        var l = new List<(string, bool)>(); IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
+        try
+        {
+            if (WlanOpenHandle(2, IntPtr.Zero, out _, out h) != 0 || WlanEnumInterfaces(h, IntPtr.Zero, out list) != 0) return l;
+            for (int i = 0, n = Marshal.ReadInt32(list); i < n; i++) { IntPtr it = list + 8 + i * InfoSize; l.Add((Marshal.PtrToStructure<Guid>(it).ToString("B").ToUpperInvariant(), Marshal.ReadInt32(it + 16 + 512) == 1)); }
+        }
+        catch { }
+        finally { if (list != IntPtr.Zero) WlanFreeMemory(list); if (h != IntPtr.Zero) WlanCloseHandle(h, IntPtr.Zero); }
+        return l;
+    }
+    /// <summary>Every network this PC has saved, by name: for what must not stand in a recording.</summary>
+    public static List<string> Saved() => WithWlan((h, ifs) =>
+    {
+        var l = new List<string>();
+        foreach (var x in ifs)
+        {
+            var g = x; if (WlanGetProfileList(h, ref g, IntPtr.Zero, out var p) != 0) continue;
+            try { for (int i = 0, n = Marshal.ReadInt32(p); i < n; i++) if (Marshal.PtrToStringUni(p + 8 + i * 516) is { Length: > 0 } s) l.Add(s); } finally { WlanFreeMemory(p); }
+        }
+        return l.Distinct().ToList();
+    }, new List<string>());
+
     public static Info? Current()
     {
         IntPtr h = IntPtr.Zero, list = IntPtr.Zero;
@@ -678,6 +703,10 @@ public static class Hotspot
     public static bool OursOn { get { try { return (Says() || AddressUp()) && OurName(Mgr()?.GetCurrentAccessPointConfiguration().Ssid ?? ""); } catch { return false; } } }
     /// <summary>A Mobile Hotspot is on (started by anyone).</summary>
     public static bool AnyOn() => Says() || AddressUp();
+    /// <summary>Windows' own word alone: a Wi-Fi Direct group of this PC has the same address.</summary>
+    public static bool Really => Says();
+    /// <summary>Your hotspot's name, for what must not stand in a recording.</summary>
+    public static string NameNow() { try { return Mgr()?.GetCurrentAccessPointConfiguration().Ssid ?? ""; } catch { return ""; } }
     static void LogState(string when) => Dbg.Log("hotspot", $"{when}: Windows says {(Says() ? "on" : "off")}, its address is {(AddressUp() ? "there" : "gone")}");
 
     /// <summary>
@@ -769,6 +798,7 @@ public static class Hotspot
             if (res.Error == null) await Ready();
             return res;
         }
+        catch (IOException e) { return new(e.Message, "", "", false); }
         finally { Gate.Release(); }
     }
 
@@ -843,7 +873,7 @@ public static class Hotspot
             {
                 if (Proto.NowMs() - t0 < 1_000) await WifiRadioOn(say, force: true);
                 await Task.Delay(2500); Budget.Progress();
-                r = await mgr.StartTetheringAsync();
+                r = await Limited(mgr);
                 Dbg.Log("hotspot", $"5 GHz again after {(Proto.NowMs() - t0) / 1000.0:0.0} s: {r.Status}");
             }
             if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started on 5 GHz"); Settings.Set(FailKey(), ""); return new(null, ssid, pass, false); }
@@ -857,7 +887,7 @@ public static class Hotspot
         {
             await WifiRadioOn(say, force: true);
             await Task.Delay(2500);
-            r = await mgr.StartTetheringAsync();
+            r = await Limited(mgr);
         }
         if (r.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "started with the band on Any"); return new(null, ssid, pass, false); }
         return new(StartError(r), ssid, pass, false);
@@ -869,7 +899,17 @@ public static class Hotspot
         if (bandApi)
             try { var c = mgr.GetCurrentAccessPointConfiguration(); c.Band = band; await mgr.ConfigureAccessPointAsync(c); }
             catch (Exception e) { Dbg.Log("hotspot", $"band {band}: {e.Message}"); }
-        return await mgr.StartTetheringAsync();
+        return await Limited(mgr);
+    }
+    /// <summary>Windows sometimes never answers to starting its hotspot (v0.2.5.7): 25 s or Stop, then it's given up. Should it come up later all the same, it's closed.</summary>
+    static async Task<NetworkOperatorTetheringOperationResult> Limited(NetworkOperatorTetheringManager mgr)
+    {
+        var t = mgr.StartTetheringAsync().AsTask(); long t0 = Proto.NowMs();
+        while (!t.IsCompleted && Proto.NowMs() - t0 < 25_000 && !Budget.Stopped) { await Task.WhenAny(t, Task.Delay(300)); Budget.Progress(); }
+        if (t.IsCompleted) return await t;
+        Dbg.Log("hotspot", $"Windows didn't answer to starting it in {(Proto.NowMs() - t0) / 1000} s: given up");
+        _ = t.ContinueWith(async x => { if (x.Status == TaskStatus.RanToCompletion && x.Result.Status == TetheringOperationStatus.Success) { Dbg.Log("hotspot", "it came up after all, too late: closing it"); try { await mgr.StopTetheringAsync(); } catch { } } });
+        throw new IOException(Budget.Stopped ? "stopped" : "Windows didn't start its hotspot in 25 s. Switching this PC's Wi-Fi off and on often helps");
     }
 
     static TetheringWiFiBand? _origBand;
@@ -1076,9 +1116,9 @@ public static class Hotspot
             {
                 for (int i = 0; i < 2; i++)
                 {
-                    try { await mgr.StopTetheringAsync(); } catch (Exception e) { Dbg.Log("hotspot", "stop: " + e.Message); }
-                    for (var end = Proto.NowMs() + 5000; Proto.NowMs() < end && (AddressUp() || Says());) await Task.Delay(150);
-                    if (!AddressUp() && !Says()) break;
+                    try { await mgr.StopTetheringAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception e) { Dbg.Log("hotspot", "stop: " + e.Message); }
+                    for (var end = Proto.NowMs() + 5000; Proto.NowMs() < end && (AddressUp() || Says() || Clients() > 0);) await Task.Delay(150);
+                    if (!AddressUp() && !Says() && Clients() == 0) break;
                     Dbg.Log("hotspot", "still on after stopping it: once more");
                 }
                 Lan.Clear();
@@ -1353,6 +1393,7 @@ public static class Race
     public static void Stop(Peer? p)
     {
         if (Queued is { } q && (p == null || ReferenceEquals(q.p, p))) { Queued = null; Dbg.Log("test", "the waiting test was cancelled"); Node.Say("Cancelled: the test was still waiting"); return; }
+        if (_prep) { _prepStop = true; Node.Say("Stopping…"); RouteSwitch.StopForTest(); return; }
         if (Volatile.Read(ref _running) == 0) return;
         Node.Say("Stopping the test…");
         Budget.Stop();
@@ -1414,8 +1455,27 @@ public static class Race
     }
     static volatile bool _sprint;
 
+    static volatile bool _prep, _prepStop;
+    static void Ended(Peer p) { Progress(p, "The test ended"); Queue(p, Proto.Obj(("t", "test_end"), ("mid", Guid.NewGuid().ToString("N")[..8]))); }
+    /// <summary>One route, picked for a test (v0.2.5.7): it's set up, measured like "Current link", and stays open. A host that was picked is never swapped.</summary>
+    static bool Prepare(Peer p, string route)
+    {
+        var name = route == Wfd.Key ? Wfd.Label(p).Replace("Wi-Fi Direct", Wfd.Wire) : Label(route); _prepStop = false; _prep = true; bool ok = false;
+        Progress(p, $"{name}: setting it up; it stays open after the test");
+        using (new Timer(_ => { if (_prep) Progress(p, $"{name}: {(RouteSwitch.Step.Length > 0 ? RouteSwitch.Step : "still setting it up")}…"); }, null, 12_000, 12_000))
+            try { ok = RouteSwitch.ForTest(p, route); } catch (Exception e) { RouteSwitch.LastFail = e.Message; Dbg.Log("test", e.ToString()); } finally { _prep = false; }
+        if (_prepStop) { Progress(p, "Stopped."); Ended(p); return false; }
+        if (!ok) { Progress(p, $"{name}: didn't work ({(RouteSwitch.LastFail.Length > 0 ? RouteSwitch.LastFail : "it didn't come up")})"); Ended(p); }
+        return ok;
+    }
+
     static void RunNow(Peer p, List<string>? only, bool deep)
     {
+        if (!_sprint && only is { Count: 1 } && only[0] is "router" or "direct" or "hotspot" or Wfd.Key)
+        {
+            if (only[0] == Wfd.Key && !Wfd.With(p) || p.Plat == "windows" && only[0] == "direct") { Progress(p, $"{Label(only[0])}: skipped (it's off, or not possible with {p.Name})"); Ended(p); return; }
+            if (!Prepare(p, only[0])) return; only = new() { "current" };
+        }
         if (Interlocked.Exchange(ref _running, 1) == 1) { Progress(p, "A test is already running."); return; }
         // A numbered divider before every test, so logs show where each one starts (both devices get it).
         int testNo = Settings.GetInt("test_no", 0) + 1; Settings.SetInt("test_no", testNo);
@@ -1423,7 +1483,7 @@ public static class Race
         Interlocked.Exchange(ref StartedAt, Proto.NowMs());
         var what = only == null || only.Count == 0 || All.All(only.Contains) ? "All routes" : string.Join(" + ", only.Select(r => r == "current" ? "Current link" : Label(r))) + " only";
         Progress(p, $"{Logs.Divider} Test {testNo} · {DateTime.Now:HH:mm} · {what} {Logs.Divider}");
-        if (only != null && only.Contains("current")) { try { Current(p); } finally { Interlocked.Exchange(ref _running, 0); } return; }
+        if (only != null && only.Contains("current")) { Budget.Start(LimitMs); try { Current(p); } catch (OutOfTimeException e) { Progress(p, e.Message == "stopped" ? "Stopped." : "The test wasn't done in time"); Ended(p); } finally { Budget.Finish(); Interlocked.Exchange(ref _running, 0); } return; }
         var want = (only == null || only.Count == 0 ? All : only.Where(r => All.Contains(r) || r == Wfd.Key).ToArray()).ToHashSet();
         // Real Wi-Fi Direct with a PC (v0.2.5.6): second in every whole test that somebody started, or alone. Never in Auto's own.
         bool whole = All.All(want.Contains); if (_sprint || !Wfd.With(p)) { if (want.Remove(Wfd.Key) && want.Count == 0) { Progress(p, $"{Wfd.Wire}: skipped ({(!Wfd.On ? "switched off in the settings" : $"{p.Name} doesn't have it, or it's off there")})"); Interlocked.Exchange(ref _running, 0); Queue(p, Proto.Obj(("t", "test_end"), ("mid", Guid.NewGuid().ToString("N")[..8]))); return; } }
@@ -1774,11 +1834,12 @@ public static class Race
         Progress(p, $"Current link: {Label(r)} at {ip}");
         ChannelLines(p);
         double rtt = Speed.TcpRttMs(ip);
-        var (up, down, n) = Measure(p, r, ip, false);
+        Dbg.Log("test", $"{(r == Wfd.Key ? Wfd.Label(p) : p.NameOf(r))}{(p.LinkFreq > 0 && r != "router" ? " · the link itself on " + Band(p.LinkFreq) : "")} · {Wfd.Card()} · {Battery.Shape()}");
+        var (up, down, n) = Measure(p, r, ip, false); Budget.Check();
         Progress(p, $"{Label(r)}: up {Fmt.MB(up)} / down {Fmt.MB(down)} (best with {n} streams)");
         bool ok = up > 0 || down > 0;
         if (ok && n > 0) Settings.SetInt($"bs2_{p.Id}_{r}", n);
-        var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n));
+        var routes = new JsonArray(Entry(r, ok, up, down, rtt, "current link", n)); if (r == Wfd.Key && p.LinkHow.StartsWith("wfd_")) routes[0]!["host"] = p.LinkHow == "wfd_us" ? Node.MyName : p.Name;
         var result = Proto.Obj(("t", "race_result"), ("hint", Interlocked.Exchange(ref _hint, "")), ("routes", routes), ("winner", ok ? r : ""), ("streams", Proto.Obj((r, n))),
             ("secs", (Proto.NowMs() - started) / 1000));
         if (ok) result["verdict"] = $"Current link ({Label(r)}): {Fmt.N(Math.Min(up, down) / 8)} MB/s";
@@ -2400,6 +2461,8 @@ public static class RouteSwitch
     {
         LastUse.TryAdd(p.Id, Proto.NowMs());
         if (Picking.TryGetValue(p.Id, out var at)) { if (Proto.NowMs() - at < PickMaxMs) { Touch(p); return false; } Picking.TryRemove(p.Id, out _); }
+        // Picked by hand it stays until something else is picked, the chat is left or Velox ends (v0.2.5.7).
+        if (p.ManualRoute != null && p.ManualRoute == p.ActiveRoute) { Touch(p); return false; }
         if (Proto.NowMs() - Math.Max(LastUse[p.Id], ReadyAt.GetValueOrDefault(p.Id)) < IdleCloseMs) return false;
         Say(p, $"{p.NameOf(p.ActiveRoute ?? "direct")} closed: nothing sent for 5 min");
         Deactivate(p, rejoinHome: true, quiet: true);
@@ -2716,6 +2779,10 @@ public static class RouteSwitch
         try { PickNow(p, route, no); } finally { if (turn.Length > 0) Turn.Done(p, turn); }
     }
 
+    /// <summary>A test of one route (v0.2.5.7) sets it up exactly like a pick by hand, and it stays open. The test has its turn already.</summary>
+    public static bool ForTest(Peer p, string route) { p.PickMine = true; PickNow(p, route, Interlocked.Increment(ref _pickNo)); return LinkWait.Up(route == "router", () => p.Control != null && p.Route == route, () => p.ActiveRoute == route, Proto.NowMs, Thread.Sleep); }
+    public static void StopForTest() { Interlocked.Increment(ref _pickNo); StopCurrent("Stop was pressed"); }
+
     static void PickNow(Peer p, string route, int no)
     {
         if (route is not ("router" or "auto")) { StopCurrent($"{route} was picked for {p.Name}"); Visit.Only(p); }
@@ -2757,6 +2824,7 @@ public static class RouteSwitch
             return;
         }
         p.ManualRoute = route; Node.Publish();
+        if (route == Wfd.Key && Wfd.OtherHost(p)) Mover.Around(p, "the router", () => Deactivate(p, true, quiet: true));
         bool ok = p.ActiveRoute == route && Sender.Reachable(p);
         if (!ok)
         {

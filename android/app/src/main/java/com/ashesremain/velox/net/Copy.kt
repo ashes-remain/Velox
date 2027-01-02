@@ -128,6 +128,7 @@ object Copy {
     private fun take(c: Proto.Conn, r: Run, max: Int) {
         r.conns += c
         try {
+            WifiLocks.movedAt = now()
             val buf = ByteArray(max); val crc = CRC32()
             while (!r.over) {
                 val t0 = System.nanoTime()
@@ -141,6 +142,7 @@ object Copy {
                 if (crc.value != sum) Dbg.log("test", "a piece of the test arrived damaged")
                 r.net.addAndGet(t1 - t0); r.own.addAndGet(System.nanoTime() - t1)
                 if (!on) break
+                WifiLocks.movedAt = now()
             }
         } catch (_: Exception) {} finally { r.conns -= c; c.close() }
     }
@@ -157,7 +159,7 @@ object Copy {
                 crc.reset(); crc.update(a, 0, chunk)
                 val t1 = System.nanoTime()
                 Pieces.write(c, raw, 0, off, a, chunk, crc.value) { }
-                off += chunk
+                off += chunk; WifiLocks.movedAt = now()
                 own.addAndGet(t1 - t0); net.addAndGet(System.nanoTime() - t1)
             }
         } catch (_: Exception) {} finally { try { c.socket.setSoLinger(true, 0) } catch (_: Exception) {}; c.close() }

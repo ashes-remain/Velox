@@ -366,7 +366,9 @@ public sealed class TransferItem : EventItem
     public long Confirmed = -1;
     public long Shown { get { long c = Interlocked.Read(ref Confirmed); return c >= 0 ? c : Interlocked.Read(ref Done); } }
     public volatile string Status = "Queued";
-    public volatile bool Finished;
+    volatile bool _finished;
+    /// <summary>Done, one way or the other: from now on it stands where it ended (v0.2.5.8).</summary>
+    public bool Finished { get => _finished; set { bool was = _finished; _finished = value; if (value && !was) Peer.Settled(this); } }
     public volatile bool Ok;
     public long StartMs, EndMs;
     public volatile string Detail = "";
@@ -814,8 +816,22 @@ public sealed class Peer : Notify
                 .Any(x => Same(x.Text, dup.Text) && (DateTime.Now - x.Time).TotalSeconds < 15))) return;
         // Everything that happens here shows on the other device too (queued while it's away).
         if (e is InfoItem { Remote: false } i) Node.Mirror(this, Proto.Obj(("t", "note"), ("text", i.Text)), i.Text);
-        Ui.Run(() => { Events.Add(e); RaiseAll(); History.Changed(this); });
+        // What's running stays at the very bottom (v0.2.5.8): everything else comes in above it.
+        Ui.Run(() => { if (e is TransferItem { Finished: false }) Events.Add(e); else Events.Insert(Tail(e), e); RaiseAll(); History.Changed(this); });
     }
+    /// <summary>Where the files begin that are still running at the end of the chat.</summary>
+    int Tail(EventItem e) { int k = Events.Count; while (k > 0 && !ReferenceEquals(Events[k - 1], e) && Events[k - 1] is TransferItem { Finished: false }) k--; return k; }
+    /// <summary>The place of a file is where it ended, not where it began (the owner's rule, 2 January): who ended first stands first, on both devices.</summary>
+    internal static void Settled(TransferItem x) => Ui.Run(() =>
+    {
+        foreach (var p in Node.AllPeers())
+        {
+            int at = p.Events.IndexOf(x); if (at < 0) continue;
+            x.Time = DateTime.Now; int k = p.Events.Count; while (k > 0 && k - 1 != at && p.Events[k - 1] is TransferItem { Finished: false }) k--;
+            if (k - 1 > at) p.Events.Move(at, k - 1);
+            x.RaiseAll(); History.Changed(p); return;
+        }
+    });
     /// <summary>Moves a card to the end of its chat (a continued transfer): one card, now the newest thing there.</summary>
     public void ToBottom(TransferItem x) => Ui.Run(() =>
     {

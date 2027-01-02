@@ -255,6 +255,27 @@ try:
     def shots(tag, k=[0]):
         k[0] += 1
         for d in (a, b): d.shot(f"{tag}_{k[0]}")
+    if os.environ.get("GTEST"):
+        GJ = r"\[(auto|mover|xfer|p2p|route|quiet|home)\]"
+        def slow(d, ifc, mbit):
+            d.su(f"tc qdisc del dev {ifc} root 2>/dev/null"); r = d.su(f"tc qdisc add dev {ifc} root tbf rate {mbit}mbit burst 256k latency 200ms 2>&1; tc qdisc show dev {ifc}") if mbit else ""; return r.strip()[:160]
+        def p2pif(d): m = re.search(r"(p2p-\S+|p2p\d)\s*$", d.su("ip -4 addr | grep 192.168.49"), re.M); return m[1] if m else None
+        say("the Governor:", a.waitlog(r"Governor with Beta: .*", 40), "|", b.waitlog(r"Governor with Alpha: .*", 40)); chat(a, "Beta"); chat(b, "Alpha"); hook(a, "Beta", "pick|auto"); time.sleep(3)
+        step("G1: a slow router (80 Mbit/s): Wi-Fi Direct is built, judged, and the file stays there"); say("slowed:", slow(a, "wlan0", 80)); make(a, "g1.bin", 600); n = go(["g1.bin"]); m = len(b.log()); time.sleep(25); a.shot("g1"); b.shot("g1")
+        say("G1", a.waitlog(r"Sent 1 file .629.*", 400, n)); same(["g1.bin"]); grep(a, n, GJ, 60); grep(b, m, GJ, 30); a.shot("g1b"); b.shot("g1b")
+        step("G2: a small one right after it uses the open link"); make(a, "g2.bin", 20); n = go(["g2.bin"]); say("G2", a.waitlog(r"Sent 1 file .2[01].*", 60, n)); grep(a, n, GJ, 12)
+        step("G3: the link Auto opened goes bad: back to the router by itself"); i = p2pif(a); make(a, "g3.bin", 260); n = go(["g3.bin"]); time.sleep(6); say("link slowed:", i, slow(a, i, 12) if i else "no interface"); say("G3", a.waitlog(r"Sent 1 file .27[23].*", 300, n)); same(["g3.bin"]); grep(a, n, GJ, 40)
+        step("G4: a fast router: nothing is built for 60 MB"); slow(a, "wlan0", 0); hook(a, "Beta", "pick|router"); time.sleep(8); hook(a, "Beta", "pick|auto"); time.sleep(4); make(a, "g4.bin", 120); n = go(["g4.bin"]); say("G4", a.waitlog(r"Sent 1 file .12[56].*", 120, n)); grep(a, n, GJ, 20)
+        step("G5: a pick by hand, then five minutes of nothing: back on Auto, on both"); pickit(a, "Beta", "direct", "G5"); n = len(a.log()); m = len(b.log()); t0 = time.time(); time.sleep(245); a.shot("g5"); b.shot("g5"); say("tab:", [t for t in texts(a) if "1 min" in t], [t for t in texts(b) if "1 min" in t]); say("G5", a.waitlog(r"both were inactive.*", 120, n), "|", b.waitlog(r"both were inactive.*", 20, m), f"{time.time() - t0:.0f} s"); time.sleep(6); state(a, "Beta"); state(b, "Alpha"); say("headers:", texts(a)[:4], texts(b)[:4])
+        step("S1: the receiving Velox is killed in the middle, a piece is damaged on the storage, and it goes on"); slow(a, "wlan0", 80); make(a, "s1.bin", 400); n = go(["s1.bin"]); time.sleep(16); b.su(f"am force-stop {P}"); time.sleep(3); pf = b.su(f"ls -l {D}/s1.bin.velox-part").strip(); say("half file:", pf)
+        b.su(f"dd if=/dev/zero of={D}/s1.bin.velox-part bs=4096 seek=2560 count=2 conv=notrunc"); m = len(b.log()); b.su(f"am start -n {P}/.MainActivity"); time.sleep(12); b.shot("s1"); [d.tap("Continue", True, 1) for d in (b,)]
+        say("checked:", b.waitlog(r"checked what's here.*", 60, m)); say("S1", a.waitlog(r"Sent 1 file .419.*", 400, n)); same(["s1.bin"]); grep(a, n, GJ, 30); grep(b, m, GJ, 30); slow(a, "wlan0", 0)
+        step("S2: 300 small files"); a.su("mkdir -p /sdcard/T; for i in $(seq 1 300); do dd if=/dev/urandom of=/sdcard/T/t$i.bin bs=7k count=3 2>/dev/null; done", t=300); names = [f"t{i}.bin" for i in range(1, 301)]; n = go(names); t0 = time.time(); say("S2", a.waitlog(r"Sent 300 files.*", 200, n), f"{time.time() - t0:.0f} s")
+        x1 = a.su("cd /sdcard/T; md5sum t*.bin | sort -k2 | md5sum"); x2 = b.su(f"cd {D}; md5sum t*.bin | sort -k2 | md5sum"); say("all the same:", x1 == x2, x1[:32], x2[:32], "| half files left:", b.su(f"ls {D} | grep -c velox-part").strip()); grep(b, 0, r"onto the storage", 10)
+        step("C1: the chat's order: a message while a file runs stays above it"); slow(a, "wlan0", 40); make(a, "c1.bin", 60); n = go(["c1.bin"]); time.sleep(4); hook(a, "Beta", "test|router") if False else None; time.sleep(2); a.shot("c1"); a.waitlog(r"Sent 1 file .62.*", 90, n); time.sleep(3); a.shot("c1b"); slow(a, "wlan0", 0)
+        step("G6: switched off on one of the two: the rules of before"); b.su(f"am force-stop {P}; sed -i 's/<map>/<map><boolean name=\"governor\" value=\"false\" \\/>/' /data/data/{P}/shared_prefs/velox.xml; am start -n {P}/.MainActivity"); time.sleep(22); n = len(a.log()) - 4000; say(a.waitlog(r"Governor with Beta: off.*", 20, max(0, n)))
+        chat(a, "Beta"); chat(b, "Alpha"); make(a, "g6.bin", 230); n = go(["g6.bin"]); say("G6", a.waitlog(r"Sent 1 file .241.*", 200, n)); same(["g6.bin"]); grep(a, n, GJ, 25)
+        for d in (a, b): say(d.n, "crashes:", d.su("logcat -d -b crash | grep -c FATAL").strip())
     if os.environ.get("RTEST"):
         RJ = r"\[(p2p|xfer|mover|auto|route|home|bt|hook)\]"
         def killer(a, b, n, kills, pat, sec=400):

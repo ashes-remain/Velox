@@ -31,6 +31,12 @@ public partial class MainWindow : Window
             if (id == null && StatusText.Text.StartsWith("Waiting for ")) StatusText.Visibility = Visibility.Collapsed;      // over: nothing stays standing there
         });
         SetupAlerts();
+        WifiRec.Ended += OnRecording;
+        WifiCard.Offer += () => Ui.Run(() =>
+        {
+            if (IsVisible) AskCard("This PC's Wi-Fi Direct is stuck", "Windows ended it at once. Restarting the Wi-Fi card cured that before. ");
+            else ToastText("This PC's Wi-Fi Direct is stuck", "Velox → Speed test → Logs → \"Restart the Wi-Fi card\" usually cures it.");
+        });
         Velox.Core.Logs.CheckUpdate();
         _ = Velox.Core.Hotspot.CleanStart();   // v0.2.1: your hotspot name back, if Velox ended while it ran as Velox-…
         SetupTray();
@@ -392,13 +398,18 @@ public partial class MainWindow : Window
     void ShowRouteMode()
     {
         if (_peer is not { } p) return;
-        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : p.NameOf(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
+        RouteBtn.Content = (p.ManualRoute == null ? "Auto" : p.ManualRoute == Wfd.Key ? Wfd.Label(p) : p.NameOf(p.ManualRoute) + (Visit.IsKept(p) ? " · kept" : "")) + " ▾";
         RouteBtn.IsEnabled = !_picking;
         VisitText.Text = Visit.Status; VisitText.Visibility = Visit.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>The four routes, and below them (only after a pick by hand) the switch that keeps it for this device (v0.2.4).</summary>
-    void OnPickOpened(object? sender, EventArgs e) { WfdPick.Visibility = Wfd.With(_peer) ? Visibility.Visible : Visibility.Collapsed; PhonePick.Visibility = _peer?.Plat == "windows" ? Visibility.Collapsed : Visibility.Visible; }
+    void OnPickOpened(object? sender, EventArgs e)
+    {
+        WfdPick.Visibility = WfdPick2.Visibility = Wfd.With(_peer) ? Visibility.Visible : Visibility.Collapsed;
+        WfdPick.Content = $"Wi-Fi Direct · {Node.MyName} hosts"; WfdPick2.Content = $"Wi-Fi Direct · {_peer?.Name} hosts";
+        CurPick.Content = _peer is { ActiveRoute: { } a } q ? $"Current link ({(a == Wfd.Key ? Wfd.Label(q) : q.NameOf(a))})" : "Current link";
+        PhonePick.Visibility = _peer?.Plat == "windows" ? Visibility.Collapsed : Visibility.Visible; }
     void OnRouteMenu(object sender, RoutedEventArgs e)
     {
         if (_peer is not { } p) return;
@@ -415,7 +426,12 @@ public partial class MainWindow : Window
         }
         Add("auto", "Auto", "Finds the fastest way for each file", null);
         Add("router", "Router", "Always the shared Wi-Fi", null);
-        if (Wfd.With(p) || cur == Wfd.Key) Add(Wfd.Key, "Wi-Fi Direct", "Being tested. Both should keep their router and their internet", card != null && cur != Wfd.Key ? card : null);
+        if (Wfd.With(p) || cur == Wfd.Key)
+            foreach (bool us in new[] { true, false })
+            {
+                bool here = cur == Wfd.Key && Wfd.Label(p) == $"Wi-Fi Direct · {(us ? Node.MyName : p.Name)} hosts";
+                Add(here ? Wfd.Key : us ? "wfd:us" : "wfd:them", $"Wi-Fi Direct · {(us ? Node.MyName : p.Name)} hosts", "Both keep their router and their internet", card != null && cur != Wfd.Key ? card : null);
+            }
         if (!pc) Add("direct", "Hotspot · phone hosts", Lan.HasCable() ? "This PC keeps its internet over the cable" : "This PC goes offline while it's on", card != null && cur != "direct" ? card : null);
         Add("hotspot", pc ? "Hotspot" : "Hotspot · PC hosts", "This PC's hotspot; it keeps its internet", card != null && cur != "hotspot" ? card : null);
         if (cur != "auto")
@@ -436,6 +452,7 @@ public partial class MainWindow : Window
     void PickRoute(Peer p, string route)
     {
         if ((p.ManualRoute ?? "auto") == route) return;
+        if (route.StartsWith("wfd:")) { Wfd.Want(p, route == "wfd:us"); route = Wfd.Key; }
         // (While something runs, the pick waits for its turn, and the line under the name says for what: v0.2.5.4.)
         if (route == "direct" && !Lan.All().Any(a => a.Wired) && VAsk.Show(this, $"{p.Name}'s hotspot", $"This PC has no internet while it's open. It closes when you leave the chat with {p.Name}.", "Use it", "Cancel") != true) return;
         _picking = true; ShowRouteMode();
@@ -678,17 +695,28 @@ public partial class MainWindow : Window
             list.Children.Add(row);
         }
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold });
-        panel.Children.Add(new TextBlock { Text = "Click outside to close · select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
+        var top = new DockPanel(); var x = new Button { Style = (Style)Application.Current.Resources["Btn"], Content = "✕", Padding = new Thickness(11, 4, 11, 4), ToolTip = "Close (Esc)" }; DockPanel.SetDock(x, Dock.Right); top.Children.Add(x);
+        top.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center }); panel.Children.Add(top);
+        panel.Children.Add(new TextBlock { Text = "Select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
         panel.Children.Add(Touch.Pan(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
         var pop = new System.Windows.Controls.Primitives.Popup
         {
-            StaysOpen = false, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
+            StaysOpen = true, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
             Child = new Border { Width = 560, Padding = new Thickness(18), CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x10, 0x0A, 0x08)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1), Child = panel }
         };
-        pop.IsOpen = true;
+        // Closed by the window itself (v0.2.5.8): the pop-up's own way hung on the mouse, lost it at once, and then nothing closed it any more.
+        _steps?.Invoke();
+        void Close() { _steps = null; pop.IsOpen = false; PreviewMouseDown -= Out; PreviewKeyDown -= Key; Deactivated -= Gone; LocationChanged -= Gone; SizeChanged -= Sized; StateChanged -= Gone; }
+        void Out(object s, System.Windows.Input.MouseButtonEventArgs a) { if (a.OriginalSource is DependencyObject d && IsIn(d, pop.Child)) return; Close(); }
+        void Key(object s, System.Windows.Input.KeyEventArgs a) { if (a.Key == System.Windows.Input.Key.Escape) { a.Handled = true; Close(); } }
+        void Gone(object? s, EventArgs a) => Close();
+        void Sized(object s, SizeChangedEventArgs a) => Close();
+        x.Click += (_, _) => Close(); pop.Child.PreviewKeyDown += Key; _steps = Close;
+        Dispatcher.BeginInvoke(() => { if (_steps == null) return; PreviewMouseDown += Out; PreviewKeyDown += Key; Deactivated += Gone; LocationChanged += Gone; SizeChanged += Sized; StateChanged += Gone; pop.IsOpen = true; }, System.Windows.Threading.DispatcherPriority.Input);
     }
+    Action? _steps;
+    static bool IsIn(DependencyObject? d, DependencyObject top) { while (d != null) { if (ReferenceEquals(d, top)) return true; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); } return false; }
 
     void OnCopyClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
@@ -1198,12 +1226,20 @@ public partial class MainWindow : Window
         bool ok = Clip(text);
         AddSpeedLine((ok ? file != null ? "Logs saved and copied" : "Both logs copied (couldn't save the file)" : file != null ? "Both logs saved, but not copied: another program is using the clipboard" : "Couldn't save or copy the logs") + (note.Length > 0 ? $" · {note}" : ""));
         ShowCopied(ok ? "Logs copied ✓" : "Couldn't copy the logs. They're saved in Downloads\\Velox");
-        _logText = text; _logFile = file;
+        _logText = text; _logFile = file; _logMore = Velox.Core.Logs.Brought;
+        if (_logMore.Count > 0 && file != null) AddSpeedLine("The Wi-Fi recording of this hour lies beside it; \"Send it…\" sends both.");
         LogButtons.Visibility = Visibility.Visible; ShowLogFile.Visibility = SendLogFile.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
         t.Tick += (_, _) => { t.Stop(); if (ReferenceEquals(_logText, text)) LogButtons.Visibility = Visibility.Collapsed; }; t.Start();
     }
-    string _logText = ""; string? _logFile;
+    string _logText = ""; string? _logFile; List<string> _logMore = new();
+    /// <summary>A recording ended, by hand or by itself: said, with the button to its file.</summary>
+    void OnRecording(string file, bool alone) => Ui.Run(() =>
+    {
+        AddSpeedLine($"The Wi-Fi recording {(alone ? "ended by itself after 30 minutes" : "is done")}. It comes along when you collect the logs, and stands in the Logs menu.");
+        _logText = file; _logFile = file; _logMore = new(); LogButtons.Visibility = ShowLogFile.Visibility = SendLogFile.Visibility = Visibility.Visible;
+        ToastText("The Wi-Fi recording is done", "Logs → its time shows the file.");
+    });
     void OnCopyAgain(object sender, RoutedEventArgs e) => CopyText(_logText);
     void OnShowLogFile(object sender, RoutedEventArgs e)
     {
@@ -1314,6 +1350,44 @@ public partial class MainWindow : Window
             };
             cm.Items.Add(mi);
         }
+        var dir = new MenuItem { Header = "Open folder", ToolTip = "Where Velox keeps its logs and recordings on this PC." };
+        dir.Click += (_, _) => { try { System.IO.Directory.CreateDirectory(Places.Recordings); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Places.Folder}\"") { UseShellExecute = true }); } catch { } };
+        cm.Items.Add(dir);
+        if (!Wlan.HasWifi() && Settings.Get("card_off") != "1") return;
+        cm.Items.Add(new Separator());
+        foreach (var f in WifiRec.Files().Take(4))
+        {
+            var one = new MenuItem { Header = $"{(f.Extension == ".zip" ? "Deep recording" : "Recording")} · {f.LastWriteTime:d MMM, HH:mm}", ToolTip = "Shows the file. It comes along by itself when you collect the logs within the hour." };
+            one.Click += (_, _) => { try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{f.FullName}\"") { UseShellExecute = true }); } catch { } };
+            cm.Items.Add(one);
+        }
+        bool deepOn = Deep.On;
+        if (WifiRec.On || deepOn)
+        {
+            var stop = new MenuItem { Header = deepOn ? "Stop the deep recording" : "Stop the Wi-Fi recording" };
+            stop.Click += (_, _) => { AddSpeedLine(deepOn ? "Ending the deep recording. Windows needs a few minutes to write it; Velox says when it's done." : "Ending the recording…"); Task.Run(() => { if (deepOn) Deep.End(); else WifiRec.End(); }); };
+            cm.Items.Add(stop);
+        }
+        else
+        {
+            var rec = new MenuItem { Header = "Record this PC's Wi-Fi", ToolTip = "Once a second, what Windows says about the Wi-Fi card. No network names, nothing about your files. It stays on this PC and ends by itself after 30 minutes." };
+            rec.Click += (_, _) => { WifiRec.Begin(); AddSpeedLine("Recording this PC's Wi-Fi. Stop it in the same menu; it ends by itself after 30 minutes."); };
+            cm.Items.Add(rec);
+            var deep = new MenuItem { Header = "Deep recording…", ToolTip = "The same, and Windows' own Wi-Fi trace and its list of devices and drivers. Windows asks once: tap Yes. Ends by itself after 30 minutes." };
+            deep.Click += (_, _) => { AddSpeedLine("Starting the deep recording. Windows asks once: tap Yes."); Task.Run(() => { var w = Deep.Begin(); Ui.Run(() => AddSpeedLine(w.Length > 0 ? w : "The deep recording runs. Stop it in the same menu; it ends by itself after 30 minutes.")); }); };
+            cm.Items.Add(deep);
+        }
+        var card = new MenuItem { Header = "Restart the Wi-Fi card…", ToolTip = "For when Wi-Fi Direct has become very slow, for example after a device was on this PC's hotspot." };
+        card.Click += (_, _) => AskCard("Restart the Wi-Fi card?", "");
+        cm.Items.Add(card);
+    }
+
+    /// <summary>The restart of the card, asked for in the Logs menu or offered because Windows ended Wi-Fi Direct at once. Never by itself.</summary>
+    void AskCard(string title, string first)
+    {
+            if (VAsk.Show(this, title, first + "This PC loses its Wi-Fi for about 20 seconds, then it goes back to your router. Its hotspot closes. Windows asks once: tap Yes.", "Restart it", "Cancel") != true) return;
+            AddSpeedLine("Restarting the Wi-Fi card…");
+            Task.Run(() => { var s = WifiCard.Restart(q => (bool)Dispatcher.Invoke(() => VAsk.Show(this, "Go on all the same?", q, "Go on", "Leave it") == true)); Ui.Run(() => { AddSpeedLine(s); ShowCopied(s); }); });
     }
 
     /// <summary>⋮ at the top of a chat (v0.2.4): logs, what was chosen and measured, forgetting the device, and in red the bin.</summary>
@@ -1349,7 +1423,7 @@ public partial class MainWindow : Window
 
     void OnSendLogFile(object sender, RoutedEventArgs e)
     {
-        if (_logFile is { } f) try { new SendToWindow(new List<string> { f }, OpenFor) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
+        if (_logFile is { } f) try { new SendToWindow(_logMore.Prepend(f).ToList(), OpenFor) { Owner = this }.Show(); } catch (Exception x) { Dbg.Log("logs", "send: " + x.Message); }
     }
 
     string PickedRoute => (RoutePick.SelectedItem as ComboBoxItem)?.Tag as string ?? "all";
@@ -1360,10 +1434,10 @@ public partial class MainWindow : Window
         RouteNote.Text = PickedRoute switch
         {
             "current" => "Measures whatever connects you now (~10 s). Nothing is set up, so it works while a route is set by hand.",
-            "router" => "Tests the router only (about 15 s).",
-            Wfd.Key => "Tests real Wi-Fi Direct only: each of the two hosts, each way twice. New and being tested; it can take up to 6 minutes.",
-            "hotspot" => "Tests this PC's hotspot only (it keeps its internet).",
-            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Tests the phone's hotspot only (this PC keeps its internet over the cable)." : "Tests the phone's hotspot only. This PC goes offline during the test.") : "Not available: this PC has no Wi-Fi adapter.",
+            "router" => "Goes to the router and measures it.",
+            "wfd:us" or "wfd:them" => "Opens Wi-Fi Direct with this host, measures it, and leaves it open.",
+            "hotspot" => "Opens this PC's hotspot, measures it, and leaves it open. The PC keeps its internet.",
+            "direct" => Wlan.HasWifi() ? (Lan.All().Any(a => a.Wired) ? "Opens the phone's hotspot, measures it, and leaves it open. This PC keeps its internet over the cable." : "Opens the phone's hotspot, measures it, and leaves it open. This PC is offline until you pick another route.") : "Not available: this PC has no Wi-Fi adapter.",
             _ => "Tests every route. Takes a few minutes."
         };
     }
@@ -1379,11 +1453,12 @@ public partial class MainWindow : Window
         var p = _peer; if (p == null) return;
         var route = PickedRoute;
         if (p.Plat != "android" && p.Plat != "windows" && route != "current") return;
+        if (route.StartsWith("wfd:")) { if (Wfd.With(p)) Wfd.Want(p, route == "wfd:us"); route = Wfd.Key; }
         if (route == Wfd.Key && !Wfd.With(p)) { AddSpeedLine($"Wi-Fi Direct is off here or on {p.Name}, or {p.Name} needs the update."); return; }
         if (route == "direct" && !Wlan.HasWifi()) { AddSpeedLine("This PC has no Wi-Fi adapter, so it can't join a phone's hotspot."); return; }
         // A PC without a cable is offline on Wi-Fi Direct: said before the test, not in the middle of it.
         if (p.Plat == "android" && route is "all" or "direct" && Wlan.HasWifi() && !Lan.HasCable()
-            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet for about a minute while it's on {p.Name}'s hotspot. Then it goes back to your Wi-Fi.", "Test", "Cancel") != true) return;
+            && VAsk.Show(this, "Test now?", $"{Node.MyName} has no internet while it's on {p.Name}'s hotspot{(route == "all" ? ", about a minute. Then it goes back to your Wi-Fi" : ". It stays there until you pick another route")}.", "Test", "Cancel") != true) return;
         OpenSpeed(); _speed.Clear(); SetTesting(true);
         AddSpeedLine(route == "all" ? $"Testing every route with {p.Name}, measured fresh. This can take a few minutes; the PC may briefly switch Wi-Fi networks and reconnects by itself."
                                     : $"Testing {(route == "current" ? "the current link" : p.NameOf(route))} with {p.Name} (this can take a few minutes)…");

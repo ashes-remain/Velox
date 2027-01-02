@@ -36,12 +36,14 @@ object Visit {
         if (inside == p.id) return
         inside = p.id
         val k = kept(p); p.stayPicked = false
+        // One pick between the two (v0.2.5.8): what was picked on the other phone stands here when this one is opened.
+        if (Governor.on(p) && p.manualRoute != null && !p.pickMine) return
         if (p.activeRoute == null && p.manualRoute != k && Mover.liveWith(p).isEmpty()) { p.manualRoute = k; Core.publish() }
     }
 
     /** "Clear preferences": every choice between the two, and the speeds they were based on, on both devices. The chat stays. */
     fun clearPrefs(p: Peer, fromPeer: Boolean = false) {
-        keep(p, null, tell = false); Auto.forget(p); PhoneSwitch.forget(p); Mover.forget(p)
+        keep(p, null, tell = false); Auto.forget(p); PhoneSwitch.forget(p); Mover.forget(p); Governor.forget(p)
         SpeedState.tables.value = SpeedState.tables.value - p.id
         if (p.manualRoute != null) p.manualRoute = null
         p.stayPicked = false

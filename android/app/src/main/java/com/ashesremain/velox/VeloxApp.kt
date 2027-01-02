@@ -140,17 +140,18 @@ class VeloxService : Service() {
                         val why = com.ashesremain.velox.net.Quiet.reason()
                         val searching = com.ashesremain.velox.net.WifiLocks.off
                         if (searching && wifiHeld) wifiHeld = false      // already released by the search itself
-                        val wantWifi = !searching && (why != null || com.ashesremain.velox.net.Quiet.busy())      // not for being on screen any more (v0.2.5)
+                        val setting = com.ashesremain.velox.net.WifiLocks.settingUp(why) && com.ashesremain.velox.net.Core.peers.value.none { it.activeRoute != null }
+                        val wantWifi = !searching && !setting && (why != null || com.ashesremain.velox.net.Quiet.busy())      // not for being on screen any more (v0.2.5)
                         val now = why ?: "a fast link is open"
                         com.ashesremain.velox.net.WifiLocks.work = why != null
                         val t = System.currentTimeMillis()
                         if (wantWifi) idleSince = 0L else if (idleSince == 0L) idleSince = t
                         if (wantWifi && !wifiHeld) { wifiLock?.acquire(); hpLock?.acquire(); wifiHeld = true; com.ashesremain.velox.net.WifiLocks.held = true; wifiWhy = now; log("Wi-Fi locks on: $now") }
                         else if (wantWifi && wifiHeld && now != wifiWhy) { wifiWhy = now; log("Wi-Fi locks stay on: $now") }
-                        else if (!wantWifi && wifiHeld && t - idleSince > 30_000) {
-                            com.ashesremain.velox.net.WifiLocks.held = false
+                        else if (!wantWifi && wifiHeld && (setting || t - idleSince > 30_000)) {
+                            com.ashesremain.velox.net.WifiLocks.held = false; com.ashesremain.velox.net.WifiLocks.offAt = t
                             try { wifiLock?.release() } catch (_: Exception) {}; try { hpLock?.release() } catch (_: Exception) {}
-                            wifiHeld = false; log("nothing going on: Wi-Fi locks off")
+                            wifiHeld = false; log(if (setting) "a link is being set up: Wi-Fi locks off until it's there" else "nothing going on: Wi-Fi locks off")
                         }
                         if (why != null) {
                             if (cpuWhy == null || t - cpuAt > 9 * 60_000L) { wake?.acquire(10 * 60_000L); cpuAt = t; if (cpuWhy == null) { heldSince = t; hourly = t; log("CPU awake: $why") } }
@@ -164,7 +165,7 @@ class VeloxService : Service() {
                             cpuWhy = null; log("CPU lock off (it was on ${mins} min)")
                         }
                     } catch (_: Throwable) {}
-                    Thread.sleep(2000)
+                    Thread.sleep(if (com.ashesremain.velox.net.SpeedState.running.value || com.ashesremain.velox.net.Budget.anyActive()) 400 else 2000)
                 }
             }
         }

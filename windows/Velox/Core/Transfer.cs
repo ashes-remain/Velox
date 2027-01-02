@@ -420,7 +420,7 @@ public static class Sender
             try { if (Node.Send(p, Proto.Obj(("t", "xfer_there"), ("xfer", ev.Xfer))) && g.Task.Wait(5_000)) state = Proto.S(g.Task.Result, "state"); } catch { } finally { Node.Pending.TryRemove(k, out _); }
             // "Saving", but nothing more arrives there: its side of the link is as dead as this one.
             if (Interlocked.Read(ref ev.Confirmed) is var c && c != had) { had = c; hadAt = Proto.NowMs(); }
-            if (state != "saving" || Proto.NowMs() - hadAt > 15_000) { Dbg.Log("xfer", $"no final word from {p.Name} ({(state.Length > 0 ? state : "no answer")}): offered again"); return null; }
+            if (state != "saving" || Proto.NowMs() - hadAt > 60_000) { Dbg.Log("xfer", $"no final word from {p.Name} ({(state.Length > 0 ? state : "no answer")}): offered again"); return null; }
         }
         return null;
     }
@@ -720,6 +720,8 @@ public sealed class InFile
     public long Remaining;
     /// <summary>Pieces received (offset / chunk), for resuming.</summary>
     public readonly ConcurrentDictionary<long, byte> DoneChunks = new();
+    /// <summary>Their checksums: after a restart they're read back and compared (v0.2.5.8).</summary>
+    public readonly ConcurrentDictionary<long, uint> Sums = new();
     public volatile bool Complete;
 }
 
@@ -733,6 +735,8 @@ public sealed class Incoming
     public List<(string path, long mtime, long ctime)> Dirs = new();
     public TransferItem Ev = null!;
     public int Renamed, Ended, Finished, DatesOk, DatesFailed, PendingFiles;
+    /// <summary>Files that haven't got all their pieces yet, and small ones that have and wait for the others of their group (v0.2.5.8).</summary>
+    public int Filling; public readonly List<InFile> Group = new(); public long SyncTicks;
     /// <summary>1 once data arrived: the clock starts at the first byte, not at the offer (route setup isn't transfer time).</summary>
     public int GotData;
     public long SetupMs;
@@ -804,6 +808,7 @@ public static class Receiver
         Active.TryRemove(inc.Xfer, out _);
         Interlocked.Decrement(ref Node.ActiveBulk);
         foreach (var c in inc.Conns.Keys) try { c.Dispose(); } catch { }
+        Flush(inc);
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
@@ -829,7 +834,7 @@ public static class Receiver
     {
         if (Interlocked.Exchange(ref inc.Finished, 1) == 1) return;
         Active.TryRemove(inc.Xfer, out _);
-        Interlocked.Decrement(ref Node.ActiveBulk);
+        Interlocked.Decrement(ref Node.ActiveBulk); Flush(inc);
         foreach (var f in inc.Files.Values) try { f.Handle?.Dispose(); f.Handle = null; } catch { }
         Resume.SaveIn(inc);
         var ev = inc.Ev;
@@ -872,6 +877,8 @@ public static class Receiver
             Turn.Gone(p, xfer); var why = !Active.IsEmpty ? $"{Node.MyName} is receiving another transfer" : Node.ActiveBulk > 0 ? $"{Node.MyName} is busy with another transfer" : "both sent at once; this one goes next";
             cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", why))); return;
         }
+        // Velox was started anew since: what's here is read back first (v0.2.5.8). The sender asks again meanwhile.
+        if ((Proto.B(j, "resume") || again) && Safe.Checking(xfer) is { } chk) { Turn.Gone(p, xfer); cc.Send(Proto.Obj(("t", "wait"), ("xfer", xfer), ("why", chk))); return; }
         try
         {
             var root = Files.ReceiveRoot;
@@ -917,6 +924,7 @@ public static class Receiver
                     if (Proto.B(o, "complete")) { skip.Add(i); inc.Files[i] = new InFile { Index = i, Final = Proto.S(o, "final"), Size = size, Mtime = Proto.L(o, "mtime"), Ctime = Proto.L(o, "ctime"), Complete = true }; continue; }
                     var f = new InFile { Index = i, Final = Proto.S(o, "final"), Size = size, Mtime = Proto.L(o, "mtime"), Ctime = Proto.L(o, "ctime") };
                     if (File.Exists(f.Part) && o["done"] is JsonArray d) foreach (var c in d) f.DoneChunks[Convert.ToInt64(c!.ToString())] = 0;
+                    if (o["sums"] is JsonObject sm) foreach (var (k, v) in sm) if (f.DoneChunks.ContainsKey(long.Parse(k))) f.Sums[long.Parse(k)] = v!.GetValue<uint>();
                     long got = f.DoneChunks.Keys.Sum(c => Math.Max(0, Math.Min(ch, size - c * ch)));
                     f.Remaining = size - got; need += size - got;
                     if (!f.DoneChunks.IsEmpty) { var a = new JsonArray(); foreach (var c in f.DoneChunks.Keys) a.Add(c); haveJ[i.ToString()] = a; }
@@ -985,6 +993,7 @@ public static class Receiver
                 else f.Handle = File.OpenHandle(f.Part, FileMode.Create, FileAccess.ReadWrite, FileShare.None, FileOptions.None, f.Size);
                 inc.PendingFiles++;
             }
+            inc.Filling = inc.PendingFiles;
             LostAt.TryRemove(xfer, out _);
             foreach (var f in inc.Files.Values) if (!f.Complete && (f.Size == 0 || f.Remaining <= 0)) FinishFile(inc, f);
             Active[xfer] = inc;
@@ -1099,6 +1108,7 @@ public static class Receiver
                     }
                     else inc.Lanes.TryRemove(lane, out _);
                 }
+                f.Sums[piece] = sum;
                 if (f.DoneChunks.TryAdd(piece, 0))
                 {
                     Interlocked.Add(ref inc.Ev.Done, len);
@@ -1123,17 +1133,34 @@ public static class Receiver
         }
     }
 
+    /// <summary>All its pieces are here: a big one goes out to the disk at once, small ones together, and the last one takes the rest along (v0.2.5.8).</summary>
     static void FinishFile(Incoming inc, InFile f)
+    {
+        if (f.Size <= 0) { try { File.WriteAllBytes(f.Final, Array.Empty<byte>()); f.Complete = true; Named(inc, f); } catch (Exception e) { Fail(inc, e.Message); } return; }
+        bool last = Interlocked.Decrement(ref inc.Filling) <= 0; List<InFile>? go = null;
+        lock (inc.Group) { inc.Group.Add(f); if (last || f.Size >= Safe.Small || inc.Group.Count >= Safe.Group) { go = inc.Group.ToList(); inc.Group.Clear(); } }
+        if (go != null) SaveAll(inc, go);
+    }
+    /// <summary>What's still waiting for its group, before this try ends.</summary>
+    static void Flush(Incoming inc) { List<InFile> go; lock (inc.Group) { go = inc.Group.ToList(); inc.Group.Clear(); } if (go.Count > 0) SaveAll(inc, go); }
+    static void SaveAll(Incoming inc, List<InFile> l)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var s = inc.Ev.Status; if (s == "Receiving" && l.Any(f => f.Size >= 256L << 20)) inc.Ev.Status = "Saving…";
+            foreach (var f in l) { f.Handle ??= File.OpenHandle(f.Part, FileMode.Open, FileAccess.ReadWrite, FileShare.None); RandomAccess.FlushToDisk(f.Handle); f.Handle.Dispose(); f.Handle = null; }
+            foreach (var f in l) Safe.Rename(f.Part, f.Final);
+            if (inc.Ev.Status == "Saving…") inc.Ev.Status = s;
+            Interlocked.Add(ref inc.SyncTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+            foreach (var f in l) { f.Complete = true; Named(inc, f); }
+        }
+        catch (Exception e) { Fail(inc, e.Message); }
+    }
+    static void Named(Incoming inc, InFile f)
     {
         try
         {
-            if (f.Size > 0)
-            {
-                f.Handle?.Dispose(); f.Handle = null;
-                File.Move(f.Part, f.Final, overwrite: false);
-                f.Complete = true;
-            }
-            else { File.WriteAllBytes(f.Final, Array.Empty<byte>()); f.Complete = true; }
             if (Files.SetDates(f.Final, f.Mtime, f.Ctime)) Interlocked.Increment(ref inc.DatesOk);
             else Interlocked.Increment(ref inc.DatesFailed);
             if (f.Size > 0) Interlocked.Decrement(ref inc.PendingFiles);      // last: at zero, everything about every file is done
@@ -1167,6 +1194,7 @@ public static class Receiver
         ev.EndMs = Proto.NowMs(); ev.Ok = ok; ev.Finished = true;
         long active = ev.ActiveMs, span = ev.EndMs - ev.StartMs;
         if (ok) { RouteSwitch.Record(inc.Peer, ev.Route, ev.Total - Interlocked.Read(ref ev.Skipped), active, false, ev.DiskSlow, ev); ev.Whole(); }
+        if (ok && inc.SyncTicks > System.Diagnostics.Stopwatch.Frequency / 5) Dbg.Log("xfer", $"{ev.Title}: {inc.SyncTicks / (double)System.Diagnostics.Stopwatch.Frequency:0.0} s to get it onto the disk for good (all streams together)");
         if (ok) Files.Summary(ev, inc.Peer.Name); else Dbg.Log("xfer", $"receiving {ev.Title} from {inc.Peer.Name} ended incomplete");
         History.Touch();
         RouteSwitch.Idle(inc.Peer);

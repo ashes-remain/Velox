@@ -113,12 +113,12 @@ public static class Turn
         Alive = h => h.Kind == "test" ? Race.With?.Id == h.Peer || JoinWait.PeerId == h.Peer || Proto.NowMs() < Race.HelpingUntil
             : Volatile.Read(ref Node.ActiveBulk) > 0 && Node.AllPeers().FirstOrDefault(p => p.Id == h.Peer) is { } p && Mover.LiveWith(p).Count > 0,
         // A pick has no job to look for: it's over after five minutes at the latest.
-        Exists = h => Pinned.ContainsKey(h.Id) || h.Kind switch { "file" => Sender.IsBusy(h.Id), "test" => Race.With != null || Race.Running || Proto.NowMs() < Race.HelpingUntil, _ => Proto.NowMs() - h.Seen < 5 * 60_000 },
+        Exists = h => Pinned.ContainsKey(h.Id) || h.Kind switch { "file" => Sender.IsBusy(h.Id), "test" => Race.With != null || Race.Running || Proto.NowMs() < Race.HelpingUntil, "card" => WifiCard.Busy, _ => Proto.NowMs() - h.Seen < 5 * 60_000 },
         Lapsed = h => Dbg.Log("turn", h.Here ? $"the {Word(h.Kind)} with {Name(h.Peer)} is over but still held this PC: let go of" : $"no sign of {Name(h.Peer)} for {Desk.Lease / 1000} s: its {Word(h.Kind)} no longer holds this PC"),
     };
     static readonly ConcurrentDictionary<string, object> Keeping = new();
     static string Name(string id) => Node.AllPeers().FirstOrDefault(p => p.Id == id)?.Name ?? "another device";
-    static string Word(string kind) => kind switch { "test" => "speed test", "pick" => "change of route", _ => "file" };
+    static string Word(string kind) => kind switch { "test" => "speed test", "pick" => "change of route", "card" => "restart of the Wi-Fi card", _ => "file" };
 
     /// <summary>The other device keeps a desk too (0.2.5.4 and newer).</summary>
     public static bool Knows(Peer p) => p.Version.Length > 0 && !Logs.NewerThan("0.2.5.4", p.Version);
@@ -146,6 +146,7 @@ public static class Turn
         return h.Kind switch
         {
             "test" => JoinWait.PeerId is { } j ? $"the speed test needs a tap on {Name(j)}" : $"{Node.MyName} is in a speed test with {o}",
+            "card" => $"{Node.MyName} restarts its Wi-Fi card",
             "pick" => $"{Node.MyName} is changing its route with {o}",
             _ => h.Here ? $"{Node.MyName} is sending a file to {o}" : $"{Node.MyName} is receiving a file from {o}"
         };
@@ -218,6 +219,14 @@ public static class Turn
         if (graceMs > 0) Node.Bg(() => { Thread.Sleep((int)graceMs / 2); while (Pinned.ContainsKey(id)) { D.Done(id, graceMs); Thread.Sleep(5_000); } }, "turn-pin");
         D.Done(id, graceMs);
         if (graceMs <= 0) { Keeping.TryRemove(id, out _); if (mine) SayEnd(p, id); }
+    }
+
+    /// <summary>The restart of the Wi-Fi card has this PC like a file would (v0.2.5.8): everything else waits for it. False: something else has it.</summary>
+    public static bool Card(bool on)
+    {
+        if (!on) { D.Done("wifi-card"); return true; }
+        if (D.Ask("wifi-card", "", "card", true, 0, false, "the restart of the Wi-Fi card") != null) { D.Done("wifi-card"); return false; }
+        D.Sure("wifi-card"); return true;
     }
 
     /// <summary>A test that belongs to a file runs: the file is stopped for it and keeps its place all the while.</summary>

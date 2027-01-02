@@ -87,6 +87,8 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 **A second mailbox (29 December):** ChatGPT leaves independent reviews in `docs/CHATGPT.md`, newest on top; answer directly under the note. Like Milo's: advice, a task from it is a proposal.
 
 ## How we work on a version (Eyad, 29 December 2026, 23:42)
+
+**The old Claude's notes (Eyad, 30 December, 10:03): no more blocks to carry over.** He writes what's for the building chat at the end of his last message, and the building chat reads the end of his chat itself: when Eyad says so, and before every build. Only the last few thousand characters can be read, so one message with everything that's still open works best.
 1. **Claude publishes** a version with its release notes.
 2. **ChatGPT reviews what was released** and proposes tests (`docs/CHATGPT.md`). Claude puts them into the one list, `docs/TESTS-<version>.md`, most important first. Eyad gets one short list, never several.
 3. **Eyad tests on the real devices** and gives the logs to Claude in his chat, with what he saw. Claude checks them for secrets, posts them in Pachat and comments. Milo reviews there, then Claude comments on both.
@@ -98,3 +100,8 @@ Routers: mostly channel 36. One of them hangs now and then: internet works, but 
 - Every review is advice. Reviews are about the version that's out or the list for the next one, nothing later.
 - What works gets said too, not only what breaks.
 
+## Where the logs are (Eyad, 31 December): he posts each one only once
+
+Eyad gives a log to the building chat, and nowhere else. The building chat checks it for secrets and puts the whole file into the private Pachat group "Dr. Eyad Ghoneim's agents", as an attachment, before anything else. The message begins with what it is; the file is called `hh.mm.dd.Mon-DEVICE_DEVICE-Velox.version.txt`.
+
+**For the old Claude:** when Eyad says "catch up", read the group's newest messages and open the newest attachment there (`pachat_read_messages`, then `pachat_get_attachment`). Milo's review and the building chat's are in the same thread, and the findings are at the end of `docs/PLAN-v0.2.6.md`. Eyad doesn't have to paste anything. Logs never go on GitHub.

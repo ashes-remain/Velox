@@ -102,13 +102,14 @@ public static class Resume
         {
             var done = new JsonArray();
             foreach (var c in f.DoneChunks.Keys) done.Add(c);
-            files.Add(Proto.Obj(("i", f.Index), ("final", f.Final), ("size", f.Size), ("mtime", f.Mtime), ("ctime", f.Ctime), ("complete", f.Complete), ("done", done)));
+            files.Add(Proto.Obj(("i", f.Index), ("final", f.Final), ("size", f.Size), ("mtime", f.Mtime), ("ctime", f.Ctime), ("complete", f.Complete), ("done", done), ("sums", f.Complete || f.Sums.IsEmpty ? null : new JsonObject(f.Sums.Select(x => KeyValuePair.Create("" + x.Key, (JsonNode?)JsonValue.Create(x.Value)))))));
         }
         var dirs = new JsonArray();
         foreach (var d in inc.Dirs) dirs.Add(Proto.Obj(("path", d.path), ("mtime", d.mtime), ("ctime", d.ctime)));
         Write(InFile(inc.Xfer), Proto.Obj(("xfer", inc.Xfer), ("peer", inc.Peer.Id), ("title", inc.Ev.Title), ("total", inc.Ev.Total),
-            ("count", inc.Ev.Files), ("chunk", inc.Chunk), ("at", Proto.NowMs()), ("files", files), ("dirs", dirs), ("folder", inc.Ev.Folder)));
+            ("count", inc.Ev.Files), ("chunk", inc.Chunk), ("at", Proto.NowMs()), ("run", Safe.Run), ("files", files), ("dirs", dirs), ("folder", inc.Ev.Folder)));
     }
+    public static void PutIn(string x, JsonObject j) => Write(InFile(x), j);
     public static JsonObject? InRecord(string x) => Read(InFile(x));
     public static void DeleteIn(string x, bool parts)
     {

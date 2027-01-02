@@ -87,13 +87,14 @@ object Resume {
     fun saveIn(inc: Incoming) {
         val files = JSONArray()
         for (f in inc.files.values) files.put(JSONObject().put("i", f.index).put("final", f.final.absolutePath).put("size", f.size)
-            .put("mtime", f.mtime).put("complete", f.complete).put("done", JSONArray(f.doneChunks.toList())))
+            .put("mtime", f.mtime).put("complete", f.complete).put("done", JSONArray(f.doneChunks.toList())).also { o -> if (!f.complete && f.sums.isNotEmpty()) o.put("sums", JSONObject().also { s -> for ((k, v) in f.sums) s.put(k.toString(), v) }) })
         val dirs = JSONArray()
         for ((d, t) in inc.dirs) dirs.put(JSONObject().put("path", d.absolutePath).put("mtime", t))
         write(inFile(inc.xfer), JSONObject().put("xfer", inc.xfer).put("peer", inc.peer.id).put("title", inc.ev.title)
             .put("total", inc.ev.total).put("count", inc.ev.files).put("chunk", inc.chunk).put("at", now())
-            .put("files", files).put("dirs", dirs).put("folder", inc.ev.folder))
+            .put("run", Safe.run).put("files", files).put("dirs", dirs).put("folder", inc.ev.folder))
     }
+    fun putIn(xfer: String, j: JSONObject) = write(inFile(xfer), j)
     fun inRecord(xfer: String): JSONObject? = read(inFile(xfer))
     fun hasIn(xfer: String) = inFile(xfer).exists()
     /** Something kept that this transfer can continue from (either side). */

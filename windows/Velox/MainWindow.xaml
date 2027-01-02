@@ -583,9 +583,10 @@
                         </DockPanel>
                         <ComboBox x:Name="RoutePick" DropDownOpened="OnPickOpened" SelectedIndex="0" FontSize="13" Margin="0,0,0,8" SelectionChanged="OnRoutePicked">
                             <ComboBoxItem Content="All routes" Tag="all"/>
-                            <ComboBoxItem Content="Current link" Tag="current"/>
+                            <ComboBoxItem x:Name="CurPick" Content="Current link" Tag="current"/>
                             <ComboBoxItem Content="Router" Tag="router"/>
-                            <ComboBoxItem x:Name="WfdPick" Content="Wi-Fi Direct (being tested)" Tag="wfd" Visibility="Collapsed"/>
+                            <ComboBoxItem x:Name="WfdPick" Content="Wi-Fi Direct" Tag="wfd:us" Visibility="Collapsed"/>
+                            <ComboBoxItem x:Name="WfdPick2" Content="Wi-Fi Direct" Tag="wfd:them" Visibility="Collapsed"/>
                             <ComboBoxItem x:Name="PhonePick" Content="Hotspot · phone hosts" Tag="direct"/>
                             <ComboBoxItem Content="Hotspot · PC hosts" Tag="hotspot"/>
                         </ComboBox>

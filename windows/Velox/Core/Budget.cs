@@ -145,7 +145,7 @@ public static class Dbg
     static readonly LinkedList<string> Lines = new();
     /// <summary>v0.2.0: also written to a file per day (kept for a day), so it survives restarts, Quit and updates.</summary>
     static readonly System.Collections.Concurrent.BlockingCollection<object> Disk = new();
-    static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Velox", "logs");
+    static string Dir => Places.Logs;
     static int _started;
 
     /// <summary>
@@ -187,6 +187,7 @@ public static class Dbg
         var l = $"{DateTime.Now:HH:mm:ss.fff} [{tag}] {msg}" + (About.Value is { } who && !msg.Contains('\n') ? " @" + who : "");
         lock (Lines) { Lines.AddLast(l); while (Lines.Count > 3000) Lines.RemoveFirst(); }
         try { Disk.Add(l); } catch { }
+        WifiRec.Mark(tag, msg);
     }
 
     /// <summary>Every line kept, oldest first, from the files. Lines of another day start with it.</summary>

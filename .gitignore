@@ -8,3 +8,5 @@ android/local.properties
 windows/Velox/bin/
 windows/Velox/obj/
 android/.kotlin/
+windows/Tests/bin/
+windows/Tests/obj/

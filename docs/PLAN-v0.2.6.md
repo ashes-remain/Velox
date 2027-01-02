@@ -1200,7 +1200,10 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
 2. **From the old Claude's list (30 December, 07:08), each point checked in the code of 0.2.5.6.** Nothing here is built without Eyad's "build".
    - **Auto goes back to a fast link only twice per file:** right (`again < 2`, four places on phone and PC). With a group that ends every two minutes, a file over about 30 GB finishes over the router. A link that ran well and ended by itself shouldn't count.
    - **A pick stays the pick after a break: only partly.** On a PC a picked link is set up again. Between phones Wi-Fi Direct is set up again only while the chat is open on that phone, and once a minute at most (`onP2pDown`). With the chat closed, and for a picked hotspot, the rest of the file stays on the router. Has to follow Eyad's rule: a pick stays.
-   - **No common router, and the group ends in the middle of a file:** run on the two virtual phones, result below.
+   - **The group ends twice in the middle of a file, on the two virtual phones (30 December, 07:27 to 07:33).** All three files arrived, every byte the same, no crash.
+     - No common router, Auto: the link came back both times (10 to 20 s) and the file went on where it was.
+     - Router there, picked by hand, both chats closed: the running file brought the link back both times. So with a file on its way the pick does come back without an open chat (the line above was too strict).
+     - Router there, picked by hand, both chats open: back after the first break (two setups got in each other's way for 4 s), but after the second one, 19 s later, the rest stayed on the router. That's the once-a-minute limit.
    - **The router changes its channel while something runs: a real gap.** A speed is stored under the channel the router has at the *end* of the file or test, not the one it was measured on (`Auto.place()` is read when it's stored). The group's own channel is read again only in its first ten seconds. A link that gets slower is only written into the log.
    - **The night of 30 December has to be read again with the channel in mind.** That home router was on 104 (radar channels: phones can't host there), so groups ran on 149 and 157, beside it. The work router is fixed on 36. Same two phones, MB/s, 26 December on 36, then 30 December on 104: Wi-Fi Direct 106 / 89, then 53 / 51. Hotspot 86 / 93, then 58 / 33. Router 83 / 91, then 115 / 79. The version changed too, so it's a strong hint, not a proof.
    - Tests for later: router on 36, on 149, on about 100, and one change during a big file. The home router stays as it is.
@@ -1208,3 +1211,775 @@ Real Wi-Fi Direct with a PC (14): its own build after this one.
    - **ShareDash** (MIT, only ideas, no code): its PC hosting works like `Wfd.cs` does (own group, `ConnectionRequested`, `FromIdAsync`, the device object kept). Newer Windows can set a hotspot up for one session only, without touching the user's own settings. Velox doesn't do that: it changes the band or name and puts it back. Worth taking over.
    - **USB as a route:** probably not worth it (about 30 to 40 MB/s, tethering by hand). Not Eyad's final word.
    - Confirmed: nothing is built for the Oppo's two minutes. The separate trial app is withdrawn.
+3. **First real devices for Wi-Fi Direct with a PC (0.2.5.6, 30 December, 07:16 to 07:28).** Two PCs with older Intel Wi-Fi 5 cards (8260 and 8265, both with the driver of 2021), and the Red Magic with one of them. No whole test was run, only files.
+   - **PC to PC: the link itself works.** Up 2.3 s after asking, no question on either screen, both stayed on the router, held for over 5 minutes. **But slow:** 5 to 7.5 MB/s, waiting for the network, not for a disk. The hotspot between the same two PCs: 22 to 28 MB/s a minute later (there the joining PC leaves the router).
+   - **Why it's slow (Eyad's pictures, 07:38): Windows put the group on 2.4 GHz.** Channel 11, 802.11n, signal 92 %, in the joining PC's own Wi-Fi list (`netsh wlan show networks mode=bssid`), with two strong networks beside it on channel 10. Both PCs were on their router on channel 36 meanwhile, so each radio also had to change between two bands. The picture is of a second link, not of the slow file itself, but the same PC hosted. To try in the next build: a group made by agreement instead of one opened alone, the other PC hosting, and with a phone the phone hosting (it can choose 5 GHz; Windows can't). A group on 2.4 GHz is said on the card, and never kept when the router or the hotspot is faster.
+   - **2.4 GHz isn't the main reason after all (Eyad, 08:01).** With both cards set to 5 GHz only, the same PC's group opened on channel 157 with 802.11ac, and the speed stayed the same (his word, no log yet). Next suspect, not proven: both PCs are on the router (36) and in the group (157) at once, so both cards change between two channels. In the hotspot only one of them does, and it was about four times as fast. To prove it: router over a cable, Wi-Fi only for the group. Windows' list of adapters (`wmic nic`) doesn't show the group's own link speed.
+   - The log didn't say the group's channel. To do, and possible as the pictures show: read channel and band of the group from the joining PC's own Wi-Fi list, and write them down. Windows gives an app no way to choose the channel (Microsoft's own answer). The PC hotspot opened on 153 with the router on 36, so these cards do go beside the router's channel.
+   - **Phone and PC never found each other,** four tries, both hosting. Both saw a TV over Wi-Fi Direct, so searching works as such. Cause not known. Known from another project (WinDrop, ideas only): a PC's group can sit on 5 GHz, where a search of only the usual three channels never finds it; and some cards are only visible while they host.
+   - **Trying it slows the router down for everybody meanwhile:** the file over the router ran at 2 to 5 MB/s while one of them searched or hosted, and at 17 to 21 MB/s in between and after. A route that can't come up must be given up much sooner, and a file that's running must not pay for it.
+   - **A pick is lost when the other device opens the chat: a real bug, since 0.2.4, on phone and PC.** `Visit.Entered` sets the route back to the kept one or Auto whenever no fast link is up *yet*. While a link is still being made that throws away the pick of the other device, and the answer goes back and clears it there too (07:25:16 picked on the phone, 07:25:24 Auto again from the PC). Rule: entering a chat never touches a pick that was made on the other device or is being set up. The setup that was no longer wanted also ran on for another minute.
+   - **The same route picked on the second device stops the setup that's running and starts from the beginning (Milo).** It must change nothing and say "already setting up, started on …".
+   - What's learned about this route counts for the pair, never for every PC (Milo).
+   - Windows writes no line when a pick arrives from the other device; the phone does. Add it.
+   - The log's file name says "no tests or files" although files ran: it counts only finished ones.
+4. **From the old Claude, 30 December, 09:25 and 09:46, checked in the code of 0.2.5.6.** Direction agreed by Eyad: a small 0.2.5.7. It starts only with his "build".
+   - **New main suspect for the slow link between two PCs, and it's Velox's own doing.** While the link is up, both PCs go on showing themselves to others: the host with `ListenStateDiscoverability` on Intensive (`HostGroup`), the joining one on Normal (`JoinGroup`, "showing itself: Started" with no "Stopped" until the link closes). Microsoft says that a card in that state parks its radio on one of the usual channels for a while, again and again, and that it can cost speed. It fits: slow on 2.4 and on 5 GHz alike. Not proven. **Fix, small: off on both as soon as the other one is in** (ShareDash never sets it). If the group ends with it, set it to None instead of stopping. The two channels at once stay the second suspect.
+   - **Internet for the PC that joins the other PC's hotspot:** `Mover.cs` ("One of the two PCs has no internet while it's on") and `Routes.cs` ("this PC has no internet while it's on") say it has none. Windows shares the host's internet, so that's probably wrong; Eyad tests it with two PCs. If so, two things that are one in the code (`Beside`) have to be told apart: it costs nobody the internet (no question, Auto may do it by itself), but the joining PC still leaves its router, so a file that's running pauses for the change. Only when the host has internet itself.
+   - **A group of its own when Windows' Mobile Hotspot refuses to start:** most of it is there (`Wfd.HostGroup` with name and password, `Wlan.Join`). Two catches: such a group doesn't share the internet, and on the PC tested it opened on 2.4 GHz. So it comes last, after the router too unless it's faster. Second in line, or the version after.
+   - The same group joined once by pairing and once as ordinary Wi-Fi, to see what two networks at once cost: good, once the listening is off, otherwise the two reasons mix.
+
+# 0.2.5.7, a small one (proposal, 30 December, 10:05)
+
+From the old Claude's blocks of 09:21 to 09:46, Milo's review and the tests of 30 December. **Not started: Eyad's "build" is missing.** Details are in points 2 to 4 above.
+
+1. **PC to PC: the searching stops while the link is up.** The joining PC stops its publisher once it's connected. The host opens the group with the state on None, and goes to Normal only when it isn't found in about 8 s, then back to None. To check first: that changing or stopping the host's publisher doesn't end the group. The state goes into the log.
+2. **The group's channel and band** in the log, on both sides, and on the card when it's 2.4 GHz.
+3. **A pick isn't lost** when the other device opens the chat (`Visit.Entered` / `entered`), and the same route picked on the second device says "already setting up" and changes nothing.
+4. **Phone and PC finding each other:** the group for a phone is the only one with `LegacySettings`, and the only one that isn't found. Try without them, by normal negotiation: both search, nobody opens a group first. Two things to keep in mind: with the phone hosting, Windows didn't see it either, and there are no `LegacySettings` there, so they can't be the whole reason. And a group made by negotiation can be narrow (20 MHz, from a question at Microsoft), so its speed is measured before it's kept. Only one phone has tried so far; a second one, of another brand, should too.
+5. **A route that doesn't come up is given up sooner,** and doesn't slow down the file on the router.
+6. The sentence about the internet, and what Auto makes of it, once Eyad's test with two PCs has shown it.
+   - **Eyad, 30 December, 10:05: the PC's hotspot on 5 GHz as Auto's favourite next to the router.** Checked: between a phone and a PC it already is (right after the router, without a question; Wi-Fi Direct hosted by the phone only when it's about twice as fast). Between two PCs it isn't: Auto asks. If the test shows that the joining PC stays online, Auto takes it there by itself too.
+   - It stays a choice by numbers, not a fixed first place: a router with 50 MB/s or more is only left when it saves two minutes, and a PC that hosts on 2.4 GHz is slower than most routers (one PC, 22 December: 3.1 / 7.6 MB/s).
+   - **To check in the code: phones that can't hold two Wi-Fi networks at once.** Velox joins the PC's hotspot for itself only, without internet for the rest of the phone. Such a phone leaves its router and has only its mobile data meanwhile. The rule "nobody loses the internet" doesn't look at that today.
+7. Small: the log's name counts files that didn't finish; Windows writes a line when a pick arrives.
+
+**Milo's review (10:04), taken in:**
+- Point 1: the group starts as today, because that's how it's found in under 3 s, and the state goes to None once the other PC is in. That comes first, None from the start only if it doesn't work. Whatever Velox changes there is put back on a drop, a stop and a failure.
+- Point 3: a setup that's no longer wanted stops within 3 s.
+- Point 4: one attempt per pick, the new way or the old one, never both after each other. The log says who became the host, the channel and width, what the other side was seen as, and who left the router.
+- Point 5, the number: 30 s in all for a phone and a PC to find each other, both hosts included, and no second round while a file is moving. (30 December: over 75 s.)
+- Point 6 only goes in once Eyad's test with two PCs is done, and Auto never does it in the middle of a file on its own at first. Without the test, 0.2.5.7 is built without it.
+- Two lines Milo wants explicit (11:25): point 6 needs a rule for when Auto may move the joining PC off its router and pause a file in the middle, also after Eyad's test has passed; and a narrow group from point 4 is only measured, never learned for Auto, until it beats hotspot and router for that pair.
+- **ChatGPT's answers (30 December, 11:53), checked against `Wfd.cs`:**
+  - Nobody documents that a group survives when the showing is set to None, or when the publisher is stopped. So: on the host only the state goes to None, the publisher keeps running and the device object is kept; never both changes in one test. If the group ends with it, that shows in one run on two PCs, and the host goes back to today's way by itself. The joining PC's own publisher is another object and can be stopped.
+  - The host does it only after Windows itself has let the other one in (`OnRequest`, after `Take`), not when the other one says so. Right in the code: `Make()` doesn't wait for that when the answer already has both addresses. In the log of 07:18 the two were 10 ms apart, in the right order. It waits for it now, with a limit and a reason of its own in the log.
+  - Both ways between Windows and Android use documented calls, but no maker promises that they see each other. The log says at which step it ended: seen, asked, connected, address, Velox answers.
+  - The test counts as a comparison only with the same two PCs, the same host, the same file, showing on and then off, both directions..
+- Not dropped, only later: the yellow mark on a number that was measured twice ("After 0.2.5.6", point 1).
+
+**From the old Claude, 11:10, a test that needs no build:** the work router on 149 for a moment, with the hotspot between the two PCs, because PC networks opened on 149, 153 and 157 while the router was on 36. Compare with 22 to 28 MB/s. It only counts if the hotspot comes up on exactly the router's channel; the joining PC's log has it. Phones without a direct link (TDLS) are about as slow through the router as PCs are.
+
+**From the test "does everybody come home" (30 December, 11:34, two phones, log and both screens as video):** all five parts measured and steady, nobody had to tap to join, 2 min 30 s. The Red Magic was home after 3.6 s by itself. The P30 Pro didn't come by itself in 10 s, got Android's Wi-Fi window, and was home one tap later (17.6 s). On 0.2.5.5 it had been given up after 64 s without a window, so the fix of 0.2.5.6 works. Small things for 0.2.5.7:
+- The card says "needs a tap" under both hotspots although neither needed one: that text is fixed (`Rows.kt`). Say it only when Android really asked; "leaves the router" stays.
+- After the last number, the phone that's on its way home goes on saying "Running · taking longer than usual" and "measuring" for 20 s, while the other one is already done. Say "Done · going back to the Wi-Fi".
+
+- (Milo) The last line "isn't back on its Wi-Fi yet" stays, and on the P30 Pro it was written after it was back. It has to be corrected or taken away once both are home.
+- (Milo) The sentence says "it costs nobody anything", but not the rule behind it: between two phones Auto never takes the hotspot by itself, because one phone has to leave the router. There's no margin in speed. Say so.
+
+**Stop during the hotspot part (30 December, 11:44, the same two phones):** works. Stop pressed in the middle of the second direction; the Red Magic never left its router, the P30 Pro was back 4.4 s after Stop, by itself, without a window or a tap. One real mistake on the screen, for 0.2.5.7:
+- **A stopped test shows the sentence and AUTO'S PICK of the test before it.** The card said both hotspots "are close" although the hotspot was "stopped before it was measured", and the badge was on "RM11 hosts" (61 / 58) while "P30 Pro hosts" had just done 83 / 61. A stopped test keeps its numbers, but gives no sentence and no badge.
+
+- (Milo) After Stop the host still counts the link as open: its Wi-Fi lock stays on with "a fast link is open" although the group is gone, "Stopped" is written twice, and `lohs_end` can't be delivered. To look at; both phones came home all the same.
+
+**Stop while the other phone hosts (30 December, 11:58; Milo had asked for it):** both came home, but slowly, and the host needed a tap. This one goes into 0.2.5.7.
+- **The host isn't told.** On Stop the Red Magic lets go of the hotspot first, and only then sends `lohs_end`, over the link that's already gone (2 ms later). At a normal end it goes through. The P30 Pro kept its hotspot open for 24.5 s until it noticed that nobody was there (`watchIdle`), showed "Running" meanwhile, and was home 41.7 s after Stop. The Red Magic: 3.4 s.
+- **The place (old Claude, 12:10):** not `PhoneHotspot.end`, which already has the right order, but `Speed.stop`: `Budget.stop()` runs the join's own clean-up before `abortAll` gets to say anything. The PC (`Routes.cs`) already has it the right way round.
+- **Fix:** say it first, wait for the answer (1 s at most), then let go. No answer: say it over Bluetooth too. Then the host should be on its way home about 20 s earlier. The same order wherever a phone leaves a hotspot.
+- **The Wi-Fi window after 3 s instead of 10 never came:** the count starts again at 0 whenever the phone comes home by itself, and as a guest the P30 Pro does. It only needs the window after it has hosted. Count the two apart.
+- The wrong old sentence and badge again ("both hotspots are close", with one of them never measured): see above.
+
+Not in it: a group of its own when Windows' hotspot refuses to start; the limits "twice per file" and "once a minute"; the router that changes its channel.
+
+**Tests after it, in this order:** PC to PC once more, then with cables (before the fix "still slow" would prove nothing), then phone and PC. Still open from 0.2.5.6: is everybody home after a whole test, and Stop during the hotspot part.
+
+# The router when two phones talk straight (TDLS): Eyad's idea, 30 December, 12:13
+
+**Decided by Eyad, 12:20, after Milo's and ChatGPT's reviews: no new rule.** Auto already goes by the measured speed: with a known router speed within 15 % of Wi-Fi Direct (or above it) the file stays on the router and no group is made (`Mover.auto`, `fastRouter`). It doesn't matter why the router is fast. The proposal below isn't built; it stays as the record.
+
+**What's left, and it's a gap in the learning, not a rule (0.2.6 or later, not 0.2.5.7):** on the OPPO and the OnePlus the router did about 100 in real files, but Velox never wrote that down. The router part lasted only about 8 s before the move, too short to count, so the 32 to 34 of the speed test stayed and every big file moved again. Nothing was lost but the setup (19 against 19 s). To do then:
+- Learn from the first seconds of a file too, when they were steady and fast; for this pair, router, channel and direction only.
+- The speed test's router part has to find the fast state. First compare its seconds with those of a real file between the same two phones (ChatGPT: time alone doesn't explain it).
+- If it's ever compared while a file runs: by the time that's still to be saved, setup included, not by a percentage; sustained speeds only; one new link per file at most (Milo).
+- Android 14's two calls say what was switched on, not that data takes the straight way (ChatGPT, with the source). Useful in the log at most.
+
+**His question:** newer phones on the same router often talk straight to each other, and then the router route is about as fast as Wi-Fi Direct, sometimes faster. Should Auto favour it, or skip Wi-Fi Direct?
+
+**What the logs of that night say** (the Red Magic with each, MB/s, towards the other phone):
+
+| With | Router in the speed test | Router in the first seconds of a real file | Wi-Fi Direct |
+|---|---|---|---|
+| S9 Ultra (router on 104) | 115 | not run | 53 |
+| Galaxy A15 | 41 | not run | 41 |
+| OPPO Find X9 Pro | 34 | 60 to 95, a second file about 100 | about 100 |
+| OnePlus 15 | 32 | up to 110 | 93 |
+| P30 Pro (can't do it) | 15 to 26 | 12 | 59 to 83 |
+
+- **He's right.** Four of the five pairs very probably talk straight.
+- **The speed test misses it for two of them.** It gives the straight link 3 s to come up and measures 10 s; in a real file it was there after 1 to 4 s of traffic, in a test never. Android doesn't say when it's up. Not known why: perhaps it only comes with enough traffic, or the time since it was asked for.
+- **Auto then moves for nothing.** OPPO, second file: router 103, Wi-Fi Direct 100, and the log itself says "19 s on Wi-Fi Direct; the router would have needed 19 s". OnePlus: 18 against 20 s. Nothing compares the two before the move (`Mover.go` → `arrived`).
+
+**What it would bring:** nobody hosts, so nobody has to come home, no tap, no lock that's refused, no limit of two minutes (OPPO), and it works on a router channel where phones can't host (104).
+
+**What it costs:** Android gives no promise. It can end by itself (distance, power saving, the router), the speed then falls to the plain router's, and Auto has to notice. On two-minute-limit phones and on 2.4 GHz nothing is measured yet.
+
+**Proposal, to be discussed with Milo and ChatGPT:**
+1. **Never skip by the phone's word "I can do it":** OPPO and OnePlus say so and did 32 to 34 in the test. Only the measured speed counts.
+2. **Small, could go into 0.2.5.7:** Wi-Fi Direct is made beside the running file, as today. Before the file moves, the router's speed of the last 5 s is compared with what Wi-Fi Direct is expected to do. Within 15 %: the file stays, the new link is closed again, and the log says why. That costs nothing when there's no straight link.
+3. **Then it's watched:** if the router falls well below that for 5 s, Wi-Fi Direct is made after all.
+4. **Later:** a pair whose router did 80 MB/s or more in a real file isn't given a Wi-Fi Direct setup at all next time (for this router and channel).
+5. **The speed test** never skips Wi-Fi Direct (Eyad: no checkpoint is left out). It has to find the straight link better: measure the router longer, or once more at the end.
+6. **Android 14 and newer can be asked** how many such links are switched on and whether one is possible now (`getNumberOfEnabledTdlsSessions`, `isTdlsOperationCurrentlyAvailable`). First only into the log, to see whether it's true.
+
+# The phone joins the PC's hotspot as a Wi-Fi Direct client (Eyad's idea, 30 December, 20:10)
+
+Nothing decided, nothing built. **The idea:** the PC opens its ordinary Mobile Hotspot, and the phone comes in through its Wi-Fi Direct side (`WifiP2pConfig` with name and password, as between two phones) instead of its ordinary Wi-Fi.
+
+**What it would bring:** the phone's ordinary Wi-Fi stays on the router, so its internet stays; no tap; and the hotspot is the route that works on these PCs, while Velox's own group was never seen by the phone.
+
+**What it hangs on:** the hotspot has to announce itself as Wi-Fi Direct. `wpa_supplicant` (events.c) skips a network without the P2P mark when it joins as a group client. Windows makes its hotspot with its Wi-Fi Direct adapter, so the mark may be there; not proven. The name would have to start with "DIRECT-" for Android's `setNetworkName`; today Velox calls it "Velox-…". The Red Magic didn't see the PC's own group on 30 December (07:26), so the hotspot may fail the same way.
+
+**Look first, without a build:** hotspot renamed to DIRECT-vx-TEST, Velox closed on both, the phone's Wi-Fi Direct page open: is the PC in the list? There: worth trying. Not there: unlikely, but not a proof.
+
+**Correction on the internet over the PC's hotspot:** "no internet via the PC" is only true when Velox asks for the network just for itself (`WifiNetworkSpecifier`). Joined by hand, or after "Save" (`saveFirst`), it's an ordinary Wi-Fi for the whole phone, and the PC's internet can come through.
+
+**Milo's review (20:16), taken in:**
+- After 0.2.5.7, not instead of its phone-and-PC point: an experiment for 0.2.6, by hand first, unknown to Auto, normal negotiation stays as the fallback. It has to work on the Red Magic and at least one more phone.
+- The look is only a hint. Do it on 2.4 GHz as well as 5: Wi-Fi Direct's search spends most of its time on 2.4 GHz channels, so "not there" on 5 GHz says little. Joining with name and password doesn't need the PC in that list. "There" only proves the mark, not the join.
+- Joined isn't kept: measure the router link and the internet before, during and after, and that everything is put back.
+- For the experiment: an ordinary 5 GHz channel without radar rules; Velox's sockets bound to the Wi-Fi Direct side; the speed of a real file, not only that it joined.
+
+# Real Wi-Fi Direct with a PC: first success, and the files that don't go through (31 December, 04:17; Red Magic and SuperX, 0.2.5.6)
+
+**It works in the test:** PC hosts, 73.5 / 70.4 MB/s, both kept router and internet, channel 36. Router 27 / 26, phone's network 95 / 62, PC's hotspot 108 / not measured.
+
+**It doesn't work for files (phone → PC):** three links, all up, nothing usable carried. Not only the file's connections: a plain connect timed out in both directions a few seconds later, while neither side saw the group end. One piece did arrive, 22 s after the second link came up. So it isn't a binding that never works; the link itself stops carrying.
+
+**Two suspects, not told apart yet:**
+- *The hotspot before it.* The test's Wi-Fi Direct ran before the PC's Mobile Hotspot had been opened, all three failures after it. Windows gives both the same address, 192.168.137.1.
+- *The direction of the connection.* In the test the PC connects for both directions, for a file from the phone the phone does.
+
+- *The shape of the traffic (Milo, only a hypothesis).* The test sends one way at a time; a file has its answers flowing back on the side.
+
+**The test that tells them apart (no build; order from ChatGPT):** SuperX restarted, no speed test, no hotspot. Wi-Fi Direct picked, one file PC → phone first, then one phone → PC over the same link. Both run: the hotspot before it is the suspect, so Hotspot once and Wi-Fi Direct again. Only PC → phone runs: who connects, or the direction. Neither runs: the file's own way of sending.
+
+**Microsoft, on `WiFiDirectLegacySettings`:** Mobile Hotspot and Wi-Fi Direct can't run at the same time, and the hotspot goes first. Nothing there about what's left after the hotspot is closed.
+
+**To log in 0.2.5.7 (ChatGPT):** the phone's network and own address of an outgoing connection, and on the PC both addresses of what came in.
+
+**For 0.2.5.7, independent of the cause (proposal):**
+- With a PC that hosts: push button first (in sight after 2.5 s, in after 7), name and password only if that fails. Five out of five times name and password only cost 11 to 20 s.
+- **A direction that wasn't measured is "not measured", never 0.** Here it became "Files from RM11: the router" (26), while the hotspot did 89 a minute later. Cause: the phone had left the router, and the PC kept calling it at its old address, so its word about what had arrived never came. The phone has to tell the PC its new address over the hotspot first.
+- After a link that carried nothing: no second attempt of the same kind for this file, unless picked again.
+- A paused file stops a setup that runs only for it.
+- "Wi-Fi Direct ready" / "Moving to Wi-Fi Direct" was the hotspot (`Mover`): the name of the route that's really up.
+- Before a link is called "up", and again 3 s later: a few hundred KB both ways, not only a connect.
+
+**Open:** phone hosts, Windows sees it in 0.2 s and fails with 0x80070288 after 0.4 s.
+
+**Result, 04:36, after a restart of the PC, no hotspot, no speed test: real files run.** Phone → PC 8.39 GB in 118 s, 71.0 MB/s; PC → phone over the same link 2.40 GB in 34 s, 70.3. Both stayed on the router, channel 36.
+- Ruled out: who opens the connection, and the file's own way of sending. The direction that had failed three times ran first, with the same code.
+- Left: something that stays behind on the PC. The hotspot is the first suspect, not proven: before the first failure there was also a first group closed, the failed join (0x80070288) and the phone's network joined as ordinary Wi-Fi.
+- Next, no build: (1) Wi-Fi Direct closed and opened again, a file; (2) the hotspot once, Wi-Fi Direct again, a file.
+- If it's the hotspot: the speed test runs it last, so every speed test leaves the PC in the bad state for the next real file. It has to clean up, or say that Wi-Fi Direct needs a restart.
+- Small: the phone's per-second line says "[Router]" for these files; the PC's says "[Wi-Fi Direct]".
+- The long file went from about 83 in its first minute to about 58 in its second. Not explained; to watch.
+
+# Wi-Fi Direct with a PC, second log of the night (31 December, 04:44): the first link is good, the later ones aren't
+
+**All Wi-Fi Direct links with this pair, in order (phone: Android 16; PC: MediaTek RZ717, driver 26.40.3.72; both always on the router, channel 36):**
+
+| Since | Link | Who hosts, channel | How it went |
+|---|---|---|---|
+| Velox started on the PC (when the PC itself was restarted isn't in the log) | 1st, 04:10 | PC, 36 | fine: 73.5 / 70.4 in the test |
+| | 2nd, 04:11 | phone, 36 | not joined, 0x80070288 |
+| | *phone's network as ordinary Wi-Fi, then the PC's hotspot* | | |
+| | 3rd, 04:13 | PC, 36 | joined, then dead |
+| | 4th, 04:14 | PC, 36 | joined, one piece after 22 s, dead |
+| | *PC's hotspot* | | |
+| | 5th, 04:16 | PC, 36 | joined, then dead |
+| the PC restarted by Eyad | 1st, 04:31 | PC, 36 | fine for 8 min: 8.39 GB at 71.0, 2.40 GB at 70.3, a small file |
+| | *closed: Router picked* | | |
+| | 2nd, 04:40 | PC, 36 | **not joined, and no hotspot had been opened since the restart.** Windows' `FromIdAsync` timed out after 18 s; then pairing "Failed" at once |
+| | 3rd, 04:41 | **phone**, 36 | **joined for the first time, in 5.5 s, no question.** 455 MB at 44.0 to the PC, then 50 to the phone, dead at 1.09 GB |
+| | *PC's hotspot, joined by hand: about 45* | | |
+| | 4th, 04:44 | phone, 149 | joined in 3.3 s, dead at once |
+
+**What it says:**
+- **The hotspot isn't needed for the fault.** It's the wrong suspect, or at least not the only one: the 2nd link after the restart already failed without it.
+- **The pattern that fits both rows of links: the first one is good, every later one is sick, until the PC is restarted.** So the suspect is what's left on the PC when the first one is closed. Seen twice, so a strong pattern, not a proof.
+- **Not the driver being fresh:** it had changed from 26.40.3.70 to .72 between 03:42 and 04:09 (found by the old Claude), but the second row began after a restart. The driver .72 itself may still have the fault; there's no link on .70 to compare with.
+- **Not the channel alone:** links on 36 beside a router on 36 died too. 149 beside 36 was the worst.
+- **Everything got slower towards the end:** 71, then 44 to 50, then the hotspot about 45 where it had done 89 and 108. On the hotspot the phone's link was 64 MB/s, earlier 108. Cause not known.
+- **No file was damaged;** two were paused by hand. The 2.40 GB file went over Wi-Fi Direct, router and hotspot and arrived whole.
+- After the 3rd link died the phone couldn't open a group on channel 36 any more ("internal error", five times in 8 s) and went to 149.
+
+**Next tests, no build:** when the fault is there, Windows' Wi-Fi off and on again instead of a restart. If the next link is good, Velox can do the same by itself (it already reads the radio), or better, find what it leaves open.
+
+**For the build (proposal):**
+- Close in the right order and check it: the device first, wait for Windows' "Disconnected", then the publisher; nothing of the old link may be left before a new one starts. Log each step with its time.
+- **Keep the good link.** Don't close it between two files or when Auto is picked, only when another route needs the card, or after a while without files.
+- A link that carried nothing isn't built the same way again for that file.
+- The phone as host works now: in 3 to 6 s and without a question, against 19 for the PC as host. Both ways stay.
+- Auto stays out until a second link works as well as the first, and another pair has done it.
+
+# Both devices keep their internet on the PC's hotspot (Eyad, 31 December, 04:45)
+
+**What Eyad found (04:43):** the Red Magic had internet through the SuperX's hotspot once he had joined it by hand. In the log it's the first join by hand of the night: Velox wasn't on screen, so it opened the phone's Wi-Fi page. In after 8.2 s; the two joins by Velox itself had taken 18.1 and 10.9. The way home was 6 s, by itself.
+
+**Why:** Velox asks Android for the hotspot only for itself (`WifiNetworkSpecifier`, without internet), and most phones leave the router for it. By hand it's an ordinary Wi-Fi for the whole phone, and Windows shares its internet.
+
+**Eyad's rule:** when the PC has Wi-Fi and internet, Velox asks for the tap, so that both devices keep their internet. Nobody is cut off for a file.
+
+**Proposal for how (his word decides):**
+1. **Only when the tap gains something:** the PC has internet by Windows' own word and shares it, and the phone would lose its router. A phone that can hold both Wi-Fis keeps its internet anyway: no tap.
+2. **The file never waits for the tap.** It goes on over the router and moves when the phone is in.
+3. **One sentence:** "Tap Velox-… so that this phone keeps its internet." The first time Android wants the password (Velox puts it in the clipboard or saves the network through Android's own question); after that one tap.
+4. **Nobody taps:** the file stays on the router. Velox doesn't take the phone's internet behind his back.
+5. **It says what's true:** "both online" only after a real check through the hotspot.
+6. A picked speed test: open. The tap for every test, or the join by Velox as today, since it lasts 30 s?
+7. PC to PC: a PC joins as ordinary Wi-Fi anyway; the test with the two PCs says whether the website loads.
+
+**Not known yet:** whether a join by hand costs speed. It did about 45, but the Wi-Fi Direct just before it had dropped to the same.
+
+**Milo's review (31 December, 04:48), taken in:**
+- The rule needs its second half, the way back: a network joined by hand is Android's, not Velox's. After the file Velox guides back to the router and says "back" only when the phone is there; whoever stays on the hotspot by choice is told so. (Tonight it was home by itself after 6 s, because the PC closed its hotspot. A test with others has to show that it's always so.)
+- Ask only when it's worth a tap: a big file or a slow router. A "no" holds until Velox is closed.
+- The check for "online" is made by the phone itself.
+- Into 0.2.5.7 only whole: ask, check, way back. Otherwise not.
+- On the sick links: the fault moves (not let in, then dying in the middle, then nothing at all). Before Windows' Wi-Fi off and on, restart only Velox on the PC: if that heals it, the leftover is Velox's own.
+- The slower speeds aren't one trend yet: other host, other direction, and the phone's link rate had changed too.
+
+# After the PC's hotspot Wi-Fi Direct is dead (31 December, 05:04)
+
+**Eyad: "It's definitely the hotspot. And after the hotspot, something happens to the Wi-Fi Direct."** Same pair, same router on channel 36, new part of the log 04:54 to 05:04.
+
+| Time | What | How it went |
+|---|---|---|
+| 04:43 | PC's hotspot, then Wi-Fi Direct | dead (phone hosts, channel 149) |
+| 04:46 to 04:54 | nothing in the log; at 04:54:42 Velox on the PC closed, open again 3 s later | |
+| 04:55 | Wi-Fi Direct, **phone hosts**, 36 | **in after 0.9 s, no question. 8.39 GB to the phone in 84 s, 100 MB/s; nine files back, 4.06 GB, 54.0** |
+| 04:58 | PC's hotspot, joined by hand in 8.2 s | 1.72 GB, 55.9 |
+| 04:59:24 | phone hosts, 149 | the PC doesn't see it in 30 s |
+| 05:00:23 | PC hosts, 36 | joined by push button, 0 bytes, dead |
+| 05:01:00 | **Velox on the PC started again** | |
+| 05:01, 05:02 | PC hosts, twice | the phone doesn't see the PC any more |
+| 05:02:36 | phone hosts, 149 | the PC sees nothing at all |
+| 05:03:36 | **Windows' Wi-Fi off, on 6 s later** | |
+| 05:04:16 | phone hosts, 149 | joined in 7.9 s, about 10 MB, dead |
+
+**What the whole night says now:**
+- **After the PC's hotspot, no Wi-Fi Direct link carried a file** (04:13 to 04:16, 04:44, 04:59 to 05:04), until something healed it. Eyad is right that it's the strongest trigger; our "probably innocent" was too much.
+- **It isn't the only one:** 04:40, a good link closed and opened again, no hotspot since the PC's restart: not let in.
+- **It can heal without a restart of the PC, as far as the log shows:** 04:55 came after the hotspot of 04:43, with Velox started again and about ten minutes in between. (Whether Eyad did anything else in that gap is asked.) Velox started again 1.5 minutes after a hotspot healed nothing. So time may matter more than the new start.
+- **Wi-Fi off and on isn't judged yet:** the link after it was on 149, and no link on 149 carried a file tonight, healed or not.
+
+**A mistake of Velox's own:** when the phone had joined the hotspot by hand, Velox says "Back on the router" at once and opens the phone's group 0.4 s before the phone is really back (04:43:56.9 against 57.3; 04:59:23.5 against 23.9). "No router", so it takes 149, and afterwards the router's channel is refused ("internal error"). **It has to wait until the phone is home.**
+
+**Speeds by who hosts and which way (good links only):** PC hosts 71 to the PC, 70 to the phone; phone hosts 54 to the PC, 100 to the phone.
+
+**Correction, 05:10 (Eyad's answer): he did restart the PC between 04:46 and 04:54.** The log doesn't show a restart, so the reading above was wrong in two places: nothing healed by itself or by waiting, and 04:55 was the first link after a restart.
+
+**So the count is now:**
+- **Three starts, three times the first Wi-Fi Direct link was good** (04:10, 04:31, 04:55). When the PC was restarted before the first of them isn't known.
+- **After the first one was closed, no later link was sound:** four without a hotspot since then or with one, not let in, dead at once, or dead in the middle (04:41: 455 MB and 1.09 GB, then dead).
+- **The hotspot has never been tested alone.** Every time, a first link had been opened and closed before it. 04:40 failed without a hotspot. So "the hotspot" and "closing the first link" can't be told apart yet, except by 04:40, which speaks against closing.
+- What heals: a restart of the PC, 2 of 2. Not: Velox started again (05:01). Not judged: Wi-Fi off and on (the link after it was on 149).
+
+**The test that decides (no build), each after a restart of the PC:** (A) hotspot first, a file, then Wi-Fi Direct for the first time. Sick: the hotspot does it alone. Good: it's the closing. (B) Wi-Fi Direct, a file, Router, Wi-Fi Direct again, no hotspot at all: 04:40 once more.
+
+**Speed (Eyad: "it felt like the hotspot", and he checked that both were on the router the whole time):** the log says the same. Both on the router, channel 36, Wi-Fi Direct on 36, the phone hosting. PC to phone: 100 MB/s over 8.39 GB, 106 to 108 in most ten-second lines, single seconds above 130 on the PC's side. With the PC hosting the same way did 70. The hotspot's best tonight was 108. So who hosts matters, and with the phone as host Wi-Fi Direct is level with the hotspot, without a tap and with internet on both.
+
+**For the build (proposal):**
+1. Wait for the phone to be home before Wi-Fi Direct starts (both ways of joining).
+2. Keep a good link open between files (ChatGPT and we agree).
+3. For a pair that has carried a file over Wi-Fi Direct: Wi-Fi Direct first, the hotspot only when it fails or by hand. Whoever picks the hotspot isn't stopped.
+4. After a hotspot, a short check with real data before Wi-Fi Direct gets a file; if it's sick, router or hotspot at once, without the 20 to 60 s of trying again.
+5. The speed test does the hotspot last and leaves the PC sick: it has to say so, until there's a cure.
+6. "Nobody is offline on it" about the PC's hotspot is wrong for most phones (the old Claude's find), and Auto must not take a phone off its router on the strength of it.
+
+**Milo's review, taken in:** a group that lands off the router's channel is suspect in itself, also when the phone was home (04:42 to 04:44: refused on 36 five times). The check with real data covers that.
+
+# The hotspot alone is enough (31 December, 05:22)
+
+**Eyad's test: the hotspot on its own, before any Wi-Fi Direct.** Same pair, router on channel 36. The PC freshly started (05:17), as the test asked.
+
+| Time | What | How it went |
+|---|---|---|
+| 05:17:28 | **PC's hotspot first**, joined by hand in 7.9 s | to the phone: 337 MB at 104, 1.72 GB at 99.5 |
+| 05:18:36 | hotspot closed, both home on the router | a file at about 29 |
+| 05:19:11 | **first Wi-Fi Direct link since the start.** Phone hosts, channel 36, in after 1.2 s, no question | **2.5 to 2.9 to the phone**, 0 in the first seconds; after 30 s the PC's plain connect to the phone timed out too |
+| 05:20:29 | phone's network joined by the PC as ordinary Wi-Fi, channel 149 | 902 MB to the PC at 34 to 37, steady |
+| 05:21:25 | Wi-Fi Direct again, phone hosts, 149, in after 2.9 s | about 580 MB to the PC at 17 to 21, steady, until Eyad paused it |
+
+**Beside it, 04:55, the same thing without the hotspot:** PC freshly started, first Wi-Fi Direct link, phone hosts, channel 36, the same 8.39 GB file, the same direction: **100 MB/s.** With the hotspot before it: **under 3.** That's the only difference we know of (and a small router file in between).
+
+**What it says:**
+- **Eyad is right: the PC's hotspot alone is enough to spoil Wi-Fi Direct.** One pair of runs, but as clean as it gets. "It's only the closing of the first link" is out.
+- **04:40 still stands:** once, closing and opening again was enough without a hotspot. Seen once; perhaps a second cause.
+- **The fault sits in the PC's Wi-Fi Direct side.** With the fault there, the same phone group carried 35 when the PC joined it as ordinary Wi-Fi.
+- **Channel 149 isn't deadly:** the last link carried 580 MB on it. "No link on 149 carried a file" doesn't hold any more; it's slower, because the phone and the PC serve two channels.
+- Whether joining the phone's network healed something (3, then 20) can't be said: the direction was the other one.
+- **The tap costs no speed:** joined by hand, the hotspot did 99.5 and 104, as fast as joined by Velox (108).
+
+**Overruled by Eyad, 31 December, 05:30 (see "Wi-Fi Direct with a PC: only by hand, and the link stays open" below): no rule of Velox's looks at the hotspot's past. What follows, with Milo's review, is only the record.**
+
+**For the build (proposal; replaces points 3 to 5 of the section before):**
+1. **Wi-Fi Direct and the PC's hotspot don't mix within one start of Windows.** Velox remembers that the hotspot has been open since Windows started (by Windows' start time, so a restart clears it).
+2. Not opened yet, and the pair has carried a file over Wi-Fi Direct: Wi-Fi Direct first, and the good link stays open between files.
+3. Opened already: Velox doesn't try Wi-Fi Direct with this PC by itself. Hotspot (with Eyad's tap) or router, at once, without a minute of trying. Picked by hand it's tried once, and the card says why it may fail and that a restart of the PC brings it back.
+4. The speed test keeps the hotspot last and says afterwards that Wi-Fi Direct with this PC needs a restart of Windows now.
+5. All of it learned per PC, not assumed for every card: the check with real data decides. Other cards may not have the fault.
+
+**Milo's review (05:25), taken in:**
+- Three states, not two: the hotspot is known to have been open, known not to have been while Velox was watching, or **not known** (Velox started later). Kept with Windows' start time, so a new start of Velox doesn't forget it. "Not known" may try Wi-Fi Direct once, behind the check with real data, and falls back at once.
+- The card says that a restart of the PC is the way back *we know*, not the only one: the last link got to 17 to 21 without one.
+- Only the PC's own hotspot, not the phone's.
+- 04:40 stays its own item: a good link stays open. If that needs big changes, it goes into a build of its own.
+- It fits 0.2.5.7 if it stays this narrow.
+
+**Open, Eyad decides:** (1) does the tap rule go into 0.2.5.7, whole (ask, check, way back)? (2) Does Auto take Wi-Fi Direct with a PC now? The old Claude and ChatGPT: not before a second pair has done it. Proposal: by hand in 0.2.5.7, Auto after that.
+
+# Wi-Fi Direct with a PC: only by hand, and the link stays open (Eyad, 31 December, 05:30 and 05:48), for 0.2.5.7
+
+**Not started: "build" is missing.**
+
+**Decided by Eyad:**
+1. **Auto never takes real Wi-Fi Direct with a PC, and the hotspot plays no part in decisions about it.** The two are kept apart until Wi-Fi Direct is understood. Whether the hotspot has been open since Windows started is only a note in the log.
+2. **After a Wi-Fi Direct test the group stays open.** It's closed and cleaned up only when the route at the top is changed.
+
+**How point 2 is meant to work:**
+- Eyad picks Wi-Fi Direct at the top, then starts the test. The link is up by then, so **the test measures that very link** and leaves it alone. Today it closes it first ("Closed leftovers first", 05:36:35) and opens up to four of its own, each closed after its numbers (`Wfd.Test`).
+- A file waiting for the end of the test goes straight onto the same link.
+- "Closed: nothing sent for 5 min" doesn't apply to it either (`CloseWhenIdle`). It costs some battery, so the card says that the link is open.
+- Still closed: a link that's dead, the other device gone, Velox ended.
+- Both hosts are never tried in one manual test any more: each has its own entry (see "Current link").
+- The log names the link by its number, with both addresses and ports, for the test and for every file and resume, and says what was made new.
+
+**The test it's for** (Milo and ChatGPT, each on his own, asked for the same): one open link, PC hosts, channel 36. Speed test, new file, second new file, pause and resume, speed test again. Then the same after a fresh start without the hotspot.
+
+# "Current link (…)": a manual test leaves its link open, for every route (Eyad, 31 December, 05:50), proposal for 0.2.5.7
+
+**Eyad's idea, wider than point 2 above:** a test of one route, started by hand, turns the tab at the top (also from Auto) into **"Current link (Wi-Fi Direct)"** or **"Current link (Hotspot)"**. The link stays until another tab is picked; only then comes the clean-up. So files can be tried right after any manual test.
+
+**What it needs, so that nothing else breaks (Claude):**
+- **Only tests of one route, started by hand.** "All routes" and Auto's own tests go home as today.
+- **One entry per host in the list of tests (Eyad, 05:54), so there's never a winner to choose:** Router, Wi-Fi Direct with each host, Hotspot with each host, by the devices' names. The test runs that one link, both directions, once. **Whatever was picked last stays open.** Picking the next one closes the one before, cleans up, and opens the new one. (Before: "the faster one stays"; out, because the two directions often disagree about who is faster.)
+- **The picked host doesn't work:** it says so and goes home. Velox never takes the other host instead by itself.
+- Comparing all hosts is what "All routes" is for.
+- (Milo) Picking host B while host A's link is open: A is closed first, then B is tried; B fails: home, said plainly. Never two links at once.
+- (Milo) A test never cuts a running file: it waits for the file, as today. The tab at the top does what it does today, it moves the running file to the picked route (Eyad uses that in his tests).
+- (Milo) If what the tab showed before is gone too, it lands on the router, or on "not connected".
+- **It's only this link, not a pick.** If it dies, the other device goes or Velox restarts, the tab goes back to what it was before, and says so. Velox doesn't open it again by itself.
+- **Stop, or no link that worked:** home, as today.
+- **Somebody may be offline the whole time** (a PC on the phone's hotspot, for example). The tab says who.
+- Both devices show the same tab, and either one can change it.
+- It replaces two rules here: everybody home after a test, and the closing after 5 quiet minutes. The router has nothing to keep.
+
+**Already there in 0.2.5.6:** the test "Current link" measures the link that's open, sets nothing up and closes nothing (`Race.Current`; seen in the code, in none of our logs so far). Pick Wi-Fi Direct at the top, wait for the link, test "Current link", send files: the deciding test needs no build.
+
+**The top menu names the hosts too (Eyad, 05:56: "as clear as the hotspot"):** the same entries at the top and in the tests, Wi-Fi Direct with each host on its own. Picked there, only that host is tried.
+
+**What it's for: which Wi-Fi Direct fails after the hotspot, and which one is faster.** Known so far, Red Magic and SuperX, files in MB/s:
+
+| | Phone hosts | PC hosts |
+|---|---|---|
+| Healthy, to the phone | 100 (04:55) | 70 (04:35) |
+| Healthy, to the PC | 44 to 54 (04:41, 04:57) | 71 (04:32) |
+| Files after the hotspot | dead (04:44, 05:04, 05:34), under 3 (05:19), 17 to 21 (05:21) | dead (04:13, 04:14, 04:16, 05:00), all within 75 s of it |
+| Tests after the hotspot | never joined (05:38, twice) | 62 to 86 and 87 to 105 (05:36, 05:37), over 2 min after it |
+
+Missing: a file on a link the PC hosts, more than 2 minutes after the hotspot; and a test right after it. So "tests work, files don't" has never been seen on one and the same link.
+
+**06:07, the missing box, filled (Eyad's test, "Current link", then a file, all on one link):** PC hosts, channel 36, 32 minutes after the hotspot, no restart of the PC since 05:17.
+
+| On the same open link | To the phone | To the PC |
+|---|---|---|
+| Test "Current link", 06:07:08 | 65.5 (106 at first, about 57 at the end) | 78.1 |
+| **Resumed file, 06:07:32**, two seconds after the test | **78.6**, 1.54 GB in 19.5 s, finished | not tried |
+
+- **The test's link carried a real file, a resumed one, faster than the test.** Files and resuming don't break Wi-Fi Direct as such.
+- **"Sick until a restart" is out for files too.**
+- The file had been paused three times, and only ever run on the router before. It isn't the whole round yet: no new file, no pause and resume on this link itself, no second test.
+- **What's left as the cause:** the time after the hotspot, the phone as host (and channel 149), or the direction. **Every file that died on a link the PC hosts was going to the PC;** this one went to the phone. The test did both ways, so the direction alone isn't likely.
+- Small: the card said 70.0 (router start mixed in); the phone's line per second still says [Router] for Wi-Fi Direct, and its log says "Done: wfd measured".
+- 12 of the 18.5 s to join went into name and password again, which has never worked: push button first (already on the list).
+
+**Next: the same right after the hotspot,** test first, then a file to the PC on the same link; if it dies, once more after three minutes. (Milo) When the two hosts are compared: the hotspot is opened and closed anew before each one, or the order is turned round once. Otherwise the second one simply had more time.
+
+**The round with the new list, each host on its own:** freshly started PC without the hotspot, then after the hotspot at once, then after 3 minutes. Each time on one open link: test, new file, pause and resume, test.
+
+# The cure: switching the PC's Wi-Fi adapter off and on (found and filmed by Eyad, 31 December, 06:18 to 06:40)
+
+**What he does:** Windows Settings, Network & internet, Advanced network settings, "Wi-Fi" (the card itself, not the second entry for its virtual adapter): Disable, "Yes", Enable, "Yes". Windows isn't restarted, Velox stays open, the phone isn't touched. By his account, turning Wi-Fi off and on isn't enough.
+
+**The log, all with the PC hosting on channel 36, MB/s, test "Current link":**
+
+| Time | State | To the phone | To the PC |
+|---|---|---|---|
+| 06:19 | PC's hotspot itself | 57.6 | 59.2 |
+| 06:19:51 | hotspot closed | | |
+| 06:19:55 | router | 26.5 | 27.8 |
+| 06:20:49, same link again 06:21:30 | Wi-Fi Direct | **4.0**, 3.3 | **0.6**, 0.5 |
+| 06:27:25 | new link | 2.7 | 0.7 |
+| 06:28:42, same link again 06:32:16 | **Velox restarted**, new link | 3.5, 4.0 | 0.5, 0.6 |
+| 06:33:46 | new link, **14 minutes after the hotspot** | 2.1 | 0.5 |
+| 06:35:45 to 06:36:09 | **adapter off and on** | | |
+| 06:36:33 | new link, made by Velox itself | **115** | **89.5** |
+| 06:36:54 | four new files on that link | | **97.8**, 3.23 GB |
+| 06:38:01 | PC's hotspot again | 94.8 | 83.6 |
+| 06:38:32 | hotspot closed | | |
+| 06:38:54 | Wi-Fi Direct | **4.5** | **0.6** |
+| 06:39:30 to 06:39:44 | **adapter off and on** | | |
+| 06:40:06 | new link, made by Velox itself | **92.6** | **77.0** |
+| 06:40:33 | a new file on that link | **111**, 837 MB | |
+
+**What it settles**
+- **Hotspot, sick; adapter off and on, healthy: twice in a row,** and the hotspot in between made it sick again.
+- **Files are innocent.** The test is just as sick on a sick link, and files fly on a healthy one, both ways.
+- **The fault is on the PC, in the card or its driver.** The phone wasn't touched. An old entry in the phone (Milo's reading) doesn't fit: here the PC opened the connections and they were sick too.
+- **Waiting isn't a cure:** still sick after 14 minutes. Neither is a new link, nor restarting Velox.
+- Perhaps a bonus: before the cure the hotspot did 58 and 59, after it 95 and 84. One run each.
+
+**Still open**
+- 05:36 and 05:37: healthy 2 minutes after the hotspot. Eyad doesn't remember touching the adapter, and the log shows no sign of it. **A lead, only a guess (Claude):** it's the one time tonight that the PC had been a guest in the phone's group (05:34:53) after the hotspot and then hosted itself. In the sick rounds (04:13 to 04:16, 05:00, 06:20 to 06:33, 06:38) it had only hosted since the hotspot. Perhaps being a guest and leaving frees something. To try once the host can be picked: hotspot, phone hosts, PC hosts, test.
+- The phone as host after the cure; other PCs and cards (the Dells); whether one automatic restart of the device does the same as his two clicks.
+
+**For the build. Eyad, 06:46: agreed, the speed decides.** (His own first idea was to restart the card before every Wi-Fi Direct with a PC; dropped by him, because the card may be fine.) It's for phone and PC, and PC and PC.
+1. Velox judges only by the link itself, never by the hotspot's past (his decision of 05:30 stands): Wi-Fi Direct picked by hand, up, and a short check with real data is far too slow or gets no answer.
+2. Then a card: "Wi-Fi Direct is stuck on this PC. Restart its Wi-Fi card? Offline for about 20 s." Only after a tap, never while anything runs, never by itself.
+3. One command instead of two: `pnputil /restart-device` (Windows 10 2004 and later, administrator rights), so one "Yes" from Windows. `Firewall.cs` already asks that way. To test first: does it cure like off and on? If the restart fails, the card must be switched on again whatever happens.
+4. Afterwards home on the router, a new link, the check again. It worked: say so. It didn't: say that a restart of the PC is the way.
+5. Later, maybe: only the virtual adapter, so the router stays (the old Claude's idea).
+
+**The next log (06:48 to 07:03): third time, and what exactly is sick**
+
+| Time | State | To the phone | To the PC |
+|---|---|---|---|
+| 06:49:45 | PC's hotspot open for 30 s, nothing sent over it | | |
+| 06:50:35 | router | 27.3 | 27.5 |
+| 06:51:34 | Wi-Fi Direct, PC hosts, 36 | **2.6** | **0.5** |
+| 06:52:19 | **phone's hotspot**, the PC on it as ordinary Wi-Fi, 36 | **107** | **70.2** |
+| 06:53:19, 06:54:23 | Wi-Fi Direct, PC hosts | 3.3, 4.0 | 0.5, 0.5 |
+| 06:55:52, 06:57:06 | same link, after the PC's network changed at 06:55:15 and 06:55:50 (what was done: ask) | 5.0, 5.9 | 1.3, 1.4 |
+| 06:59:35 | Velox restarted, new link | 2.3 | 0.5 |
+| 07:00:33 to 07:00:45 | **adapter off and on** | | |
+| 07:01:05 | Wi-Fi Direct, PC hosts | **116** | **77.2** |
+| 07:02:10 | phone's hotspot, 149 | 81.2 | 59.5 |
+| 07:03:04 | Wi-Fi Direct, PC hosts, **no cure before it** | **121** | **90.3** |
+
+- **The cure: three out of three.**
+- **Only the PC's own hotspot makes it sick,** and opening it is enough. The phone's hotspot doesn't.
+- **Only Wi-Fi Direct is sick, not the card:** ordinary Wi-Fi did 107 in the middle of it, on the same channel.
+- **A good link can be closed and a new one is good too** (07:01, 07:03), as long as the PC's hotspot stays shut.
+- The guess about 05:36 failed in the form that can be tested today: after being a guest as ordinary Wi-Fi it was still sick. As a real Wi-Fi Direct guest: open.
+
+**Milo's conditions for the offer, taken in:** everything is put back as it was found (router, hotspot, other links), checked, and said honestly if it isn't; the question says that internet and hotspot stop too; the command goes to the physical card by its fixed identity, never to a virtual one; "far too slow" gets a floor that a merely slow PC doesn't reach, and after a no it isn't offered again on that link; never while the PC's hotspot serves somebody; the log notes when an adapter goes off or on.
+
+**A thought for later, Eyad decides:** healthy Wi-Fi Direct with the PC hosting (121 / 90) beat the PC's hotspot (95 / 84), without a tap on the phone and with both online. If other PCs show the same, the PC's hotspot could become the last choice, and the sickness would hardly ever start. Until then the isolation of 05:30 stands.
+
+**Two bugs seen in it**
+- The result card of "Current link" says **"RM11 hosts"** although the SuperX does: the test doesn't pass on who hosts (`Race.Current`, `Entry`).
+- **Stop doesn't stop** a "Current link" test: pressed at 06:27:34 and twice more, it ran to its end at 06:27:46. The same at 06:48:39, 06:50:49, 06:51:38, 06:53:29, 06:54:30 and 06:55:59. Stop in "All routes" works at once (06:50:16). **This one is fixed before the new card is built (Milo).**
+
+# Another PC: slow, but not sick (Eyad's log, 31 December, 07:05 to 07:21; Red Magic and Dell AIO_2)
+
+Windows 10 22H2, Intel AC 8265 (Wi-Fi 5), driver 22.100.0.3, on the router at channel 36. MB/s, test "Current link".
+
+| Time | What | To the phone | To the PC |
+|---|---|---|---|
+| 07:05:37 | Wi-Fi Direct, PC hosts | the phone didn't see it | |
+| 07:06:32 | Wi-Fi Direct, phone hosts, 36 | 17.3 | 19.3 |
+| 07:07:17 to 07:07:28 | adapter off and on | | |
+| 07:07:37, 07:08:04 | Wi-Fi Direct, phone hosts, 36 | 16.0, 15.4 | 26.7, 26.1 |
+| 07:08:26 | a new file on that link | | 19.8 |
+| 07:09:30 | **phone's hotspot, 36, the PC on it as ordinary Wi-Fi** | **52.4** | **62.9** |
+| 07:10:15, 07:12:50 | Wi-Fi Direct, phone hosts, 149 | 19.9, 20.9 | 13.0, 12.1 |
+| 07:17:32 | PC's hotspot, 2.4 GHz, channel 1 | 6.1 | 3.0 |
+| 07:18:28 | Wi-Fi Direct, phone hosts, 149, right after it | 21.9 | 18.9 |
+
+- **Not the SuperX's sickness.** The hotspot didn't cause it, and the cure changed little. Two differences (Milo): this hotspot ran on 2.4 GHz, and the phone hosted the group afterwards. So 5 GHz and PC-hosted groups on other PCs are still open.
+- **Wi-Fi Direct is just slow on this PC,** a third of the phone's hotspot on the same channel. A guess: the card keeps two connections at once, or the group is narrow. The recorder has to show the link speed of the group.
+- **So there's no order that holds for every PC.** Here: phone's hotspot (the PC is offline on it), then Wi-Fi Direct, then the PC's hotspot. On the SuperX: Wi-Fi Direct with the PC hosting. Learned per pair, never carried over.
+- **The offer to restart the card must not come up here:** 12 to 27 is slow, not sick. Sick was 0.5 to 6.
+- **A possible price of the cure:** on 30 December this PC opened its hotspot on 5 GHz (channel 153). After the adapter was off and on, Windows refused 5 GHz three times ("WiFiDeviceOff"). Perhaps chance; perhaps the card has to learn first what's allowed in its country. To check before any offer is built.
+
+**Bugs in it, for 0.2.5.7**
+- **The PC's hotspot hangs while starting.** Twice after "starting it with the band on Any" nothing more came for a minute and longer (07:13:33 to 07:15:46, 07:19:14 to 07:21:19); the hotspot was even on at the next start. A limit, an honest message, and everything put back.
+- "the phone is asking you to join" is written about 40 times in 10 s (07:17:13 on).
+- (Milo) "This PC: 5 GHz, channel 36" is the router's line. In a test of a 2.4 GHz hotspot or a group on 149 it has to say so, and name the tested link's own channel.
+
+# FIRST in the next version, whatever happens: the deep recorder (Eyad, 31 December, 09:35)
+
+His words: "the deep recorder goes in the next version no matter what happens, even if it's a separate app if you like, or a separate exe small file. I need it. I want it." It was agreed for 0.2.5.7, and Claude left it out without asking him first. **It isn't cut or put off again without his word, given before the build.**
+
+- One button on the PC, "Deep recording". Windows asks once. A helper with administrator rights starts Windows' deep Wi-Fi trace (`netsh trace start wireless_dbg`), ends it by itself after a set time or at Stop, and closes. Same exe, or a small one of its own if that turns out safer or simpler: he doesn't mind which.
+- The helper takes no orders while it runs, except "stop". The trace has a size limit, and it's ended also when Velox crashes.
+- Velox's own recorder runs along on the same clock, so the second to look at is known.
+- Without the contents of what's sent. It holds network names, so it stays on the PC until he sends it, and never goes on GitHub.
+- To check first: does the trace go on while the card is switched off and on, and how does the important part get out of the big file?
+
+# What the next version brings, in this order (Eyad, 1 January 2027, 21:43 to 21:46). Not built before his "build".
+
+1. **The deep recorder**, whatever happens (31 December, 09:35).
+2. **Files saved safely:** the sync before "received", and the pieces checked after a break.
+3. **The Governor's brain** (Eyad, 2 January, 01:11), from `docs/GOVERNOR.md`: section 1 (leaving the router), section 2 (who hosts), sections 4 and 5 (the tab on both devices, back to Auto after 5 minutes; they belong together), and from section 3 only this: files leave a sick link that Auto opened by themselves.
+   - **After the new look:** the rest of section 3 (the "Too slow?" hint, offers of another host) and section 6 (battery triangle, order of the questions), because they are things to see.
+   - Before the release the rules run against the made-up speed curves, the same on Android and Windows. Eyad's first test with it: does building Wi-Fi Direct disturb two phones that talk directly through the router?
+
+The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) come along. 
+
+**Left for later (Eyad, 2 January, 06:22: yes):** moving the settings into the one folder (logs and recordings move now, with "Open folder"), and the "Check file" button.
+
+**Order of the versions (Eyad, 21:48 to 21:50):** this one, then its list is closed. Then **0.2.6: the new look and nothing else**, whatever is found meanwhile (only lost files, or Velox not working at all, go before it); it touches the screens, not the code that moves files. Then the rest of the governor (point 3), in the new look. Before 0.2.6 a preview, screen by screen, to settle the place of every button with Eyad.
+
+**Still open from Milo's review of 0.2.5.7 (REVIEWER.md, 31 December), not taken yet:** his points 6 (pairing identity beyond a display name, timing of the failure path, the fixed `asked`), 7 (the exits), 8 (the two numbers, and that the mixed card number never feeds history or Auto) and 9 (refusal paths). Within those taken: `Real()` names in the log the card Windows really uses; "everything back as found" includes a queued file or test, and the case without a router.
+
+# First tests of 0.2.5.7 on the PC with the MediaTek card (2 January 2027, 04:33 to 04:45)
+
+| MB/s, PC to phone / back | |
+|---|---|
+| Wi-Fi Direct, PC hosts, healthy | 52.8 / 74.6 |
+| The PC's hotspot, the phone joined | 98.8 / 92.7 |
+| Wi-Fi Direct after it | **3.6 / 0.5** |
+| after Velox's restart button | **1.8 / 0.5** |
+| after switching the card off and on by hand | **80.6 / 62.2** |
+
+1. **The restart button restarted the wrong adapter.** The log: "Wi-Fi 4" off and on, helper ended with 3 after 18.7 s. The card on the router is "Wi-Fi"; it kept its address and started a router test in the middle of the restart. `WifiCard.Real()` takes the first Wi-Fi adapter whose description doesn't say "Virtual" or "Wi-Fi Direct". On this driver every adapter is called like the card itself, with #3, #4 and so on behind it. Milo's first point and the old Claude's fifth, now proven. So the button proves nothing about the cure; by hand it worked again (5 of 5 with this driver).
+   - Fix: the adapter that holds the router's connection, by its id from Windows' Wi-Fi list; without a router, the one Windows marks as real hardware. The helper checks that itself and refuses any other. The log names the adapter that is restarted, not the one of the last link. After "off" it checks that the card is really off, else nothing was cured, and says so.
+   - **Nothing was switched off** (Eyad looked, 04:48: no "Wi-Fi 4" in Windows' settings). The recording shows why: Windows lists three Wi-Fi adapters the whole time: the real one, the one that hosts (Wi-Fi Direct and the hotspot both use it), and **a third that is never up**, which the settings page leaves out. While a link is open it stands first in the list, so `Real()` took it. (My first guess, a temporary adapter that disappears with the link, was wrong.)
+   - So also: only an adapter that is up, or that Windows marks as real hardware, and chosen after the links are closed. The order of the list means nothing.
+   - From Milo: "back on the router after 18.8 s" may only be said when the card's address really went away and came back. The helper's code stands in the log in plain words. The recorder writes down every off and on of an adapter, also one done by hand, so the cure is proven by the log and not by what Eyad tells us.
+2. **A test could be started while the restart was running** (04:43:39). Files and tests have to wait for it.
+3. **The phone waited a minute after the test was over** ("No result in time"): a test that ends without a result has to say so to the other device.
+4. **Started from the phone, Wi-Fi Direct with a PC never came up: 0 of 3** (04:35 and 04:50 as a test, 04:51 as a pick in the tab). Started on the PC: 5 of 5, every time in sight after 1.0 to 1.2 s. In the three failures the phone saw nothing for 17 s, not even the TV next door, so it's the phone's search, not the PC.
+   - **0.2.5.6 could do it:** on 31 December, 07:43, picked on the phone, the PC was in sight after 2.5 s. There the name and password were tried first, with a search of their own, and the looking came after. 0.2.5.7 turned that round (the name never worked with a PC and cost 12 s). So very probably a fault of 0.2.5.7.
+   - Seen in the code: `joinP2pByName` asks Android once to search (`discoverPeers`) and then only reads the list for 17 s. If Android ends or swallows that one search, nobody asks again. Why that happens only when the phone starts it isn't known.
+   - Fix: ask again every 4 s while nothing is in sight; after the second time with a new channel to Android's Wi-Fi Direct; log when Android says that its search began and ended, how many devices it sees, its error if there is one, and the channel of the PC's group (Milo). Only after that the name and password. To be tested from the phone at least 5 times, as a test and as a pick.
+   - For now: start it on the PC.
+5. **Good:** 13.68 GB in 4 files from the phone to the PC over Wi-Fi Direct at 79.1 MB/s, 2 min 52 s. And after the cure the link stayed healthy through two more groups (80.6 / 62.2, then 69.2 / 67.8), without a hotspot in between.
+- **What the first recording shows (30 minutes: healthy, hotspot, sick, button, cured by hand, a big file):**
+
+| | sends MB/s | link Windows shows, Mbit/s | size of the packets coming in |
+|---|---|---|---|
+| Wi-Fi Direct, healthy, both ways | 54 / 75 | 860 to 1200 | 36 KB |
+| Hotspot with the phone on it | 104 / 93 | 720 to 1080 | **1.5 KB** |
+| Wi-Fi Direct, sick | 4 / 0.5 | **1080 to 1200** | 2.5 KB |
+| cured by hand | 79 / 62 | 650 to 860 | 33 KB |
+
+  - **Windows sees nothing wrong while it's sick:** the best link speed of all, no errors, nothing dropped, nothing waiting. So the fault sits below Windows, in the card's driver or firmware, and a helper can't recognise it by these numbers. The speed is the only sign.
+  - **A trace:** Wi-Fi Direct and the hotspot run on the same Windows adapter. With Wi-Fi Direct the card puts incoming packets together (36 KB), with the hotspot it doesn't (1.5 KB, an ordinary packet). Something about the card's own work is switched over for the hotspot, perhaps because of the shared internet, and may not be switched back properly. Not proven. To look at with the deep recorder. Cheap to try: the hotspot without shared internet, then Wi-Fi Direct.
+  - The cure by hand is proven by the recording: the real adapter is gone from 04:44:40 to 04:44:51, and the next link is healthy.
+  - Mistakes in the recorder: it says "hotspot on" while only Wi-Fi Direct is open; the router's name got through once, while the PC was off the router; device names and group names are in it.
+- **One folder on the PC** (Eyad, 05:18: "choose one and put everything in it"): `%LocalAppData%\Velox`, where the program already is, for settings, logs, recordings and crash reports too. Roaming is meant for things that follow a user to other PCs, and none of this should. Moving: copied, checked, used from there; the old folder stays one version as a backup, so no trusted device and no key is lost. The Logs menu gets "Open folder".
+- **The recording belongs to the logs** (Eyad, 05:16; he couldn't find it). "Recording" stands in the Logs menu with its time and opens the file. Collecting the logs brings it along by itself when it's from the same hour: as a file of its own beside the log, named like the log with "recording" in it (too big to stand inside), and the log says so in its header. The names and addresses come out of it first, as agreed for the next version: logs are passed on. When it ends by itself, Velox says so, with a button to open it; today it says nothing. The deep recorder the same way.
+6. On the phone the tags are wrong: a file over Wi-Fi Direct with a PC stands there as [Hotspot] and its speed line as [Router].
+7. **Strangers don't belong in a message** (Eyad, 05:50: "why is it detecting the screen?"). "Couldn't set up Wi-Fi Direct (… found: a TV nearby …)" becomes "Your phone couldn't find this PC over Wi-Fi Direct." What else was in sight stays in the log only, as a number and "other devices", without their names.
+8. **The "What happened" window on the PC doesn't close** (Eyad, 05:51: clicking elsewhere does nothing). Seen in the code (`OnStepsClick`, MainWindow.xaml.cs): it's a `Popup` that closes only by a click outside. That hangs on the mouse being held by the pop-up, which it can lose at once, as it's opened in the middle of a click, or to the text boxes in it. No X, no Esc, and it lies above every other window. Confirmed by him (05:53): on both PCs; after selecting text in it, a click outside closes it; on the Dell he had to restart Velox. Fix: an X in the corner, Esc, and a click anywhere outside handled by the window itself; it closes too when Velox goes to the background, and a second one never opens beside the first. The same for every pop-up of this kind, on the phone an X as well.
+9. **The order in the chat** (Eyad, 05:53): a file that started before a speed test and ended after it stands above it. The chat shows what happened last at the bottom, so: **the place of a file or test is the time of its last change, not of its start.** What's running stays at the very bottom, a file below a test; once done it keeps the place of its end and never moves again. The same order on both devices, by the order of events both know (who ended first), not by their clocks, which are seconds apart.
+10. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
+
+# Wi-Fi Direct with the PC with the Intel 8260 card (2 January 2027, 04:56 to 05:42, 0.2.5.7)
+
+| MB/s, this PC sends / receives | |
+|---|---|
+| Wi-Fi Direct, the Red Magic hosts, two tests | 11.3 / 8.2 and 13.6 / 13.2 |
+| Wi-Fi Direct, the MediaTek PC hosts | 13.4 / 19.4 |
+| Router | 13.0 / 8.1 |
+| **The same group of the Red Magic, joined as ordinary Wi-Fi by Velox** | **63.2 / 32.8** |
+| **The Red Magic's own hotspot, joined by hand (Eyad)** | **64.1 / 51.5**, with internet on the PC; a big file ran at 62 to 65 |
+
+1. **The card can do it, and so can the phone.** Same phone, same channel, within the hour: about 60 as ordinary Wi-Fi, about 12 as Wi-Fi Direct.
+2. **What's different, two suspects, both open:**
+   - **Two links at once.** With Wi-Fi Direct the card stays on the router as well; on a hotspot it leaves the router and has one link only. The recording shows that its link to the router is poor: 175 to 650 Mbit/s, going up and down even when nothing happens, against a steady 866 to the phone. Time lost on that link is missing for the other one.
+   - **It goes on showing itself while the link is up** (`_pub` in `Wfd.cs`, line 168), in all three tests. To be stopped in any case in the next version.
+   - To tell them apart: the fix for the second in the next version; or now with the PC on its cable and its Wi-Fi not connected to the router, then Wi-Fi Direct.
+   - Corrected: the 32 to 44 MB/s in the log during the tests is the link to the router, not the Wi-Fi Direct link. It proves nothing about the showing.
+3. **Hosting:**
+   - With the phone it has never worked: 0 of 4 when a group was up (two on 30 December, two today). The phone sees the TV each time, but not this PC. Only the other Intel PC got in (30 December).
+   - "Aborted" three times today, also right after a fresh start of Velox (05:31), so it isn't Velox's own leftover. After this PC's Wi-Fi had been off the router and back (05:32:45 to 05:32:56) the group started at once, twice. **Eyad (05:47): the card was set to 5 GHz only, and he changed it to both bands.** Windows restarts the card for that, and the time fits (to be confirmed by him). So two readings: 5 GHz only doesn't let it host (Wi-Fi Direct devices find each other on 2.4 GHz channels), or the restart freed it. Either way the phone still didn't see it, so the band isn't what keeps it from being found.
+   - For Velox: the card's band setting goes into the log, and "5 GHz only" is named when hosting is refused.
+   - For Velox: a host that the guest can't see within 10 s isn't tried a second time for this pair in this session; the other one hosts.
+4. After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s. Velox has to see it home there as well, as it does after a hotspot.
+5. **A phone's own hotspot, joined by hand, gives this PC both: speed and internet.** The second phone that shares its Wi-Fi that way, after the OnePlus. Velox still calls it "Router" (GOVERNOR.md, section 3).
+
+# More for 0.2.5.8 (2 January 2027, 06:13)
+
+1. **A phone's Wi-Fi Direct group stays open in the background** (Eyad saw the Red Magic's in the Dell's Wi-Fi list, for a while, without having asked for it). The logs up to 05:42 show it opened and closed twice, properly; and once more at 06:05:10 (recording of the MediaTek PC), when it was picked on the phone to host and that PC didn't find it; at 06:05:41 the phone reported its part closed. Eyad saw the network in the list afterwards. **Its own log (06:21) clears the phone:** the group was gone 0.1 s after asking, confirmed by Android, and before every new start (06:02:58, 06:04:39, 06:05:10, 06:18:01) it found nothing open. So at those times nothing stood open. Left over: a try with the Intel PC at 05:49 (its lines aren't in this log), or an old entry in Windows' list, which was photographed on that PC. Not proven that it stood open. The hole in the code is real all the same. What the code allows (`watchIdle`, Routes.kt, which should close an unused group after a minute):
+   - it stops watching for good when Android doesn't answer **one** question about the group (`groupInfo(m, c) ?: break`);
+   - any open link with **any** device counts as "in use", also one that has nothing to do with this group; and so does an old "the other one is on Wi-Fi Direct".
+   - Fix: a missing answer is asked again; "in use" only for guests of this very group; the watch runs as long as a group of Velox's is there, asked from Android and not remembered; a group found at the start of Velox that's its own is closed. The log says who asked for a group and when it ended, every time.
+2. **From the old Claude (after 06:04):**
+   - The phone that finds nothing: with the Wi-Fi locks let go well before the search, 6 of 6 searches found something; with the locks held until the search, 1 of 4. All failures were started on the phone too, so the two causes aren't told apart yet. Fix on top of asking again every 4 s: no locks for a test or a setup before the link is up; 1 to 2 s between letting go and searching. Every search logs the lock, the screen and whether Velox is in front.
+   - The MediaTek PC lost **both** its extra Wi-Fi adapters between 05:05 and 06:04: the one that hosts and the one that's never up. Only the real one is in the recording of 06:04. Since then it can't do any Wi-Fi Direct: its own group ends after 0.0 s, "showing itself" ends at once, and it sees nothing in sight, not even the TV. The router still works (17.9 / 22.3). Why they're gone isn't known. Eyad changed nothing himself, but a display driver of AMD's was updated that night (06:16). A trace that could fit: at 05:13:18 the Bluetooth of the same combined card was gone for 9 s ("RadioNotAvailable"). Not proven. **The cure (Eyad, 06:19):** the first try failed at once again; he switched the real card off and on by hand, and Wi-Fi Direct started from Velox straight away, without restarting the PC. The log: refused at 06:18:01, started at 06:18:37, then 77.8 / 73.8, and the hosting adapter is back. So the restart button, once it takes the right card, cures both: the crawling after the hotspot and the missing adapters. When hosting or joining ends at once, or the adapter is missing, Velox offers it: "This PC's Wi-Fi Direct is stuck. Restart the Wi-Fi card?" Never by itself. **For it:** the ordinary log, always and without rights, writes one line whenever a Wi-Fi adapter appears, disappears or is switched off. The deep recorder adds Windows' own record of devices removed and drivers installed. Before hosting or joining, the log names the Wi-Fi adapters there are, the switched-off ones too. If the one for Wi-Fi Direct is missing, Velox says that instead of "Windows ended it at once". After the restart button it checks that it came back and that a group really starts.
+   - Separate commits. The Governor behind one switch that brings today's rules back.
+   - To be on the list: telling the host before letting go on Stop; waiting until the phone is really home before Wi-Fi Direct starts; no router name in a recording, with a test that fails if one gets through.
+3. **From Milo (05:46), on the Intel card:** he bets on the two links at once; the packet sizes of the other PC are a weak trace. First the showing is stopped and tested again; if it stays slow, one test by hand with that PC off the router.
+
+4. **The last look before the build (Milo and ChatGPT, 06:24 to 06:26):**
+   - **When is it done?** Recording: a test fails if a network name, a device name or an address gets through. Restart button: the real card's address went away and came back, the hosting adapter is there, and a group really starts; the helper's exit code alone is no success.
+   - **The switch for the Governor** is moved by hand, in the settings, and counts from the next start of Velox, never in the middle of a link. If it's off on one of the two phones, both follow today's rules.
+   - **After the PC's hotspot:** Windows promises no time by which everything is gone. So no fixed wait: asked until it says "off" and no guests, with a limit; if it never does, that's said, and nothing new is started on top. The adapters are logged before and after. A hotspot the user opened himself is never stopped.
+   - Wi-Fi Direct's own network for ordinary Wi-Fi devices can't share the internet, so it doesn't replace the hotspot.
+   - Phone starts Wi-Fi Direct: the comparison with 0.2.5.6 is done (the order was turned round, the search is asked for only once).
+   - Leaving a sick link that Auto opened: Eyad said yes on 2 January at 00:24 (`GOVERNOR.md`, section 3).
+
+5. **The old Claude's last note (06:29), all taken; where it differs from the points above, this counts:**
+   - **A missing hosting adapter is no fault by itself.** After the cure by hand Windows listed it again only once hosting had begun. So: logged before hosting or joining, but nothing is refused or warned because of it. Tried first; only when Windows ends it at once, Velox says so and offers the restart.
+   - **"Cured" needs a measurement.** While it crawled, groups opened normally in 0.2 s, so a group that starts proves nothing about the crawling. After the restart the button says "Restarted, and Wi-Fi Direct opens"; "cured" only after a short look at the speed of the next link. The sign that the restart happened is the real card's address that goes and comes back; the hosting adapter is looked for while the test group is open.
+   - **Names in the recording:** the router's name is asked at that moment, and off the router there is none, so it got through. Every network name seen since the recording began, the saved home network and the hotspot's real name are remembered and hidden, device names too. The test has a moment off the router.
+   - The saved `card_id` very probably holds the wrong adapter on the MediaTek PC: dropped once, and checked like a fresh one from then on.
+   - "The card is back" asks for the real card by its id, not for any Wi-Fi adapter (`HasWifi`).
+   - First test of 0.2.5.8: Wi-Fi Direct started from the phone, as a pick and as a test. With the locks let go well before, 7 of 7 searches found something, all started from a PC.
+
+# The Auto Governor
+
+**All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.
+
+- The helper finds the physical Wi-Fi card by itself, and a card can't stay off, before anything offers the restart by itself.
+- On the PC's list, nothing to decide now: Auto can still put a phone on the PC's hotspot by itself, which takes it off its router and makes the SuperX's Wi-Fi Direct sick.
+- Nothing gets its real name or "received" before it's on the storage. Many small files: one sync per group, the folder included.
+
+## The small parts of the draft (Eyad, 1 January, 21:38 to 21:40)
+
+- **Battery under 10 % and not charging: a warning that can't be missed, not a question** (Eyad, 21:40): a yellow triangle with an exclamation mark, on both phones, naming the phone, as long as it's true. No forecast of whether it lasts: under 10 % the number can't be trusted, and makers switch off at different points (2 to 5 %). The file goes on and no route is forbidden; the other phone hosts when it can. Replaces the draft's approval under 10 % and "stay on the router".
+- Everything else equal, the fuller phone hosts.
+- **A real gap, found while checking his worry (read in the code, not tested):** a received file goes to a `.part` file, every piece is checked (CRC), and it gets its real name only when all pieces are there. But nothing forces the data out of the phone's memory onto the storage first: `finishFile` (Transfer.kt) renames without a sync, and finished pieces are noted down as done the same way; the PC too (only the speed test syncs). When the power goes off suddenly, the last seconds can be missing in a file that looks whole, or in pieces that are never sent again.
+  - Fix: sync before the rename, and before pieces are noted as done. "Received" is said, and "delete the original" allowed, only after that. Many small files: one sync per group, not per file. Measure what it costs.
+  - Test: switch the phone off hard (hold the power key) in the middle of a file and right after "received", then compare the files.
+- **Checking the file on the storage, like a torrent does** (Eyad, 21:43). Today every piece is checked with CRC32 while it arrives, in memory; nobody reads it back from the storage. To add, after the sync fix:
+  - **After a break** (switched off, app killed, link lost in the middle): the pieces already there are read back and compared with their CRC32 before the file goes on; a bad one is sent again. For that the CRC of every finished piece is kept with the piece list.
+  - **A whole file:** a "Check file" button, for big and important ones (Claude's: not always by itself, it reads everything a second time; to be measured). The read has to come from the storage, not from memory, or it proves nothing.
+- **Charging and heat** (Eyad, 21:43): a phone charging from nearly empty gets hot and gave slower numbers. Battery level, charging, battery temperature and Android's heat level go into every test and file in the log. A result measured while hot is marked, counts less as history, and never lowers the opinion of a host or route. The test says: "The phone is hot or charging from low: better again above 30 %."
+- Before the build, tested: a phone that dies in the middle leaves no half file that looks whole, and the file goes on from there afterwards.
+- Claude's comments, not objected to, not confirmed one by one: free space is checked before the start; storage speed is learned from real files, no test at setup; slow storage is never blamed on the route; one question at a time, gone when it no longer matters; **what Velox can decide safely it doesn't ask**, only when the user could lose something (internet, his own link, a file); "don't know why" is an honest answer, advice only with a reason (weak signal); searches are saved for going home.
+
+# The night of 1 January 2027: the OnePlus test
+
+The rules of that night are in `docs/GOVERNOR.md`.
+
+**Test of 1 January (Red Magic and OnePlus 15, 01:00 to 01:14):**
+- On the OnePlus's own hotspot, joined by hand: 52.5 / 57.3. A file of 540 MB: 55 in 9.8 s. Beside it Velox set up Wi-Fi Direct ("expected 91.4, guess") and went on for 13 s after the file was done; the OnePlus couldn't host, its own hotspot was on.
+- The OnePlus's hotspot made as a group: refused again, three times, "the password didn't fit". The P30 Pro and a PC got into that kind with Velox's password before, and the Red Magic with Wi-Fi Direct's own connect. To be confirmed once more with the P30 Pro.
+- 01:12:00: the OnePlus opened its hotspot, Velox closed it 0.5 s later (cleaning up after the leg before), and then asked for a tap on it.
+- Android's own hotspot on the OnePlus came up on 2.4 GHz: 9 to 16. On 30 December it did 98.
+
+**For the next version (agreed by Eyad, 01:21):**
+1. A fast link is left alone; no guess from other devices moves a file.
+2. The sum comes first (`docs/GOVERNOR.md`): the branch in `Mover.auto` that sets Wi-Fi Direct up from 200 MB on without it goes.
+3. Nobody is asked to join a hotspot that isn't open any more. A late clean-up never closes a newer hotspot.
+4. **A lock this phone was refused at (his rule): by hand first.** The hotspot stays open, the password stands there with a copy button, and the user tries it himself. If that fails too, this kind is left out for this pair, and Android's own hotspot is used, until he knows what's wrong with the OnePlus.
+5. Android's own hotspot is asked for on 5 GHz, not only in the self-check.
+6. No "no working route" when one was measured.
+7. The log says whether the password sent is the one the hotspot really has: yes or no, never the password.
+
+# Auto looks at which way the file goes, for the host too (Eyad, 31 December, 21:55)
+
+His example: Red Magic hosts, 80 to the P30 Pro and 50 back; P30 Pro hosts, 30 and 100. Auto must take the Red Magic as host for a file to the P30 Pro, and the P30 Pro for one the other way, not the host with the highest number. By hand nothing changes. Auto still starts on the router. If a file then goes the other way on a link that's much slower for it: a hint, "slow this way, try the other host".
+
+**What the code does already (read, not tested):** between two phones, `Hosts.order` with `toward` picks the Wi-Fi Direct host by the file's direction, when both can host on the router's channel and nobody has to tap.
+
+**What's missing:**
+1. **An open link is kept whoever hosts it** (`setUp` returns at once when the route is active). The file back runs with the wrong host. This is his case.
+2. Auto's own memory (`Auto.know`) has one number per route and direction, not per host. It gets the winning host's numbers, so the better way back of the other host (100) stands there as 50, and Auto may stay on the router for it. A real file overwrites it whoever hosted.
+3. The hotspot between two phones chooses its host by both ways together.
+4. Two PCs: one best host for both ways (`BestKey`).
+5. No hint about the host.
+6. Age: a host's numbers count up to 30 days, a route's 7. He wants "a really recent one".
+
+**Proposal:** speeds kept per route, host and direction. The best host for the file's way counts whenever a link has to be opened anyway. An open link is left alone; if it's much slower that way, a hint with a button. **Eyad's worry (21:59):** a working link given up for a host that then refuses costs time and steadiness. Claude agrees and takes the change between files back: **a working link is never closed by Auto for a better host.** The right host is chosen only when a link is opened anyway; on an open one there's only the hint with a button. If the tapped change fails: back to the host that worked, the file goes on over the router meanwhile, and that host isn't hinted again for this pair for a while. **Agreed by Eyad (22:03): final.** Now part of `docs/GOVERNOR.md`.
+
+# The Wi-Fi recorder (Eyad's idea, 31 December, 07:24; agreed 07:29), for 0.2.5.7
+
+**What for:** to see what the PC's hotspot leaves behind, and why switching the adapter off and on clears it.
+
+**How (agreed by Eyad):** in the same exe, nothing extra to install. Velox itself stays without administrator rights, so dropping files from Explorer goes on working. "Start deep recording" asks Windows once ("Yes") and starts the same exe a second time, hidden, with administrator rights and only this job. It ends with Stop, with Velox, or by itself after a time limit.
+
+**Without administrator rights, once a second:**
+- per adapter, the virtual ones too: bytes and packets in and out, dropped, errors, state, **link speed each way**, addresses
+- router Wi-Fi: signal, channel, kind, rates
+- hotspot and internet sharing: state, clients, the Windows services behind them
+- card, driver version and date, power plan
+- Windows' own Wi-Fi messages, from its event log
+- Velox's own marks: hotspot opened and closed, link up, test, file, adapter off and on
+
+**With them:** Windows' deep Wi-Fi trace, limited in size, and the restart of the card by one command, so its healing is recorded.
+
+**What it gives:** snapshots by name (healthy, after the hotspot, sick, cured) and a list of **only what differs** between two of them.
+
+**Limits, said openly:** it doesn't see inside the maker's driver. It stays on the PC until Eyad sends it, never contains file contents or visited sites, and never goes to GitHub.
+
+**The helper takes only fixed commands** (start, stop, restart this one card, chosen by its fixed identity), nothing by name or text from outside, and only from the Velox that started it. If the card isn't back after a restart, it's switched on again whatever happens. The helper does that by itself, also when Velox has crashed meanwhile. If the helper dies too, the next start of Velox sees the switched-off card, says so, and offers to switch it on.
+
+**First job for it:** the SuperX: healthy, hotspot, sick, restart by command, healthy? Then the same with the card's driver before the update: **Eyad updated most of the SuperX's drivers before the tests** (Wi-Fi 26.40.3.70 to 26.40.3.72). On the old one nobody has tried a hotspot followed by Wi-Fi Direct.
+
+**From Milo's review (31 December, 07:31):**
+- One clock for everything, and marks that say who did it: hotspot, group, host, test with its result, every change of an adapter.
+- Also record: routes, neighbours and addresses, the firewall profile, repeats and delay of the test's own connections, power settings of the card, the bands Windows allows for the hotspot.
+- Adapters by their fixed identity, never by a name like "Wi-Fi 3". The phone's Wi-Fi state at the same marks.
+- More than one healthy and one sick round, or the comparison is mostly noise. Network names and addresses left out by default.
+- The helper only does what really needs the rights. Visible in Velox while it runs, a log line for all it does, "No" in Windows' question counts as no. It ends with Velox, and never works with another version of Velox.
+- It writes down that the card is off before switching it off, so the next start can put it back.
+
+**Order for 0.2.5.7 (proposal):**
+1. Stop works in "Current link"; a hanging hotspot gives up.
+2. Every host has its entry, at the top and in the tests; the link stays open; Auto and the hotspot stay out of it.
+3. The recorder with its helper.
+4. **"Restart the Wi-Fi card" as a button in the recorder, by hand** (Eyad's question, 07:30: the helper has the rights, so it can do it). First exactly what he did, off and then on, because that has worked three times out of three; the single restart command is the second choice there, to compare. Not while a file, a test or a hotspot runs.
+5. The offer that comes by itself on a sick link: only after the button has shown that it cures and costs nothing (the Dell's 5 GHz).
+
+# Two drivers, two hosts, and who joins the hotspot (Eyad's logs, 31 December, 07:42 to 08:52; Red Magic and SuperX)
+
+Router and links on channel 36, test "Current link", MB/s to the phone / to the PC. "Off and on" is read from the log (the PC drops off Wi-Fi for about 10 s), not written there.
+
+| Time | Driver | What | Result |
+|---|---|---|---|
+| 07:48 | 26.40.3.70 | PC's hotspot on for 16 s, nobody joined | |
+| 07:50 | .70 | Wi-Fi Direct, PC hosts | 102 / 97 |
+| 07:51 | .70 | PC's hotspot, phone on it | 130 / 121 |
+| 07:52 | .70 | Wi-Fi Direct, PC hosts | **4.5 / 0.6** |
+| 07:54 | .70 | the same after off and on; files 105 to 117 | 114 / 105 |
+| 08:00 | .70 | Wi-Fi Direct, PC hosts | 113 / 85 |
+| 08:01 | .70 | hotspot on for 36 s, **phone stayed off it** | |
+| 08:03 | .70 | Wi-Fi Direct, PC hosts | **98 / 95** |
+| 08:04 | .70 | hotspot on for about 30 s, **phone joined for 24 s**, no test or file | |
+| 08:06 | .70 | Wi-Fi Direct, PC hosts | **3.7 / 0.6** |
+| 08:09 | .70 | off and on: the router is back, **Windows ends every Wi-Fi Direct at once** ("Aborted"), a new start of Velox doesn't help | none |
+| 08:17 | .72 | Wi-Fi Direct, PC hosts | 72 / 78, 82 / 66 |
+| 08:19 | .72 | PC's hotspot on for about 45 s, **another phone joined**, the Red Magic stayed on the router | |
+| 08:20 | .72 | Wi-Fi Direct, PC hosts | **2.7 / 0.5** |
+| 08:21 | .72 | after off and on | 89 / 85 |
+| 08:28 to 08:31 | .72 | Wi-Fi Direct, PC hosts, the PC's own hotspot on in between, nobody seen joining | 54 / 95, 60 / 105, 66 / 110 |
+| 08:29 | .72 | Wi-Fi Direct, phone hosts, twice | refused (0x80070288) |
+| 08:33 to 08:38 | .70 | Wi-Fi Direct, **phone hosts** | 42 to 83 / 45 to 51 |
+| 08:39 | .70 | PC's hotspot, phone on it | 25 / 39 |
+| 08:39 | .70 | Wi-Fi Direct, phone hosts | **1.6 / 0.5** |
+| 08:40 | .70 | off and on: Wi-Fi Direct "Aborted" again | none |
+| 08:43 to 08:52 | .70 | Wi-Fi Direct, phone hosts, after a new start | 70 to 104 / 37 to 54 |
+
+**What it shows**
+- **Joining is the trigger, opening isn't.** 08:01 to 08:06 is the clean pair. This corrects the earlier "opening it is enough": in that test the phone had joined.
+- **Both drivers get sick,** and whoever hosts afterwards.
+- **The cure isn't safe on .70:** Wi-Fi Direct came back once in three times. On .72 four times out of four. In both failures Windows hadn't answered when the old group was to be closed. So the button: close Wi-Fi Direct first, wait for Windows, then off and on, then **check that a group really starts**, and say so if it doesn't.
+- **The host explains what looked like the driver.** With the PC hosting: 19 to 27 s to open, about 12 s of it lost on name and password, and 85 to 105 to the PC. With the phone hosting: 1 to 4 s, and 37 to 54 to the PC. Velox changed the host by itself after a failed try and kept it. Eyad couldn't tell from the screen.
+- **No verdict on which driver is faster.** The same driver gave 130 and 25 on the hotspot; .72 gave 121 in the morning and 54 after it was put back. Unexplained.
+- **Any guest does it** (Eyad, 08:58): at 08:19 a different phone, an older one, joined the hotspot, and the Red Magic stayed off it. The Red Magic's Wi-Fi Direct was sick afterwards all the same (2.7 / 0.5). So it's the PC's card or Windows as a whole, not something left over about one phone. Restarting the card is still the only cure known.
+
+**For 0.2.5.7, on top of the order in "The Wi-Fi recorder"**
+- The host stands in the tab and in every result; Velox never changes a host that was picked by hand.
+- With the PC hosting: straight to the push button, name and password only if that fails.
+- The log notes every guest that joins or leaves the PC's hotspot, and each test names the driver version, the host and the phone's battery.
+- The restart of the card as above.
+- Closing the PC's own hotspot can hang too (08:27: 15 s before the group started). Same limit as for its start.
+
+# Is the speed test faster than files? (Eyad's question, 31 December, 05:48; all logs of 30 and 31 December)
+
+Compared only where link, host and direction are the same. MB/s; for files the seconds on that link, without the first 3 and the last 2.
+
+| Pair, direction, link | Test | Files on that link | On the card |
+|---|---|---|---|
+| Red Magic to OPPO, Wi-Fi Direct | 105 (OPPO hosts) | 104, 91 to 99, 97, 100 | 101, 86, 87, 102 |
+| Red Magic to OnePlus, Wi-Fi Direct | 93 (OnePlus hosts) | 93 to 96 | 90 |
+| Red Magic to Tab S9, hotspot | 58 | 70 to 72 | 71 |
+| Red Magic to Dell, phone's hotspot | 58 | 62 | **30** |
+| Red Magic to SuperX, Wi-Fi Direct, PC hosts | 70 | 71 | 71 |
+| SuperX to Red Magic, Wi-Fi Direct, PC hosts | 74 | 70 | 70 |
+| SuperX to Red Magic, PC's hotspot, 05:18 | 108 | 100 | 100 |
+| SuperX to Red Magic, PC's hotspot, 04:43, after a dead link | 108 | **44** | **31** |
+
+- **A healthy link carries a file about as fast as the test says.** One clear exception, 04:43, not explained. For the first two rows the host during the files is taken from the numbers, not read from a line.
+- **What makes the card lower:** its number is the whole file over the whole time, the slow start on the router included. Dell: 55 s at 12, then 62. Another one, 04:15: 73 s at about 20, then 85, and the card said 27.9.
+- **The direction:** Red Magic to SuperX over the hotspot did 56; the 108 beside it was the other way.
+- **Ten seconds are short.** 05:37: 109 falling to 57 within the test itself; 111 falling to 60.
+- **The path (code):** the same address of the link, 8 connections, 2 MB pieces, the same way of writing. Different: made-up data that isn't saved (storage waited 0 to 6 % in files, so not the reason), new connections for every test and every try of a file, and the PC opens them all in a test, the sender in a file.
+- **For the card (proposal):** the speed on each route beside the total, "62 on the hotspot, 30 with the start on the router".

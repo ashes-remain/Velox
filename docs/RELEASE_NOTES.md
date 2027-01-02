@@ -1,4 +1,4 @@
-**Velox 0.2.5.6 beta: home again after every test, and real Wi-Fi Direct with a PC on trial**
+**Velox 0.2.5.7 beta: you pick who hosts Wi-Fi Direct, and a cure when it's stuck**
 
 **Install**
 - Android 8+: download the `.apk`, open it, allow installing from this source.
@@ -7,52 +7,24 @@
 
 **Done (in this build)**
 
-- **Phones come home after a test.** A phone no longer uses up its few Wi-Fi searches while it still hosts something. It waits, keeps them, and starts for home the moment it's free. If it isn't back when the test is over, Velox says so.
-- **An answer that gets lost is asked for again.** Before, one lost message could cost 15 seconds or a whole route.
-- **A file that waits for its connection is never dropped any more.** Sometimes it ended at 0 % with "Can't continue: … no longer has it", the moment the two devices found each other. An old bug, on phones and PCs.
-- **Real Wi-Fi Direct with a PC, new and being tested.** With a phone and with another PC, each one hosting. It's the second route in a whole speed test, and you can pick it by hand. Auto doesn't use it yet. A switch in the settings turns it off; off on one device is enough. We could only try it without real Wi-Fi cards so far: your tests decide what becomes of it.
+- **You pick who hosts Wi-Fi Direct with a PC.** Both devices have their own entry, at the top of the chat and in the speed test. Velox never swaps the one you picked.
+- **What you pick stays open.** A test of one route opens it, measures it and leaves it open, until you pick something else, leave the chat or close Velox. "Current link" says which link that is.
+- **Wi-Fi Direct should open about 12 seconds faster when the PC hosts.** The phone starts with the way that works.
+- **Stop works in "Current link".**
+- **A PC's hotspot that hangs while starting gives up** after 25 seconds, and says so.
+- **"Restart the Wi-Fi card…"** (on the PC: Speed test, Logs). On a PC of ours Wi-Fi Direct became very slow after any device had joined the PC's hotspot, and only switching the card off and on helped. This does it for you: Windows asks once, Velox closes the link first, goes back to your router, and checks whether Wi-Fi Direct opens again. Velox itself never runs as administrator.
+- **"Record this PC's Wi-Fi"** (same menu), to find out why that happens. Off until you start it. No network names, nothing about your files, and it stays on the PC.
+- The log says who hosts, which driver the card has, and when a device joins or leaves the PC's hotspot.
 
-*Routes*
-- A PC that joins a phone's hotspot looks around first when the channel has changed, and asks again when it isn't connected after 7 seconds or has no address after 6.
-- A new link next to a running file gets 15 seconds for its first data instead of 5.
-- A lock a phone can't open counts against that kind of hotspot, not against the phone. After a week a test tries it again.
-- Wi-Fi Direct picked by hand: both phones are tried as host before one has to leave its router.
-- A phone that says nothing when it should open a group is asked once more.
-- A slow memory card no longer holds Auto back after it has been fast again.
-
-*Speed test and results*
-- Both directions are shown equally big, the sender first.
-- What couldn't be measured says "not measured", never 0.0, and is compared with nothing.
-- A result that is under a tenth of the other direction is measured once more.
-- "About the same" only when both directions are.
-
-*Names and signs*
-- On a PC a phone's hotspot is called and drawn as a hotspot everywhere, in orange. Violet and "Wi-Fi Direct" are only for the real one.
-- When Wi-Fi Direct was picked and a hotspot runs instead, the chat says exactly that.
-- No more advice to restart the router in the first half minute after a start or an update.
-
-*Setting up a phone*
-- The skipped hotspot check says why in plain words, and has a "Try anyway" button.
-
-*Log*
-- Shows when a message went out and came in (never what's in it), how long a group lived, and who ended it, or that it isn't known.
-
-*Thanks* to the independent reviewers, and to everybody whose phone sat through a night of tests.
-
-**From 0.2.5.5** (all in here): hotspots join on the first try, and the speed test copies like a file.
-
-**Planned (next builds)**
-- **0.2.6, the new look:** stars, glass and light, who is busy, the file list with pause, skip and order.
-- **0.2.7:** sending to several devices, sending apps.
-- Later: checking free space before a file starts, and choosing where received files are saved.
-- Encryption of the files themselves, iOS, and the Arabic screens (in the last build before the public release).
+**Planned**
+- 0.2.6: the new look.
+- Offering the restart of the card by itself when a link is stuck, once it has proved to be safe.
 
 **Known limitations**
-- Real Wi-Fi Direct with a PC depends on the PC's Wi-Fi card and its driver. Windows or Android may ask a question the first time.
-- Files and chat messages over Wi-Fi aren't encrypted by Velox yet. Use networks you trust.
-- The first time you use a phone's hotspot, Android asks once. Velox can't answer that for you.
-- Some phones don't go back to your router by themselves: Velox opens Android's small Wi-Fi window for one tap.
-- Files shared from another app can only be read while Velox stays open. To continue one after a restart, share it again.
-- "Send with Velox" is under "Show more options" on Windows 11.
-- A PC without a cable is offline while it's on a phone's hotspot.
-- After a swipe-away or Quit, other devices can't reach the phone until you open Velox again.
+- New and tried without real Wi-Fi hardware so far: the restart of the card, and the faster opening.
+- On one driver Wi-Fi Direct sometimes stayed off after the card was switched off and on, until the PC was restarted. Velox says so when it happens.
+- The recorder doesn't include Windows' deep Wi-Fi trace yet.
+- Between two phones a test of one route still closes its link afterwards.
+- Auto doesn't use Wi-Fi Direct with a PC.
+
+*Thanks* to Milo, independent reviewer, who specializes in asking what happens when the thing that should work doesn't, and to everybody whose devices sat through another night of tests.

@@ -196,6 +196,8 @@ object Platform {
     fun full(): JSONObject = linkInfo().also { o -> try {
         val b = Core.ctx.getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
         o.put("bat", b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("chg", b.isCharging)
+        Core.ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0)?.takeIf { it > 0 }?.let { o.put("warm", it / 10) }
+        if (Build.VERSION.SDK_INT >= 29) o.put("heat", (Core.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus)
         o.put("save", (Core.ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode)
     } catch (_: Exception) {} }
     fun shape(o: JSONObject?): String {
@@ -204,6 +206,7 @@ object Platform {
         if (o.optInt("rssi") != 0) l += "signal ${o.optInt("rssi")} dBm"
         if (o.optInt("linkMbps") > 0) l += "link ${o.optInt("linkMbps") / 8} MB/s"
         if (o.optInt("bat") > 0) l += "battery ${o.optInt("bat")} %" + (if (o.optBoolean("chg")) ", charging" else "") + if (o.optBoolean("save")) ", power saving on" else ""
+        if (o.optInt("warm") > 0) l += "${o.optInt("warm")} °C" + when (o.optInt("heat")) { 0 -> ""; 1 -> ", slightly warm"; 2 -> ", warm: Android slows it a little"; else -> ", HOT: Android slows it" }
         return l.ifEmpty { listOf("not known") }.joinToString(", ")
     }
 

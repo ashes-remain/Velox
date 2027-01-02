@@ -237,4 +237,15 @@ class RulesTest {
         // Windows may give it the hotspot's own addresses: what it is counts, not its number.
         Proto.learn("192.168.137.20", Wfd.KEY); assertEquals(Wfd.KEY, Proto.routeOf("192.168.137.1")); Proto.forget(Wfd.KEY); assertEquals("hotspot", Proto.routeOf("192.168.137.1"))
     }
+
+    /** After a power cut: a piece that never reached the storage, one with zeros, one cut short, are found; the others aren't touched (v0.2.5.8). */
+    @Test fun piecesReadBack() {
+        val f = java.io.File.createTempFile("velox", ".part"); val chunk = 1L shl 20; val size = 10 * chunk + 1234
+        val data = ByteArray(size.toInt()).also { kotlin.random.Random(5).nextBytes(it) }
+        val sums = (0L..10L).associateWith { k -> java.util.zip.CRC32().apply { update(data, (k * chunk).toInt(), minOf(chunk, size - k * chunk).toInt()) }.value }
+        f.writeBytes(data); assertEquals(emptySet<Long>(), Safe.wrong(f, size, chunk, sums))
+        data.fill(0, (3 * chunk).toInt(), (3 * chunk).toInt() + 4096); data[(7 * chunk).toInt() + 99] = (data[(7 * chunk).toInt() + 99] + 1).toByte()
+        f.writeBytes(data.copyOf((size - 5).toInt())); assertEquals(setOf(3L, 7L, 10L), Safe.wrong(f, size, chunk, sums)); f.delete()
+        assertEquals(sums.keys, Safe.wrong(f, size, chunk, sums))       // the file isn't there at all
+    }
 }

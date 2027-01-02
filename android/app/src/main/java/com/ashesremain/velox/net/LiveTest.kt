@@ -60,12 +60,15 @@ object LiveTest {
         var cur = ""; var link = ""
         return l.map { s ->
             // Outside a test: what's being set up decides. A hotspot is made as a group and had [Direct] all over its lines (v0.2.5.5).
+            if (s.contains("[wfd]")) { link = if (s.contains("[wfd] picked") || s.contains(" closed")) "" else "wfd"; return@map Wfd.KEY }
+            if (link == "wfd" && (s.contains("Wi-Fi Direct closed") || s.contains("Wi-Fi Direct ended"))) { link = ""; return@map Wfd.KEY }
             if (s.contains("for the hotspot with ") || s.contains("before the hotspot")) link = "hotspot"
             else if (s.contains("for Wi-Fi Direct with ") || s.contains("before Wi-Fi Direct") || s.contains("Hotspot closed") || s.contains("Hotspot with ") && s.contains(" closed")) link = ""
             val m = step.find(s)
             if (m != null) cur = key(m.groupValues[1]) else if (s.contains("Test \\d".toRegex()) && s.contains("━") || s.contains("Done in ") || s.contains("Race finished") || s.contains("Stopped.") || s.contains("the test ended")) cur = ""
             val r = routeOf(s)
-            if (cur.isEmpty() && r == "direct" && link == "hotspot" && !s.contains("Wi-Fi Direct")) "hotspot"
+            if (cur.isEmpty() && link == "wfd" && (r == "direct" || s.contains("Wi-Fi Direct ("))) Wfd.KEY
+            else if (cur.isEmpty() && r == "direct" && link == "hotspot" && !s.contains("Wi-Fi Direct")) "hotspot"
             else if (r.isEmpty() || cur.isEmpty() || r == "router" || cur == "router") r else cur
         }
     }

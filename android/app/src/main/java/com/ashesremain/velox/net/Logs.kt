@@ -70,7 +70,7 @@ object Logs {
     private val step = Regex("Route \\d+/\\d+: ")
     /** "[Router]", "[Direct]" or "[Hotspot]" after a line's time, so plain-text logs scan like the colours. */
     private fun tag(l: String, r: String): String {
-        val t = when (r) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; else -> "" }
+        val t = when (r) { "router" -> "[Router] "; "direct" -> "[Direct] "; "hotspot" -> "[Hotspot] "; Wfd.KEY -> "[Wi-Fi Direct] "; else -> "" }
         if (t.isEmpty() || l.contains(DIVIDER)) return l
         // After the time, wherever it is (yesterday's lines start with a date); header lines have no time and get no tag.
         val m = stampRe.find(l) ?: return l

@@ -197,7 +197,7 @@ public static class Node
         _started = true;
         Dbg.Load();
         Settings.Load();
-        Wfd.Start();
+        Wfd.Start(); WifiCard.Start();
         MyId = Settings.Get("id");
         MyHw = HwId();
         // Settings copied from another PC (a cloned disk, a restored backup): its ID belongs to that PC, so this one

@@ -804,9 +804,10 @@ fun StepsLine(lines: List<InfoEvent>, last: Boolean, tick: Long, p: Peer) {
             val ctx = LocalContext.current
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("What happened", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { open = false }.semanticsText("Close"), contentAlignment = Alignment.Center) { Text("✕", color = TextHi, fontSize = 17.sp) }
                 ItemMenu({ lines.joinToString("\n") { stepTime.format(Date(it.time)) + "  " + it.text } }, { open = false; for (l in lines) Core.remove(p, l) }, tint = TextHi)
             }
-            Text("Tap outside to close · long-press a line to copy it", color = TextLo, fontSize = 11.sp)
+            Text("Long-press a line to copy it", color = TextLo, fontSize = 11.sp)
             ctx.hashCode()
             Spacer(Modifier.height(10.dp))
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1415,10 +1416,10 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (r in listOf("all", "current") + Rows.ORDER.filter { it != Wfd.KEY || Wfd.with(p) }) {
+                for (r in listOf("all", "current") + Rows.ORDER.flatMap { if (it != Wfd.KEY) listOf(it) else if (Wfd.with(p)) listOf("wfd:them", "wfd:us") else emptyList() }) {
                     val off = r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29
                     val sel = route == r
-                    Text(if (r in Rows.ORDER) p.nameOf(r) else routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    Text(if (r.startsWith("wfd:")) "Wi-Fi Direct · ${if (r == "wfd:us") Core.myName else p.name} hosts" else if (r == "current" && pc && p.activeRoute != null) "Current link (${if (p.activeRoute == Wfd.KEY) Wfd.label(p) else p.nameOf(p.activeRoute!!)})" else if (r in Rows.ORDER) p.nameOf(r) else routeName(r), color = if (sel) Color(0xFF17140A) else if (off) TextLo else TextHi, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (sel) Yellow else Color(0x14FF6A3D))
                             .border(1.dp, if (sel) Yellow else Line, RoundedCornerShape(50))
                             .then(if (off || here || there) Modifier else Modifier.clickable { route = r }).padding(horizontal = 13.dp, vertical = 8.dp))
@@ -1426,8 +1427,8 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
             }
             val hint = when (route) {
                 "current" -> "Whatever connects you now, about 20 s, nothing set up"
-                Wfd.KEY -> "New, being tested: each of the two hosts, each way twice. Up to 6 minutes"
-                "direct" -> if (pc) "The PC goes offline during this test" else "Both phones keep their Wi-Fi"
+                "wfd:us", "wfd:them" -> "Opens it with this host, measures it, and leaves it open"
+                "direct" -> if (pc) "It stays open: the PC is offline until you pick another route" else "Both phones keep their Wi-Fi"
                 "hotspot" -> if (!pc) "One phone opens a private Velox hotspot" else ""
                 else -> if (!here && !there) "Tests every route. Takes about 4 minutes." else ""
             }
@@ -1439,7 +1440,7 @@ fun SpeedBody(act: MainActivity, p: Peer, full: Boolean) {
                 else if (SpeedState.tooOld(p)) BigButton(if (Logs.newerThan(Proto.VERSION, p.version)) "Send ${p.name} the update" else "Update", Yellow, Modifier.weight(1f).height(50.dp), dark = true) { Thread { Core.askToUpdate(p) }.start() }
                 // One thing at a time (v0.2.5.4): it can always be asked for, and waits for its turn.
                 else if (queued?.first == p.id) BigButton("Cancel", Red, Modifier.weight(1f).height(50.dp)) { SpeedState.stop(p) }
-                else BigButton("Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !(pc && other) && queued == null) { SpeedState.startTest(p, route) }
+                else BigButton("Test", Yellow, Modifier.weight(1f).height(50.dp), dark = true, enabled = !(pc && other) && queued == null) { if (route.startsWith("wfd:")) { val us = route == "wfd:us"; Thread { Wfd.want(p, us); SpeedState.startTest(p, Wfd.KEY) }.start() } else SpeedState.startTest(p, route) }
                 Box {
                     RoundButton(Icons.Filled.MoreVert, "More") { more = true }
                     VMenu(more, { more = false }) { LogItems(p) { more = false } }
@@ -1734,6 +1735,15 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
                 }
             }
+            VCard {
+                var gv by remember { mutableStateOf(prefs.getBoolean("governor", true)) }
+                Text("New rules between two phones (being tested)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("On: Auto works out whether Wi-Fi Direct saves at least 15 seconds, tries it, and goes back when it's slower. After 5 minutes without anything both phones are back on Auto. Off on one of the two brings the rules of before back for both. Counts from the next start of Velox.", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("On", gv) { gv = true; prefs.edit().putBoolean("governor", true).apply() }
+                    Pill("Off", !gv) { gv = false; prefs.edit().putBoolean("governor", false).apply() }
+                }
+            }
             if (Wfd.can) VCard {
                 var wfd by remember { mutableStateOf(Wfd.on) }
                 Text("Wi-Fi Direct with a PC (being tested)", color = TextHi, fontWeight = FontWeight.SemiBold)
@@ -1847,12 +1857,13 @@ fun RoutePicker(p: Peer) {
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (mode == "auto") "Auto" else p.nameOf(mode) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (mode == "auto") (if (Governor.soon(p)) "Auto · link closes in 1 min" else "Auto") else (if (mode == Wfd.KEY) Wfd.label(p) else p.nameOf(mode)) + if (Governor.soon(p)) " · back to Auto in 1 min" else if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
         }
         VMenu(open, { open = false }) {
             val pc = p.plat == "windows"
-            for (r in listOf("auto") + Rows.ORDER.filter { it != Wfd.KEY || Wfd.with(p) || mode == it }) {
+            for (r0 in listOf("auto") + Rows.ORDER.flatMap { if (it != Wfd.KEY) listOf(it) else if (Wfd.with(p) || mode == it) listOf("wfd:them", "wfd:us") else emptyList() }) {
+                val host = if (r0 == "wfd:us") Core.myName else p.name; val r = if (!r0.startsWith("wfd:")) r0 else if (mode == Wfd.KEY && Wfd.label(p) == "Wi-Fi Direct · $host hosts") Wfd.KEY else r0
                 val why = when {
                     r == "direct" && !pc && android.os.Build.VERSION.SDK_INT < 29 -> "needs Android 10+"
                     else -> ""
@@ -1861,13 +1872,13 @@ fun RoutePicker(p: Peer) {
                     enabled = why.isEmpty(),
                     text = {
                         Column {
-                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else p.nameOf(r), fontWeight = FontWeight.SemiBold)
+                            Text((if (r == mode) "✓ " else "") + if (r == "auto") "Auto" else if (r0.startsWith("wfd:")) "Wi-Fi Direct · $host hosts" else p.nameOf(r), fontWeight = FontWeight.SemiBold)
                             Text(
                                 why.ifEmpty {
                                     when (r) {
                                         "auto" -> "Finds the fastest way for each file"
                                         "router" -> "Always the shared Wi-Fi"
-                                        Wfd.KEY -> "Being tested. Both should keep their router and their internet"
+                                        Wfd.KEY, "wfd:us", "wfd:them" -> "Both keep their router and their internet"
                                         "hotspot" -> if (pc) "The PC hotspot; the PC keeps its internet" else "A private Velox hotspot on one phone; the other may drop its Wi-Fi while on it"
                                         else -> if (pc) "The PC goes offline while it's on" else "Both phones keep their Wi-Fi"
                                     }
@@ -1875,7 +1886,7 @@ fun RoutePicker(p: Peer) {
                             )
                         }
                     },
-                    onClick = { open = false; if (r != mode) Thread { if (r == "auto" && Visit.kept(p) != null) Visit.keep(p, null); PhoneSwitch.setManual(p, r) }.start() }
+                    onClick = { open = false; if (r != mode) Thread { if (r == "auto" && Visit.kept(p) != null) Visit.keep(p, null); if (r.startsWith("wfd:")) { Wfd.want(p, r == "wfd:us"); PhoneSwitch.setManual(p, Wfd.KEY) } else PhoneSwitch.setManual(p, r) }.start() }
                 )
             }
             // Only after a pick by hand (v0.2.4): every visit starts on it, instead of on Auto.
