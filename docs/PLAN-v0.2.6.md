@@ -1994,3 +1994,20 @@ Built from its list, except for these:
 - "Everything back as found" after the restart of the card covers the router and a hotspot of the user's own; a queued file or test simply waits.
 
 Milo asks Eyad to confirm to him that files may leave a sick link Auto opened by themselves (Eyad's yes to Claude: 2 January, 00:24).
+
+# First log of 0.2.5.8, two phones (2 January 2027, 11:59)
+
+For the next version. Not built; it waits for Eyad's "build".
+
+**Agreed with Eyad (12:04): a test that's done holds nothing any more.**
+- It's done the moment the last part is measured, whether both phones are back on the router or not. The way home is a thing of its own and stalls nothing after it.
+- Seen: the test ended at 11:56:35. The guest was off the router and never heard of it, and kept itself reserved until 11:58:06 ("no sign for 30 s"). The file waited 18 s on a Wi-Fi Direct link that was ready.
+- So the end is told over Bluetooth too. And when the same device asks for something new (a file, a group), its old test is over by that alone.
+- **The pop-up comes on the phone that didn't get back,** Android's Wi-Fi window as now, and nothing waits for the answer.
+
+**Proposed by Claude, told to Eyad at 12:02:**
+1. The old rule of v0.2.4 (PhoneRoutes.watch: a link made without the router closes once both are back) goes when both follow the Governor: the link stays, with the shared five minutes. Seen: closed at 11:58:46, needed again 9 s later.
+2. A phone without a router that's asked over Bluetooth to host gets the asker's channel. Seen: channel 40 beside a router on 36, 29 MB/s instead of about 79.
+3. A file on a link beside the router's channel doesn't count in the host's record. Seen: the host measured at 79 fell to about 54 by it, and the slower phone was chosen "about the same".
+
+**Open:** five "internal error" in a row for a group on the router's channel while a file ran (11:59:03 to 11:59:11), then channel 149. The guest's own old group had been closed only 0.2 s before. Cause unknown.
