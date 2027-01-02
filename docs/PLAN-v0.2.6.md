@@ -2011,3 +2011,11 @@ For the next version. Not built; it waits for Eyad's "build".
 3. A file on a link beside the router's channel doesn't count in the host's record. Seen: the host measured at 79 fell to about 54 by it, and the slower phone was chosen "about the same".
 
 **Open:** five "internal error" in a row for a group on the router's channel while a file ran (11:59:03 to 11:59:11), then channel 149. The guest's own old group had been closed only 0.2 s before. Cause unknown.
+
+**Two phones: you pick who hosts (Eyad, 2 January, 12:08).** As with a PC since 0.2.5.7, in the route menu and in the speed test.
+- The menu: Auto, Router, "Wi-Fi Direct · A hosts", "Wi-Fi Direct · B hosts", "Hotspot · A hosts", "Hotspot · B hosts". The test: the same without Auto, and "All routes" and "Current link" as now. The real names of the devices, the same words on both phones.
+- The rules of the PC hold: only the picked host is tried; if it doesn't work, Velox says so and goes home, and never takes the other one instead by itself. Another host picked while a link is open: that link closes first, then the new one is set up. Never two at once.
+- A test of one host alone counts as the pick, with its host, on both phones.
+- Auto goes on choosing the host by `GOVERNOR.md`, section 2. Nothing changes there.
+- The result still goes into the host's record. A picked host that needs a tap asks for it: it was picked by hand.
+- The pick and the test say the host in the message too; an older Velox on the other phone gets today's entries without hosts.
