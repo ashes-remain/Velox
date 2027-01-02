@@ -2053,14 +2053,14 @@ For the next version. Not built; it waits for Eyad's "build".
 - When: a test of one route started by hand has ended and its link (Wi-Fi Direct or a hotspot) is open. Not after Router, "All routes" (nothing stays open) or "Current link" (the test didn't make that link).
 - The window: "Wi-Fi Direct is still open · A hosts. Keep it for your files?" with **Keep it** and **Close it**. The results stay readable behind it.
 - Keep it: the top shows "Current link (Wi-Fi Direct · A hosts)", and the link counts as picked by hand. Close it: closed at once, both go back to the router, the top goes back to Auto.
-- Proposed by Claude: it shows on both devices and the first answer counts for both, as with the other questions. It holds nothing up: a file sent meanwhile goes over the open link and counts as "Keep it". No answer: the link stays, and the rule of 5 quiet minutes closes it. Phones and PC alike.
+- Agreed by Eyad (12:31): it shows on both devices and the first answer counts for both, as with the other questions. It holds nothing up: a file sent meanwhile goes over the open link and counts as "Keep it". No answer: the link stays, and the rule of 5 quiet minutes closes it. Phones and PC alike.
 
 # The speed test shows the same choice on both devices (Eyad, 2 January, 12:30)
 
 **His words:** "the manual test should follow me... If I picked hotspot on one device, it's still showing all routes in the speed test on the other."
 
 - **Why, read in the code of 0.2.5.8:** the route at the top is shared between the two devices. The row in the speed test isn't: each device keeps its own, it starts on "All routes" every time the panel opens, and it is never told to the other one, nor set by the route at the top. Phones and PC alike.
-- **Next version:** one choice per pair of devices.
+- **Next version (agreed by Eyad, 12:31):** one choice per pair of devices.
   - A tap in the row on one device moves the row on the other one at once.
   - A route picked at the top, on either device, moves the row in the test to that route, host included. Auto at the top: "All routes".
   - A test that runs is shown in the row on both, and the row stays there when it's done.
