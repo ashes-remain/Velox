@@ -804,9 +804,10 @@ fun StepsLine(lines: List<InfoEvent>, last: Boolean, tick: Long, p: Peer) {
             val ctx = LocalContext.current
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("What happened", color = TextHi, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Box(Modifier.size(40.dp).clip(CircleShape).clickable { open = false }.semanticsText("Close"), contentAlignment = Alignment.Center) { Text("✕", color = TextHi, fontSize = 17.sp) }
                 ItemMenu({ lines.joinToString("\n") { stepTime.format(Date(it.time)) + "  " + it.text } }, { open = false; for (l in lines) Core.remove(p, l) }, tint = TextHi)
             }
-            Text("Tap outside to close · long-press a line to copy it", color = TextLo, fontSize = 11.sp)
+            Text("Long-press a line to copy it", color = TextLo, fontSize = 11.sp)
             ctx.hashCode()
             Spacer(Modifier.height(10.dp))
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {

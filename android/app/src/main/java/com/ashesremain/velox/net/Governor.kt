@@ -149,10 +149,12 @@ object Governor {
         Gov.strength(best, a >= 30 && wm.isWifiStandardSupported(android.net.wifi.ScanResult.WIFI_STANDARD_11AX), a >= 33 && wm.isWifiStandardSupported(8), a >= 30 && wm.is6GHzBandSupported)
     } catch (_: Throwable) { 1 }
     /** This phone's own hotspot is on (not one of Velox's). */
-    private fun ownHotspot(): Boolean = try { val wm = Core.ctx.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE); wm.javaClass.getMethod("isWifiApEnabled").invoke(wm) == true && !PhoneHotspot.hosting } catch (_: Throwable) { false }
+    private fun ownHotspot(): String = try { Routes.ownApIp() ?: "" } catch (_: Throwable) { "" }
+    /** One of the two is on the other's own hotspot: that's a link somebody made by hand, not a router. Nothing is built beside it. */
+    private fun onHotspot(p: Peer): Boolean { val r = p.control?.remoteIp ?: return false; val a = ownHotspot(); val b = p.gov?.optString("ap") ?: ""; return a.isNotEmpty() && Proto.net(a) == Proto.net(r) || b.isNotEmpty() && Proto.net(b) == Proto.net(r) }
     private var saidAt = 0L; @Volatile private var said = ""
     private fun mine(): JSONObject { val b = Core.ctx.getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
-        return JSONObject().put("on", live).put("cls", strength()).put("bat", b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("chg", b.isCharging).put("hs", ownHotspot()) }
+        return JSONObject().put("on", live).put("cls", strength()).put("bat", b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("chg", b.isCharging).put("ap", ownHotspot()) }
     private val sentTo = ConcurrentHashMap<String, String>()
     fun onMessage(p: Peer, j: JSONObject) {
         if (j.optBoolean("act")) { touch(p, tell = false); return }
@@ -230,7 +232,7 @@ object Governor {
             val g = if (h == "us") me else it; val band = Hosts.band(p, "direct", h); val rec = Hosts.rec(p, "direct", h)
             val ch = if (h == "us") Prep.canHostOnRouter(rf) else p.card?.takeIf { c -> rf > 0 && c.optInt("rf") == rf }?.optInt("dRouter", -1) ?: -1
             val a = know(p, h, true); val b = know(p, h, false)
-            return Gov.Host(h, band == 0 || band >= 4900, ch, if (out) a else b, if (a > 0 && b > 0) FastMetric.score(a, b) else 0.0, Hosts.tapped(p, h), g.optInt("bat", 100), g.optBoolean("chg"), g.optBoolean("hs"),
+            return Gov.Host(h, band == 0 || band >= 4900, ch, if (out) a else b, if (a > 0 && b > 0) FastMetric.score(a, b) else 0.0, Hosts.tapped(p, h), g.optInt("bat", 100), g.optBoolean("chg"), g.optString("ap").isNotEmpty(),
                 rec != null && rec.optInt("fails") > 0 && now() - rec.optLong("failAt") < 600_000L)
         }
         val (x, y, why) = Gov.hosts(host("us"), host("them")); return listOf(x, y) to why
@@ -271,6 +273,7 @@ object Governor {
             if (drop.tick(v, ev.diskSlow())) { log("${ev.title}: the router fell from ${mb(drop.best)} to ${mb(secs.takeLast(5).average())} MB/s for 15 s: the sum again"); ask = true; drop.decided() }
             if (!ask || p.activeRoute != null || !Mover.shared(p) || p.stayPicked && failed > 0) continue
             ask = false
+            if (onHotspot(p)) { log("${ev.title}: one phone is on the other's own hotspot: a link made by hand, so nothing is built beside it"); return }
             val steady = Pace.steady(ev).mbps; val router = secs.takeLast(5).average(); routerDid = router
             if (router > 0) Auto.note(p, "router", true, router, Auto.Say.GAP)
             if (ev.diskSlow()) { log("${ev.title}: ${mb(router)} MB/s, and a storage is the slow part (${ev.diskShare()} % here, ${ev.otherDisk} % there): no link is built"); drop.decided(); continue }

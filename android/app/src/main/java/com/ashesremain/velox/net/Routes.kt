@@ -121,6 +121,10 @@ object Routes {
         val n = g.networkName ?: ""
         return Group(n, g.isGroupOwner, ours(n, g.isGroupOwner))
     }
+    /** The password Android has for this phone's own group; null when it doesn't say. Only ever compared, never written down. */
+    fun groupPass(): String? = groupInfo(ensure().first, ensure().second)?.takeIf { it.isGroupOwner }?.passphrase
+    /** What two passwords are compared by without sending one. */
+    fun print(s: String) = if (s.isEmpty()) "" else java.security.MessageDigest.getInstance("SHA-256").digest(("velox-lock|$s").toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
     /** This phone's own name, one Velox wrote down before it asked for it, or one only Velox makes. */
     private fun ours(name: String, host: Boolean) = Opened.knows(name, host) || name == Core.ctx.prefs().getString("grp_name", null) || name.startsWith("DIRECT-vx-") || hosting && host || joinedP2p && !host
     /** Closes whatever group is open, as [Clean] asks for it. [hard]: the second way, with a new channel to Android's Wi-Fi Direct. */
@@ -1339,15 +1343,14 @@ object Routes {
                 ask?.let { a -> if (a.refused && refusedAt == 0L) {
                     refusedAt = t; val no = Build.VERSION.SDK_INT >= 34 && failWhy == WifiManager.STATUS_LOCAL_ONLY_CONNECTION_FAILURE_USER_REJECT
                     Dbg.log("join", "Android didn't join $ssid (${if (no) "you said no" else "refused, closed, or not found"})"); a.leave()
-                    if (newLock(seen) && !no) throw refusedBy("Android's join failed")
-                    // The first answer of a hotspot is sometimes "full", and the second try connects at once: asked again once, before any message.
+                    if (newLock(seen) && !no) { if (popup) throw refusedBy("Android's join failed"); ask = null; showPopup("it has the new lock and Android wasn't let in: by hand first") } else
                     if (!popup && asks == 1 && !no && seen != null && approved(ssid, seen?.BSSID)) { ask = null; asks = 0 } else if (!popup) showPopup("it didn't work by itself")
                 } }
                 // Asked for a long time, no question on screen any more and not on the way there: that try is over.
                 ask?.let { a -> if (!a.refused && !popup && !dialogUp && !arriving && t - askAt > 6_000 && t - maxOf(askAt, dialogEnd) > (if (dialogEnd > 0) 6_000 else 25_000)) {
                     Dbg.log("join", "nothing came of Android's join of $ssid in ${(t - askAt) / 1000} s")
                     a.leave(); ask = null; refusedAt = t
-                    if (newLock(seen)) throw refusedBy("Android found it and never got in")
+                    if (newLock(seen) && popup) throw refusedBy("Android found it and never got in")
                     showPopup("Android didn't join it")
                 } }
 

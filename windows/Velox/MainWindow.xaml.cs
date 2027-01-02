@@ -695,17 +695,28 @@ public partial class MainWindow : Window
             list.Children.Add(row);
         }
         var panel = new StackPanel();
-        panel.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold });
-        panel.Children.Add(new TextBlock { Text = "Click outside to close · select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
+        var top = new DockPanel(); var x = new Button { Style = (Style)Application.Current.Resources["Btn"], Content = "✕", Padding = new Thickness(11, 4, 11, 4), ToolTip = "Close (Esc)" }; DockPanel.SetDock(x, Dock.Right); top.Children.Add(x);
+        top.Children.Add(new TextBlock { Text = "What happened", Foreground = Brushes.White, FontSize = 16, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center }); panel.Children.Add(top);
+        panel.Children.Add(new TextBlock { Text = "Select text to copy it", Foreground = new SolidColorBrush(Color.FromRgb(0xA3, 0xA2, 0xAA)), FontSize = 11 });
         panel.Children.Add(Touch.Pan(new ScrollViewer { Content = list, MaxHeight = 420, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }));
         var pop = new System.Windows.Controls.Primitives.Popup
         {
-            StaysOpen = false, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
+            StaysOpen = true, AllowsTransparency = true, Placement = System.Windows.Controls.Primitives.PlacementMode.Center, PlacementTarget = this,
             Child = new Border { Width = 560, Padding = new Thickness(18), CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x10, 0x0A, 0x08)),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1), Child = panel }
         };
-        pop.IsOpen = true;
+        // Closed by the window itself (v0.2.5.8): the pop-up's own way hung on the mouse, lost it at once, and then nothing closed it any more.
+        _steps?.Invoke();
+        void Close() { _steps = null; pop.IsOpen = false; PreviewMouseDown -= Out; PreviewKeyDown -= Key; Deactivated -= Gone; LocationChanged -= Gone; SizeChanged -= Sized; StateChanged -= Gone; }
+        void Out(object s, System.Windows.Input.MouseButtonEventArgs a) { if (a.OriginalSource is DependencyObject d && IsIn(d, pop.Child)) return; Close(); }
+        void Key(object s, System.Windows.Input.KeyEventArgs a) { if (a.Key == System.Windows.Input.Key.Escape) { a.Handled = true; Close(); } }
+        void Gone(object? s, EventArgs a) => Close();
+        void Sized(object s, SizeChangedEventArgs a) => Close();
+        x.Click += (_, _) => Close(); pop.Child.PreviewKeyDown += Key; _steps = Close;
+        Dispatcher.BeginInvoke(() => { if (_steps == null) return; PreviewMouseDown += Out; PreviewKeyDown += Key; Deactivated += Gone; LocationChanged += Gone; SizeChanged += Sized; StateChanged += Gone; pop.IsOpen = true; }, System.Windows.Threading.DispatcherPriority.Input);
     }
+    Action? _steps;
+    static bool IsIn(DependencyObject? d, DependencyObject top) { while (d != null) { if (ReferenceEquals(d, top)) return true; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) ?? LogicalTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d); } return false; }
 
     void OnCopyClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {

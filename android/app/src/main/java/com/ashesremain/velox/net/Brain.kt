@@ -325,7 +325,7 @@ object Hosts {
     /** A setup with [host] hosting worked: its band; failures start again from zero. */
     fun up(p: Peer, route: String, host: String, freq: Int) = put(p, route, host) {
         if (freq > 0) it.put("band", freq); it.put("fails", 0); it.put("at", now())
-        if (route == "hotspot" && p.linkHow.endsWith("_group")) it.remove("lockAt")
+        if (route == "hotspot" && p.linkHow.endsWith("_group")) it.remove("handAt")
         // How the other one got in: 1 with Wi-Fi Direct (no tap, both keep their router), 2 as ordinary Wi-Fi.
         if (route == "direct") { it.put("how", if (p.linkHow.endsWith("_group")) 2 else 1); it.remove("howUntil") }
         Bad.works(p, route)
@@ -339,19 +339,18 @@ object Hosts {
     }
     /** The guest can't open the lock of [host]'s group (v0.2.5.5). Kept for a month, or until it gets in after all. */
     fun lockRefused(p: Peer, host: String) {
-        put(p, "hotspot", host) { it.put("lockAt", now()) }
+        put(p, "hotspot", host) { it.put("handAt", now()) }
         // It's about this kind of hotspot and its lock, not about the phone (v0.2.5.6): Android's own one there can work all the same.
         Dbg.log("route", "${name(p, other(host))} can't open the lock of ${name(p, host)}'s hotspot when it's made as a group: that kind is left out from now on")
-        // Told to everybody in the card, so the same lock isn't tried again with others.
-        prefs().edit().putString(if (host == "us") "my_new_lock" else "no_new_lock", Prep.stamp().substringAfter('|')).apply(); Prep.announce()
+        // Only between these two, and only after it was tried by hand with the password (v0.2.5.8, the owner's rule): others may get in.
     }
     /** This phone's group has the new kind of lock ([mine]), or this phone can't open one. Asked again after an Android update. */
     fun newLock(mine: Boolean) = prefs().getString(if (mine) "my_new_lock" else "no_new_lock", "") == Prep.stamp().substringAfter('|')
     fun locked(p: Peer, h: String): Boolean {
-        val at = rec(p, "hotspot", h)?.optLong("lockAt") ?: 0L
+        val at = rec(p, "hotspot", h)?.optLong("handAt") ?: 0L
         // A test started by hand looks again after a week (v0.2.5.6): it could never correct itself.
         if (at > 0 && now() - at < (if (SpeedState.running.value) 7L else 30L) * 86_400_000L) return true
-        return if (h == "us") newLock(true) && p.card?.optInt("noNew") == 1 else newLock(false) && p.card?.optInt("newLock") == 1
+        return false
     }
     fun tapped(p: Peer, h: String) = how(p, h) == 2
     /** This setup is for a file going this way (true: from here). Null: for both ways. */
