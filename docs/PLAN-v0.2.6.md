@@ -1782,7 +1782,8 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
    - Corrected: the 32 to 44 MB/s in the log during the tests is the link to the router, not the Wi-Fi Direct link. It proves nothing about the showing.
 3. **Hosting:**
    - With the phone it has never worked: 0 of 4 when a group was up (two on 30 December, two today). The phone sees the TV each time, but not this PC. Only the other Intel PC got in (30 December).
-   - "Aborted" three times today, also right after a fresh start of Velox (05:31), so it isn't Velox's own leftover. After this PC's Wi-Fi had been off the router and back (05:32:45 to 05:32:56) the group started at once, twice. So this card can get stuck too, and a new connection frees it.
+   - "Aborted" three times today, also right after a fresh start of Velox (05:31), so it isn't Velox's own leftover. After this PC's Wi-Fi had been off the router and back (05:32:45 to 05:32:56) the group started at once, twice. **Eyad (05:47): the card was set to 5 GHz only, and he changed it to both bands.** Windows restarts the card for that, and the time fits (to be confirmed by him). So two readings: 5 GHz only doesn't let it host (Wi-Fi Direct devices find each other on 2.4 GHz channels), or the restart freed it. Either way the phone still didn't see it, so the band isn't what keeps it from being found.
+   - For Velox: the card's band setting goes into the log, and "5 GHz only" is named when hosting is refused.
    - For Velox: a host that the guest can't see within 10 s isn't tried a second time for this pair in this session; the other one hosts.
 4. After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s. Velox has to see it home there as well, as it does after a hotspot.
 5. **A phone's own hotspot, joined by hand, gives this PC both: speed and internet.** The second phone that shares its Wi-Fi that way, after the OnePlus. Velox still calls it "Router" (GOVERNOR.md, section 3).
