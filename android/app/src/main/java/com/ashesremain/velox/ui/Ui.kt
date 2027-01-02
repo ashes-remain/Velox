@@ -1734,6 +1734,15 @@ fun Prefs(act: MainActivity, onBack: () -> Unit) {
                     Pill("Off", !autoRoute) { autoRoute = false; prefs.edit().putBoolean("auto_route", false).apply() }
                 }
             }
+            VCard {
+                var gv by remember { mutableStateOf(prefs.getBoolean("governor", true)) }
+                Text("New rules between two phones (being tested)", color = TextHi, fontWeight = FontWeight.SemiBold)
+                Text("On: Auto works out whether Wi-Fi Direct saves at least 15 seconds, tries it, and goes back when it's slower. After 5 minutes without anything both phones are back on Auto. Off on one of the two brings the rules of before back for both. Counts from the next start of Velox.", color = TextLo, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("On", gv) { gv = true; prefs.edit().putBoolean("governor", true).apply() }
+                    Pill("Off", !gv) { gv = false; prefs.edit().putBoolean("governor", false).apply() }
+                }
+            }
             if (Wfd.can) VCard {
                 var wfd by remember { mutableStateOf(Wfd.on) }
                 Text("Wi-Fi Direct with a PC (being tested)", color = TextHi, fontWeight = FontWeight.SemiBold)
@@ -1847,7 +1856,7 @@ fun RoutePicker(p: Peer) {
                 .clickable { open = true }.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (mode == "auto") "Auto" else (if (mode == Wfd.KEY) Wfd.label(p) else p.nameOf(mode)) + if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(if (mode == "auto") (if (Governor.soon(p)) "Auto · link closes in 1 min" else "Auto") else (if (mode == Wfd.KEY) Wfd.label(p) else p.nameOf(mode)) + if (Governor.soon(p)) " · back to Auto in 1 min" else if (Visit.isKept(p)) " · kept" else "", color = Yellow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Icon(Icons.Filled.ArrowDropDown, null, tint = Yellow, modifier = Modifier.size(18.dp))
         }
         VMenu(open, { open = false }) {

@@ -786,7 +786,7 @@ object PhoneSwitch {
                     val files = Mover.liveWith(p)
                     val sum = files.sumOf { it.done.get() }
                     if (sum != bytes) { bytes = sum; movedAt = now() }
-                    if (files.isNotEmpty()) KeepAlive.touch(p)          // a file on its way, or waiting to go on, holds the link
+                    if (files.isNotEmpty() && !Governor.on(p)) KeepAlive.touch(p)          // a file on its way, or waiting to go on, holds the link
                     if (SpeedState.running.value || (Core.activeBulk.get() > 0 || p.queue.isNotEmpty()) && now() - movedAt < 30_000) { busy(); KeepAlive.touch(p); misses = 0; continue }
                     // Made only because there was no router (v0.2.4): both are back on one, so it isn't needed any more.
                     if (p.noRouter && files.isEmpty() && p.manualRoute == null && p.linkHow != "external" && p.addrs["router"]?.let { r -> now() - (p.seen["router"] ?: 0L) < 10_000 && Home.addresses().any { Proto.net(it) == Proto.net(r) } } == true) {
@@ -795,6 +795,8 @@ object PhoneSwitch {
                         if (++homeN >= 3 && !throughRouter(p)) { homeN = -30; if (!saidDeaf) { saidDeaf = true; Dbg.log("home", "${p.name} is heard over the router, but a call doesn't get through: the ${p.linkLabel} link stays") } }
                         if (homeN >= 3) { Dbg.log("home", "both are on the router again: the ${p.linkLabel} link made without it closes"); deactivate(p); break }
                     } else homeN = 0
+                    // (Two phones with the Governor have one clock for both: it closes there.)
+                    if (Governor.on(p)) { } else
                     // Closed 5 min after the last file or message (v0.2.3: one rule for every link).
                     if (KeepAlive.check(p) { deactivate(p, say = false) }) break
                     // An open fast link stays open while Velox runs (like Feem/SHAREit): "Back to router" ends it.
@@ -821,11 +823,11 @@ object PhoneSwitch {
      * Sets [route] up next to a running transfer (v0.2.3). [quiet]: only if nobody has to tap anything, here or there.
      * [run]: gets the handle to stop it with (Skip on the card).
      */
-    fun setUp(p: Peer, route: String, quiet: Boolean, out: Boolean? = null, run: (Any?) -> Unit): Boolean {
+    fun setUp(p: Peer, route: String, quiet: Boolean, out: Boolean? = null, host: String? = null, run: (Any?) -> Unit): Boolean {
         if (p.activeRoute == route && Core.reachable(p)) return true
-        Budget.start(60_000); run(Budget.handle())
+        Budget.start(if (host != null) 45_000 else 60_000); run(Budget.handle())
         Routes.quietJoin.set(quiet); Hosts.toward.set(out)
-        try { return if (route == "direct") activate(p) else activateHotspot(p) }
+        try { return if (route == "direct") activate(p, only = host) else activateHotspot(p) }
         finally { Routes.quietJoin.set(false); Hosts.toward.set(null); Budget.finish() }
     }
 
@@ -1068,7 +1070,7 @@ object PhoneSwitch {
                     SpeedState.line("Ordinary Wi-Fi got into $hn's network: that counts as its hotspot, ${dirs(p, u, d)}")
                 }
             } else if (ok) {
-                Hosts.measured(p, route, h, u, d, p.linkFreq, odd = Speed.odd); way(h, true, u, d, ch, "ok")
+                Hosts.measured(p, route, h, u, d, p.linkFreq, odd = Speed.odd); if (!allRace && single == route) byTest(p, route); way(h, true, u, d, ch, "ok")
                 SpeedState.line("$label · $hn hosts: ${dirs(p, u, d)}${if (ch.isNotEmpty()) " · $ch" else ""}")
                 got[h] = entry(route, true, u, d, rtt, ch, n).put("tap", h in tapped).put("host", hn).put("hostKey", h).put("freq", p.linkFreq).also { e -> Speed.tag(e) }
             } else if (Speed.thrownOut.isNotEmpty()) { lastWhy = Speed.thrownOut; state = "impossible"; way(h, false, 0.0, 0.0, lastWhy, state) }
@@ -1218,7 +1220,7 @@ object PhoneSwitch {
         // Every test starts from zero on both phones, with the connection back on the router.
         val left0 = cleanBoth(p)
         if (left0.isNotEmpty()) SpeedState.line("Still open: $left0. What it blocks isn't measured")
-        allRace = false
+        allRace = false; single = route
         val started = now()
         val routes = JSONArray()
         val noRouter = !sameRouter(p)
@@ -1264,7 +1266,7 @@ object PhoneSwitch {
                                 if (u > 0 || d > 0) {
                                     SpeedState.line("Router: ${dirs(p, u, d)}${if (via.isNotEmpty()) " · $via" else ""}")
                                     SpeedState.line("Router: up ${SpeedState.fmt(u / 8)} MB/s / down ${SpeedState.fmt(d / 8)} MB/s")
-                                    saveRouter(p, minOf(u, d), u, d)
+                                    saveRouter(p, minOf(u, d), u, d); if (route == "router") byTest(p, "router")
                                     RouterLimit.note(p, FastMetric.score(u, d), minOf(mine.optInt("linkMbps"), theirs?.optInt("linkMbps") ?: 0).takeIf { it > 0 } ?: 0)
                                     routes.put(entry("router", true, u, d, rtt, note, n).also { e -> Speed.tag(e) })
                                 } else if (Speed.thrownOut.isNotEmpty()) { SpeedState.line("Router: ${Speed.thrownOut}$next"); routes.put(entry("router", false, note = Speed.thrownOut, state = "impossible")) }
@@ -1344,7 +1346,15 @@ object PhoneSwitch {
                 "winner" to winner, "verdict" to verdict, "secs" to (now() - started) / 1000, "tap" to SpeedState.waitMs / 1000, "a" to Core.myName, "b" to p.name).also { if (dirty.isNotEmpty()) it.put("unclean", dirty) })
             SpeedState.onRaceResult(p, res)
         } catch (e: Throwable) { Unclean.back(p, before); throw e }
-        finally { allRace = false; clean.end(); Home.release("the test is over") }
+        finally { single = ""; allRace = false; clean.end(); Home.release("the test is over") }
+    }
+
+    @Volatile private var single = ""
+    /** A test of one route counts as picked by hand (v0.2.5.8): the tab moves on both phones as soon as it works. */
+    private fun byTest(p: Peer, route: String) {
+        if (!Governor.on(p) || p.manualRoute == route) return
+        pickNo.incrementAndGet(); p.manualRoute = route; p.pickMine = true; p.linkMine = true
+        p.add(InfoEvent("Route: ${p.nameOf(route)} (tested alone, so it counts as your pick)")); Core.publish()
     }
 
     /** "Current link": measures whatever the two phones are connected by right now (~10 s), sets nothing up. */

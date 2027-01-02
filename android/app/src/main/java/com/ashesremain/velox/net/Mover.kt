@@ -30,7 +30,7 @@ object Pace {
                     Hop.linkFreq(p).let { if (it > 0 && r != 0L) onFreq = it }
                     synchronized(ev.pace) {
                         val odd = ev.paused || ev.startMs == 0L || now() < ev.settleAt || ev.setupRun != null
-                        ev.pace.addLast(longArrayOf(now(), ev.shown(), r, if (odd) 1 else 0)); while (ev.pace.size > 90) ev.pace.removeFirst()
+                        ev.pace.addLast(longArrayOf(android.os.SystemClock.elapsedRealtime(), ev.shown(), r, if (odd) 1 else 0)); while (ev.pace.size > 90) ev.pace.removeFirst()
                     }
                     if (ev.paused || ev.startMs == 0L) { n = 0; lastBytes = ev.shown(); lastAt = now(); net0 = ev.netNs.get(); disk0 = ev.diskNs.get(); continue }
                     // A line never spans two routes (v0.2.5.4).
@@ -189,7 +189,14 @@ object Mover {
         job.cutsSeen = job.cuts
         if (job.settled) return true
         val pick = p.manualRoute
-        val auto = left >= SMALL && Core.ctx.prefs().getBoolean("auto_route", true)
+        val gov = Governor.on(p)
+        val auto = (if (gov) Governor.waiting(p, ev) >= SMALL / 3 else left >= SMALL) && Core.ctx.prefs().getBoolean("auto_route", true)
+        // Two phones, both with the Governor (v0.2.5.8): one thing looks after the file from its first byte to its last.
+        if (gov && pick == null && p.control != null && (p.activeRoute != null || shared(p))) {
+            job.settled = true; if (p.activeRoute != null) PhoneSwitch.busy() else Tdls.on(p, "sending")
+            if (auto || p.activeRoute != null) thread(isDaemon = true, name = "velox-gov-${ev.xfer.take(4)}") { Dbg.with(p); try { Governor.look(p, job) } catch (e: Throwable) { Dbg.log("auto", android.util.Log.getStackTraceString(e).take(2000)) } }
+            return true
+        }
         if (pick == null && auto) onceMore(p, job)
         if (p.activeRoute != null && (pick == null || pick == p.activeRoute)) {
             PhoneSwitch.busy()
@@ -253,14 +260,14 @@ object Mover {
     }
 
     /** Sets [route] up next to whatever is running. The reason of a failure is in [PhoneSwitch.lastFail]. */
-    fun setup(p: Peer, route: String, quiet: Boolean, ev: TransferEvent? = null): Boolean {
+    fun setup(p: Peer, route: String, quiet: Boolean, ev: TransferEvent? = null, host: String? = null): Boolean {
         PhoneSwitch.lastFail = ""
         val t0 = now()
         Sender.thin(p, true)
         val ok = try {
             if (!Trust.awaitOpen(p, "a faster link", ms = 120_000)) throw IllegalStateException("${p.name} hasn't accepted this phone yet")
             if (p.plat == "windows") RouteSwitch.force(p, route, quiet)
-            else PhoneSwitch.setUp(p, route, quiet, ev?.mine) { ev?.setupRun = it }
+            else PhoneSwitch.setUp(p, route, quiet, ev?.mine, host) { ev?.setupRun = it }
         } catch (e: Throwable) { PhoneSwitch.lastFail = e.message ?: e.toString(); false } finally { ev?.setupRun = null }
         if (ok) p.linkMine = true else Sender.thin(p, false)
         Dbg.log("mover", "${p.nameOf(route)} ${if (ok) "ready" else "not ready (${PhoneSwitch.lastFail.ifEmpty { "no reason given" }})"} after ${SpeedState.fmt((now() - t0) / 1000.0)} s")
@@ -609,6 +616,42 @@ object Mover {
         if (!live(ev)) gain(ev, left0, t0, maxOf(before, ev.routerDid), label)
         return null
     }
+
+    /** The rest of the file goes over the link that's up now. Null: it does (or there's nothing left to carry); else why not, and the link is closed again. */
+    fun carry(p: Peer, job: OutgoingJob, route: String): String? {
+        val ev = job.ev; val label = p.nameOf(route)
+        fun flows() = ev.startMs > 0 && !ev.paused
+        // Paused by hand (v0.2.5.2; seen 27 Dec: 90 s of waiting, then the hotspot was blamed): it goes on over this link after Resume.
+        fun held(): Boolean { if (!ev.byHand) return false; note(p, ev, "Paused · $label is ready for it"); return true }
+        if (held()) return null
+        // Not a byte on its way yet: it simply starts on the new link.
+        var until = now() + 20_000
+        while (live(ev) && !flows() && !ev.byHand && p.activeRoute == route && now() < until) Thread.sleep(200)
+        if (held()) return null
+        if (live(ev) && ev.route != route) when (val r = Sender.shift(p, ev)) {
+            "" -> {}                    // it goes on there already, and never stopped
+            null -> { note(p, ev, "Moving to $label…"); Sender.move(p, ev, label, route) }
+            else -> {
+                // Up, and nothing gets through: closed again. The file never noticed.
+                Dbg.log("mover", "$label came up but didn't carry the file ($r)"); Sender.thin(p, false)
+                if (p.activeRoute == route && ev.route != route) closeLink(p)
+                return if (live(ev)) "it came up, but nothing got through" else null
+            }
+        }
+        // Data flowing on the new link.
+        until = now() + 40_000
+        while (live(ev) && now() < until && !ev.byHand && !(ev.route == route && flows())) Thread.sleep(200)
+        if (!live(ev)) { note(p, ev, ""); return null }
+        if (held()) return null
+        if (ev.route != route) { if (p.activeRoute == route) closeLink(p); return "it came up, but didn't carry the file" }
+        return null
+    }
+
+    /** Wi-Fi Direct that needs a tap: asked on the card, and the file goes on meanwhile. */
+    fun offerTap(p: Peer, job: OutgoingJob, m: Double, known: Boolean, v: Double) { if (!p.stayPicked) thread(isDaemon = true) { Dbg.with(p); offer(p, job, Auto.Way("direct", if (known) m else 0.0, known, true, Gov.SETUP_TAP), v) } }
+
+    /** Both hosts of Wi-Fi Direct failed and the router is slow: the hotspot, with its price, as a question. */
+    fun offerHotspot(p: Peer, job: OutgoingJob, v: Double) { val c = Auto.paid(p, true) ?: return; if (c.route == "hotspot" && c.known && !p.stayPicked && v < Auto.SLOW && Auto.decide(v, (job.ev.total - job.ev.shown()).coerceAtLeast(0), c.mbps, true, c.setupS) == "ask") thread(isDaemon = true) { Dbg.with(p); offer(p, job, c, v) } }
 
     /** What moving by itself really brought, in the log. */
     private fun gain(ev: TransferEvent, left: Long, t0: Long, router: Double, label: String) {

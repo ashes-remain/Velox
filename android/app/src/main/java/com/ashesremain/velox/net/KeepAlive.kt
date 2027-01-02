@@ -23,7 +23,9 @@ object KeepAlive {
     fun due(last: Long, ready: Long, t: Long) = t - maxOf(last, ready) >= IDLE_MS
 
     /** A transfer, a chat message or a pick with [p], or a link that's ready: the 5 minutes start again. */
-    fun touch(p: Peer) { lastUse[p.id] = now() }
+    fun touch(p: Peer) { lastUse[p.id] = now(); Governor.touch(p) }
+    /** A file is being picked, here or there. */
+    fun picking(p: Peer) = picking[p.id]?.let { now() - it < PICK_MAX } == true
 
     /** The file picker opened or closed, here ([tell] the other device) or there. */
     fun pick(p: Peer, on: Boolean, tell: Boolean) {

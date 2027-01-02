@@ -205,6 +205,8 @@ class TransferEvent(
 class Peer(val id: String) {
     @Volatile var name = "Unknown"
     @Volatile var plat = "?"
+    /** What the other phone said for the Governor: its switch, what it can do, battery, its own hotspot (v0.2.5.8). */
+    @Volatile var gov: JSONObject? = null
     /** Addresses by route, learned from discovery. */
     val addrs = ConcurrentHashMap<String, String>()
     val seen = ConcurrentHashMap<String, Long>()
@@ -514,7 +516,7 @@ object Core {
         Prep.onStart()
         publish()
         Platform.watchWifi(); Platform.watchSwitches()
-        Quiet.start()
+        Quiet.start(); Governor.start()
         // Wi-Fi Direct connects and drops are announced by Android: notice a group that ended.
         try {
             val f = android.content.IntentFilter(android.net.wifi.p2p.WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
@@ -1146,6 +1148,7 @@ object Core {
             "forgot_a" -> Trust.onForgotAnswer(cc, p)
             // v0.2.0
             "wfd_on", "wfd_want", "wfd_q", "wfd_join", "wfd_host", "wfd_use", "wfd_end" -> Wfd.onMessage(p, j)
+            "gov" -> Governor.onMessage(p, j)
             "card" -> Prep.onCard(p, j.optJSONObject("card"))
             "name" -> { val n = j.optString("name"); if (n.isNotBlank() && n != p.name) { p.name = n; publish(); History.changed(p) } }
             "ask_show" -> SharedAsk.onShow(p, j)

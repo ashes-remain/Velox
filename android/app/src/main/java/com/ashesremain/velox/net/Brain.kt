@@ -395,6 +395,7 @@ object Hosts {
             if (down > h.optDouble("back", 0.0)) h.put("back", down)
             h.put("lastFwd", u); h.put("lastBack", d); h.put("lastAt", now())
         }
+        if (route == "direct") { if (odd.first.isEmpty()) Governor.note(p, host, true, up); if (odd.second.isEmpty()) Governor.note(p, host, false, down) }
         // Hypothesis (log only, not used to decide yet): data sent toward the host is faster.
         if (up > 0 && down > 0 && !again) {
             val toward = if (host == "them") up else down

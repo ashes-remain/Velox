@@ -28,6 +28,8 @@ class MainActivity : ComponentActivity() {
         if (chaining) window.decorView.postDelayed({ chainNext() }, 1600)
     }
 
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) com.ashesremain.velox.net.Governor.screen(); return super.dispatchTouchEvent(e) }
+
     override fun onResume() {
         super.onResume(); resumes.intValue++; Alerts.foreground = true; com.ashesremain.velox.net.Beacon.poke(); com.ashesremain.velox.net.Routes.onAppResumed()
         com.ashesremain.velox.net.Logs.onResumed(this)
