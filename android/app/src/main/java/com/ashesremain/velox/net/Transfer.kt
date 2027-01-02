@@ -1066,7 +1066,7 @@ object Receiver {
         val t0 = System.nanoTime()
         try {
             val s = inc.ev.status; if (l.any { it.size >= 256L shl 20 } && s == "Receiving") inc.ev.status = "Saving…"
-            for (f in l) { val r = f.raf ?: RandomAccessFile(f.part, "rw"); Safe.out(r); r.close(); f.raf = null }
+            Safe.all(l) { f -> val r = f.raf ?: RandomAccessFile(f.part, "rw"); Safe.out(r); r.close(); f.raf = null }
             for (f in l) if (!f.part.renameTo(f.final)) throw IllegalStateException("rename failed for ${f.final.name}")
             for (d in l.mapNotNull { it.final.parentFile }.distinct()) Safe.folder(d)
             if (inc.ev.status == "Saving…") inc.ev.status = s

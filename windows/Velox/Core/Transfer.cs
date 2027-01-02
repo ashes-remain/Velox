@@ -1149,8 +1149,8 @@ public static class Receiver
         try
         {
             var s = inc.Ev.Status; if (s == "Receiving" && l.Any(f => f.Size >= 256L << 20)) inc.Ev.Status = "Saving…";
-            foreach (var f in l) { f.Handle ??= File.OpenHandle(f.Part, FileMode.Open, FileAccess.ReadWrite, FileShare.None); RandomAccess.FlushToDisk(f.Handle); f.Handle.Dispose(); f.Handle = null; }
-            foreach (var f in l) Safe.Rename(f.Part, f.Final);
+            // Many at once: the disk takes them in one go, one after the other each would wait for the last.
+            Parallel.ForEach(l, new ParallelOptions { MaxDegreeOfParallelism = 16 }, f => { f.Handle ??= File.OpenHandle(f.Part, FileMode.Open, FileAccess.ReadWrite, FileShare.None); RandomAccess.FlushToDisk(f.Handle); f.Handle.Dispose(); f.Handle = null; Safe.Rename(f.Part, f.Final); });
             if (inc.Ev.Status == "Saving…") inc.Ev.Status = s;
             Interlocked.Add(ref inc.SyncTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
             foreach (var f in l) { f.Complete = true; Named(inc, f); }

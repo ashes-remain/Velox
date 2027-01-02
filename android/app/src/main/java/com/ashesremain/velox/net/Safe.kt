@@ -19,10 +19,17 @@ object Safe {
     /** This run of Velox: a record of another run is checked first, whatever ended it (power, crash, update). */
     val run: String = java.util.UUID.randomUUID().toString()
     /** Small files go out together: each one alone costs as much as a big one. */
-    const val GROUP = 32; const val SMALL = 8L shl 20
+    const val GROUP = 64; const val SMALL = 8L shl 20
 
     /** Out of the memory, onto the storage. */
     fun out(r: RandomAccessFile) { r.channel.force(true) }
+    /** Many at once: the storage takes them in one go, one after the other each would wait for the last (300 small files: 46 s on a slow one). */
+    fun <T> all(l: List<T>, f: (T) -> Unit) {
+        if (l.size < 3) { l.forEach(f); return }
+        val todo = java.util.concurrent.ConcurrentLinkedQueue(l); var bad: Throwable? = null
+        (1..minOf(16, l.size)).map { thread(isDaemon = true, name = "velox-save") { while (true) { val x = todo.poll() ?: break; try { f(x) } catch (e: Throwable) { bad = e; break } } } }.forEach { it.join() }
+        bad?.let { throw it }
+    }
     /** The folder too: otherwise the new name can be lost though the file is there. Not every storage can. */
     fun folder(d: File?) {
         if (d == null) return

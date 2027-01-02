@@ -13,7 +13,7 @@ public static class Safe
     /// <summary>This run of Velox: a record of another run is checked first, whatever ended it.</summary>
     public static readonly string Run = Guid.NewGuid().ToString();
     /// <summary>Small files go out together.</summary>
-    public const int Group = 32; public const long Small = 8L << 20;
+    public const int Group = 64; public const long Small = 8L << 20;
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool MoveFileExW(string from, string to, int flags);
     /// <summary>The real name, and Windows says so only once that's on the disk too (MOVEFILE_WRITE_THROUGH).</summary>
