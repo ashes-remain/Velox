@@ -1983,3 +1983,14 @@ Compared only where link, host and direction are the same. MB/s; for files the s
 - **Ten seconds are short.** 05:37: 109 falling to 57 within the test itself; 111 falling to 60.
 - **The path (code):** the same address of the link, 8 connections, 2 MB pieces, the same way of writing. Different: made-up data that isn't saved (storage waited 0 to 6 % in files, so not the reason), new connections for every test and every try of a file, and the PC opens them all in a test, the sender in a file.
 - **For the card (proposal):** the speed on each route beside the total, "62 on the hotspot, 30 with the start on the router".
+
+# What 0.2.5.8 left open (2 January 2027)
+
+Built from its list, except for these:
+- **Telling the host before letting go on Stop**, between two phones: not done. With a PC it was already that way.
+- **The hosting PC goes on showing itself** while the link is up. Only the PC that joins stops. Changing it on the host could end the group, and that wants a test on real hardware first.
+- **Pieces are read back after Velox was started anew,** not after every short loss of the link: then they are still in the device's memory, and reading them there proves nothing.
+- **A tap for Wi-Fi Direct between two phones is a question on the card,** never opened by Auto itself.
+- "Everything back as found" after the restart of the card covers the router and a hotspot of the user's own; a queued file or test simply waits.
+
+Milo asks Eyad to confirm to him that files may leave a sick link Auto opened by themselves (Eyad's yes to Claude: 2 January, 00:24).

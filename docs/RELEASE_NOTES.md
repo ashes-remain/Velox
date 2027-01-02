@@ -26,6 +26,8 @@
 
 **Known limitations**
 - The new rules are checked against made-up speed curves and on two virtual phones. Real Wi-Fi comes now.
+- Not tried on real hardware yet: the restart of the card, and everything about Wi-Fi Direct with a PC.
+- Stop while two phones are connecting: the other one may hear about it a moment late.
 - Wi-Fi Direct started from the phone: the search is new, and whether it finds the PC every time has to show itself.
 - On a PC of ours with an older Intel card Wi-Fi Direct is slow, and a phone doesn't find it when it hosts. One suspect is gone in this version, the other one isn't.
 - The read-back after a break happens when Velox was started anew, not after every short loss of the link.
