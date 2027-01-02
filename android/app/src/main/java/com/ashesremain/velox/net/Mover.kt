@@ -37,7 +37,7 @@ object Pace {
                     if (fresh) { fresh = false; n = 0; lastBytes = ev.shown(); lastAt = now(); net0 = ev.netNs.get(); disk0 = ev.diskNs.get(); continue }
                     // The speed watcher, as a practice run (v0.2.5.4): it only writes down what it would have done.
                     val v5 = avg(ev, 5_000)
-                    if (ev.mine && p.manualRoute == null && now() >= ev.settleAt + 10_000 && now() - ev.startMs > 15_000 && v5 > 0) {
+                    if (ev.mine && !Governor.on(p) && p.manualRoute == null && now() >= ev.settleAt + 10_000 && now() - ev.startMs > 15_000 && v5 > 0) {
                         best = maxOf(best, avg(ev, 10_000)); low = if (v5 < best * 0.8 && !ev.diskSlow()) low + 1 else 0
                         val rest = (ev.total - ev.shown()).coerceAtLeast(0)
                         if (low == 15 && told.add(r)) {

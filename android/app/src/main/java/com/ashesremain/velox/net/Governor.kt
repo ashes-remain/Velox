@@ -159,7 +159,7 @@ object Governor {
     fun onMessage(p: Peer, j: JSONObject) {
         if (j.optBoolean("act")) { touch(p, tell = false); return }
         if (j.optBoolean("end")) { ended(p, "both were inactive for 5 minutes", tell = false); return }
-        val g = j.optJSONObject("gov") ?: return; val was = p.gov; p.gov = g
+        val g = j.optJSONObject("gov") ?: return; val was = p.gov; p.gov = g; if (!j.optBoolean("seen", true)) sentTo.remove(p.id)
         if (was?.optBoolean("on") != g.optBoolean("on")) log("Governor with ${p.name}: ${if (on(p)) "on" else if (!live) "off (this phone's settings)" else "off on ${p.name}"}")
     }
 
@@ -197,7 +197,9 @@ object Governor {
             for (p in Core.peers.value) {
                 if (p.plat != "android") continue
                 if (p.control == null) { sentTo.remove(p.id); continue }
-                if (sentTo[p.id] != said && Core.send(p, Proto.obj("t" to "gov", "gov" to JSONObject(said)))) sentTo[p.id] = said
+                // Said before the other one had accepted this phone, it was lost there (seen on two virtual phones): while nothing came from there, again.
+                val k = said + if (p.gov == null) "|${up() / 30_000}" else ""
+                if (sentTo[p.id] != k && !(p.gov == null && Logs.newerThan("0.2.5.8", p.version)) && Core.send(p, Proto.obj("t" to "gov", "gov" to JSONObject(said), "seen" to (p.gov != null)))) sentTo[p.id] = k
                 if (!on(p) || p.manualRoute == null && p.activeRoute == null) { last.remove(p.id); continue }
                 if (works(p)) { touch(p); continue }
                 when (Gov.idle(last.getOrPut(p.id) { up() }, up())) { "end" -> ended(p, "both were inactive for 5 minutes", tell = true); "say" -> Core.tick.value = now() }
@@ -277,7 +279,7 @@ object Governor {
             val steady = Pace.steady(ev).mbps; val router = secs.takeLast(5).average(); routerDid = router
             if (router > 0) Auto.note(p, "router", true, router, Auto.Say.GAP)
             if (ev.diskSlow()) { log("${ev.title}: ${mb(router)} MB/s, and a storage is the slow part (${ev.diskShare()} % here, ${ev.otherDisk} % there): no link is built"); drop.decided(); continue }
-            val r = build(p, job, no, router, if (steady > 0 && secs.size >= 5) maxOf(steady, 0.0) else 0.0) { going() }
+            val r = build(p, job, no, router, if (steady > 0) steady else secs.takeLast(3).average()) { going() }
             if (r == "no") failed++ else if (r == "skipped") { skip = "skipped"; p.stayPicked = true; failed++ }
             m.tick(); secs.clear(); drop.decided(); sick = Gov.Sick(Gov.tooSlow(ca, cb))
         }
