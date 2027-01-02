@@ -1,0 +1,495 @@
+04:35:24.372 [wfd] real Wi-Fi Direct with a PC is on (settings)
+04:35:24.376 [trust] 0 known devices accepted at the update; this phone's Wi-Fi Direct password is new
+04:35:24.384 [prep] new Velox or Android (0.2.5.8|35|12960925): join counters reset; this phone checks itself again
+04:35:24.474 [auto] the Governor is on on this phone
+04:35:24.964 [net] telling the other devices: Velox is on screen
+04:35:24.974 [prep] Reading this phone: running
+04:35:25.013 [prep] Reading this phone: done · Google sdk_gphone64_x86_64 · Android 15 · AOSP ranchu · Legacy · 2.4 GHz, channel 6
+04:35:25.137 [prep] Wi-Fi Direct on the router's channel: running · router on channel 6
+04:35:25.741 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:35:25.754 [net] telling the other devices: a Wi-Fi network came up
+04:35:27.991 [net] heard Alpha at 10.0.2.17
+04:35:28.644 [service] started: you opened Velox
+04:35:28.897 [quiet] Wi-Fi locks on: the self-check
+04:35:28.921 [quiet] CPU awake: the self-check
+04:35:29.092 [update] newest on GitHub: v0.2.5.7-beta (this one or older)
+04:35:33.003 [p2p] a group is asked for, for a route
+04:35:33.011 [test] Creating Wi-Fi Direct group…
+04:35:34.390 [p2p] router link on 2437 MHz; can't use its channel
+04:35:34.681 [keys] AES-GCM: 37 MB/s on one core
+04:35:35.183 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1
+04:35:36.583 [p2p] old group gone after 1.4 s · by Velox
+04:35:37.157 [test] Wi-Fi Direct group removed
+04:35:37.231 [prep] Wi-Fi Direct on the router's channel: done · yes, on the router's channel 6
+04:35:37.235 [prep] Hotspot: band and Wi-Fi: later · learned in a speed test. Velox needs a private hotspot, and this phone may lose its Wi-Fi while that one is on. The hotspot you switch on yourself is another one.
+04:35:37.289 [prep] done
+04:35:37.708 [quiet] CPU lock off (it was on 0 min)
+04:36:07.808 [quiet] nothing going on: Wi-Fi locks off
+04:36:51.343 [trust] Alpha isn't accepted: "route_state" ignored @2a5e0c18
+04:36:51.344 [trust] Alpha knocks: small.bin @2a5e0c18
+04:36:51.344 [trust] asked: Alpha wants to connect @2a5e0c18
+04:36:51.623 [trust] Alpha isn't accepted: "gov" ignored @2a5e0c18
+04:37:01.458 [trust] Alpha wants to connect: yes
+04:37:01.465 [prep] Alpha's card: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · loses Wi-Fi with its hotspot on
+04:37:02.092 [quiet] Wi-Fi locks on: a transfer
+04:37:02.102 [quiet] CPU awake: a transfer
+04:37:03.524 [pace] small.bin: with Alpha, router: AndroidWifi · signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C
+04:37:03.609 [auto] Governor with Alpha: on @2a5e0c18
+04:37:04.542 [xfer] Received 1 file (4.2 MB) from Alpha in 2.7 s · 1.6 MB/s · Router · small.bin
+04:37:06.122 [quiet] CPU lock off (it was on 0 min)
+04:37:36.387 [quiet] nothing going on: Wi-Fi locks off
+04:38:09.109 [route] hotspot picked · by Alpha @2a5e0c18
+04:38:09.110 [Alpha] Route set on Alpha: Hotspot @2a5e0c18
+04:38:09.593 [clean] for the hotspot with Alpha (no. 864510): nothing open · on the router @2a5e0c18
+04:38:09.626 [Alpha] Alpha: Asking Beta to open its hotspot… @2a5e0c18
+04:38:09.658 [p2p] a group is asked for, for a route @2a5e0c18
+04:38:09.658 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:38:10.114 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:38:10.722 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:38:10.777 [Alpha] Alpha: Joining Beta's hotspot (DIRECT-vx-EN6Z)… @2a5e0c18
+04:38:17.523 [test] Waiting for Alpha to join DIRECT-vx-EN6Z… @2a5e0c18
+04:38:35.570 [bt] Alpha says over Bluetooth: join_look @2a5e0c18
+04:38:37.919 [Alpha] Alpha: Now on Beta's hotspot (2.4 GHz, channel 6) @2a5e0c18
+04:38:37.919 [Alpha] Alpha: Route: Hotspot (chosen) @2a5e0c18
+04:38:38.898 [quiet] Wi-Fi locks on: a fast link is open
+04:38:39.190 [join] no longer waiting for Alpha to join (joined, or cancelled there) @2a5e0c18
+04:39:10.064 [route] router picked · by Alpha @2a5e0c18
+04:39:10.067 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:39:11.210 [net] calling Alpha at 192.168.49.201 failed (1×): failed to connect to /192.168.49.201 (port 47701) from /192.168.49.1 (port 42902) after 5000ms: isConnected failed: ECONNABORTED (Software caused connection abort)
+04:39:11.866 [p2p] old group gone after 0.9 s · by Velox @2a5e0c18
+04:39:12.378 [test] Wi-Fi Direct group removed @2a5e0c18
+04:39:16.375 [route] auto picked · by Alpha @2a5e0c18
+04:39:16.376 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:39:16.664 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:39:43.313 [quiet] nothing going on: Wi-Fi locks off
+04:39:48.106 [route] hotspot picked · by Alpha @2a5e0c18
+04:39:48.109 [Alpha] Route set on Alpha: Hotspot @2a5e0c18
+04:39:48.202 [clean] for the hotspot with Alpha (no. 864511): nothing open · on the router @2a5e0c18
+04:39:48.379 [p2p] a group is asked for, for a route @2a5e0c18
+04:39:48.380 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:39:48.486 [Alpha] Alpha: Asking Beta to open its hotspot… @2a5e0c18
+04:39:48.999 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:39:49.454 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:39:49.482 [Alpha] Alpha: Joining Beta's hotspot (DIRECT-vx-EN6Z)… @2a5e0c18
+04:39:56.335 [Alpha] Alpha: Now on Beta's hotspot (2.4 GHz, channel 6) @2a5e0c18
+04:39:56.516 [Alpha] Alpha: Route: Hotspot (chosen) @2a5e0c18
+04:39:57.411 [quiet] Wi-Fi locks on: a fast link is open
+04:40:29.119 [route] router picked · by Alpha @2a5e0c18
+04:40:29.119 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:40:30.709 [p2p] old group gone after 0.7 s · by Velox @2a5e0c18
+04:40:31.242 [test] Wi-Fi Direct group removed @2a5e0c18
+04:40:34.646 [route] auto picked · by Alpha @2a5e0c18
+04:40:34.655 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:40:35.090 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:41:02.033 [quiet] nothing going on: Wi-Fi locks off
+04:41:06.291 [route] direct picked · by Alpha @2a5e0c18
+04:41:06.291 [Alpha] Route set on Alpha: Wi-Fi Direct @2a5e0c18
+04:41:06.492 [clean] for Wi-Fi Direct with Alpha (no. 864512): nothing open · on the router @2a5e0c18
+04:41:06.639 [p2p] a group is asked for, for a route @2a5e0c18
+04:41:06.647 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:41:06.653 [Alpha] Alpha: Asking Beta to host Wi-Fi Direct… @2a5e0c18
+04:41:07.200 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:41:07.703 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:41:07.730 [Alpha] Alpha: Joining DIRECT-vx-EN6Z (both phones keep their Wi-Fi)… @2a5e0c18
+04:41:08.589 [Alpha] Now on Wi-Fi Direct (both ways) @2a5e0c18
+04:41:08.630 [Alpha] Alpha: Wi-Fi Direct group on 2.4 GHz, channel 6 @2a5e0c18
+04:41:09.332 [p2p] old group gone after 0.7 s · by Velox @2a5e0c18
+04:41:09.845 [test] Wi-Fi Direct group removed @2a5e0c18
+04:41:10.987 [Alpha] Alpha: Trying Wi-Fi Direct the other way round (this phone hosts)… @2a5e0c18
+04:41:14.078 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @2a5e0c18
+04:41:14.125 [quiet] CPU awake: a route setup
+04:41:14.632 [p2p] 0 s: group formed: false · owner none yet · this phone no address yet @2a5e0c18
+04:41:15.021 [p2p] 0 s: group formed: true · owner 192.168.49.1 · this phone 192.168.49.207 @2a5e0c18
+04:41:15.022 [p2p] joined DIRECT-vx-GCN6: owner 192.168.49.1, us 192.168.49.207 · in the group after 0.5 s, address 0.0 s later @2a5e0c18
+04:41:15.103 [Alpha] Alpha: Now on Wi-Fi Direct (this phone hosts) @2a5e0c18
+04:41:15.103 [Alpha] Alpha: Route: Wi-Fi Direct (chosen) @2a5e0c18
+04:41:15.390 [quiet] Wi-Fi locks on: a fast link is open
+04:41:15.391 [quiet] CPU lock off (it was on 0 min)
+04:41:46.069 [route] auto picked · by Alpha @2a5e0c18
+04:41:46.069 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:41:46.070 [Alpha] Alpha: Route: Auto @2a5e0c18
+04:44:18.003 [route] router picked · by Alpha @2a5e0c18
+04:44:18.003 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:44:18.539 [p2p] old group gone after 0.5 s · by Velox @2a5e0c18
+04:44:18.788 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:44:18.829 [route] auto picked · by Alpha @2a5e0c18
+04:44:18.830 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:44:48.609 [test] Alpha: ━━━━━━ Test 1 · 04:44 · Hotspot only ━━━━━━ @2a5e0c18
+04:44:48.778 [clean] for a speed test with Alpha (no. 864513): nothing open · on the router @2a5e0c18
+04:44:48.797 [test] Alpha: This can take a few minutes @2a5e0c18
+04:44:48.823 [test] Alpha: This phone: 2.4 GHz, channel 6 · link up to 0.3 MB/s · Legacy @2a5e0c18
+04:44:48.824 [test] Alpha: Beta: 2.4 GHz, channel 6 · link up to 0.1 MB/s · Legacy @2a5e0c18
+04:44:48.824 [test] Alpha: Beta: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:44:48.951 [test] Alpha: This phone: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:44:48.966 [test] Alpha: Route 1/1: Hotspot @2a5e0c18
+04:44:48.966 [test] Alpha: Hotspot host: Beta first (no record yet: the first try checks its band) @2a5e0c18
+04:44:48.966 [test] Alpha: Hotspot · Beta hosts: setting up… @2a5e0c18
+04:44:49.107 [clean] for the hotspot with Alpha (no. 864514): nothing open · on the router @2a5e0c18
+04:44:50.209 [Alpha] Alpha: Asking Beta to open its hotspot… @2a5e0c18
+04:44:50.331 [p2p] a group is asked for, by a test @2a5e0c18
+04:44:50.341 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:44:50.528 [quiet] nothing going on: Wi-Fi locks off
+04:44:51.285 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:44:52.767 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:44:52.839 [Alpha] Alpha: Joining Beta's hotspot (DIRECT-vx-EN6Z)… @2a5e0c18
+04:45:03.880 [prep] Alpha's card: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:45:04.002 [Alpha] Alpha: Now on Beta's hotspot (2.4 GHz, channel 6) @2a5e0c18
+04:45:04.357 [test] Alpha: Joining DIRECT-vx-EN6Z… (tap Connect if Android asks) @2a5e0c18
+04:45:04.443 [test] Alpha: Hotspot · Beta hosts: measuring Alpha → Beta, then back (20 s)… @2a5e0c18
+04:45:04.810 [quiet] Wi-Fi locks on: a fast link is open
+04:45:04.997 [bt] Alpha says over Bluetooth: join_look @2a5e0c18
+04:45:25.529 [test] Alpha: Hotspot · Beta hosts · Alpha → Beta: The copying almost stopped for a moment, so this number isn't 100 % reliable. @2a5e0c18
+04:45:25.548 [test] Alpha: Hotspot · Beta hosts · Beta → Alpha: The speed kept jumping, so this number isn't 100 % reliable. @2a5e0c18
+04:45:25.548 [Alpha] Alpha: Route: Hotspot (tested alone, so it counts as your pick) @2a5e0c18
+04:45:25.548 [route] hotspot picked · by Alpha @2a5e0c18
+04:45:25.548 [Alpha] Route set on Alpha: Hotspot @2a5e0c18
+04:45:25.563 [test] Alpha: Hotspot · Beta hosts: Alpha → Beta 1.4 MB/s · Beta → Alpha 0.9 MB/s · 2.4 GHz, slow · same channel as the router (6): no hopping @2a5e0c18
+04:45:27.534 [p2p] old group gone after 1.1 s · by Velox @2a5e0c18
+04:45:28.141 [test] Wi-Fi Direct group removed @2a5e0c18
+04:45:28.319 [test] Closed leftovers: the hotspot with Alpha @2a5e0c18
+04:45:29.892 [clean] for a speed test with Alpha (no. 864515): closed the hotspot with Alpha · by Velox, nothing open now · on the router @2a5e0c18
+04:45:33.688 [test] Alpha: Closed leftovers: the hotspot with Beta @2a5e0c18
+04:45:33.688 [test] Alpha: Wi-Fi just reconnected: waiting 13 s for it to settle… @2a5e0c18
+04:45:45.561 [test] Alpha: Hotspot · Alpha hosts: setting up… @2a5e0c18
+04:45:45.989 [clean] for the hotspot with Alpha (no. 864516): nothing open · on the router @2a5e0c18
+04:45:46.014 [Alpha] Alpha: Opening the hotspot on this phone… @2a5e0c18
+04:45:46.035 [test] Alpha: Creating Wi-Fi Direct group… @2a5e0c18
+04:45:49.876 [test] Alpha: Group DIRECT-vx-GCN6 ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:45:50.052 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @2a5e0c18
+04:45:50.075 [join] DIRECT-vx-GCN6: Velox is on screen, Wi-Fi lock off, Android's list is 27 s old @2a5e0c18
+04:45:51.232 [quiet] CPU awake: a route setup
+04:45:52.498 [search] for DIRECT-vx-GCN6 (search 1) · 3 left in these two minutes @2a5e0c18
+04:45:56.904 [join] DIRECT-vx-GCN6 seen after 6.8 s · lock [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] @2a5e0c18
+04:45:56.917 [wifi] sees DIRECT-vx-GCN6: 06:15:b2:00:00:00 · 2437 MHz · [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] · -50 dBm @2a5e0c18
+04:45:56.966 [test] Joining DIRECT-vx-GCN6… (tap Connect if Android asks) @2a5e0c18
+04:45:57.454 [test] Alpha: Waiting for Beta to join DIRECT-vx-GCN6… @2a5e0c18
+04:46:17.306 [join] already on DIRECT-vx-GCN6: on 10.0.2.16, host 10.0.2.2 @2a5e0c18
+04:46:17.597 [net] telling the other devices: a Wi-Fi network went away
+04:46:20.903 [net] telling the other devices: Velox is on screen
+04:46:22.184 [join] joined DIRECT-vx-GCN6: us 192.168.49.203, host 192.168.49.1 @2a5e0c18
+04:46:22.185 [join] DIRECT-vx-GCN6 joined after 32.1 s · Android's question had been open for 20 s: a tap on Connect, or Android by itself (it doesn't say) @2a5e0c18
+04:46:22.190 [hotspot] using Alpha at 192.168.49.1 (us 192.168.49.203, 2437 MHz) @2a5e0c18
+04:46:22.306 [quiet] Wi-Fi locks on: a route setup
+04:46:23.363 [wifi] a Wi-Fi network came up: a link of Velox's · 192.168.49.203
+04:46:23.364 [net] telling the other devices: a Wi-Fi network came up
+04:46:25.154 [net] calling Alpha at 10.0.2.17 failed while this phone was still arriving on its network: doesn't count
+04:46:25.674 [quiet] Wi-Fi locks stay on: a fast link is open
+04:46:25.786 [quiet] CPU lock off (it was on 0 min)
+04:46:25.801 [Alpha] Alpha: Now on this phone's hotspot (Beta joined) (2.4 GHz, channel 6) @2a5e0c18
+04:46:25.944 [test] Alpha: Hotspot · Alpha hosts: measuring Alpha → Beta, then back (20 s)… @2a5e0c18
+04:46:47.495 [test] Alpha: Hotspot · Alpha hosts · Alpha → Beta: The speed kept jumping, so this number isn't 100 % reliable. @2a5e0c18
+04:46:47.508 [test] Alpha: Hotspot · Alpha hosts · Beta → Alpha: The speed kept jumping, so this number isn't 100 % reliable. @2a5e0c18
+04:46:47.551 [test] Alpha: Hotspot · Alpha hosts: Alpha → Beta 1.6 MB/s · Beta → Alpha 1.5 MB/s · 2.4 GHz, slow · same channel as the router (6): no hopping @2a5e0c18
+04:46:47.552 [test] Alpha: Hotspot (Alpha hosts): Alpha → Beta 1.6 MB/s · back 1.5 MB/s @2a5e0c18
+04:46:47.567 [test] Alpha: Done in 1 min 58 s, up to 29.3 s of it waiting for a tap @2a5e0c18
+04:46:47.726 [route] saved Alpha's test results @2a5e0c18
+04:46:47.728 [test] Alpha: Race finished: measured, but none of it is one Auto can take by itself @2a5e0c18
+04:47:45.082 [net] telling the other devices: Velox is on screen
+04:47:45.089 [test] ━━━━━━ Test 1 · 04:47 · Hotspot only ━━━━━━ @2a5e0c18
+04:47:45.092 [home] let go of DIRECT-vx-GCN6 · by Velox @2a5e0c18
+04:47:45.156 [net] telling the other devices: a Wi-Fi network went away
+04:47:45.593 [home] still on the router @2a5e0c18
+04:47:46.241 [quiet] a link is being set up: Wi-Fi locks off until it's there
+04:47:46.244 [quiet] CPU awake: a speed test
+04:47:46.345 [test] Closed leftovers: the hotspot with Alpha @2a5e0c18
+04:47:47.869 [clean] for a speed test with Alpha (no. 864526): closed the hotspot with Alpha · by Velox, nothing open now · on the router @2a5e0c18
+04:47:48.328 [net] calling Alpha at 10.0.2.17 failed (1×): failed to connect to /10.0.2.17 (port 47701) from /10.0.2.15 (port 34864) after 5000ms: isConnected failed: EHOSTUNREACH (No route to host)
+04:47:50.915 [clean] Alpha didn't answer for no. 864526: going on alone @2a5e0c18
+04:47:50.942 [test] This can take a few minutes @2a5e0c18
+04:47:51.023 [test] This phone: 2.4 GHz, channel 6 · link up to 0.1 MB/s · Legacy @2a5e0c18
+04:47:51.023 [test] Alpha: not on Wi-Fi @2a5e0c18
+04:47:51.060 [test] router: AndroidWifi · Beta: signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C · Alpha: not known @2a5e0c18
+04:47:51.066 [test] Alpha: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:47:51.199 [test] This phone: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:47:51.272 [test] Route 1/1: Hotspot @2a5e0c18
+04:47:51.314 [route] Hotspot host: Alpha first (the faster host before (1.5 MB/s)) @2a5e0c18
+04:47:51.314 [test] Hotspot host: Alpha first (the faster host before (1.5 MB/s)) @2a5e0c18
+04:47:51.314 [test] Hotspot · Beta hosts: not measured (without a router the two can be brought together only once for it) @2a5e0c18
+04:47:51.314 [test] Hotspot · Alpha hosts: setting up… @2a5e0c18
+04:47:51.966 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:47:52.005 [net] telling the other devices: a Wi-Fi network came up
+04:47:53.490 [home] both on the router again after 2.2 s (before the hotspot) @2a5e0c18
+04:47:54.085 [clean] for the hotspot with Alpha (no. 864527): nothing open · on the router @2a5e0c18
+04:47:54.331 [Alpha] Asking Alpha to open its hotspot… @2a5e0c18
+04:47:54.332 [hotspot] Alpha's hotspot: made as a group @2a5e0c18
+04:47:58.666 [Alpha] Joining Alpha's hotspot (DIRECT-vx-GCN6)… @2a5e0c18
+04:47:58.801 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @2a5e0c18
+04:47:59.081 [join] DIRECT-vx-GCN6: Velox is on screen, Wi-Fi lock off, Android's list is 13 s old @2a5e0c18
+04:48:01.078 [search] for DIRECT-vx-GCN6 (search 1) · 3 left in these two minutes @2a5e0c18
+04:48:05.111 [join] DIRECT-vx-GCN6 seen after 6.3 s · lock [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] @2a5e0c18
+04:48:05.112 [wifi] sees DIRECT-vx-GCN6: 06:15:b2:00:00:00 · 2437 MHz · [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] · -50 dBm @2a5e0c18
+04:48:05.114 [test] Joining DIRECT-vx-GCN6… (tap Connect if Android asks) @2a5e0c18
+04:48:05.371 [net] telling the other devices: a Wi-Fi network went away
+04:48:05.425 [join] Android has left the old network after 6.6 s: waiting for it to arrive @2a5e0c18
+04:48:06.148 [join] already on DIRECT-vx-GCN6: on 192.168.49.203, host 192.168.49.1 @2a5e0c18
+04:48:06.251 [join] joined DIRECT-vx-GCN6: us 192.168.49.203, host 192.168.49.1 @2a5e0c18
+04:48:06.252 [join] DIRECT-vx-GCN6 joined after 7.5 s · by Velox, without a question @2a5e0c18
+04:48:06.261 [hotspot] using Alpha at 192.168.49.1 (us 192.168.49.203, 2437 MHz) @2a5e0c18
+04:48:06.559 [quiet] Wi-Fi locks on: a speed test
+04:48:07.405 [Alpha] Now on Alpha's hotspot (2.4 GHz, channel 6) @2a5e0c18
+04:48:07.442 [wifi] a Wi-Fi network came up: a link of Velox's · 192.168.49.203
+04:48:07.454 [net] telling the other devices: a Wi-Fi network came up
+04:48:07.634 [test] Hotspot · Alpha hosts: measured on 192.168.49.1 @2a5e0c18
+04:48:07.653 [test] Hotspot · Alpha hosts: measuring Beta → Alpha, then back (20 s)… @2a5e0c18
+04:48:07.663 [test] Hotspot · Alpha hosts: signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C @2a5e0c18
+04:48:18.124 [test] Hotspot · Alpha hosts: Beta → Alpha, MB/s each second: 0.8 2.4 1.2 1.6 1.2 2.1 0.9 0.8 0.9 2.0 · the first 3 don't count · result 1.4, not steady (jump) · 8 streams · busy with itself: Beta 0 %, Alpha 0 % @2a5e0c18
+04:48:28.725 [test] Hotspot · Alpha hosts: Alpha → Beta, MB/s each second: 1.0 1.2 1.3 2.4 1.4 2.3 1.6 1.8 1.2 0.6 · the first 3 don't count · result 1.6, not steady (stall) · 8 streams · busy with itself: Beta 0 % @2a5e0c18
+04:48:28.728 [test] Hotspot · Alpha hosts · Beta → Alpha: The speed kept jumping, so this number isn't 100 % reliable. @2a5e0c18
+04:48:28.728 [test] Hotspot · Alpha hosts · Alpha → Beta: The copying almost stopped for a moment, so this number isn't 100 % reliable. @2a5e0c18
+04:48:28.746 [test] Hotspot · Alpha hosts: made as a group @2a5e0c18
+04:48:28.749 [route] toward the host: not faster this time · faster 0 of 1 with Alpha @2a5e0c18
+04:48:28.749 [test] Hotspot · Alpha hosts: Beta → Alpha 1.4 MB/s · Alpha → Beta 1.6 MB/s · 2.4 GHz, slow @2a5e0c18
+04:48:28.754 [test] Hotspot (Alpha hosts): Beta → Alpha 1.4 MB/s · back 1.6 MB/s @2a5e0c18
+04:48:28.758 [test] Done in 37.8 s @2a5e0c18
+04:48:28.760 [test] Race finished: measured, but none of it is one Auto can take by itself @2a5e0c18
+04:48:29.169 [quiet] Wi-Fi locks stay on: a fast link is open
+04:48:29.203 [quiet] CPU lock off (it was on 0 min)
+04:49:33.070 [net] telling the other devices: a Wi-Fi network went away
+04:49:36.077 [join] DIRECT-vx-GCN6 is gone · by: not known
+04:49:36.077 [Alpha] The hotspot link ended
+04:49:36.080 [home] let go of DIRECT-vx-GCN6 · by Velox
+04:49:36.585 [home] still on the router
+04:49:38.216 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:49:38.222 [net] telling the other devices: a Wi-Fi network came up
+04:49:40.130 [net] calling Alpha at 10.0.2.17 failed while this phone was still arriving on its network: doesn't count
+04:49:40.171 [route] auto picked · by Alpha @2a5e0c18
+04:49:40.172 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:50:07.238 [quiet] nothing going on: Wi-Fi locks off
+04:50:12.123 [route] hotspot picked · by Alpha @2a5e0c18
+04:50:12.123 [Alpha] Route set on Alpha: Hotspot @2a5e0c18
+04:50:12.130 [clean] for the hotspot with Alpha (no. 865375): nothing open · on the router @2a5e0c18
+04:50:12.156 [Alpha] Alpha: Opening the hotspot on this phone… @2a5e0c18
+04:50:12.828 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @2a5e0c18
+04:50:12.831 [join] DIRECT-vx-GCN6: Velox is on screen, Wi-Fi lock off, Android's list is 19 s old @2a5e0c18
+04:50:13.142 [join] DIRECT-vx-GCN6 seen after 0.3 s · lock [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] @2a5e0c18
+04:50:13.143 [wifi] sees DIRECT-vx-GCN6: 06:15:b2:00:00:00 · 2437 MHz · [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] · -50 dBm @2a5e0c18
+04:50:13.145 [test] Joining DIRECT-vx-GCN6… (tap Connect if Android asks) @2a5e0c18
+04:50:13.308 [quiet] CPU awake: a route setup
+04:50:16.989 [net] telling the other devices: a Wi-Fi network went away
+04:50:17.155 [join] Android has left the old network after 4.3 s: waiting for it to arrive @2a5e0c18
+04:50:17.456 [join] joined DIRECT-vx-GCN6: us 192.168.49.203, host 192.168.49.1 @2a5e0c18
+04:50:17.456 [join] DIRECT-vx-GCN6 joined after 4.6 s · by Velox, without a question @2a5e0c18
+04:50:17.456 [hotspot] using Alpha at 192.168.49.1 (us 192.168.49.203, 2437 MHz) @2a5e0c18
+04:50:17.712 [quiet] Wi-Fi locks on: a route setup
+04:50:18.486 [wifi] a Wi-Fi network came up: a link of Velox's · 192.168.49.203
+04:50:18.486 [net] telling the other devices: a Wi-Fi network came up
+04:50:20.290 [net] calling Alpha at 10.0.2.17 failed while this phone was still arriving on its network: doesn't count
+04:50:20.967 [Alpha] Alpha: Now on this phone's hotspot (Beta joined) (2.4 GHz, channel 6) @2a5e0c18
+04:50:20.969 [Alpha] Alpha: Route: Hotspot (chosen) @2a5e0c18
+04:50:21.321 [quiet] Wi-Fi locks stay on: a fast link is open
+04:50:21.364 [quiet] CPU lock off (it was on 0 min)
+04:50:35.165 [route] router picked · by Alpha @2a5e0c18
+04:50:35.165 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:50:35.170 [home] let go of DIRECT-vx-GCN6 · by Velox @2a5e0c18
+04:50:35.210 [net] telling the other devices: a Wi-Fi network went away
+04:50:35.671 [home] still on the router @2a5e0c18
+04:50:40.095 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:50:40.302 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:50:40.308 [net] telling the other devices: a Wi-Fi network came up
+04:50:55.313 [route] auto picked · by Alpha @2a5e0c18
+04:50:55.313 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:51:05.371 [quiet] nothing going on: Wi-Fi locks off
+04:51:15.521 [net] telling the other devices: Velox is on screen
+04:51:37.707 [route] direct picked · by Alpha @2a5e0c18
+04:51:37.708 [Alpha] Route set on Alpha: Wi-Fi Direct @2a5e0c18
+04:51:37.724 [clean] for Wi-Fi Direct with Alpha (no. 865376): nothing open · on the router @2a5e0c18
+04:51:37.926 [Alpha] Alpha: Asking Beta to host Wi-Fi Direct… @2a5e0c18
+04:51:37.927 [p2p] a group is asked for, for a route @2a5e0c18
+04:51:37.927 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:51:37.933 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:51:38.464 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:51:38.465 [hook] SWALLOWED p2p_ready @2a5e0c18
+04:51:47.926 [net] the answer p2p_ready goes out again @2a5e0c18
+04:51:47.938 [Alpha] Alpha: Joining DIRECT-vx-EN6Z (both phones keep their Wi-Fi)… @2a5e0c18
+04:51:48.373 [Alpha] Alpha: Wi-Fi Direct group on 2.4 GHz, channel 6 @2a5e0c18
+04:51:48.375 [Alpha] Alpha: Now on Wi-Fi Direct (Beta hosts) @2a5e0c18
+04:51:48.375 [Alpha] Alpha: Route: Wi-Fi Direct (chosen) @2a5e0c18
+04:51:49.214 [route] router picked · by Alpha @2a5e0c18
+04:51:49.214 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:51:49.436 [p2p] old group gone after 0.2 s · by Velox @2a5e0c18
+04:51:49.901 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:51:49.939 [test] Wi-Fi Direct group removed @2a5e0c18
+04:52:02.260 [net] telling the other devices: Velox is on screen
+04:52:06.380 [route] auto picked · by Alpha @2a5e0c18
+04:52:06.381 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:52:22.151 [route] hotspot picked · by Alpha @2a5e0c18
+04:52:22.152 [Alpha] Route set on Alpha: Hotspot @2a5e0c18
+04:52:22.157 [clean] for the hotspot with Alpha (no. 865377): nothing open · on the router @2a5e0c18
+04:52:22.238 [Alpha] Alpha: Opening the hotspot on this phone… @2a5e0c18
+04:52:22.660 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @2a5e0c18
+04:52:22.670 [join] DIRECT-vx-GCN6: Velox is on screen, Wi-Fi lock off, Android's list is 27 s old @2a5e0c18
+04:52:23.391 [quiet] CPU awake: a route setup
+04:52:24.800 [search] for DIRECT-vx-GCN6 (search 1) · 3 left in these two minutes @2a5e0c18
+04:52:28.737 [join] DIRECT-vx-GCN6 seen after 6.1 s · lock [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] @2a5e0c18
+04:52:28.737 [wifi] sees DIRECT-vx-GCN6: 06:15:b2:00:00:00 · 2437 MHz · [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS][WPS] · -50 dBm @2a5e0c18
+04:52:28.738 [test] Joining DIRECT-vx-GCN6… (tap Connect if Android asks) @2a5e0c18
+04:52:28.842 [net] telling the other devices: a Wi-Fi network went away
+04:52:29.044 [join] Android has left the old network after 6.4 s: waiting for it to arrive @2a5e0c18
+04:52:29.345 [join] joined DIRECT-vx-GCN6: us 192.168.49.203, host 192.168.49.1 @2a5e0c18
+04:52:29.346 [join] DIRECT-vx-GCN6 joined after 6.7 s · by Velox, without a question @2a5e0c18
+04:52:29.346 [hotspot] using Alpha at 192.168.49.1 (us 192.168.49.203, 2437 MHz) @2a5e0c18
+04:52:29.467 [quiet] Wi-Fi locks on: a route setup
+04:52:29.850 [hook] SWALLOWED lohs_joined @2a5e0c18
+04:52:29.867 [quiet] Wi-Fi locks stay on: a fast link is open
+04:52:29.868 [quiet] CPU lock off (it was on 0 min)
+04:52:30.377 [wifi] a Wi-Fi network came up: a link of Velox's · 192.168.49.203
+04:52:30.377 [net] telling the other devices: a Wi-Fi network came up
+04:52:36.054 [net] the answer lohs_joined goes out again @2a5e0c18
+04:52:36.059 [Alpha] Alpha: Now on this phone's hotspot (Beta joined) (2.4 GHz, channel 6) @2a5e0c18
+04:52:36.061 [Alpha] Alpha: Route: Hotspot (chosen) @2a5e0c18
+04:52:38.620 [route] router picked · by Alpha @2a5e0c18
+04:52:38.621 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:52:38.622 [home] let go of DIRECT-vx-GCN6 · by Velox @2a5e0c18
+04:52:38.663 [net] telling the other devices: a Wi-Fi network went away
+04:52:39.124 [home] still on the router @2a5e0c18
+04:52:40.224 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:52:40.461 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:52:40.476 [net] telling the other devices: a Wi-Fi network came up
+04:53:09.876 [quiet] nothing going on: Wi-Fi locks off
+04:53:25.552 [route] auto picked · by Alpha @2a5e0c18
+04:53:25.553 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:53:42.076 [trust] Dell knocks: a file @c4518fb0
+04:53:42.076 [trust] asked: Dell wants to connect @c4518fb0
+04:53:47.217 [trust] Dell wants to connect: yes
+04:53:48.751 [wfd] Dell: on @c4518fb0
+04:54:22.591 [wfd] Google sdk_gphone64_x86_64 · Android 15 · router on 2.4 GHz, channel 6 @c4518fb0
+04:54:22.591 [quiet] Wi-Fi locks off while joining Android_5Cga @c4518fb0
+04:54:22.593 [wfd] search 1: started · Wi-Fi locks off for 72 s, screen on, Velox in front · Android: ended at 0.0 s @c4518fb0
+04:54:23.894 [quiet] CPU awake: a route setup
+04:54:26.603 [wfd] nothing in sight: a new line to Android's Wi-Fi Direct @c4518fb0
+04:54:27.014 [wfd] search 2: started · Wi-Fi locks off for 77 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.0 s @c4518fb0
+04:54:31.025 [wfd] search 3: started · Wi-Fi locks off for 81 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.0 s, began at 4.4 s @c4518fb0
+04:54:31.027 [wfd] in sight after 8.4 s: "Android_5Cga", hosting · search 3 @c4518fb0
+04:54:31.527 [wfd] search over after 8.9 s: found · 0 other devices in sight · asked 3 times · Android: ended at 0.0 s, began at 0.0 s, ended at 4.0 s, began at 4.4 s @c4518fb0
+04:54:57.803 [wfd] by looking for it: it didn't let this phone in within 35 s. Now by name and password @c4518fb0
+04:54:57.803 [quiet] Wi-Fi locks off while joining DIRECT-vx-GCN6 @c4518fb0
+04:54:57.806 [p2p] join DIRECT-vx-GCN6 failed: Wi-Fi Direct connect failed (Wi-Fi Direct is busy) @c4518fb0
+04:54:57.810 [wfd] by name and password: Wi-Fi Direct connect failed (Wi-Fi Direct is busy) @c4518fb0
+04:54:57.810 [wfd] didn't work: it didn't let this phone in within 35 s @c4518fb0
+04:54:57.915 [quiet] CPU lock off (it was on 0 min)
+04:55:02.498 [wfd] Google sdk_gphone64_x86_64 · Android 15 · router on 2.4 GHz, channel 6 @c4518fb0
+04:55:02.500 [p2p] a group is asked for, for a route @c4518fb0
+04:55:02.500 [test] Creating Wi-Fi Direct group… @c4518fb0
+04:55:02.502 [p2p] router link on 2437 MHz; can't use its channel @c4518fb0
+04:55:02.796 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @c4518fb0
+04:55:02.797 [wfd] hosting DIRECT-vx-EN6Z on 2.4 GHz, channel 6, seen by others as "Android_dJND" @c4518fb0
+04:55:02.798 [Dell] Dell joins over Wi-Fi Direct. If Android asks about an invitation, tap Accept. @c4518fb0
+04:55:38.754 [net] telling the other devices: Velox is on screen
+04:55:38.946 [p2p] old group gone after 0.2 s · by Velox @c4518fb0
+04:55:39.447 [test] Wi-Fi Direct group removed @c4518fb0
+04:55:42.598 [wfd] Google sdk_gphone64_x86_64 · Android 15 · router on 2.4 GHz, channel 6 @c4518fb0
+04:55:42.599 [quiet] Wi-Fi locks off while joining Nobody @c4518fb0
+04:55:42.601 [wfd] search 1: started · Wi-Fi locks off for 152 s, screen on, Velox in front · Android: ended at 0.0 s @c4518fb0
+04:55:43.931 [quiet] CPU awake: a route setup
+04:55:46.610 [wfd] nothing in sight: a new line to Android's Wi-Fi Direct @c4518fb0
+04:55:47.021 [wfd] search 2: started · Wi-Fi locks off for 157 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s @c4518fb0
+04:55:51.032 [wfd] search 3: started · Wi-Fi locks off for 161 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s, began at 4.4 s @c4518fb0
+04:55:55.043 [wfd] search 4: started · Wi-Fi locks off for 165 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s, began at 4.4 s @c4518fb0
+04:55:59.053 [wfd] search 5: started · Wi-Fi locks off for 169 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s, began at 4.4 s @c4518fb0
+04:56:03.064 [wfd] search 6: started · Wi-Fi locks off for 173 s, screen on, Velox in front · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s, began at 4.4 s @c4518fb0
+04:56:06.071 [wfd] search over after 23.5 s: not found · 1 other device in sight · asked 6 times · Android: ended at 0.0 s, began at 0.0 s, ended at 4.1 s, began at 4.4 s @c4518fb0
+04:56:06.074 [wfd] by looking for it: your phone couldn't find this PC over Wi-Fi Direct. Now by name and password @c4518fb0
+04:56:06.074 [quiet] Wi-Fi locks off while joining DIRECT-vx-NOTHERE @c4518fb0
+04:56:06.101 [p2p] 0 s: group formed: false · owner none yet · this phone no address yet @c4518fb0
+04:56:11.215 [p2p] not in the group after 5.1 s @c4518fb0
+04:56:11.617 [search] for DIRECT-vx-NOTHERE (Wi-Fi Direct) · 3 left in these two minutes @c4518fb0
+04:56:14.229 [p2p] DIRECT-vx-NOTHERE isn't in Android's list after 2 s of searching: asking Android to join all the same @c4518fb0
+04:56:14.258 [p2p] 0 s: group formed: false · owner none yet · this phone no address yet @c4518fb0
+04:56:20.275 [p2p] not in the group after 6.0 s @c4518fb0
+04:56:20.275 [p2p] join DIRECT-vx-NOTHERE failed: Android doesn't see the group @c4518fb0
+04:56:20.378 [wfd] by name and password: Android doesn't see the group @c4518fb0
+04:56:20.378 [wfd] didn't work: your phone couldn't find this PC over Wi-Fi Direct @c4518fb0
+04:56:20.999 [log] ──── Velox 0.2.5.8 started again (lines above are from before) ────
+04:56:20.995 [wfd] real Wi-Fi Direct with a PC is off (settings)
+04:56:21.024 [auto] the Governor is on on this phone
+04:56:21.200 [net] telling the other devices: Velox is on screen
+04:56:21.210 [service] started: you opened Velox
+04:56:21.779 [net] heard Alpha at 10.0.2.17
+04:56:22.443 [prep] Alpha's card: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+04:56:22.467 [wifi] a Wi-Fi network came up: AndroidWifi · 10.0.2.16 · 2.4 GHz, channel 6
+04:56:22.572 [net] telling the other devices: a Wi-Fi network came up
+04:56:23.103 [auto] Governor with Alpha: on @2a5e0c18
+04:56:24.735 [update] newest on GitHub: v0.2.5.7-beta (this one or older)
+04:56:31.151 [keys] AES-GCM: 534 MB/s on one core
+04:57:27.550 [route] direct picked · by Alpha @2a5e0c18
+04:57:27.551 [Alpha] Route set on Alpha: Wi-Fi Direct @2a5e0c18
+04:57:27.555 [clean] for Wi-Fi Direct with Alpha (no. 865378): nothing open · on the router @2a5e0c18
+04:57:27.625 [Alpha] Alpha: Asking Beta to host Wi-Fi Direct… @2a5e0c18
+04:57:27.641 [p2p] a group is asked for, for a route @2a5e0c18
+04:57:27.642 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:57:27.648 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:57:27.993 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:57:28.036 [Alpha] Alpha: Joining DIRECT-vx-EN6Z (both phones keep their Wi-Fi)… @2a5e0c18
+04:57:28.877 [Alpha] Now on Wi-Fi Direct (both ways) @2a5e0c18
+04:57:28.877 [Alpha] Alpha: Wi-Fi Direct group on 2.4 GHz, channel 6 @2a5e0c18
+04:57:28.881 [Alpha] Alpha: Now on Wi-Fi Direct (Beta hosts) @2a5e0c18
+04:57:28.882 [Alpha] Alpha: Route: Wi-Fi Direct (chosen) @2a5e0c18
+04:57:29.248 [quiet] Wi-Fi locks on: a fast link is open
+04:57:33.852 [route] router picked · by Alpha @2a5e0c18
+04:57:33.852 [Alpha] Route set on Alpha: Router @2a5e0c18
+04:57:34.125 [p2p] old group gone after 0.3 s · by Velox @2a5e0c18
+04:57:34.626 [test] Wi-Fi Direct group removed @2a5e0c18
+04:57:34.719 [Alpha] Alpha: Route: Router (chosen) @2a5e0c18
+04:57:45.277 [quiet] Wi-Fi locks stay on: a transfer
+04:57:45.283 [quiet] CPU awake: a transfer
+04:57:47.498 [pace] after.bin: with Alpha, router: AndroidWifi · signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C
+04:57:54.337 [xfer] Received 1 file (21.0 MB) from Alpha in 9.1 s · 2.3 MB/s · Router · after.bin
+04:57:54.734 [pace] after.bin: Alpha → Beta, MB/s each second: [Router] 2.0 1.8 2.1 4.2 0.0 6.3 2.1 · waiting for the storage 0 % here
+04:57:55.421 [quiet] CPU lock off (it was on 0 min)
+04:57:57.617 [route] auto picked · by Alpha @2a5e0c18
+04:57:57.617 [Alpha] Route set on Alpha: Auto @2a5e0c18
+04:58:15.859 [Alpha] Alpha: Route: Auto @2a5e0c18
+04:58:22.988 [pace] test 300 files: with Alpha, router: AndroidWifi · signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C
+04:58:23.479 [quiet] CPU awake: a transfer
+04:58:28.193 [xfer] test 300 files: 2.9 s to get it onto the storage for good (all streams together)
+04:58:28.193 [xfer] Received 300 files (6.5 MB) from Alpha in 5.3 s · 1.2 MB/s · Router · test 300 files
+04:58:29.007 [pace] test 300 files: Alpha → Beta, MB/s each second: [Router] 1.1 0.7 0.9 2.5 1.2 0.0 · waiting for the storage 23 % here
+04:58:29.488 [quiet] CPU lock off (it was on 0 min)
+04:58:30.820 [net] telling the other devices: Velox is on screen
+04:58:30.973 [pace] test 1 files: with Alpha, router: AndroidWifi · signal -50 dBm, link 0 MB/s, battery 100 %, charging, 25 °C @2a5e0c18
+04:58:31.520 [quiet] CPU awake: a transfer
+04:58:36.385 [auto] test 1 files: 81.8 MB left · router 2.5 MB/s · Wi-Fi Direct 90.0 (a hope), Beta hosts (about the same) · setup 8 s · saves 21 s, 25 s left after it · building it @2a5e0c18
+04:58:36.386 [mover] test 1 files: Wi-Fi Direct: could save about 21 s @2a5e0c18
+04:58:36.397 [clean] for Wi-Fi Direct with Alpha (no. 865782): nothing open · on the router @2a5e0c18
+04:58:36.967 [Alpha] Trying Wi-Fi Direct the other way round (this phone hosts)… @2a5e0c18
+04:58:37.043 [p2p] a group is asked for, for a file @2a5e0c18
+04:58:37.045 [test] Creating Wi-Fi Direct group… @2a5e0c18
+04:58:37.727 [p2p] router link on 2437 MHz; can't use its channel @2a5e0c18
+04:58:38.462 [test] Group DIRECT-vx-EN6Z ready on 2437 MHz at 192.168.49.1 @2a5e0c18
+04:58:39.371 [Alpha] Now on Wi-Fi Direct (this phone hosts) @2a5e0c18
+04:58:39.373 [mover] Wi-Fi Direct ready after 3.0 s @2a5e0c18
+04:58:39.389 [auto] test 1 files: ready after 3.0 s · router now 3.4 MB/s · 71.3 MB left · Wi-Fi Direct 90.0 · saves 17 s · moving over @2a5e0c18
+04:58:41.148 [pace] 2.7 MB/s over Router · Wi-Fi link 0 MB/s 2.4 GHz, channel 6 · phone cool · waiting for the network 65 %, for the storage 0 % · signal -50 dBm @2a5e0c18
+04:58:46.314 [xfer] Wi-Fi Direct carries test 1 files now, without a stop (6.9 s after it joined) @2a5e0c18
+04:58:46.314 [mover] test 1 files: On Wi-Fi Direct @2a5e0c18
+04:58:46.315 [channels] this phone: router 2.4 GHz, channel 6 · Wi-Fi Direct 2.4 GHz, channel 6 (same channel: no hopping) @2a5e0c18
+04:58:46.957 [xfer] 5 pieces didn't arrive over Router: sent again @2a5e0c18
+04:58:47.176 [auto] test 1 files: Router did 3.9 MB/s before it moved @2a5e0c18
+04:58:57.266 [pace] 2.9 MB/s over Wi-Fi Direct · link to the router 0 MB/s 2.4 GHz, channel 6 · phone cool · waiting for the network 100 %, for the storage 0 % · signal -50 dBm @2a5e0c18
+04:58:59.412 [auto] test 1 files: trial of Wi-Fi Direct: 3.1 MB/s against the router's 3.5 · back: more than 10 % slower than the router @2a5e0c18
+04:58:59.415 [auto] test 1 files: back to the router: Wi-Fi Direct was slower here (3.1 against 3.5 MB/s) @2a5e0c18
+04:58:59.416 [mover] test 1 files: Back on the router: Wi-Fi Direct was slower here (3.1 against 3.5 MB/s) @2a5e0c18
+04:59:00.720 [route] Wi-Fi Direct with Alpha closed · by Velox @2a5e0c18
+04:59:00.889 [p2p] old group gone after 0.2 s · by Velox @2a5e0c18
+04:59:01.389 [test] Wi-Fi Direct group removed @2a5e0c18
+04:59:01.561 [xfer] all of test 1 files is on Alpha @2a5e0c18
+04:59:01.910 [quiet] CPU lock off (it was on 0 min)
+04:59:02.275 [pace] test 1 files: Beta → Alpha, MB/s each second: [Router] 0.0 2.1 4.0 4.2 2.1 3.9 2.1 4.2 0.0 4.2 0.0 4.2 0.0 6.3 0.0 [Wi-Fi Direct] 4.1 2.1 10 2.1 2.1 0.0 0.0 8.3 2.1 2.1 0.0 8.3 6.3 0.0 · waiting for the storage 0 % here @2a5e0c18
+04:59:31.933 [quiet] nothing going on: Wi-Fi locks off
+05:05:30.022 [net] telling the other devices: Velox is on screen
+05:05:50.091 [test] Alpha: ━━━━━━ Test 2 · 05:05 · Router only ━━━━━━ @2a5e0c18
+05:05:50.095 [clean] for a speed test with Alpha (no. 865379): nothing open · on the router @2a5e0c18
+05:05:50.098 [test] Alpha: This can take a few minutes @2a5e0c18
+05:05:50.163 [test] Alpha: This phone: 2.4 GHz, channel 6 · link up to 0.8 MB/s · Legacy @2a5e0c18
+05:05:50.166 [test] Alpha: Beta: 2.4 GHz, channel 6 · link up to 0.1 MB/s · Legacy @2a5e0c18
+05:05:50.166 [test] Alpha: Beta: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+05:05:50.167 [test] Alpha: This phone: hosts Wi-Fi Direct on the router's channel 6 · hotspot band unknown · keeps Wi-Fi while hosting Wi-Fi Direct · loses Wi-Fi with its hotspot on @2a5e0c18
+05:05:50.167 [test] Alpha: Route 1/1: Router @2a5e0c18
+05:05:50.312 [test] Alpha: Router: measuring Alpha → Beta, then back (20 s)… @2a5e0c18
+05:06:11.338 [test] Alpha: Router · Alpha → Beta: The speed kept jumping, so this number isn't 100 % reliable. @2a5e0c18
+05:06:11.347 [test] Alpha: Router · Beta → Alpha: The copying almost stopped for a moment, so this number isn't 100 % reliable. @2a5e0c18
+05:06:11.580 [test] Alpha: Router: impossible result thrown out (1.5 MB/s on a 0.8 MB/s link) @2a5e0c18
+05:06:11.581 [test] Alpha: Router: impossible result thrown out (1.5 MB/s on a 0.8 MB/s link) @2a5e0c18
+05:06:11.581 [test] Alpha: Done in 21.2 s @2a5e0c18
+05:06:11.930 [route] saved Alpha's test results @2a5e0c18
+05:06:11.931 [test] Alpha: Race finished: no working route @2a5e0c18

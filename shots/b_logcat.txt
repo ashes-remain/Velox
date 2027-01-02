@@ -1,0 +1,965 @@
+--------- beginning of main
+01-02 05:04:12.709   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:15.184  8508  8508 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:15.184  8508  8508 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:15.185  8508  8508 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:15.185  8508  8508 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:15.199  8508  8508 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+--------- beginning of system
+01-02 05:04:15.200   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:15.201   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.201   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.201   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.201   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.202   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.203   564  1810 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.204   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:15.208   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:15.210   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:16.223  8508  8508 W AccessibilityNodeInfoDumper: Fetch time: 17ms
+01-02 05:04:16.225   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.225   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:16.226   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:18.699  8527  8527 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:18.699  8527  8527 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:18.699  8527  8527 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:18.700  8527  8527 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:18.714  8527  8527 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:18.716   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.717   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.719   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.719   564  1045 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:18.719   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.720   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:18.724   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:18.724   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:19.648   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.648   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.742  8527  8527 W AccessibilityNodeInfoDumper: Fetch time: 15ms
+01-02 05:04:19.743   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:19.744   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.744   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.744   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.744   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.744   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.745   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.745   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.745   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.746   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:19.747   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:20.660   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:21.683   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:21.683   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:22.708   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:25.213   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:25.213   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:26.237   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:28.725   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:28.725   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:29.745   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:36.686  8551  8551 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+01-02 05:04:36.686  8551  8551 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+01-02 05:04:37.297  8556  8556 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:37.297  8556  8556 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:37.298  8556  8556 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:37.299  8556  8556 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:37.315  8556  8556 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:37.317   564  1064 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:37.318   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.318   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.318   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.318   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564  1064 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.319   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.320   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.320   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.320   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.320   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.321   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.321   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.322   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.324   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.324   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:37.327   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:37.327   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:38.341  8556  8556 W AccessibilityNodeInfoDumper: Fetch time: 16ms
+01-02 05:04:38.344   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.344   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.345   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.345   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.345   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:38.349   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:39.338  8577  8577 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:39.338  8577  8577 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:39.340  8577  8577 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:39.341  8577  8577 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:39.362  8577  8577 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:39.364   564  1045 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:39.365   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.365   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.365   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:39.366   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.367   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.368   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.368   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.368   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.368   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.368   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.369   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.373   564  1064 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:39.374   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.375   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.376   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.376   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.376   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:39.379   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:40.388  8577  8577 W AccessibilityNodeInfoDumper: Fetch time: 13ms
+01-02 05:04:40.389   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.390   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.391   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.391   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.391   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.391   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.392   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:40.394   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:42.892  8597  8597 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:42.892  8597  8597 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:42.893  8597  8597 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:42.894  8597  8597 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:42.916  8597  8597 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:42.918   564  1045 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:42.919   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.919   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.919   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.919   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.920   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.921   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.921   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.921   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.921   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.921   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.922   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:42.923   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:42.924   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.924   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.925   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.925   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.925   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.925   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.926   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.926   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.926   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.926   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:42.927   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:43.932  8597  8597 W AccessibilityNodeInfoDumper: Fetch time: 9ms
+01-02 05:04:43.933   564  1064 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:43.933   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.934   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.934   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.934   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.935   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:43.938   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:46.403  8614  8614 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:46.403  8614  8614 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:46.405  8614  8614 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:46.405  8614  8614 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:46.422  8614  8614 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:46.423   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.424   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.425   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:46.425   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.426   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.427   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.427   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:46.429   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:46.429   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:47.373   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.373   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.440  8614  8614 W AccessibilityNodeInfoDumper: Fetch time: 13ms
+01-02 05:04:47.441   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.442   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.444   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:47.446   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:48.350   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.366   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.373   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.910  8634  8634 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:49.910  8634  8634 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:49.911  8634  8634 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:49.911  8634  8634 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:49.928  8634  8634 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:49.929   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.930   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.932   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.932   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.933   564   647 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:49.933   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.933   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.938   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.938   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.938   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.938   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.938   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.939   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.939   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.939   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:49.940   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:49.941   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:50.395   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.951  8634  8634 W AccessibilityNodeInfoDumper: Fetch time: 12ms
+01-02 05:04:50.952   564  1738 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:50.952   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.952   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.953   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.955   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:50.960   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:52.929   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:52.929   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.437  8653  8653 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:04:53.437  8653  8653 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:04:53.438  8653  8653 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:04:53.439  8653  8653 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:04:53.453  8653  8653 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:04:53.454   564  1064 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:53.456   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.456   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.456   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.457   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:53.457   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.457   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.457   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.457   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.458   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.458   564  1767 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:53.459   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.459   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.459   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.459   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.460   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.461   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.461   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.461   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.461   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.461   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:53.462   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:53.941   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.471  8653  8653 W AccessibilityNodeInfoDumper: Fetch time: 9ms
+01-02 05:04:54.472   564  1767 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.472   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:54.473   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:04:56.441   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:56.441   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:57.446   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:59.952   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:04:59.952   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:00.052   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:05:00.963   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:03.466   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:03.466   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+--------- beginning of kernel
+01-02 05:05:04.321     0     0 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a
+01-02 05:05:04.477   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:14.137   564   577 W system_server: Missing inline cache for long com.android.server.connectivity.MultipathPolicyTracker$MultipathTracker.getUserPolicyOpportunisticQuotaBytes()
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: Connected to unknown network * ID: 0 SSID: "AndroidWifi" PROVIDER-NAME: null BSSID: null FQDN: null HOME-PROVIDER-NETWORK: false PRIO: 0 HIDDEN: false PMF: false CarrierId: -1 SubscriptionId: -1 SubscriptionGroup: null Currently Connected: true User Selected: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  NetworkSelectionStatus NETWORK_SELECTION_ENABLED
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  hasEverConnected: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  hasNeverDetectedCaptivePortal: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  hasEverValidatedInternetAccess: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  mCandidateSecurityParams: Security Parameters:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  mLastUsedSecurityParams: Security Parameters:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  numAssociation 5
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  validatedInternetAccess shared trusted
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  macRandomizationSetting: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  mRandomizedMacAddress: 16:54:57:8e:46:6d
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  randomizedMacExpirationTimeMs: 2027-01-03T04:52:39.103
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  randomizedMacLastModifiedTimeMs: 2027-01-02T04:34:40.382
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  mIsSendDhcpHostnameEnabled: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  deletionPriority: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  KeyMgmt: NONE Protocols: WPA RSN
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PSK/SAE: 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: SecurityParams List:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Type: 6
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  KeyMgmt: OWE
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  Protocols: RSN
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  PairwiseCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  RequirePmf: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: true
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: Enterprise config:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  ocsp: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  trust_on_first_use: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  user_approve_no_ca_cert: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  selected_rcoi: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  minimum_tls_version: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  enable_conservative_peer_mode: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  tofu_dialog_state: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  tofu_connection_state: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: IP config:
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: IP assignment: DHCP
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: Proxy settings: NONE
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  cuid=10174 cname=com.google.android.googlesdksetup luid=10174 lname=com.google.android.googlesdksetup lcuid=10174 allowAutojoin=true noInternetAccessExpected=false mostRecentlyConnected=false 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: lastConnected: 2027-01-02T04:52:39.118 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: lastUpdated: 2027-01-02T04:34:40.198 
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: numRebootsSinceLastUse: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: recentFailure: Association Rejection code: 0, last update time: 0
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: bssidAllowlist unset
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: vendorData unset
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: IsDppConfigurator: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory: HasEncryptedPreSharedKey: false
+01-02 05:05:22.678   564   821 W WifiNetworkFactory:  setWifi7Enabled=true:02:15:b2:00:00:01. Ignoring...
+01-02 05:05:22.685   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.686   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.686   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.686   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.686   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.687   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.687   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.687   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:22.687  1173  1981 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: Connected to unknown network * ID: 0 SSID: "AndroidWifi" PROVIDER-NAME: null BSSID: null FQDN: null HOME-PROVIDER-NETWORK: false PRIO: 0 HIDDEN: false PMF: false CarrierId: -1 SubscriptionId: -1 SubscriptionGroup: null Currently Connected: true User Selected: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  NetworkSelectionStatus NETWORK_SELECTION_ENABLED
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  hasEverConnected: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  hasNeverDetectedCaptivePortal: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  hasEverValidatedInternetAccess: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  mCandidateSecurityParams: Security Parameters:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  mLastUsedSecurityParams: Security Parameters:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  numAssociation 5
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  validatedInternetAccess shared trusted
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  macRandomizationSetting: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  mRandomizedMacAddress: 16:54:57:8e:46:6d
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  randomizedMacExpirationTimeMs: 2027-01-03T04:52:39.103
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  randomizedMacLastModifiedTimeMs: 2027-01-02T04:34:40.382
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  mIsSendDhcpHostnameEnabled: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  deletionPriority: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  KeyMgmt: NONE Protocols: WPA RSN
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PSK/SAE: 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: SecurityParams List:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Type: 6
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  KeyMgmt: OWE
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  Protocols: RSN
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  PairwiseCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  RequirePmf: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: true
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: Enterprise config:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  ocsp: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  trust_on_first_use: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  user_approve_no_ca_cert: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  selected_rcoi: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  minimum_tls_version: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  enable_conservative_peer_mode: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  tofu_dialog_state: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  tofu_connection_state: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: IP config:
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: IP assignment: DHCP
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: Proxy settings: NONE
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  cuid=10174 cname=com.google.android.googlesdksetup luid=10174 lname=com.google.android.googlesdksetup lcuid=10174 allowAutojoin=true noInternetAccessExpected=false mostRecentlyConnected=false 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: lastConnected: 2027-01-02T04:52:39.118 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: lastUpdated: 2027-01-02T04:34:40.198 
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: numRebootsSinceLastUse: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: recentFailure: Association Rejection code: 0, last update time: 0
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: bssidAllowlist unset
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: vendorData unset
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: IsDppConfigurator: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory: HasEncryptedPreSharedKey: false
+01-02 05:05:25.681   564   821 W WifiNetworkFactory:  setWifi7Enabled=true:02:15:b2:00:00:01. Ignoring...
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.683   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:25.686  1173  2768 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+01-02 05:05:27.446  8683  8683 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+01-02 05:05:27.446  8683  8683 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+01-02 05:05:27.999  8689  8689 W app_process: Unexpected CPU variant for x86: x86_64.
+01-02 05:05:27.999  8689  8689 W app_process: Known variants: atom, sandybridge, silvermont, goldmont, goldmont-plus, goldmont-without-sha-xsaves, tremont, kabylake, default
+01-02 05:05:28.000  8689  8689 W app_process: ClassLoaderContext shared library size mismatch. Expected=2, found=0 (PCL[]{PCL[/system/framework/android.test.base.jar*724373495]#PCL[/system/framework/android.test.mock.jar*1452759902]} | PCL[])
+01-02 05:05:28.000  8689  8689 W app_process: ClassLoaderContext classpath size mismatch. expected=0, found=1 (PCL[]{PCL[/system/framework/android.test.runner.jar*2496447986]#PCL[/system/framework/android.test.base.jar*724373495]} | PCL[/system/framework/android.test.runner.jar*2496447986])
+01-02 05:05:28.013  8689  8689 W UiAutomation: Created with deprecatead constructor, assumes DEFAULT_DISPLAY
+01-02 05:05:28.015   564  1994 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:05:28.016   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.016   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.022   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.022   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.023   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.027   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:05:28.029   564  1898 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:05:28.030   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.030   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.030   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.031   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:28.041   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:05:29.048  8689  8689 W AccessibilityNodeInfoDumper: Fetch time: 15ms
+01-02 05:05:29.050   564  1810 W MagnificationConnectionManager: requestConnection duplicated request: connect=false, mConnectionState=DISCONNECTED
+01-02 05:05:29.050   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.050   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.050   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.051   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.051   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.051   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.051   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.051   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.052   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.054   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.056   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.056   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.056   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.056   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.056   564   564 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:29.057   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:05:30.011   564  1064 W ActivityTaskManager: callingPackage for (uid=0, pid=8715) has no WPC
+01-02 05:05:30.012   564  1064 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_USER_ASPECT_RATIO_OVERRIDE
+01-02 05:05:30.012   564  1064 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_USER_ASPECT_RATIO_FULLSCREEN_OVERRIDE
+01-02 05:05:30.012   564  1064 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_ORIENTATION_OVERRIDE
+01-02 05:05:30.012   564  1064 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_RESIZEABLE_ACTIVITY_OVERRIDES
+01-02 05:05:30.013   564  1064 W OptProp : Cannot read opt property android.window.PROPERTY_COMPAT_ALLOW_MIN_ASPECT_RATIO_OVERRIDE
+01-02 05:05:38.057   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:38.057   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:05:39.056   564   598 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:00.100   912   912 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: Connected to unknown network * ID: 0 SSID: "AndroidWifi" PROVIDER-NAME: null BSSID: null FQDN: null HOME-PROVIDER-NETWORK: false PRIO: 0 HIDDEN: false PMF: false CarrierId: -1 SubscriptionId: -1 SubscriptionGroup: null Currently Connected: true User Selected: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  NetworkSelectionStatus NETWORK_SELECTION_ENABLED
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  hasEverConnected: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  hasNeverDetectedCaptivePortal: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  hasEverValidatedInternetAccess: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  mCandidateSecurityParams: Security Parameters:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  mLastUsedSecurityParams: Security Parameters:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  numAssociation 5
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  validatedInternetAccess shared trusted
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  macRandomizationSetting: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  mRandomizedMacAddress: 16:54:57:8e:46:6d
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  randomizedMacExpirationTimeMs: 2027-01-03T04:52:39.103
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  randomizedMacLastModifiedTimeMs: 2027-01-02T04:34:40.382
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  mIsSendDhcpHostnameEnabled: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  deletionPriority: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  KeyMgmt: NONE Protocols: WPA RSN
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PSK/SAE: 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: SecurityParams List:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Type: 6
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  KeyMgmt: OWE
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  Protocols: RSN
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  PairwiseCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  RequirePmf: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: true
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: Enterprise config:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  ocsp: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  trust_on_first_use: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  user_approve_no_ca_cert: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  selected_rcoi: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  minimum_tls_version: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  enable_conservative_peer_mode: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  tofu_dialog_state: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  tofu_connection_state: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: IP config:
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: IP assignment: DHCP
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: Proxy settings: NONE
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  cuid=10174 cname=com.google.android.googlesdksetup luid=10174 lname=com.google.android.googlesdksetup lcuid=10174 allowAutojoin=true noInternetAccessExpected=false mostRecentlyConnected=false 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: lastConnected: 2027-01-02T04:52:39.118 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: lastUpdated: 2027-01-02T04:34:40.198 
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: numRebootsSinceLastUse: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: recentFailure: Association Rejection code: 0, last update time: 0
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: bssidAllowlist unset
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: vendorData unset
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: IsDppConfigurator: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory: HasEncryptedPreSharedKey: false
+01-02 05:06:01.881   564   821 W WifiNetworkFactory:  setWifi7Enabled=true:02:15:b2:00:00:01. Ignoring...
+01-02 05:06:01.886   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.890   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.890   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.890   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.890   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.902   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.907   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.907   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:01.914  1173  1981 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+01-02 05:06:04.327     0     0 W healthd : battery l=100 v=5000 t=25.0 h=2 st=2 c=900000 fc=3000000 cc=10 chg=a
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: Connected to unknown network * ID: 0 SSID: "AndroidWifi" PROVIDER-NAME: null BSSID: null FQDN: null HOME-PROVIDER-NETWORK: false PRIO: 0 HIDDEN: false PMF: false CarrierId: -1 SubscriptionId: -1 SubscriptionGroup: null Currently Connected: true User Selected: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  NetworkSelectionStatus NETWORK_SELECTION_ENABLED
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  hasEverConnected: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  hasNeverDetectedCaptivePortal: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  hasEverValidatedInternetAccess: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  mCandidateSecurityParams: Security Parameters:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  mLastUsedSecurityParams: Security Parameters:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  numAssociation 5
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  validatedInternetAccess shared trusted
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  macRandomizationSetting: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  mRandomizedMacAddress: 16:54:57:8e:46:6d
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  randomizedMacExpirationTimeMs: 2027-01-03T04:52:39.103
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  randomizedMacLastModifiedTimeMs: 2027-01-02T04:34:40.382
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  mIsSendDhcpHostnameEnabled: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  deletionPriority: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  KeyMgmt: NONE Protocols: WPA RSN
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PSK/SAE: 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: SecurityParams List:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Type: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  KeyMgmt: NONE
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Protocols: WPA RSN
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PairwiseCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  RequirePmf: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: Security Parameters:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Type: 6
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Enabled: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  KeyMgmt: OWE
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  Protocols: RSN
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  AuthAlgorithms:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  PairwiseCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupCiphers: CCMP GCMP_256 GCMP_128
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  GroupMgmtCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  SuiteBCiphers:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  RequirePmf: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsAddedByAutoUpgrade: true
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaeH2eOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  IsSaePkOnlyMode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: Enterprise config:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  ocsp: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  trust_on_first_use: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  user_approve_no_ca_cert: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  selected_rcoi: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  minimum_tls_version: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  enable_conservative_peer_mode: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  tofu_dialog_state: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  tofu_connection_state: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: IP config:
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: IP assignment: DHCP
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: Proxy settings: NONE
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  cuid=10174 cname=com.google.android.googlesdksetup luid=10174 lname=com.google.android.googlesdksetup lcuid=10174 allowAutojoin=true noInternetAccessExpected=false mostRecentlyConnected=false 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: lastConnected: 2027-01-02T04:52:39.118 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: lastUpdated: 2027-01-02T04:34:40.198 
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: numRebootsSinceLastUse: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: recentFailure: Association Rejection code: 0, last update time: 0
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: bssidAllowlist unset
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: vendorData unset
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: IsDppConfigurator: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory: HasEncryptedPreSharedKey: false
+01-02 05:06:04.888   564   821 W WifiNetworkFactory:  setWifi7Enabled=true:02:15:b2:00:00:01. Ignoring...
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.918   564   828 W IPCThreadState: Sending oneway calls to frozen process.
+01-02 05:06:04.926  1173  1981 W .gms.persistent: Large reply transaction of 1056768 bytes, interface descriptor , code 1
+01-02 05:06:17.047  8745  8745 W BpBinder: Linking to death on android.gui.ISurfaceComposer but there are no threads (yet?) listening to incoming transactions. See ProcessState::startThreadPool and ProcessState::setThreadPoolMaxThreadCount. Generally you should setup the binder threadpool before other initialization steps.
+01-02 05:06:17.047  8745  8745 W ProcessState: Extra binder thread started, but 0 threads requested. Do not use *startThreadPool when zero threads are requested.
+01-02 05:06:17.486   564  1898 W ProcessStats: Tracking association SourceState{584c693 system/1000 ImpBg #6034} whose proc state 6 is better than process ProcessState{f31d84a com.google.android.settings.intelligence/10140 pkg=com.google.android.settings.intelligence} proc state 14 (2 skipped)
+01-02 05:06:17.496   564  1161 W system_server: Long monitor contention with owner NetworkStats (817) at void android.net.connectivity.com.android.server.net.NetworkStatsService.performPoll(int, android.net.connectivity.com.android.server.net.NetworkStatsEventLogger$PollEvent)(NetworkStatsService.java:2590) waiters=0 in java.lang.String[] android.net.connectivity.com.android.server.net.NetworkStatsService.getAllIfacesSinceBoot(int) for 343ms
+01-02 05:06:17.674   564  1810 W JobInfo : Job 'com.google.android.settings.intelligence/.modules.routines.impl.RoutinesJobIntentService#1728' has a deadline with no functional constraints. The deadline won't improve job execution latency. Consider removing the deadline.
