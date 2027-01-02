@@ -591,7 +591,7 @@ object Sender {
             val state = try { if (Core.send(p, Proto.obj("t" to "xfer_there", "xfer" to a.ev.xfer))) g.get(5, TimeUnit.SECONDS).optString("state") else "" } catch (_: Exception) { "" } finally { Core.pending.remove(k, g) }
             // "Saving", but nothing more arrives there: its side of the link is as dead as this one.
             a.ev.confirmed.get().let { if (it != had) { had = it; hadAt = now() } }
-            if (state != "saving" || now() - hadAt > 15_000) { Dbg.log("xfer", "no final word from ${p.name} (${state.ifEmpty { "no answer" }}): offered again"); return null }
+            if (state != "saving" || now() - hadAt > 60_000) { Dbg.log("xfer", "no final word from ${p.name} (${state.ifEmpty { "no answer" }}): offered again"); return null }
         }
         return null
     }
@@ -642,6 +642,8 @@ class InFile(val index: Int, val final: File, val size: Long, val mtime: Long) {
     val remaining = AtomicLong(size)
     /** Pieces received (index = offset / chunk), for resuming. */
     val doneChunks: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    /** Their checksums: after a restart they're read back and compared (v0.2.5.8). */
+    val sums = ConcurrentHashMap<Long, Long>()
     @Volatile var complete = false
 }
 
@@ -660,6 +662,10 @@ class Incoming(
     val datesOk = AtomicInteger(0)
     val datesFailed = AtomicInteger(0)
     val pendingFiles = AtomicInteger(files.values.count { it.size > 0 && !it.complete })
+    /** Files that haven't got all their pieces yet, and small ones that have and wait for the others of their group (v0.2.5.8). */
+    val filling = AtomicInteger(pendingFiles.get())
+    val group = ArrayList<InFile>()
+    val syncNs = java.util.concurrent.atomic.AtomicLong()
     val scan = ConcurrentLinkedQueue<String>()
     /** The connections this attempt runs over: closed with it, so none of them writes into the next one (v0.2.4). */
     val conns: MutableSet<Proto.Conn> = ConcurrentHashMap.newKeySet()
@@ -719,6 +725,7 @@ object Receiver {
         incoming.remove(inc.xfer)
         Core.activeBulk.decrementAndGet()
         for (c in inc.conns) try { c.close() } catch (_: Exception) {}
+        flush(inc)
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
@@ -745,7 +752,7 @@ object Receiver {
     private fun park(inc: Incoming) {
         if (!inc.finished.compareAndSet(false, true)) return
         incoming.remove(inc.xfer)
-        Core.activeBulk.decrementAndGet()
+        Core.activeBulk.decrementAndGet(); flush(inc)
         for (f in inc.files.values) try { f.raf?.close(); f.raf = null } catch (_: Exception) {}
         Resume.saveIn(inc)
         val ev = inc.ev
@@ -771,6 +778,8 @@ object Receiver {
             val why = if (incoming.isNotEmpty()) "${Core.myName} is receiving another transfer" else if (Core.activeBulk.get() > 0) "${Core.myName} is busy with another transfer" else "both sent at once; this one goes next"
             cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to why)); return
         }
+        // Velox was started anew since: what's here is read back first (v0.2.5.8). The sender asks again meanwhile.
+        if (j.optBoolean("resume") || again) Safe.checking(xfer)?.let { if (!Turn.knows(p)) Turn.gone(xfer); cc.send(Proto.obj("t" to "wait", "xfer" to xfer, "why" to it)); return }
         try {
             val root = Platform.receiveRoot()
             root.mkdirs()
@@ -807,6 +816,7 @@ object Receiver {
                     val f = InFile(i, File(o.getString("final")), size, o.optLong("mtime"))
                     val d = o.optJSONArray("done")
                     if (f.part.exists() && d != null) for (x in 0 until d.length()) f.doneChunks.add(d.getLong(x))
+                    o.optJSONObject("sums")?.let { s -> for (x in s.keys()) if (x.toLong() in f.doneChunks) f.sums[x.toLong()] = s.getLong(x) }
                     var got = 0L
                     for (c in f.doneChunks) got += minOf(chunk, size - c * chunk).coerceAtLeast(0)
                     f.remaining.set(size - got)
@@ -1021,6 +1031,7 @@ object Receiver {
                         Dbg.log("xfer", "${inc.ev.title} arrives over ${inc.ev.via} now, without a stop"); Core.tick.value = now()
                     } else inc.lanes.remove(lane)
                 }
+                f.sums[piece] = crc.value
                 if (f.doneChunks.add(piece)) {
                     inc.ev.done.addAndGet(len.toLong())
                     if (f.remaining.addAndGet(-len.toLong()) == 0L) { finishFile(inc, f); if (inc.pendingFiles.get() == 0) complete(inc) }
@@ -1042,15 +1053,30 @@ object Receiver {
         }
     }
 
+    /** All its pieces are here: a big one goes out to the storage at once, small ones together, and the last one takes the rest along (v0.2.5.8). */
     private fun finishFile(inc: Incoming, f: InFile) {
+        if (f.size <= 0) { try { f.final.createNewFile(); f.complete = true; named(inc, f) } catch (e: Exception) { fail(inc, e.message ?: e.toString()) }; return }
+        val last = inc.filling.decrementAndGet() <= 0
+        val go = synchronized(inc.group) { inc.group += f; if (last || f.size >= Safe.SMALL || inc.group.size >= Safe.GROUP) ArrayList(inc.group).also { inc.group.clear() } else null }
+        if (go != null) save(inc, go)
+    }
+    /** What's still waiting for its group, before this try ends. */
+    private fun flush(inc: Incoming) { val go = synchronized(inc.group) { ArrayList(inc.group).also { inc.group.clear() } }; if (go.isNotEmpty()) save(inc, go) }
+    private fun save(inc: Incoming, l: List<InFile>) {
+        val t0 = System.nanoTime()
         try {
-            if (f.size > 0) {
-                f.raf?.close(); f.raf = null
-                if (!f.part.renameTo(f.final)) throw IllegalStateException("rename failed for ${f.final.name}")
-                f.complete = true
-            } else {
-                f.final.createNewFile(); f.complete = true
-            }
+            val s = inc.ev.status; if (l.any { it.size >= 256L shl 20 } && s == "Receiving") inc.ev.status = "Saving…"
+            for (f in l) { val r = f.raf ?: RandomAccessFile(f.part, "rw"); Safe.out(r); r.close(); f.raf = null }
+            for (f in l) if (!f.part.renameTo(f.final)) throw IllegalStateException("rename failed for ${f.final.name}")
+            for (d in l.mapNotNull { it.final.parentFile }.distinct()) Safe.folder(d)
+            if (inc.ev.status == "Saving…") inc.ev.status = s
+            inc.syncNs.addAndGet(System.nanoTime() - t0)
+            for (f in l) { f.complete = true; named(inc, f) }
+        } catch (e: Exception) { fail(inc, e.message ?: e.toString()) }
+    }
+
+    private fun named(inc: Incoming, f: InFile) {
+        try {
             if (Platform.setDate(f.final, f.mtime)) inc.datesOk.incrementAndGet() else inc.datesFailed.incrementAndGet()
             inc.scan.add(f.final.absolutePath)
             if (f.size > 0) inc.pendingFiles.decrementAndGet()        // last: at zero, everything about every file is done
@@ -1098,6 +1124,7 @@ object Receiver {
         PhoneSwitch.busy()
         val active = ev.activeMs(); val span = ev.endMs - ev.startMs
         if (ok) { PhoneSwitch.record(inc.peer, ev.route, ev.total - ev.skipped, active, false, ev.diskSlow(), ev); ev.whole() }
+        if (ok && inc.syncNs.get() > 200_000_000L) Dbg.log("xfer", "${ev.title}: ${SpeedState.fmt(inc.syncNs.get() / 1e9)} s to get it onto the storage for good (all streams together)")
         if (ok) summary(ev, inc.peer.name) else Dbg.log("xfer", "receiving ${ev.title} from ${inc.peer.name} ended incomplete")
         if (ok && inc.files.size == 1) velox(inc.files.values.first().final, inc.peer)
         val dOk = inc.datesOk.get(); val dFail = inc.datesFailed.get()
