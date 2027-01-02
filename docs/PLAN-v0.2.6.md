@@ -2045,3 +2045,12 @@ For the next version. Not built; it waits for Eyad's "build".
 - **The result of a test was the slower host:** P30 hosts 74.0 / 60.8, Red Magic hosts 22.8 / 28.6, and the log said "Auto lets RM11 host: that one is the result". "Comes up on 5 GHz" isn't worth more than a test just done.
 - **The link left open after "Hotspot only"** is Eyad's rule of 31 December, but the phones don't say so: one network, hosted by the P30, its name starting with DIRECT. Nothing on the screen ties that name to the test. "Current link (Hotspot · A hosts)" at the top does.
 - Not known: why the P30 didn't see the Red Magic's own hotspot with the router off (12:18 to 12:21). Velox logs nothing about networks it isn't asked to find. To try: "Wi-Fi 6" off in the Red Magic's hotspot settings.
+
+# After a manual test: keep the link or close it (Eyad, 2 January, 12:29)
+
+**His words:** "After a manual test, I should get a prompt whether to keep the link open or close it immediately." This changes the rule of 31 December, where the link stayed without a word.
+
+- When: a test of one route started by hand has ended and its link (Wi-Fi Direct or a hotspot) is open. Not after Router, "All routes" (nothing stays open) or "Current link" (the test didn't make that link).
+- The window: "Wi-Fi Direct is still open · A hosts. Keep it for your files?" with **Keep it** and **Close it**. The results stay readable behind it.
+- Keep it: the top shows "Current link (Wi-Fi Direct · A hosts)", and the link counts as picked by hand. Close it: closed at once, both go back to the router, the top goes back to Auto.
+- Proposed by Claude: it shows on both devices and the first answer counts for both, as with the other questions. It holds nothing up: a file sent meanwhile goes over the open link and counts as "Keep it". No answer: the link stays, and the rule of 5 quiet minutes closes it. Phones and PC alike.
