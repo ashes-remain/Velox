@@ -1769,13 +1769,14 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 | MB/s, this PC sends / receives | |
 |---|---|
 | Wi-Fi Direct, the Red Magic hosts, two tests | 11.3 / 8.2 and 13.6 / 13.2 |
-| Wi-Fi Direct, the MediaTek PC hosts (worked out from its recording, about) | 13 / 20 |
+| Wi-Fi Direct, the MediaTek PC hosts | 13.4 / 19.4 |
 | The Red Magic's group joined as ordinary Wi-Fi, 30 December | 69.1 / 58.2 |
 
 1. **It comes up (6.7 and 9.6 s, no question for the user) and it's slow with both partners.** The same card did 69 on the same phone's network as ordinary Wi-Fi, so it's not the card's limit, and the MediaTek PC's sickness isn't it either: that one was healthy with the phone ten minutes earlier and no hotspot came in between.
-2. **Main suspect, as on 30 December: the joining PC goes on showing itself while the link is up** (`_pub` in `Wfd.cs`, line 168; in the log from 04:59:30 to 05:02:23, both tests inside). The card has to leave the channel for that again and again. 0.2.5.7 didn't change it. The point "the searching stops while the link is up" goes into the next version, for a PC that joins a phone too.
+2. **Main suspect, as on 30 December: the joining PC goes on showing itself while the link is up** (`_pub` in `Wfd.cs`, line 168; in the log from 04:56:28 to 04:58:51 and from 04:59:30 to 05:02:23, all three tests inside). The card has to leave the channel for that again and again. 0.2.5.7 didn't change it. The point "the searching stops while the link is up" goes into the next version, for a PC that joins a phone too.
    - Also seen: the Wi-Fi link Windows shows for this card is 32 MB/s during both tests, and 73 to 108 afterwards.
-3. **Hosting failed twice, 2 s after the start ("Aborted"),** both times for the MediaTek PC, right after this PC had been a guest in its group. On 30 December it hosted without trouble. Perhaps the card's one place for Wi-Fi Direct wasn't free yet. The reason Windows gave isn't in this log. To try: host with a fresh start of Velox, before it has joined anything.
+3. **Hosting failed twice, 2 s after the start ("Aborted"),** both times for the MediaTek PC, right after this PC had been a guest in its group. On 30 December it hosted without trouble. Perhaps the card's one place for Wi-Fi Direct wasn't free yet. Windows gave no reason: the log only says "Windows ended it at once". The raw error number goes into the log. Between the two tries were 17 s, so waiting a moment doesn't help. To try: host with a fresh start of Velox, before it has joined anything.
+   - **After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s,** and the MediaTek PC couldn't reach it. Velox has to see it home there as well, as it does after a hotspot.
 4. Over the router a file ran at 30 to 48 MB/s on this PC (05:08 to 05:10).
 
 # The Auto Governor
