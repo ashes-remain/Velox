@@ -1739,8 +1739,14 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
    - So also: the card is chosen after the links are closed, and it must be present at that moment. The real one is the one without a number here, but the number is no rule.
 2. **A test could be started while the restart was running** (04:43:39). Files and tests have to wait for it.
 3. **The phone waited a minute after the test was over** ("No result in time"): a test that ends without a result has to say so to the other device.
-4. **The first Wi-Fi Direct test found nothing:** 17 s of looking, not even the TV next door, and then the name and password failed too. Five minutes later the same phone saw both within 1.2 s. It was the only one started from the phone. Cause not known.
-5. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
+4. **Started from the phone, Wi-Fi Direct with a PC never came up: 0 of 3** (04:35 and 04:50 as a test, 04:51 as a pick in the tab). Started on the PC: 5 of 5, every time in sight after 1.0 to 1.2 s. In the three failures the phone saw nothing for 17 s, not even the TV next door, so it's the phone's search, not the PC.
+   - **0.2.5.6 could do it:** on 31 December, 07:43, picked on the phone, the PC was in sight after 2.5 s. There the name and password were tried first, with a search of their own, and the looking came after. 0.2.5.7 turned that round (the name never worked with a PC and cost 12 s). So very probably a fault of 0.2.5.7.
+   - Seen in the code: `joinP2pByName` asks Android once to search (`discoverPeers`) and then only reads the list for 17 s. If Android ends or swallows that one search, nobody asks again. Why that happens only when the phone starts it isn't known.
+   - Fix: ask again every 4 s while nothing is in sight; after the second time with a new channel to Android's Wi-Fi Direct; log when Android says that its search began and ended. To be tested from the phone at least 5 times, as a test and as a pick.
+   - For now: start it on the PC.
+5. **Good:** 13.68 GB in 4 files from the phone to the PC over Wi-Fi Direct at 79.1 MB/s, 2 min 52 s. And after the cure the link stayed healthy through two more groups (80.6 / 62.2, then 69.2 / 67.8), without a hotspot in between.
+6. On the phone the tags are wrong: a file over Wi-Fi Direct with a PC stands there as [Hotspot] and its speed line as [Router].
+7. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
 
 # The Auto Governor
 
