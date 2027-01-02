@@ -1762,7 +1762,8 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 - **One folder on the PC** (Eyad, 05:18: "choose one and put everything in it"): `%LocalAppData%\Velox`, where the program already is, for settings, logs, recordings and crash reports too. Roaming is meant for things that follow a user to other PCs, and none of this should. Moving: copied, checked, used from there; the old folder stays one version as a backup, so no trusted device and no key is lost. The Logs menu gets "Open folder".
 - **The recording belongs to the logs** (Eyad, 05:16; he couldn't find it). "Recording" stands in the Logs menu with its time and opens the file. Collecting the logs brings it along by itself when it's from the same hour: as a file of its own beside the log, named like the log with "recording" in it (too big to stand inside), and the log says so in its header. The names and addresses come out of it first, as agreed for the next version: logs are passed on. When it ends by itself, Velox says so, with a button to open it; today it says nothing. The deep recorder the same way.
 6. On the phone the tags are wrong: a file over Wi-Fi Direct with a PC stands there as [Hotspot] and its speed line as [Router].
-7. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
+7. **Strangers don't belong in a message** (Eyad, 05:50: "why is it detecting the screen?"). "Couldn't set up Wi-Fi Direct (… found: a TV nearby …)" becomes "Your phone couldn't find this PC over Wi-Fi Direct." What else was in sight stays in the log only, as a number and "other devices", without their names.
+8. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
 
 # Wi-Fi Direct with the PC with the Intel 8260 card (2 January 2027, 04:56 to 05:42, 0.2.5.7)
 
