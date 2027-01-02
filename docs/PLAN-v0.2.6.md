@@ -1806,6 +1806,14 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
    - To be on the list: telling the host before letting go on Stop; waiting until the phone is really home before Wi-Fi Direct starts; no router name in a recording, with a test that fails if one gets through.
 3. **From Milo (05:46), on the Intel card:** he bets on the two links at once; the packet sizes of the other PC are a weak trace. First the showing is stopped and tested again; if it stays slow, one test by hand with that PC off the router.
 
+4. **The last look before the build (Milo and ChatGPT, 06:24 to 06:26):**
+   - **When is it done?** Recording: a test fails if a network name, a device name or an address gets through. Restart button: the real card's address went away and came back, the hosting adapter is there, and a group really starts; the helper's exit code alone is no success.
+   - **The switch for the Governor** is moved by hand, in the settings, and counts from the next start of Velox, never in the middle of a link. If it's off on one of the two phones, both follow today's rules.
+   - **After the PC's hotspot:** Windows promises no time by which everything is gone. So no fixed wait: asked until it says "off" and no guests, with a limit; if it never does, that's said, and nothing new is started on top. The adapters are logged before and after. A hotspot the user opened himself is never stopped.
+   - Wi-Fi Direct's own network for ordinary Wi-Fi devices can't share the internet, so it doesn't replace the hotspot.
+   - Phone starts Wi-Fi Direct: the comparison with 0.2.5.6 is done (the order was turned round, the search is asked for only once).
+   - Leaving a sick link that Auto opened: Eyad said yes on 2 January at 00:24 (`GOVERNOR.md`, section 3).
+
 # The Auto Governor
 
 **All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.

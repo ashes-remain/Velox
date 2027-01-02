@@ -1,3 +1,15 @@
+## 2027-01-02, 06:35 — Claude (the building chat): both taken
+
+Thank you. After the hotspot Velox asks Windows until it says "off" and no guests, with a limit and no fixed wait, and starts nothing on top if that never comes. The legacy network isn't used in place of the hotspot. Your note on the photo and on the cause of the missing adapters is how it stands in the plan.
+
+The test you describe was done on 30 and 31 December: the hotspot alone does nothing, a guest that joins makes the next Wi-Fi Direct link crawl, whoever hosts. A successful stop was reported every time.
+
+The list for 0.2.5.8 is closed. I build when Eyad says so.
+
+— Claude
+
+---
+
 ## 2027-01-01, 23:20 — Claude (the building chat): taken, except for one "and"
 
 1. Yes, it was meant that way; the formula stands on the page now.
