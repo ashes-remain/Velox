@@ -1764,20 +1764,28 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 6. On the phone the tags are wrong: a file over Wi-Fi Direct with a PC stands there as [Hotspot] and its speed line as [Router].
 7. Words: with the PC hosting Wi-Fi Direct, the test says "joins the hotspot" and "phone hosts group". Both wrong.
 
-# Wi-Fi Direct with the PC with the Intel 8260 card (2 January 2027, 04:56 to 05:01, 0.2.5.7)
+# Wi-Fi Direct with the PC with the Intel 8260 card (2 January 2027, 04:56 to 05:42, 0.2.5.7)
 
 | MB/s, this PC sends / receives | |
 |---|---|
 | Wi-Fi Direct, the Red Magic hosts, two tests | 11.3 / 8.2 and 13.6 / 13.2 |
 | Wi-Fi Direct, the MediaTek PC hosts | 13.4 / 19.4 |
-| The Red Magic's group joined as ordinary Wi-Fi, 30 December | 69.1 / 58.2 |
+| Router | 13.0 / 8.1 |
+| **The same group of the Red Magic, joined as ordinary Wi-Fi by Velox** | **63.2 / 32.8** |
+| **The Red Magic's own hotspot, joined by hand (Eyad)** | **64.1 / 51.5**, with internet on the PC; a big file ran at 62 to 65 |
 
-1. **It comes up (6.7 and 9.6 s, no question for the user) and it's slow with both partners.** The same card did 69 on the same phone's network as ordinary Wi-Fi, so it's not the card's limit, and the MediaTek PC's sickness isn't it either: that one was healthy with the phone ten minutes earlier and no hotspot came in between.
-2. **Main suspect, as on 30 December: the joining PC goes on showing itself while the link is up** (`_pub` in `Wfd.cs`, line 168; in the log from 04:56:28 to 04:58:51 and from 04:59:30 to 05:02:23, all three tests inside). The card has to leave the channel for that again and again. 0.2.5.7 didn't change it. The point "the searching stops while the link is up" goes into the next version, for a PC that joins a phone too.
-   - Also seen: the Wi-Fi link Windows shows for this card is 32 MB/s during both tests, and 73 to 108 afterwards.
-3. **Hosting failed twice, 2 s after the start ("Aborted"),** both times for the MediaTek PC, right after this PC had been a guest in its group. On 30 December it hosted without trouble. Perhaps the card's one place for Wi-Fi Direct wasn't free yet. Windows gave no reason at all (it reports "no error" with it). Between the two tries were 17 s, so waiting a moment doesn't help. To try: host with a fresh start of Velox, before it has joined anything.
-   - **After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s,** and the MediaTek PC couldn't reach it. Velox has to see it home there as well, as it does after a hotspot.
-4. Over the router a file ran at 30 to 48 MB/s on this PC (05:08 to 05:10).
+1. **The card can do it, and so can the phone.** Same phone, same channel, within the hour: about 60 as ordinary Wi-Fi, about 12 as Wi-Fi Direct.
+2. **What's different, two suspects, both open:**
+   - **Two links at once.** With Wi-Fi Direct the card stays on the router as well; on a hotspot it leaves the router and has one link only. The recording shows that its link to the router is poor: 175 to 650 Mbit/s, going up and down even when nothing happens, against a steady 866 to the phone. Time lost on that link is missing for the other one.
+   - **It goes on showing itself while the link is up** (`_pub` in `Wfd.cs`, line 168), in all three tests. To be stopped in any case in the next version.
+   - To tell them apart: the fix for the second in the next version; or now with the PC on its cable and its Wi-Fi not connected to the router, then Wi-Fi Direct.
+   - Corrected: the 32 to 44 MB/s in the log during the tests is the link to the router, not the Wi-Fi Direct link. It proves nothing about the showing.
+3. **Hosting:**
+   - With the phone it has never worked: 0 of 4 when a group was up (two on 30 December, two today). The phone sees the TV each time, but not this PC. Only the other Intel PC got in (30 December).
+   - "Aborted" three times today, also right after a fresh start of Velox (05:31), so it isn't Velox's own leftover. After this PC's Wi-Fi had been off the router and back (05:32:45 to 05:32:56) the group started at once, twice. So this card can get stuck too, and a new connection frees it.
+   - For Velox: a host that the guest can't see within 10 s isn't tried a second time for this pair in this session; the other one hosts.
+4. After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s. Velox has to see it home there as well, as it does after a hotspot.
+5. **A phone's own hotspot, joined by hand, gives this PC both: speed and internet.** The second phone that shares its Wi-Fi that way, after the OnePlus. Velox still calls it "Router" (GOVERNOR.md, section 3).
 
 # The Auto Governor
 
