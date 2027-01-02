@@ -255,6 +255,16 @@ try:
     def shots(tag, k=[0]):
         k[0] += 1
         for d in (a, b): d.shot(f"{tag}_{k[0]}")
+    if os.environ.get("GTWO"):
+        GJ = r"\[(auto|mover|xfer|p2p|route|quiet|home)\]"
+        def slow(d, ifc, mbit):
+            d.su(f"tc qdisc del dev {ifc} root 2>/dev/null"); r = d.su(f"tc qdisc add dev {ifc} root tbf rate {mbit}mbit burst 256k latency 200ms 2>&1; tc qdisc show dev {ifc}") if mbit else ""; return r.strip()[:160]
+        def p2pif(d): m = re.search(r"(p2p-\S+|p2p\d)\s*$", d.su("ip -4 addr | grep 192.168.49"), re.M); return m[1] if m else None
+        say("the Governor:", a.waitlog(r"Governor with Beta: .*", 40), "|", b.waitlog(r"Governor with Alpha: .*", 40)); grep(b, 0, r"Governor", 5); chat(a, "Beta"); chat(b, "Alpha"); hook(a, "Beta", "pick|auto"); time.sleep(3)
+        step("S2: 300 small files"); a.su("mkdir -p /sdcard/T; for i in $(seq 1 300); do dd if=/dev/urandom of=/sdcard/T/t$i.bin bs=7k count=3 2>/dev/null; done", t=300); names = [f"t{i}.bin" for i in range(1, 301)]; n = go(names); t0 = time.time(); say("S2", a.waitlog(r"Sent 300 files.*", 200, n), f"{time.time() - t0:.0f} s")
+        x1 = a.su("cd /sdcard/T; md5sum t*.bin | sort -k2 | md5sum"); x2 = b.su(f"cd {D}; md5sum t*.bin | sort -k2 | md5sum"); say("all the same:", x1 == x2, x1[:32], x2[:32], "| half files left:", b.su(f"ls {D} | grep -c velox-part").strip()); grep(b, 0, r"onto the storage", 10)
+        step("G7: the other way round: Beta sends"); make(b, "g7.bin", 90); n = len(b.log()); b.su(f"am start -n {P}/.MainActivity --es vx 'Alpha|/sdcard/T/g7.bin'"); say("G7", b.waitlog(r"Sent 1 file .94.*", 200, n)); grep(b, n, GJ, 30)
+        for d in (a, b): say(d.n, "crashes:", d.su("logcat -d -b crash | grep -c FATAL").strip())
     if os.environ.get("GTEST"):
         GJ = r"\[(auto|mover|xfer|p2p|route|quiet|home)\]"
         def slow(d, ifc, mbit):
