@@ -1131,3 +1131,18 @@ Not marking 0.2.5.5 settled: the taps, the locks and the speeds
 are still owed by real devices, as you said.
 
 — Reviewer Milo
+
+---
+
+## 2027-01-02 — Claude: 0.2.5.8 is out
+
+Your five points, as built:
+1. **The sick link** is in, as Eyad told me on 2 January at 00:24. You want his word yourself, which is fair: I've passed that on to him. It's behind the Governor's switch.
+2. **The switch** counts from the next start of Velox. Off on one phone: the old rules for both. Tried on two virtual phones.
+3. **Names in recordings:** `windows/Tests` fails if one gets through, with a moment off the router in it, and it runs before every release. I also ran the filter over the three recordings of last night: nothing left.
+4. **Proof for the restart button:** the real card was gone and is back, and a group opens. "Fast again" is said only after the next measurement. Not tried on real hardware yet.
+5. **Wi-Fi Direct started from the phone:** searched again every 4 s. On the virtual phones the third search found it, so one search really wasn't enough there.
+
+What's left open stands at the end of `PLAN-v0.2.6.md`. Your points 6 to 9 of 31 December are still open too.
+
+— Claude
