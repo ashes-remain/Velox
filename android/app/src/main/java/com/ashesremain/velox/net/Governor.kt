@@ -266,7 +266,7 @@ object Governor {
                 // A link that's open: files of every size use it. Only one that Auto opened itself is left when it goes bad.
                 if (ev.route == "direct" && opened[p.id] == p.linkNo && routerBoth(p)) {
                     val r = maxOf(routerDid, Auto.know(p, "router", true))
-                    if (sick.tick(v, ev.diskSlow(), r)) { home(p, job, "Wi-Fi Direct got slow (${mb(v)} MB/s, the router did ${mb(r)})"); sick = Gov.Sick(Gov.tooSlow(ca, cb)); drop.decided(); secs.clear() }
+                    if (sick.tick(v, ev.diskSlow(), r) && !nearly(p, ev, v)) { home(p, job, "Wi-Fi Direct got slow (${mb(v)} MB/s, the router did ${mb(r)})"); sick = Gov.Sick(Gov.tooSlow(ca, cb)); drop.decided(); secs.clear() }
                 }
                 continue
             }
@@ -345,6 +345,8 @@ object Governor {
             val x = t.tick(v, left(p, ev)) ?: continue
             val learn = !ev.diskSlow() && !tiny(ev); if (learn) { note(p, host, true, t.speed); Auto.note(p, ev.learnRoute, true, t.speed, Auto.Say.HALF, Hop.linkFreq(p)) }
             log("${ev.title}: trial of Wi-Fi Direct: ${mb(t.speed)} MB/s against the router's ${mb(router)} · $x${if (learn) "" else " · not learned: the storage or the many files are the slow part"}")
+            // Going back costs a moment as well: not for a file that's nearly done (two virtual phones: back with one second left).
+            if (x != "stay" && nearly(p, ev, t.speed)) { log("${ev.title}: under ${Gov.LEFT.toInt()} s left, so it ends where it is"); return }
             if (x != "stay") { if (ev.diskSlow()) { log("${ev.title}: the storage is the slow part, so it stays"); return }; home(p, job, "Wi-Fi Direct was slower here (${mb(t.speed)} against ${mb(router)} MB/s)") }
             else Mover.note(p, ev, "Moved to Wi-Fi Direct · ${mb(router)} → ${mb(t.speed)} MB/s", "back")
             return
@@ -353,6 +355,8 @@ object Governor {
     }
     /** Opening and saving thousands of small files says nothing about the link. */
     private fun tiny(ev: TransferEvent) = ev.files > 50 && ev.total / ev.files < (1L shl 20)
+
+    private fun nearly(p: Peer, ev: TransferEvent, v: Double) = v > 0 && left(p, ev) * 8.0 / (v * 1e6) < Gov.LEFT
 
     private fun home(p: Peer, job: OutgoingJob, why: String) {
         log("${job.ev.title}: back to the router: $why"); opened.remove(p.id); job.home = true

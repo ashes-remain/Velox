@@ -864,7 +864,7 @@ object WifiLocks {
     /** A test's data moves right now: only then a test needs them (v0.2.5.8). */
     @Volatile var movedAt = 0L
     /** Being set up, and nothing moves yet: a search would suffer from them. */
-    fun settingUp(why: String?) = (why == "a speed test" || why == "a route setup") && now() - movedAt > 3_000
+    fun settingUp(why: String?) = (why == "a speed test" || why == "a route setup") && now() - movedAt > 8_000
     /** 1.5 s between letting go and searching. */
     fun settle() { val left = 1_500 - (now() - offAt); if (left > 0) { Dbg.log("quiet", "1.5 s for Android after the Wi-Fi locks"); Budget.sleep(left) } }
     /** For the log of a search. */

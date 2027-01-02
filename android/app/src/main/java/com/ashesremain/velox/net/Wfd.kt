@@ -109,7 +109,7 @@ object Wfd {
             catch (e: Exception) {
                 if (Budget.stopped) throw e
                 say("by looking for it: ${e.message}. Now by name and password")
-                how = "name and password"; asked = false
+                how = "name and password"; asked = false; Budget.sleep(2_000)      // right after the other try Android says "busy"
                 try { Routes.joinP2p(j.getString("ssid"), j.getString("pass"), 0) } catch (x: Exception) { log("by name and password: ${x.message}"); throw IllegalStateException(e.message ?: "it didn't get in") }
             }
         Proto.learn(gw, KEY); l.theirs = gw
