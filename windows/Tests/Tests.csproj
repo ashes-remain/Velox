@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The parts of the PC's Velox that need no Windows, tested on their own (see build.yml) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup><Compile Include="../Velox/Core/Places.cs" Link="Places.cs" /><Compile Include="../Velox/Core/LinkWait.cs" Link="LinkWait.cs" /></ItemGroup>
+</Project>

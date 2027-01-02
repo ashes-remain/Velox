@@ -2780,8 +2780,7 @@ public static class RouteSwitch
     }
 
     /// <summary>A test of one route (v0.2.5.7) sets it up exactly like a pick by hand, and it stays open. The test has its turn already.</summary>
-    public static bool ForTest(Peer p, string route) { p.PickMine = true; PickNow(p, route, Interlocked.Increment(ref _pickNo)); for (long end = Proto.NowMs() + 20_000; Proto.NowMs() < end && !(p.Control != null && p.Route == route) && (route == "router" || p.ActiveRoute == route);) Thread.Sleep(200);
-        return route == "router" ? p.Control != null && p.Route == "router" : p.ActiveRoute == route; }
+    public static bool ForTest(Peer p, string route) { p.PickMine = true; PickNow(p, route, Interlocked.Increment(ref _pickNo)); return LinkWait.Up(route == "router", () => p.Control != null && p.Route == route, () => p.ActiveRoute == route, Proto.NowMs, Thread.Sleep); }
     public static void StopForTest() { Interlocked.Increment(ref _pickNo); StopCurrent("Stop was pressed"); }
 
     static void PickNow(Peer p, string route, int no)

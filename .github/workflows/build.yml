@@ -50,7 +50,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VELOX_VERSION_NAME: ${{ steps.ver.outputs.name }}
           VELOX_VERSION_CODE: ${{ github.run_number }}
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+        run: gradle :app:testReleaseUnitTest :app:assembleRelease --no-daemon --stacktrace
 
       - name: Rename
         run: cp android/app/build/outputs/apk/release/app-release.apk "Velox-${{ steps.ver.outputs.name }}.apk"
@@ -88,6 +88,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+
+      - name: Tests
+        run: dotnet run --project windows/Tests
 
       - name: Publish
         run: dotnet publish windows/Velox/Velox.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o out
