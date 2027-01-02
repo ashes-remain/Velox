@@ -1791,6 +1791,19 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
 4. After Wi-Fi Direct was closed (05:02:24) this PC was off the router for about 35 s. Velox has to see it home there as well, as it does after a hotspot.
 5. **A phone's own hotspot, joined by hand, gives this PC both: speed and internet.** The second phone that shares its Wi-Fi that way, after the OnePlus. Velox still calls it "Router" (GOVERNOR.md, section 3).
 
+# More for 0.2.5.8 (2 January 2027, 06:13)
+
+1. **A phone's Wi-Fi Direct group stays open in the background** (Eyad saw the Red Magic's in the Dell's Wi-Fi list, for a while, without having asked for it). The logs up to 05:42 show it opened and closed twice, properly; there's no log of the time of the photo. What the code allows (`watchIdle`, Routes.kt, which should close an unused group after a minute):
+   - it stops watching for good when Android doesn't answer **one** question about the group (`groupInfo(m, c) ?: break`);
+   - any open link with **any** device counts as "in use", also one that has nothing to do with this group; and so does an old "the other one is on Wi-Fi Direct".
+   - Fix: a missing answer is asked again; "in use" only for guests of this very group; the watch runs as long as a group of Velox's is there, asked from Android and not remembered; a group found at the start of Velox that's its own is closed. The log says who asked for a group and when it ended, every time.
+2. **From the old Claude (after 06:04):**
+   - The phone that finds nothing: with the Wi-Fi locks let go well before the search, 6 of 6 searches found something; with the locks held until the search, 1 of 4. All failures were started on the phone too, so the two causes aren't told apart yet. Fix on top of asking again every 4 s: no locks for a test or a setup before the link is up; 1 to 2 s between letting go and searching. Every search logs the lock, the screen and whether Velox is in front.
+   - The SuperX lost its hosting adapter between 05:05 and 06:04 (not in the recording of that time any more), and hosting was refused. Before hosting or joining, the log names the Wi-Fi adapters there are, the switched-off ones too. If the one for Wi-Fi Direct is missing, Velox says that instead of "Windows ended it at once". After the restart button it checks that it came back and that a group really starts.
+   - Separate commits. The Governor behind one switch that brings today's rules back.
+   - To be on the list: telling the host before letting go on Stop; waiting until the phone is really home before Wi-Fi Direct starts; no router name in a recording, with a test that fails if one gets through.
+3. **From Milo (05:46), on the Intel card:** he bets on the two links at once; the packet sizes of the other PC are a weak trace. First the showing is stopped and tested again; if it stays slow, one test by hand with that PC off the router.
+
 # The Auto Governor
 
 **All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.
