@@ -1814,6 +1814,14 @@ The fixes already agreed for it (0.2.5.7 review, the OnePlus test of 1 January) 
    - Phone starts Wi-Fi Direct: the comparison with 0.2.5.6 is done (the order was turned round, the search is asked for only once).
    - Leaving a sick link that Auto opened: Eyad said yes on 2 January at 00:24 (`GOVERNOR.md`, section 3).
 
+5. **The old Claude's last note (06:29), all taken; where it differs from the points above, this counts:**
+   - **A missing hosting adapter is no fault by itself.** After the cure by hand Windows listed it again only once hosting had begun. So: logged before hosting or joining, but nothing is refused or warned because of it. Tried first; only when Windows ends it at once, Velox says so and offers the restart.
+   - **"Cured" needs a measurement.** While it crawled, groups opened normally in 0.2 s, so a group that starts proves nothing about the crawling. After the restart the button says "Restarted, and Wi-Fi Direct opens"; "cured" only after a short look at the speed of the next link. The sign that the restart happened is the real card's address that goes and comes back; the hosting adapter is looked for while the test group is open.
+   - **Names in the recording:** the router's name is asked at that moment, and off the router there is none, so it got through. Every network name seen since the recording began, the saved home network and the hotspot's real name are remembered and hidden, device names too. The test has a moment off the router.
+   - The saved `card_id` very probably holds the wrong adapter on the MediaTek PC: dropped once, and checked like a fresh one from then on.
+   - "The card is back" asks for the real card by its id, not for any Wi-Fi adapter (`HasWifi`).
+   - First test of 0.2.5.8: Wi-Fi Direct started from the phone, as a pick and as a test. With the locks let go well before, 7 of 7 searches found something, all started from a PC.
+
 # The Auto Governor
 
 **All rules stand in `docs/GOVERNOR.md`, one page, and only there** (1 January, 23:05). How they came about is in the history of this file. Here only what isn't a rule of the Governor.
